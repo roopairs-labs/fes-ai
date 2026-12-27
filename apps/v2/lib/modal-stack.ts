@@ -2,9 +2,12 @@
    company profile, document). The stack owns the body scroll lock and makes
    everything but the top overlay inert, so two overlays that overlap while
    one animates out never fight: the lock is released only when the last one
-   closes, in whatever order they unmount, and only the newest takes input. */
+   closes, in whatever order they unmount, and only the newest takes input.
+   Toasts are the exception: they show over an overlay, so they work there.
+   Closing an overlay only gives back. By then the top one may have opened a
+   dialog, and that dialog has to stay usable. */
 
-type InertNode = { inert: boolean };
+type InertNode = { inert: boolean; ariaLive?: string | null };
 
 export type ModalDocument = {
   body: { style: { overflow: string }; children: ArrayLike<InertNode> | Iterable<InertNode> };
@@ -18,11 +21,11 @@ export function createModalStack(doc: ModalDocument): ModalStack {
   /* Nodes this stack made inert, so it never un-inerts something it didn't touch. */
   const madeInert = new Set<InertNode>();
 
-  function apply() {
+  function apply(change: "opened" | "closed") {
     const top = stack.at(-1) ?? null;
     for (const node of Array.from(doc.body.children as ArrayLike<InertNode>)) {
-      const shouldBeInert = top !== null && node !== top;
-      if (shouldBeInert && !node.inert) {
+      const shouldBeInert = top !== null && node !== top && !node.ariaLive;
+      if (shouldBeInert && !node.inert && change === "opened") {
         node.inert = true;
         madeInert.add(node);
       } else if (!shouldBeInert && madeInert.has(node)) {
@@ -42,7 +45,7 @@ export function createModalStack(doc: ModalDocument): ModalStack {
   return {
     push(element) {
       stack.push(element);
-      apply();
+      apply("opened");
       let popped = false;
       return () => {
         if (popped) return;
@@ -53,7 +56,7 @@ export function createModalStack(doc: ModalDocument): ModalStack {
           element.inert = false;
           madeInert.delete(element);
         }
-        apply();
+        apply("closed");
       };
     },
   };

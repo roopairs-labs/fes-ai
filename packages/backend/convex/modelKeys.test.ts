@@ -19,6 +19,7 @@ const alice = {
 };
 // Fakes, split so the secret scan doesn't read them as real keys.
 const ALICE_KEY = "sk-or-" + "test-alice-0001";
+const NEW_KEY = "sk-or-" + "test-alice-0002";
 const DEPLOYMENT_KEY = "sk-or-" + "test-deployment";
 
 function randomKeyB64(): string {
@@ -51,6 +52,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
 });
@@ -211,6 +213,122 @@ describe("saving and resolving a user key", () => {
     expect(settings?.key?.status).toBe("valid");
   });
 
+  describe("pasting a new key over a saved one", () => {
+    async function savedKey() {
+      openRouterSays("valid");
+      const as = convexTest(schema, modules).withIdentity(alice);
+      const save = (apiKey: string) =>
+        as.action(api.modelKeys.manage.save, { provider: "openrouter", apiKey });
+      const key = async () =>
+        (await as.query(api.modelKeys.manage.settings, { provider: "openrouter" }))?.key;
+      await save(ALICE_KEY);
+      return { as, save, key };
+    }
+
+    test("the new one takes over once OpenRouter accepts it", async () => {
+      const { save, key } = await savedKey();
+      await save(NEW_KEY);
+      expect(await key()).toMatchObject({ last4: "0002", status: "valid" });
+    });
+
+    test.each([
+      { answer: "down", says: /Couldn't reach OpenRouter.*kept your current one/ },
+      { answer: "invalid", says: /didn't accept that key/ },
+    ] as const)("a working one stays when OpenRouter says $answer", async ({ answer, says }) => {
+      const { save, key } = await savedKey();
+      const before = await key();
+      openRouterSays(answer);
+      await expect(save(NEW_KEY)).rejects.toThrow(says);
+      expect(await key()).toEqual(before);
+    });
+
+    test("one that doesn't work is replaced even when OpenRouter is down", async () => {
+      const { as, save, key } = await savedKey();
+      openRouterSays("invalid");
+      await as.action(api.modelKeys.manage.recheck, { provider: "openrouter" });
+      openRouterSays("down");
+      await save(NEW_KEY);
+      expect(await key()).toMatchObject({ last4: "0002", status: "unverified" });
+    });
+
+    test("one that started working during the check stays", async () => {
+      const { as, save, key } = await savedKey();
+      await as.mutation(api.modelKeys.manage.remove, { provider: "openrouter" });
+      let giveUp: (() => void) | undefined;
+      vi.stubGlobal("fetch", () =>
+        new Promise((_, reject) => {
+          giveUp = () => reject(new TypeError("network down"));
+        }),
+      );
+      const slow = save(NEW_KEY);
+      await vi.waitFor(() => expect(giveUp).toBeDefined());
+
+      openRouterSays("valid");
+      await save(ALICE_KEY);
+      giveUp!();
+      await expect(slow).rejects.toThrow(/kept your current one/);
+      expect(await key()).toMatchObject({ last4: "0001", status: "valid" });
+    });
+  });
+
+  describe("how often one person can have a key checked", () => {
+    const NONE_LEFT = "Too many key checks. Please wait a minute.";
+    const ben = { ...alice, subject: "ben", tokenIdentifier: "https://test.fes.ai|ben" };
+
+    function person(t: ReturnType<typeof convexTest>, who: typeof alice) {
+      const as = t.withIdentity(who);
+      return {
+        save: (apiKey = ALICE_KEY) => as.action(api.modelKeys.manage.save, { provider: "openrouter", apiKey }),
+        checkAgain: () => as.action(api.modelKeys.manage.recheck, { provider: "openrouter" }),
+      };
+    }
+
+    async function times(count: number, call: () => Promise<unknown>) {
+      for (let i = 0; i < count; i += 1) await call();
+    }
+
+    test("saving and Check again share 12 a minute", async () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      const asked = openRouterSays("valid");
+      const t = convexTest(schema, modules);
+      const { save, checkAgain } = person(t, alice);
+      await times(6, save);
+      await times(6, checkAgain);
+      expect(asked).toHaveBeenCalledTimes(12);
+
+      await expect(save()).rejects.toThrow(NONE_LEFT);
+      await expect(checkAgain()).rejects.toThrow(NONE_LEFT);
+      expect(asked).toHaveBeenCalledTimes(12);
+      expect(await person(t, ben).save()).toMatchObject({ status: "valid" });
+
+      vi.advanceTimersByTime(60_000);
+      expect(await save()).toMatchObject({ status: "valid" });
+    });
+
+    test("only a try that asks OpenRouter counts", async () => {
+      const asked = openRouterSays("valid");
+      const { save, checkAgain } = person(convexTest(schema, modules), alice);
+      await times(12, () => expect(save("two words")).rejects.toThrow("has spaces in it"));
+      await times(12, () => expect(checkAgain()).rejects.toThrow("no saved key"));
+      expect(asked).not.toHaveBeenCalled();
+      expect(await save()).toMatchObject({ status: "valid" });
+    });
+
+    test("a chat's own check doesn't count, and still works when none are left", async () => {
+      const t = convexTest(schema, modules);
+      const { save, checkAgain } = person(t, alice);
+      const chat = () => resolveOpenRouterKey(actionCtx(t), "alice");
+      openRouterSays("down");
+      await save();
+      await times(3, chat);
+      await times(11, () => expect(checkAgain()).rejects.toThrow("Couldn't reach OpenRouter"));
+      await expect(checkAgain()).rejects.toThrow(NONE_LEFT);
+
+      openRouterSays("valid");
+      expect(await chat()).toMatchObject({ ok: true, source: "user" });
+    });
+  });
+
   test("a revoked key falls back to the deployment key when there is one", async () => {
     openRouterSays("valid");
     const t = convexTest(schema, modules);
@@ -231,6 +349,60 @@ describe("saving and resolving a user key", () => {
       ok: true,
       apiKey: DEPLOYMENT_KEY,
       source: "deployment",
+    });
+  });
+
+  describe("OpenRouter can't be reached about an invalid key", () => {
+    async function invalidKey() {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      const t = convexTest(schema, modules);
+      const as = t.withIdentity(alice);
+      openRouterSays("valid");
+      await as.action(api.modelKeys.manage.save, { provider: "openrouter", apiKey: ALICE_KEY });
+      openRouterSays("invalid");
+      await as.action(api.modelKeys.manage.recheck, { provider: "openrouter" });
+      vi.setSystemTime(Date.now() + 2 * 60_000);
+      return { t, as };
+    }
+
+    test("it is asked about once a minute, not on every message", async () => {
+      const { t } = await invalidKey();
+      const keyInfo = openRouterSays("down");
+
+      for (let message = 0; message < 3; message += 1) {
+        expect(await resolveOpenRouterKey(actionCtx(t), "alice")).toEqual({
+          ok: false,
+          problem: "key_invalid",
+        });
+      }
+      expect(keyInfo).toHaveBeenCalledTimes(1);
+
+      openRouterSays("valid");
+      vi.setSystemTime(Date.now() + 2 * 60_000);
+      expect(await resolveOpenRouterKey(actionCtx(t), "alice")).toMatchObject({
+        ok: true,
+        source: "user",
+      });
+    });
+
+    test("a check that got no answer doesn't undo a newer one", async () => {
+      const { t, as } = await invalidKey();
+      let giveUp: (() => void) | undefined;
+      vi.stubGlobal("fetch", () =>
+        new Promise((_, reject) => {
+          giveUp = () => reject(new TypeError("network down"));
+        }),
+      );
+      const message = resolveOpenRouterKey(actionCtx(t), "alice");
+      await vi.waitFor(() => expect(giveUp).toBeDefined());
+
+      openRouterSays("valid");
+      await as.action(api.modelKeys.manage.recheck, { provider: "openrouter" });
+      giveUp!();
+      await message;
+
+      const settings = await as.query(api.modelKeys.manage.settings, { provider: "openrouter" });
+      expect(settings?.key?.status).toBe("valid");
     });
   });
 

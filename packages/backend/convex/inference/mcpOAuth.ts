@@ -11,6 +11,7 @@
 import { ConvexError } from "convex/values";
 
 import { isAccessDenial } from "../membership/accessGate";
+import { callOutbound, OutboundTimeoutError } from "../outbound/call";
 import { decryptSecret } from "./crypto";
 import { assertSafeFetchUrl, readTextCapped, ResponseTooLargeError } from "./urlSafety";
 
@@ -20,6 +21,8 @@ const MAX_OAUTH_BODY_BYTES = 1024 * 1024;
 /** Discovery and registration follow at most this many redirects, each one
  *  re-checked. */
 const MAX_DISCOVERY_REDIRECTS = 3;
+/** The permission that lets a sign-in be renewed without the person. */
+const STAY_SIGNED_IN = "offline_access";
 
 export type AuthServerMetadata = {
   /** The authorization server's name, exactly as its document writes it. */
@@ -29,6 +32,7 @@ export type AuthServerMetadata = {
   authorizationEndpoint: string;
   tokenEndpoint: string;
   registrationEndpoint?: string;
+  /** What a sign-in asks permission for, when the documents name anything. */
   scopesSupported?: string[];
   /** The canonical resource indicator (RFC 8707) to bind tokens to. */
   resource: string;
@@ -64,27 +68,70 @@ export async function codeChallengeS256(verifier: string): Promise<string> {
   return bytesToBase64Url(new Uint8Array(digest));
 }
 
+/**
+ * A request that shares its time limit with others. Null means no answer came.
+ * Convex's fetch ignores a stop signal that was set before the call, so past
+ * the limit this sends nothing. Such a request would wait until its connection
+ * gives up.
+ */
+const fetchInTime = async (address: URL, init: RequestInit & { signal: AbortSignal }) =>
+  init.signal.aborted ? null : await fetch(address.toString(), init).catch(() => null);
+
+// --- why a sign-in can't start ----------------------------------------------
+
+const isBusyOrDown = (status: number) => status === 408 || status === 429 || status >= 500;
+/** A server that didn't answer. That can pass by itself. */
+class UnreachableError extends Error {
+  constructor(readonly host: string, advice = "Try again in a moment.") {
+    super(`Couldn't reach ${host}. ${advice}`);
+    this.name = "UnreachableError";
+  }
+}
+const NOT_APPROVED =
+  "This service only lets approved apps sign in, and FES AI isn't approved there yet. If it offers an API key, use that instead.";
+
+/** An address from a server's sign-in details. Those have to be public https,
+ *  like the server's own. */
+function signInAddress(raw: string): URL {
+  try {
+    return assertSafeFetchUrl(raw);
+  } catch {
+    throw new Error(
+      "OAuth won't work with this server. Its sign-in details use an address FES AI can't open.",
+    );
+  }
+}
+
 // --- discovery --------------------------------------------------------------
+
+/** One round of lookups: when to give up, and the last host that was busy,
+ *  down or out of reach. */
+type Lookups = { signal: AbortSignal; down?: string };
 
 /**
  * GET a discovery document. Redirects are followed by hand, never by fetch:
  * each hop must pass assertSafeFetchUrl (https, public host) and there are at
  * most MAX_DISCOVERY_REDIRECTS of them, so a public server can't bounce the
  * request to an internal address. Nothing secret is sent, so a hop may change
- * site. Any failure (a refused hop included) reads as "no document here".
+ * site. Any failure (a refused hop included) reads as "no document here", and
+ * `lookups` keeps the host when trying again could help.
  */
 async function fetchJson(
   url: string,
-  signal: AbortSignal,
+  lookups: Lookups,
 ): Promise<Record<string, unknown> | null> {
   try {
     let target = assertSafeFetchUrl(url);
     for (let hop = 0; ; hop += 1) {
-      const res = await fetch(target.toString(), {
+      const res = await fetchInTime(target, {
         headers: { Accept: "application/json" },
         redirect: "manual",
-        signal,
+        signal: lookups.signal,
       });
+      if (!res || isBusyOrDown(res.status)) {
+        lookups.down = target.host;
+        return null;
+      }
       if (res.status >= 300 && res.status < 400) {
         await res.body?.cancel().catch(() => {});
         const location = res.headers.get("location");
@@ -108,13 +155,34 @@ function asString(value: unknown): string | undefined {
 
 const withoutLastSlash = (text: string) => text.replace(/\/$/, "");
 
+/** The permissions a document lists, or undefined when it names none. */
+function scopeNames(list: unknown): string[] | undefined {
+  const names = Array.isArray(list) ? list.flatMap((name) => asString(name) ?? []) : [];
+  return names.length > 0 ? names : undefined;
+}
+
+/** What a sign-in asks permission for: what the MCP server says it needs, plus
+ *  staying signed in where that's offered. A server that doesn't say gets
+ *  everything its sign-in server lists. */
+function scopesToAskFor(needs: unknown, offers: unknown): string[] | undefined {
+  const needed = scopeNames(needs);
+  const offered = scopeNames(offers);
+  if (!needed) return offered;
+  const staySignedIn = offered?.includes(STAY_SIGNED_IN) ? [STAY_SIGNED_IN] : [];
+  return [...new Set([...needed, ...staySignedIn])];
+}
+
 /** Whether the resource a server names takes in the address the person saved:
- *  the same origin, and the saved path or a parent of it. */
+ *  the same origin, and the saved path or a parent of it. It's sent on as
+ *  written, so a user name, a password or a `#` rules it out. */
 function covers(resource: string, saved: URL): boolean {
   try {
     const named = new URL(resource);
     return (
       named.origin === saved.origin &&
+      !named.username &&
+      !named.password &&
+      !resource.includes("#") &&
       `${withoutLastSlash(saved.pathname)}/`.startsWith(`${withoutLastSlash(named.pathname)}/`)
     );
   } catch {
@@ -134,6 +202,7 @@ export async function discoverAuthServer(
 ): Promise<AuthServerMetadata> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), DISCOVERY_TIMEOUT_MS);
+  const lookups: Lookups = { signal: controller.signal };
   try {
     const url = assertSafeFetchUrl(mcpUrl);
     const origin = url.origin;
@@ -143,8 +212,8 @@ export async function discoverAuthServer(
     const prm =
       (await fetchJson(
         `${origin}/.well-known/oauth-protected-resource${pathSuffix}`,
-        controller.signal,
-      )) ?? (await fetchJson(`${origin}/.well-known/oauth-protected-resource`, controller.signal));
+        lookups,
+      )) ?? (await fetchJson(`${origin}/.well-known/oauth-protected-resource`, lookups));
 
     const authServers = prm?.authorization_servers;
     const authServerUrl =
@@ -160,7 +229,7 @@ export async function discoverAuthServer(
     // and OpenID Connect well-known locations against the discovered server.
     // authServerUrl is provider-controlled (it came back in the PRM response),
     // so re-validate it before we fetch it.
-    const asBase = assertSafeFetchUrl(authServerUrl);
+    const asBase = signInAddress(authServerUrl);
     const asOrigin = asBase.origin;
     const asPath = withoutLastSlash(asBase.pathname);
     // Each place to look, with the name the document has to carry there.
@@ -180,7 +249,7 @@ export async function discoverAuthServer(
     let issuer = authServerUrl;
     let misnamed = false;
     for (const [address, name] of candidates) {
-      const found = await fetchJson(address, controller.signal);
+      const found = await fetchJson(address, lookups);
       if (!found?.authorization_endpoint || !found.token_endpoint) continue;
       issuer = asString(found.issuer) ?? name;
       if (withoutLastSlash(issuer) === withoutLastSlash(name)) {
@@ -193,25 +262,28 @@ export async function discoverAuthServer(
     const authorizationEndpoint = asString(meta?.authorization_endpoint);
     const tokenEndpoint = asString(meta?.token_endpoint);
     if (!authorizationEndpoint || !tokenEndpoint) {
+      const down = lookups.down ?? (lookups.signal.aborted ? asBase.host : undefined);
+      if (down) {
+        // At the address the person typed, the usual cause is a typo.
+        const typed = down === url.host;
+        throw new UnreachableError(
+          down,
+          typed ? "Check the server URL, or try again in a moment." : undefined,
+        );
+      }
       throw new Error(
         misnamed
           ? "OAuth won't work with this server. Its sign-in details don't match its address."
-          : "This server doesn't advertise OAuth (no authorization metadata found).",
+          : "This server doesn't offer OAuth. Set it up again without OAuth, and add an API key if it needs one.",
       );
     }
     const registrationEndpoint = asString(meta?.registration_endpoint);
     // These endpoints are provider-controlled; we POST secrets to the token /
     // registration ones and send the user to the authorization one. Make sure
     // they're public https before we trust them.
-    assertSafeFetchUrl(authorizationEndpoint);
-    assertSafeFetchUrl(tokenEndpoint);
-    if (registrationEndpoint) assertSafeFetchUrl(registrationEndpoint);
-
-    const scopesSupported = Array.isArray(meta?.scopes_supported)
-      ? (meta!.scopes_supported as unknown[]).filter(
-          (s): s is string => typeof s === "string",
-        )
-      : undefined;
+    signInAddress(authorizationEndpoint);
+    signInAddress(tokenEndpoint);
+    if (registrationEndpoint) signInAddress(registrationEndpoint);
 
     return {
       issuer,
@@ -219,11 +291,12 @@ export async function discoverAuthServer(
       authorizationEndpoint,
       tokenEndpoint,
       registrationEndpoint,
-      scopesSupported,
+      scopesSupported: scopesToAskFor(prm?.scopes_supported, meta?.scopes_supported),
       resource,
     };
   } finally {
     clearTimeout(timer);
+    if (!controller.signal.aborted) controller.abort();
   }
 }
 
@@ -237,10 +310,10 @@ export type RegisteredClient = {
 };
 
 /**
- * A readable failure for a DCR error response. Some servers only accept
- * redirect URIs from a hardcoded allowlist of clients (Claude, Cursor, ...) —
- * that's a policy we can't register our way around, so say so plainly instead
- * of echoing raw JSON.
+ * A readable failure for a DCR error response. Some servers only take the apps
+ * they know (Claude, Cursor, ...): they refuse our callback address, or ask for
+ * a token before they register anyone. We can't register our way around that,
+ * so say so plainly instead of echoing raw JSON.
  */
 function registrationFailure(status: number, text: string): Error {
   let code: string | undefined;
@@ -250,16 +323,13 @@ function registrationFailure(status: number, text: string): Error {
     code = asString(data.error);
     description = asString(data.error_description);
   } catch {
-    // Not JSON — fall through to the raw body.
+    // Not JSON: the status is all there is to say.
   }
-  if (code === "invalid_redirect_uri") {
-    return new Error(
-      "This server only allows a fixed set of apps to sign in and rejected FES AI's callback URL, so OAuth won't work here. Connect it with an API key or auth header instead.",
-    );
+  if (code === "invalid_redirect_uri" || status === 401 || status === 403) {
+    return new Error(NOT_APPROVED);
   }
-  const detail = description ?? text.slice(0, 200);
   return new Error(
-    `Client registration failed (HTTP ${status})${detail ? `: ${detail}` : ""}`,
+    `The server turned FES AI down${description ? `: ${description.slice(0, 200)}` : ` (HTTP ${status}).`}`,
   );
 }
 
@@ -273,7 +343,8 @@ export async function registerClient({
   redirectUri: string;
   scope?: string;
 }): Promise<RegisteredClient> {
-  assertSafeFetchUrl(registrationEndpoint);
+  // Every hop below stays on this host.
+  const { host } = assertSafeFetchUrl(registrationEndpoint);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), DISCOVERY_TIMEOUT_MS);
   try {
@@ -292,13 +363,14 @@ export async function registerClient({
       });
       let target = assertSafeFetchUrl(registrationEndpoint);
       for (let hop = 0; ; hop += 1) {
-        const res = await fetch(target.toString(), {
+        const res = await fetchInTime(target, {
           method: "POST",
           headers: { "Content-Type": "application/json", Accept: "application/json" },
           signal: controller.signal,
           body,
           redirect: "manual",
         });
+        if (!res || isBusyOrDown(res.status)) throw new UnreachableError(host);
         if (res.type !== "opaqueredirect" && (res.status < 300 || res.status >= 400)) {
           return res;
         }
@@ -338,25 +410,23 @@ export async function registerClient({
       const text = await readBody(res);
       throw registrationFailure(res.status, text);
     }
-    let data: Record<string, unknown>;
-    try {
-      data = JSON.parse(await readTextCapped(res, MAX_OAUTH_BODY_BYTES)) as Record<string, unknown>;
-    } catch (error) {
-      if (error instanceof ResponseTooLargeError) {
-        throw new Error("Client registration answered with a body too large to read.");
-      }
-      throw error;
+    // Too large or not JSON is as good as no answer: there is no client ID in it.
+    const data = await readTextCapped(res, MAX_OAUTH_BODY_BYTES)
+      .then((text) => JSON.parse(text) as Record<string, unknown> | null)
+      .catch(() => null);
+    if (!data && controller.signal.aborted) throw new UnreachableError(host);
+    const clientId = asString(data?.client_id);
+    if (!clientId) {
+      throw new Error("OAuth won't work with this server. It didn't give FES AI a client ID.");
     }
-    if (!data || typeof data !== "object") throw new Error("Registration returned no client_id.");
-    const clientId = asString(data.client_id);
-    if (!clientId) throw new Error("Registration returned no client_id.");
     return {
       clientId,
-      clientSecret: asString(data.client_secret),
-      scope: asString(data.scope) ?? requestedScope,
+      clientSecret: asString(data?.client_secret),
+      scope: asString(data?.scope) ?? requestedScope,
     };
   } finally {
     clearTimeout(timer);
+    if (!controller.signal.aborted) controller.abort();
   }
 }
 
@@ -371,21 +441,20 @@ export async function registerClient({
 export async function discoverAndRegister({
   mcpUrl,
   redirectUri,
+  ownUrl = true,
 }: {
   mcpUrl: string;
   redirectUri: string;
+  /** Whether the person typed the URL. For a store app, somebody else did. */
+  ownUrl?: boolean;
 }): Promise<{ meta: AuthServerMetadata; client: RegisteredClient }> {
   try {
     const meta = await discoverAuthServer(mcpUrl);
-    if (!meta.registrationEndpoint) {
-      throw new Error(
-        "This server doesn't support automatic sign-in (no client registration endpoint).",
-      );
-    }
+    if (!meta.registrationEndpoint) throw new Error(NOT_APPROVED);
     const client = await registerClient({
       registrationEndpoint: meta.registrationEndpoint,
       redirectUri,
-      // Ask for everything the server advertises; registration may narrow it.
+      // Registration may narrow it.
       scope: meta.scopesSupported?.length
         ? meta.scopesSupported.join(" ")
         : undefined,
@@ -393,10 +462,15 @@ export async function discoverAndRegister({
     return { meta, client };
   } catch (error) {
     if (error instanceof ConvexError) throw error;
+    const reason =
+      error instanceof Error ? error.message : "Couldn't set up sign-in for this server.";
+    if (ownUrl) throw new ConvexError(reason);
+    if (error instanceof UnreachableError) {
+      throw new ConvexError(new UnreachableError(error.host).message);
+    }
+    console.warn(`[mcp] Connect failed at ${new URL(mcpUrl).host}: ${reason}`);
     throw new ConvexError(
-      error instanceof Error
-        ? error.message
-        : "Couldn't set up sign-in for this server.",
+      "This connection can't be set up right now. Ask your workspace admin for help.",
     );
   }
 }
@@ -543,11 +617,40 @@ function oauthErrorIn(body: unknown): { error: string; description?: string } | 
   return { error, ...(description ? { description } : {}) };
 }
 
+/** One token request, its answer included. Longer than discovery gets, because
+ *  a renewal we give up on may still have replaced the stored refresh token. */
+const TOKEN_TIMEOUT_MS = 15_000;
+
+/**
+ * Send one token request, and never the same one again: a code works once, and
+ * a refresh token the server has already replaced can end the sign-in.
+ */
 async function postToken(
   tokenEndpoint: string,
   params: Record<string, string | undefined>,
   clientSecret?: string,
   transport: TokenTransport = {},
+): Promise<OAuthTokens> {
+  try {
+    return await callOutbound(
+      "Sign-in server",
+      (signal) => requestToken(tokenEndpoint, params, clientSecret, { ...transport, signal }),
+      { timeoutMs: TOKEN_TIMEOUT_MS, signal: transport.signal },
+    );
+  } catch (error) {
+    if (!(error instanceof OutboundTimeoutError)) throw error;
+    throw new TokenRequestUnknownError(
+      "The sign-in server took too long to answer. Try connecting again.",
+      { cause: error },
+    );
+  }
+}
+
+async function requestToken(
+  tokenEndpoint: string,
+  params: Record<string, string | undefined>,
+  clientSecret: string | undefined,
+  transport: TokenTransport,
 ): Promise<OAuthTokens> {
   assertSafeFetchUrl(tokenEndpoint);
   const body = new URLSearchParams();
@@ -665,14 +768,17 @@ export async function exchangeCode({
   );
 }
 
-/** Trade a refresh token for a fresh access token. */
+/**
+ * Trade a refresh token for a fresh access token. It names no permissions, so
+ * the new token keeps the ones the person allowed (RFC 6749, section 6). Those
+ * can be more or fewer than Connect asked for.
+ */
 export async function refreshAccessToken({
   tokenEndpoint,
   clientId,
   clientSecret,
   refreshToken,
   resource,
-  scope,
   transport,
 }: {
   tokenEndpoint: string;
@@ -680,7 +786,6 @@ export async function refreshAccessToken({
   clientSecret?: string;
   refreshToken: string;
   resource?: string;
-  scope?: string;
   transport?: TokenTransport;
 }): Promise<OAuthTokens> {
   const tokens = await postToken(
@@ -690,7 +795,6 @@ export async function refreshAccessToken({
       refresh_token: refreshToken,
       client_id: clientId,
       resource,
-      scope,
     },
     clientSecret,
     transport,
@@ -741,7 +845,6 @@ export async function resolveBearer(
       clientSecret: oauth.clientSecret,
       refreshToken: oauth.refreshToken,
       resource: oauth.resource,
-      scope: oauth.scope,
       ...(transport ? { transport } : {}),
     });
     await onRefreshed(tokens);

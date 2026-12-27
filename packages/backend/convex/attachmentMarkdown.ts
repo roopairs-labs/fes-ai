@@ -9,6 +9,7 @@ import {
   type Format,
 } from "@firecrawl/anydoc";
 import { internal } from "./_generated/api";
+import { wholeText } from "./inference/wholeText";
 import { action } from "./membership/guard";
 
 
@@ -93,7 +94,7 @@ function errorCodeOf(error: unknown): ConvertErrorCode | undefined {
 
 function clamp(markdown: string): string {
   if (markdown.length <= MAX_MARKDOWN_CHARS) return markdown;
-  return `${markdown.slice(0, MAX_MARKDOWN_CHARS)}\n\n...[truncated - document was too long to include in full]`;
+  return `${wholeText(markdown.slice(0, MAX_MARKDOWN_CHARS))}\n\n...[truncated - document was too long to include in full]`;
 }
 
 /**
@@ -152,11 +153,8 @@ export const convert = action({
          The bytes are still worth sending: a model with vision reads the pages
          themselves. Everything else is a dead end worth explaining. */
       if (isPdf && code === "unsupported") return { kind: "passthrough" };
-      console.warn(
-        `Could not convert ${name} (${format ?? "unknown format"}): ${
-          error instanceof Error ? error.message : String(error)
-        }`,
-      );
+      // The log can outlive the chat, so it never says which file this was.
+      console.warn("document_not_read", { format: format ?? "unknown", reason: code ?? "unknown" });
       return { kind: "skipped", reason: describeFailure(code) };
     }
 

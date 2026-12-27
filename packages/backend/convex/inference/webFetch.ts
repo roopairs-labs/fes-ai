@@ -1,6 +1,8 @@
 import { jsonSchema, tool } from "ai";
 
-import { frameWebData, type SearchSource } from "./search";
+import { frameWebData, MAX_PAGES_BYTES, type SearchSource } from "./search";
+import { assertSafeFetchUrl, readJsonCapped, readTextCapped } from "./urlSafety";
+import { linkMatcher } from "./webLinks";
 
 export type ExaContentResult = {
   id?: string;
@@ -51,11 +53,49 @@ function statusErrorMessage(status: NonNullable<ExaContentsResponse["statuses"]>
   return "Could not fetch page";
 }
 
+const NOT_A_KNOWN_LINK =
+  "Not opened. This link isn't from the user, a playbook, or a search or directory result. If the user gave you this page, use their link exactly as they wrote it. Ask them to paste it if this page matters.";
+
+/** The known link to open for one asked-for URL, or why it can't be opened. */
+function resolveLink(
+  asked: string,
+  match: (asked: string) => string | null,
+): { link: string } | { error: string } {
+  const link = match(asked);
+  if (!link) return { error: NOT_A_KNOWN_LINK };
+  try {
+    return { link: assertSafeFetchUrl(link).href };
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : "That link can't be opened." };
+  }
+}
+
+async function readContents(apiKey: string, urls: string[]): Promise<ExaContentsResponse> {
+  const response = await fetch("https://api.exa.ai/contents", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "x-api-key": apiKey,
+    },
+    body: JSON.stringify({ urls, text: true }),
+    redirect: "manual",
+  });
+  if (!response.ok) {
+    const errorText = await readTextCapped(response).catch(() => "");
+    throw new Error(`Exa Contents request failed (${response.status}): ${errorText}`);
+  }
+  return (await readJsonCapped(response, MAX_PAGES_BYTES)) as ExaContentsResponse;
+}
+
 export function createWebFetchTool({
   apiKey,
+  links,
   onFetch,
 }: {
   apiKey: string;
+  /** The links this chat may open (webLinks.ts), read on each call so a
+   *  search earlier in the same reply counts. */
+  links: () => Promise<string[]>;
   onFetch: (result: {
     sources: number;
     items: SearchSource[];
@@ -65,7 +105,8 @@ export function createWebFetchTool({
 }) {
   let callIndex = 0;
   return tool({
-    description: "Fetch readable text from up to five exact web URLs.",
+    description:
+      "Read the text of up to five web pages. Opens only links the user wrote or saved, the manufacturer pages in your playbooks, and links a search or directory result returned. For any other page, ask the user to paste the link.",
     inputSchema: jsonSchema<{ urls: string[] }>({
       type: "object",
       properties: {
@@ -86,28 +127,12 @@ export function createWebFetchTool({
     }),
     execute: async ({ urls }) => {
       const callIdx = callIndex++;
-      const requested = urls.slice(0, MAX_URLS);
-
-      const response = await fetch("https://api.exa.ai/contents", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-api-key": apiKey,
-        },
-        body: JSON.stringify({
-          urls: requested,
-          text: true,
-        }),
-      });
-
-      if (!response.ok) {
-        const errorText = await response.text();
-        throw new Error(
-          `Exa Contents request failed (${response.status}): ${errorText}`,
-        );
-      }
-
-      const data = (await response.json()) as ExaContentsResponse;
+      const match = linkMatcher(await links());
+      const requested = urls
+        .slice(0, MAX_URLS)
+        .map((asked) => ({ asked, ...resolveLink(asked, match) }));
+      const opening = requested.flatMap((page) => ("link" in page ? [page.link] : []));
+      const data = opening.length > 0 ? await readContents(apiKey, [...new Set(opening)]) : {};
 
       const resultByUrl = new Map<string, ExaContentResult>();
       for (const result of data.results ?? []) {
@@ -115,7 +140,11 @@ export function createWebFetchTool({
         if (url) resultByUrl.set(url, result);
       }
 
-      const pages: FetchPage[] = requested.map((url) => {
+      const pages: FetchPage[] = requested.map((page) => {
+        if ("error" in page) {
+          return { url: page.asked, title: page.asked, text: "", error: page.error };
+        }
+        const url = page.link;
         const status = (data.statuses ?? []).find((entry) => entry.id === url);
         if (status?.status === "error") {
           return {

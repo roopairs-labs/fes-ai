@@ -3,7 +3,7 @@
 import { describe, expect, test } from "bun:test";
 
 import type { TeamMemberRow, TeamRole } from "./team-access";
-import { leaveBlock, leaveWarning, ownerCandidates } from "./workspace-seat";
+import { leaveWarning, mustHandOver } from "./workspace-seat";
 
 const row = (userId: string, role: TeamRole): TeamMemberRow => ({
   membershipId: `seat-${userId}`,
@@ -11,51 +11,46 @@ const row = (userId: string, role: TeamRole): TeamMemberRow => ({
   email: `${userId}@acme.test`,
   role,
 });
-const ids = (rows: TeamMemberRow[]) => rows.map((member) => member.userId);
 
-describe("ownerCandidates", () => {
-  const team = [row("ann", "owner"), row("olga", "owner"), row("bob", "admin"), row("cat", "member")];
-
-  test("an owner can pick any teammate who isn't an owner yet, never themself", () => {
-    expect(ids(ownerCandidates({ userId: "ann", role: "owner" }, team))).toEqual(["bob", "cat"]);
-  });
-
-  test("admins and members can't hand out ownership", () => {
-    expect(ownerCandidates({ userId: "bob", role: "admin" }, team)).toEqual([]);
-    expect(ownerCandidates({ userId: "cat", role: "member" }, team)).toEqual([]);
-  });
-});
-
-describe("leaveBlock", () => {
+describe("mustHandOver", () => {
   test("members and admins can always leave", () => {
     const team = [row("ann", "owner"), row("bob", "admin"), row("cat", "member")];
-    expect(leaveBlock({ userId: "bob", role: "admin" }, team)).toBeNull();
-    expect(leaveBlock({ userId: "cat", role: "member" }, team)).toBeNull();
+    expect(mustHandOver({ userId: "bob", role: "admin" }, team)).toBe(false);
+    expect(mustHandOver({ userId: "cat", role: "member" }, team)).toBe(false);
   });
 
   test("an owner can leave while another owner stays", () => {
-    expect(leaveBlock({ userId: "ann", role: "owner" }, [row("ann", "owner"), row("olga", "owner")])).toBeNull();
+    expect(mustHandOver({ userId: "ann", role: "owner" }, [row("ann", "owner"), row("olga", "owner")])).toBe(false);
   });
 
   test("the only owner has to hand over first", () => {
-    expect(leaveBlock({ userId: "ann", role: "owner" }, [row("ann", "owner"), row("bob", "admin")])).toBe("only_owner");
+    expect(mustHandOver({ userId: "ann", role: "owner" }, [row("ann", "owner"), row("bob", "admin")])).toBe(true);
   });
 
-  test("someone alone in their workspace has nobody to hand it to", () => {
-    expect(leaveBlock({ userId: "ann", role: "owner" }, [row("ann", "owner")])).toBe("only_person");
+  test("someone alone in their workspace has nobody to hand it to, so they can leave", () => {
+    expect(mustHandOver({ userId: "ann", role: "owner" }, [row("ann", "owner")])).toBe(false);
   });
 });
 
 describe("leaveWarning", () => {
   test("invite only: leaving closes the whole app, your own chats too", () => {
-    expect(leaveWarning("invite_only")).toBe(
+    expect(leaveWarning("invite_only", false)).toBe(
       "You lose access to this workspace right away, including your own chats. To come back, you need a new invite.",
     );
   });
 
   test("open product: your own chats stay, so it doesn't say you lose them", () => {
-    expect(leaveWarning("public")).toBe(
+    expect(leaveWarning("public", false)).toBe(
       "You lose access to this workspace right away. To come back, you need a new invite.",
+    );
+  });
+
+  test("alone: nobody is left to open it or to send an invite", () => {
+    expect(leaveWarning("invite_only", true)).toBe(
+      "You're the only person here, so nobody will be able to open this workspace, its orders or its service requests. To get back in, you have to request access. Your chats stay yours, but you can't open them until you're in a workspace again.",
+    );
+    expect(leaveWarning("public", true)).toBe(
+      "You're the only person here, so nobody will be able to open this workspace, its orders or its service requests. To get back in, you have to ask us.",
     );
   });
 });

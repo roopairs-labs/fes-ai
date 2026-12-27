@@ -7,40 +7,35 @@ import { IconLogin2, IconLogout } from "@tabler/icons-react";
 import { AuthModal } from "@/components/auth/auth-modal";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useSignOut } from "@/lib/team-context";
 import { showToast } from "@/lib/toasts";
+import { SavedNameRow } from "./saved-name-row";
 import { SettingsCard, SettingsHeader, SettingsRow } from "./settings-rows";
 
 const MAX_PROFILE_IMAGE_BYTES = 5 * 1024 * 1024;
 
-function clerkErrorMessage(err: unknown): string {
+function clerkErrorMessage(err: unknown, fallback: string): string {
   const first = (err as { errors?: { longMessage?: string; message?: string }[] })
     ?.errors?.[0];
-  return first?.longMessage ?? first?.message ?? "Something went wrong. Try again?";
+  return first?.longMessage ?? first?.message ?? fallback;
 }
+
+/** What saving either name has in common. */
+const NAME = {
+  problem: "Couldn't save your name.",
+  explain: clerkErrorMessage,
+};
 
 export function AccountSection() {
   const clerk = useClerk();
+  const signOut = useSignOut();
   const { user, isLoaded } = useUser();
   const [authOpen, setAuthOpen] = useState(false);
 
   const photoInputRef = useRef<HTMLInputElement>(null);
   const [photoPreview, setPhotoPreview] = useState<string | null>(null);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
-
-  const [firstName, setFirstName] = useState("");
-  const [lastName, setLastName] = useState("");
-  const savingNamesRef = useRef(false);
-
-  /* Re-seed when a different user signs in — but never on every render,
-     or in-progress edits would be clobbered. */
-  useEffect(() => {
-    if (!user) return;
-    setFirstName(user.firstName ?? "");
-    setLastName(user.lastName ?? "");
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user?.id]);
 
   useEffect(() => {
     return () => {
@@ -54,29 +49,6 @@ export function AccountSection() {
     user?.primaryEmailAddress?.emailAddress ??
     "You";
   const email = user?.primaryEmailAddress?.emailAddress;
-
-  const commitNames = async () => {
-    if (!user || savingNamesRef.current) return;
-    const trimmedFirst = firstName.trim();
-    const trimmedLast = lastName.trim();
-    if (
-      trimmedFirst === (user.firstName ?? "") &&
-      trimmedLast === (user.lastName ?? "")
-    ) {
-      return;
-    }
-
-    savingNamesRef.current = true;
-    try {
-      await user.update({ firstName: trimmedFirst, lastName: trimmedLast });
-      setFirstName(trimmedFirst);
-      setLastName(trimmedLast);
-    } catch (err) {
-      showToast(clerkErrorMessage(err));
-    } finally {
-      savingNamesRef.current = false;
-    }
-  };
 
   const changePhoto = async (file: File) => {
     if (!user) return;
@@ -103,19 +75,18 @@ export function AccountSection() {
         if (prev) URL.revokeObjectURL(prev);
         return null;
       });
-      showToast(clerkErrorMessage(err));
+      showToast(clerkErrorMessage(err, "Couldn't change your photo. Try again."));
     } finally {
       setUploadingPhoto(false);
     }
   };
 
-  const blurOnEnter = (event: React.KeyboardEvent<HTMLInputElement>) => {
-    if (event.key === "Enter") event.currentTarget.blur();
-  };
-
   return (
     <>
-      <SettingsHeader title="Account" description="Who you are, and the door." />
+      <SettingsHeader
+        title="Account"
+        description="Your photo, your name, and how you sign in."
+      />
       {!isLoaded ? (
         <SettingsCard>
           <div className="flex items-center gap-3 p-4">
@@ -131,7 +102,7 @@ export function AccountSection() {
           <SettingsRow
             icon={IconLogin2}
             title="You're signed out"
-            description="Sign in to sync your chats across devices."
+            description="Sign in to see and change your account."
             control={
               <Button variant="secondary" onClick={() => setAuthOpen(true)}>
                 Sign in
@@ -176,33 +147,21 @@ export function AccountSection() {
                 {uploadingPhoto ? "Uploading…" : "Change"}
               </Button>
             </div>
-            <SettingsRow
-              title="First name"
-              control={
-                <Input
-                  value={firstName}
-                  onChange={(event) => setFirstName(event.target.value)}
-                  onBlur={() => void commitNames()}
-                  onKeyDown={blurOnEnter}
-                  autoComplete="given-name"
-                  aria-label="First name"
-                  className="w-44"
-                />
-              }
+            <SavedNameRow
+              {...NAME}
+              id={`${user.id}:first-name`}
+              label="First name"
+              autoComplete="given-name"
+              stored={user.firstName ?? ""}
+              save={(firstName) => user.update({ firstName })}
             />
-            <SettingsRow
-              title="Last name"
-              control={
-                <Input
-                  value={lastName}
-                  onChange={(event) => setLastName(event.target.value)}
-                  onBlur={() => void commitNames()}
-                  onKeyDown={blurOnEnter}
-                  autoComplete="family-name"
-                  aria-label="Last name"
-                  className="w-44"
-                />
-              }
+            <SavedNameRow
+              {...NAME}
+              id={`${user.id}:last-name`}
+              label="Last name"
+              autoComplete="family-name"
+              stored={user.lastName ?? ""}
+              save={(lastName) => user.update({ lastName })}
             />
             {email && (
               <SettingsRow
@@ -215,8 +174,8 @@ export function AccountSection() {
               />
             )}
             <SettingsRow
-              title="Email & password"
-              description="Update your sign-in email or password."
+              title="Sign-in & security"
+              description="Change your email or password, and see the devices you're signed in on."
               control={
                 <Button
                   variant="secondary"
@@ -230,9 +189,9 @@ export function AccountSection() {
           <SettingsCard>
             <SettingsRow
               title="Log out"
-              description="Sign out of FES AI on this device."
+              description="Log out of FES AI on this device."
               control={
-                <Button variant="destructive" onClick={() => void clerk.signOut()}>
+                <Button variant="destructive" onClick={signOut}>
                   <IconLogout size={16} />
                   Log out
                 </Button>

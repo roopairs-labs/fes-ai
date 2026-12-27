@@ -9,16 +9,25 @@ import { decryptSecret, encryptSecret } from "./inference/crypto";
 import { isPaidCustomer } from "./inference/billing";
 import { mcpListTools, type McpHeader } from "./inference/mcp";
 import {
+  describeMcpFailure,
+  diagnosticFromThrownError,
+  isAuthFailure,
+  type McpFailureDiagnostic,
+} from "./inference/mcpDiagnostics";
+import {
   GrantChangedError,
   resolveBearer,
   sameStoredRefreshToken,
+  TokenRequestRejectedError,
   TokenRequestUnknownError,
 } from "./inference/mcpOAuth";
 import { assertSafeFetchUrl } from "./inference/urlSafety";
+import { isTransientStatus } from "./outbound/call";
 import { closeOAuthFlows } from "./mcpOAuthFlow";
 import { accessGateFor, gatedFetch, isAccessDenial } from "./membership/accessGate";
 import { action, isStillAllowed, mutation, query } from "./membership/guard";
 import { removeRowWithProviderCleanup } from "./connectors/rows";
+import { refuseWhenTurnedOff } from "./workspaceModules";
 
 // Caps so a user can't bloat a single row. Headers are small pairs (e.g.
 // `Authorization: Bearer …`), so 10 is plenty.
@@ -31,7 +40,17 @@ const MAX_NAME_LENGTH = 60;
 const MAX_URL_LENGTH = 2048;
 const MAX_HEADER_KEY_LENGTH = 120;
 const MAX_HEADER_VALUE_LENGTH = 4096;
+// What fits in a header (RFC 9110, section 5). Anything else fails while the
+// request is built, before it's sent.
+const HEADER_NAME = /^[\w!#$%&'*+.^`|~-]+$/;
+export const HEADER_VALUE = /^[\t\x20-\x7e\x80-\xff]+$/;
+// The request sets these. One typed by hand names another site or cuts the
+// request short.
+const REQUEST_HEADERS = new Set(["host", "content-length"]);
 
+const SERVER_GONE_MESSAGE = "That server doesn't exist anymore.";
+const SIGN_IN_EXPIRED = "The sign-in to this server expired. Connect it again.";
+const missingValueMessage = (key: string) => `Enter a value for "${key}".`;
 // A saved header value or sign-in belongs to the exact address it was saved
 // for. Testing or saving another address asks for it again.
 const retypeHeaderMessage = (key: string) =>
@@ -41,7 +60,7 @@ const RECONNECT_MESSAGE =
 // A connector's URL is the session Composio minted and its key is attached at
 // call time; neither is the user's to edit or test here.
 const CONNECTOR_MESSAGE =
-  "Connectors manage their own address and sign-in. Reconnect it from Settings > Connectors instead.";
+  "This app manages its own address and sign-in. Reconnect it from Integrations instead.";
 
 /** A header as the client sends it: a value of `undefined` means "keep the
  * existing one" (used when editing without re-typing a masked secret). */
@@ -72,15 +91,50 @@ type ServerView = {
   updatedAt: number;
 };
 
+/** Whether a row came from the store or Connectors, not typed in by hand. */
+const isFromStore = (row: Doc<"mcpServers">) =>
+  row.integrationId !== undefined || row.composio !== undefined;
+
+/** The failure a chat reports, as the JSON it also shows the model. Everything
+ *  else reports a sentence. */
+function chatFailure(error: string): McpFailureDiagnostic | undefined {
+  try {
+    const failure = (JSON.parse(error) as { error?: McpFailureDiagnostic }).error;
+    return failure?.reason ? failure : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Whether a server only said no to one tool call. The connection works then:
+ *  a chat lists the tools before it calls one. */
+const refusedOneCall = (failure: McpFailureDiagnostic) =>
+  failure.operation !== "tools/list" &&
+  !failure.stage &&
+  failure.code !== "TIMEOUT" &&
+  failure.code !== "CONNECTION_ERROR" &&
+  !isTransientStatus(failure.status ?? 0) &&
+  !isAuthFailure(failure);
+
+/** A failure as a sentence for the person whose row it is. */
+function describeForRow(row: Doc<"mcpServers">, failure: McpFailureDiagnostic): string {
+  const ownUrl = !isFromStore(row);
+  return describeMcpFailure(failure, {
+    credential:
+      !ownUrl || row.authMode === "oauth" ? "sign-in" : row.headers?.length ? "key" : "none",
+    ownUrl,
+  });
+}
+
 function toView(row: Doc<"mcpServers">): ServerView {
   return {
     id: row._id,
     name: row.name,
     url: row.url,
     enabled: row.enabled,
-    // Composio connectors live in Settings > Connectors, not with the
-    // hand-added servers.
-    fromStore: row.integrationId !== undefined || row.composio !== undefined,
+    // Composio connectors have their own list, apart from the hand-added
+    // servers.
+    fromStore: isFromStore(row),
     authMode: row.authMode ?? "headers",
     headers: (row.headers ?? []).map((h) => ({
       key: h.key,
@@ -105,25 +159,117 @@ async function requireUserId(ctx: {
 function normalizeUrl(raw: string): string {
   const url = raw.trim();
   if (url.length > MAX_URL_LENGTH) {
-    throw new Error("That URL is too long.");
+    throw new ConvexError("That URL is too long.");
+  }
+  if (!/^https:\/\//i.test(url)) {
+    throw new ConvexError("Enter a full https:// URL for the server.");
   }
   // Requires https and rejects internal hosts — secrets ride on this URL, and
   // we fetch it server-side, so plain http / private hosts aren't allowed.
-  assertSafeFetchUrl(url);
+  let parsed: URL;
+  try {
+    parsed = assertSafeFetchUrl(url);
+  } catch (error) {
+    throw new ConvexError(error instanceof Error ? error.message : "That URL can't be used.");
+  }
+  // Header values are encrypted when they're saved. The URL isn't.
+  if (parsed.username || parsed.password) {
+    throw new ConvexError(
+      "Take the username and password out of the URL. Use a header for them instead.",
+    );
+  }
   return url;
 }
 
 function normalizeName(raw: string): string {
   const name = raw.trim().slice(0, MAX_NAME_LENGTH);
-  if (!name) throw new Error("Give the server a name.");
+  if (!name) throw new ConvexError("Give the server a name.");
   return name;
+}
+
+/** Whether a chat can't tell two names apart: it asks for a server by name, in
+ *  any capitals. */
+const sameName = (a: string, b: string) =>
+  a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/** Throws when one of these rows has the name. Of two with one name, a chat
+ *  uses the older for as long as that one works. */
+function assertNameFree(name: string, rows: Doc<"mcpServers">[]) {
+  const taken = rows.find((row) => sameName(row.name, name));
+  if (!taken) return;
+  throw new ConvexError(
+    isFromStore(taken)
+      ? `You already have an app called ${taken.name}. Pick another name for this server.`
+      : `You already have a server called ${taken.name}. Rename that one, or pick another name.`,
+  );
+}
+
+/** Why a header can't be sent as typed, or null when it can. */
+function headerProblem({ key, value = "" }: HeaderInput): string | null {
+  if (!key) return "Give each header a name.";
+  if (key.length > MAX_HEADER_KEY_LENGTH) return "A header name is too long.";
+  if (!HEADER_NAME.test(key)) {
+    return `"${key}" can't be a header name. Use letters, numbers and dashes.`;
+  }
+  if (REQUEST_HEADERS.has(key.toLowerCase())) {
+    return `"${key}" is set for you, so it can't be added here.`;
+  }
+  if (value.length > MAX_HEADER_VALUE_LENGTH) return "A header value is too long.";
+  if (value && !HEADER_VALUE.test(value)) {
+    return `The value for "${key}" has a character that can't be sent, such as "…" or a line break. Copy it again.`;
+  }
+  return null;
+}
+
+/** The headers from the form, trimmed and without its empty rows. Throws with
+ *  the reason when one can't be sent, or is there twice. */
+function normalizeHeaders(input: HeaderInput[]): HeaderInput[] {
+  const headers = input
+    .map((h) => ({ key: h.key.trim(), value: h.value?.trim() || undefined }))
+    .filter((h) => h.key || h.value)
+    .slice(0, MAX_HEADERS_PER_SERVER);
+  const seen = new Set<string>();
+  for (const header of headers) {
+    const problem = headerProblem(header);
+    if (problem) throw new ConvexError(problem);
+    const name = header.key.toLowerCase();
+    if (seen.has(name)) throw new ConvexError(`"${header.key}" is in the list twice. Keep one.`);
+    seen.add(name);
+  }
+  return headers;
+}
+
+/** Whether these are the headers a row has: the same names, and no new value. */
+function sameHeaders(row: Doc<"mcpServers">, headers: HeaderInput[]): boolean {
+  const saved = new Set((row.headers ?? []).map(({ key }) => key));
+  return (
+    headers.length === saved.size && headers.every(({ key, value }) => !value && saved.has(key))
+  );
+}
+
+/** The same headers, with a value left out where it's the saved one typed again. */
+async function leaveOutSavedValues(
+  row: Doc<"mcpServers">,
+  headers: HeaderInput[],
+): Promise<HeaderInput[]> {
+  const savedByKey = new Map((row.headers ?? []).map((h) => [h.key, h.valueCipher]));
+  return await Promise.all(
+    headers.map(async ({ key, value }) => {
+      const cipher = savedByKey.get(key);
+      if (!value || !cipher) return { key, value };
+      // One that can't be read back isn't known to be the same.
+      const saved = await decryptSecret(cipher).catch(() => undefined);
+      return { key, value: value === saved ? undefined : value };
+    }),
+  );
 }
 
 /**
  * Build the stored header rows from client input, encrypting any newly supplied
  * value and reusing the existing ciphertext (matched by key) when the value was
- * left blank — so editing a server without re-typing a secret keeps it. At a
- * new address (`addressChanged`) a blank one is refused instead.
+ * left blank — so editing a server without re-typing a secret keeps it. A blank
+ * one is refused at a new address (`addressChanged`), or with nothing saved
+ * under its name.
  */
 async function buildHeaderRows(
   input: HeaderInput[] | undefined,
@@ -131,32 +277,20 @@ async function buildHeaderRows(
   addressChanged = false,
 ): Promise<{ key: string; valueCipher: string }[]> {
   if (!input) return existing ?? [];
-  const trimmed = input
-    .map((h) => ({ key: h.key.trim(), value: h.value }))
-    .filter((h) => h.key.length > 0)
-    .slice(0, MAX_HEADERS_PER_SERVER);
-
   const existingByKey = new Map(
     (existing ?? []).map((h) => [h.key, h.valueCipher]),
   );
 
   const rows: { key: string; valueCipher: string }[] = [];
-  for (const h of trimmed) {
-    if (h.key.length > MAX_HEADER_KEY_LENGTH) {
-      throw new Error("A header name is too long.");
-    }
-    if (h.value === undefined || h.value === "") {
-      // Keep the existing secret for this key; skip the header entirely if it's
-      // brand new with no value (nothing to store).
-      const prior = existingByKey.get(h.key);
-      if (prior && addressChanged) throw new ConvexError(retypeHeaderMessage(h.key));
-      if (prior) rows.push({ key: h.key, valueCipher: prior });
+  for (const { key, value } of normalizeHeaders(input)) {
+    if (value) {
+      rows.push({ key, valueCipher: await encryptSecret(value) });
       continue;
     }
-    if (h.value.length > MAX_HEADER_VALUE_LENGTH) {
-      throw new Error("A header value is too long.");
-    }
-    rows.push({ key: h.key, valueCipher: await encryptSecret(h.value) });
+    const prior = existingByKey.get(key);
+    if (!prior) throw new ConvexError(missingValueMessage(key));
+    if (addressChanged) throw new ConvexError(retypeHeaderMessage(key));
+    rows.push({ key, valueCipher: prior });
   }
   return rows;
 }
@@ -188,6 +322,7 @@ export const addServer = mutation({
     { name, url, authMode, headers },
   ): Promise<Id<"mcpServers">> => {
     const userId = await requireUserId(ctx);
+    await refuseWhenTurnedOff(ctx, userId, "integrations");
     const existing = await ctx.db
       .query("mcpServers")
       .withIndex("by_user", (q) => q.eq("userId", userId))
@@ -195,12 +330,14 @@ export const addServer = mutation({
     if (existing.length >= MAX_MCP_SERVERS_PER_USER) {
       throw new ConvexError(SERVER_LIMIT_MESSAGE);
     }
+    const newName = normalizeName(name);
+    assertNameFree(newName, existing);
 
     const mode = authMode ?? "headers";
     const now = Date.now();
     const id = await ctx.db.insert("mcpServers", {
       userId,
-      name: normalizeName(name),
+      name: newName,
       url: normalizeUrl(url),
       enabled: true,
       authMode: mode,
@@ -223,14 +360,28 @@ export const updateServer = mutation({
   },
   handler: async (ctx, { id, name, url, headers }) => {
     const userId = await requireUserId(ctx);
+    await refuseWhenTurnedOff(ctx, userId, "integrations");
     const row = await ctx.db.get(id);
-    if (!row || row.userId !== userId) throw new Error("Server not found");
+    if (!row || row.userId !== userId) throw new ConvexError(SERVER_GONE_MESSAGE);
     if (row.composio !== undefined && (url !== undefined || headers !== undefined)) {
       throw new ConvexError(CONNECTOR_MESSAGE);
     }
 
-    const nextUrl = url !== undefined ? normalizeUrl(url) : undefined;
-    const urlChanged = nextUrl !== undefined && nextUrl !== row.url;
+    const nextName = name !== undefined ? normalizeName(name) : undefined;
+    // Only a new name is checked, so two that share one can still be edited.
+    if (nextName !== undefined && !sameName(nextName, row.name)) {
+      const rows = await ctx.db
+        .query("mcpServers")
+        .withIndex("by_user", (q) => q.eq("userId", userId))
+        .take(MAX_MCP_SERVERS_PER_USER);
+      assertNameFree(nextName, rows);
+    }
+
+    // The form sends the URL with every edit. One that stays the same isn't
+    // checked again, so a stricter check never blocks a rename.
+    const nextUrl =
+      url !== undefined && url.trim() !== row.url ? normalizeUrl(url) : undefined;
+    const urlChanged = nextUrl !== undefined;
     // An OAuth server's tokens are minted for a specific resource. If the URL
     // changes, the stored grant must not be reused — sending it to the new host
     // would leak a bearer token. Drop the grant and force a reconnect.
@@ -241,9 +392,14 @@ export const updateServer = mutation({
     // An address edit that leaves the headers out still has to settle them.
     const headerInput =
       headers ?? (urlChanged ? row.headers?.map(({ key }) => ({ key })) : undefined);
+    const connectionChanged =
+      urlChanged ||
+      (row.authMode !== "oauth" &&
+        headers !== undefined &&
+        !sameHeaders(row, normalizeHeaders(headers)));
 
     await ctx.db.patch(id, {
-      ...(name !== undefined ? { name: normalizeName(name) } : {}),
+      ...(nextName !== undefined ? { name: nextName } : {}),
       ...(nextUrl !== undefined ? { url: nextUrl } : {}),
       ...(headerInput !== undefined
         ? { headers: await buildHeaderRows(headerInput, row.headers, urlChanged) }
@@ -257,9 +413,11 @@ export const updateServer = mutation({
               expiresAt: undefined,
               connected: false,
             },
-            lastConnectedAt: undefined,
-            lastError: undefined,
           }
+        : {}),
+      // How the old address or key did says nothing about the new one.
+      ...(connectionChanged
+        ? { lastConnectedAt: undefined, lastError: undefined, authExpiredAt: undefined }
         : {}),
       updatedAt: Date.now(),
     });
@@ -272,8 +430,9 @@ export const setServerEnabled = mutation({
   args: { id: v.id("mcpServers"), enabled: v.boolean() },
   handler: async (ctx, { id, enabled }) => {
     const userId = await requireUserId(ctx);
+    if (enabled) await refuseWhenTurnedOff(ctx, userId, "integrations");
     const row = await ctx.db.get(id);
-    if (!row || row.userId !== userId) throw new Error("Server not found");
+    if (!row || row.userId !== userId) throw new ConvexError(SERVER_GONE_MESSAGE);
     await ctx.db.patch(id, { enabled, updatedAt: Date.now() });
     return null;
   },
@@ -287,7 +446,8 @@ export const removeServer = mutation({
   handler: async (ctx, { id }) => {
     const userId = await requireUserId(ctx);
     const row = await ctx.db.get(id);
-    if (!row || row.userId !== userId) throw new Error("Server not found");
+    if (!row || row.userId !== userId) throw new ConvexError(SERVER_GONE_MESSAGE);
+    await closeOAuthFlows(ctx, id);
     await removeRowWithProviderCleanup(ctx, row, false);
     return null;
   },
@@ -352,13 +512,25 @@ export const recordConnectionResult = internalMutation({
     at: v.number(),
     /** The failure was a rejected credential, not a passing glitch. */
     authExpired: v.optional(v.boolean()),
+    /** What was tried. The outcome is dropped if the server was edited since. */
+    expectedServerRevision: v.optional(v.string()),
   },
-  handler: async (ctx, { id, ok, error, at, authExpired }) => {
+  handler: async (ctx, { id, ok, error, at, authExpired, expectedServerRevision }) => {
     const row = await ctx.db.get(id);
-    if (!row) return null;
+    if (!row || !(await isStillAllowed(ctx, row.userId))) return null;
+    if (expectedServerRevision && (await mcpServerRevision(row)) !== expectedServerRevision) {
+      return null;
+    }
+    const failure = ok ? undefined : chatFailure(error ?? "");
+    // The chat itself shows a call that didn't work.
+    if (failure && refusedOneCall(failure)) return null;
     await ctx.db.patch(id, {
       ...(ok ? { lastConnectedAt: at } : {}),
-      lastError: ok ? undefined : (error ?? "Connection failed"),
+      lastError: ok
+        ? undefined
+        : failure
+          ? describeForRow(row, failure)
+          : (error ?? "Couldn't connect."),
       ...(ok
         ? { authExpiredAt: undefined }
         : authExpired
@@ -446,38 +618,29 @@ export const testConnection = action({
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new ConvexError("Not authenticated");
     const customerId = identity.subject;
+    await refuseWhenTurnedOff(ctx, customerId, "integrations");
 
     const autumnSecretKey = process.env.AUTUMN_SECRET_KEY;
     if (autumnSecretKey) {
       const autumn = new Autumn({ secretKey: autumnSecretKey });
       const paid = await isPaidCustomer({ autumn, customerId });
-      if (!paid) throw new Error("MCP servers are a paid feature.");
-    }
-
-    let normalizedUrl: string;
-    try {
-      normalizedUrl = normalizeUrl(url);
-    } catch (error) {
-      return {
-        ok: false,
-        toolCount: 0,
-        tools: [],
-        error: error instanceof Error ? error.message : "Invalid URL",
-      };
+      if (!paid) throw new ConvexError("MCP servers are a paid feature.");
     }
 
     let row: Doc<"mcpServers"> | null = null;
     if (id) {
       row = await ctx.runQuery(internal.mcpServers.getServerInternal, { id });
       if (!row || row.userId !== customerId) {
-        throw new Error("Server not found");
+        throw new ConvexError(SERVER_GONE_MESSAGE);
       }
       if (row.composio !== undefined) {
         return { ok: false, toolCount: 0, tools: [], error: CONNECTOR_MESSAGE };
       }
     }
 
+    const normalizedUrl = url.trim() === row?.url ? row.url : normalizeUrl(url);
     const addressChanged = row !== null && normalizedUrl !== row.url;
+    const typed = normalizeHeaders(headers ?? []);
 
     // Every outbound request below (the OAuth refresh POST and each MCP
     // request) asks the caller's access gate first. A member removed mid-test
@@ -561,14 +724,22 @@ export const testConnection = action({
             error: "This connection changed while it was being tested. Try again.",
           };
         }
+        // Only the server's own no says the sign-in is over.
+        const expired = error instanceof TokenRequestRejectedError;
+        if (expired) {
+          await ctx.runMutation(internal.mcpServers.markAuthExpired, {
+            id: row._id,
+            reason: SIGN_IN_EXPIRED,
+            at: Date.now(),
+            expectedRefreshTokenCipher: o.refreshTokenCipher,
+            expectedServerRevision: startRevision,
+          });
+        }
         return {
           ok: false,
           toolCount: 0,
           tools: [],
-          error:
-            error instanceof Error
-              ? `Sign-in expired: ${error.message}`
-              : "Sign-in expired. Reconnect.",
+          error: expired ? SIGN_IN_EXPIRED : "Couldn't use the saved sign-in. Try again.",
         };
       }
     } else {
@@ -577,39 +748,43 @@ export const testConnection = action({
       const savedByKey = new Map(
         (row?.headers ?? []).map((h) => [h.key, h.valueCipher]),
       );
-      for (const h of headers ?? []) {
-        const key = h.key.trim();
-        if (!key) continue;
-        if (h.value !== undefined && h.value !== "") {
-          resolved.push({ key, value: h.value });
-        } else if (savedByKey.has(key)) {
-          if (addressChanged) {
-            return { ok: false, toolCount: 0, tools: [], error: retypeHeaderMessage(key) };
-          }
-          try {
-            resolved.push({
-              key,
-              value: await decryptSecret(savedByKey.get(key)!),
-            });
-          } catch {
-            // Skip a header we can't decrypt rather than failing the test.
-          }
+      for (const { key, value } of typed) {
+        if (value) {
+          resolved.push({ key, value });
+          continue;
+        }
+        const saved = savedByKey.get(key);
+        if (!saved) throw new ConvexError(missingValueMessage(key));
+        if (addressChanged) {
+          return { ok: false, toolCount: 0, tools: [], error: retypeHeaderMessage(key) };
+        }
+        try {
+          resolved.push({ key, value: await decryptSecret(saved) });
+        } catch {
+          // Skip a header we can't decrypt rather than failing the test.
         }
       }
     }
 
     const at = Date.now();
+    /** Keeps the outcome on the row, if this tested what is saved there. */
+    const keep = async (outcome: { ok: boolean; error?: string; authExpired?: boolean }) => {
+      if (!row || addressChanged) return;
+      if (row.authMode !== "oauth" && !sameHeaders(row, await leaveOutSavedValues(row, typed))) {
+        return;
+      }
+      await ctx.runMutation(internal.mcpServers.recordConnectionResult, {
+        id: row._id,
+        at,
+        expectedServerRevision: await mcpServerRevision(row),
+        ...outcome,
+      });
+    };
     try {
       const tools = await mcpListTools(normalizedUrl, resolved, {
         beforeRequest: () => access.allowed(),
       });
-      if (id) {
-        await ctx.runMutation(internal.mcpServers.recordConnectionResult, {
-          id,
-          ok: true,
-          at,
-        });
-      }
+      await keep({ ok: true });
       return {
         ok: true,
         toolCount: tools.length,
@@ -620,16 +795,13 @@ export const testConnection = action({
       };
     } catch (error) {
       if (isAccessDenial(error)) return accessEnded;
-      const message =
-        error instanceof Error ? error.message : "Connection failed";
-      if (id) {
-        await ctx.runMutation(internal.mcpServers.recordConnectionResult, {
-          id,
-          ok: false,
-          error: message,
-          at,
-        });
-      }
+      const failure = diagnosticFromThrownError("tools/list", error);
+      const message = describeMcpFailure(failure, {
+        credential:
+          row?.authMode === "oauth" ? "sign-in" : resolved.length > 0 ? "key" : "none",
+        ownUrl: row === null || !isFromStore(row),
+      });
+      await keep({ ok: false, error: message, authExpired: isAuthFailure(failure) });
       return { ok: false, toolCount: 0, tools: [], error: message };
     }
   },

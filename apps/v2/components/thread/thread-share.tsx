@@ -7,31 +7,33 @@ import {
   IconCopy,
   IconLink,
   IconLoader2,
-  IconMarkdown,
   IconShare2,
   IconWorld,
 } from "@tabler/icons-react";
 import type { Id } from "@whirl/backend/convex/_generated/dataModel";
 
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import { TranscriptHandoffDialog } from "@/components/share/transcript-handoff-dialog";
 import { Button } from "@/components/ui/button";
 import {
   Popover,
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
-import { threadSharePath, threadShareUrl } from "@/lib/share";
+import {
+  threadSharePath,
+  threadShareUrl,
+  threadTranscriptPath,
+} from "@/lib/share";
 import { useTeamAccess } from "@/lib/team-context";
 import { useThreadActions, useThreadSummary } from "@/lib/threads";
-import { runMutation as run, showToast } from "@/lib/toasts";
+import { showToast } from "@/lib/toasts";
 import { TOOLBAR_PILL_CLASS } from "./toolbar-pill";
 
 /* The thread share control: one pill that reads "Share" until a public
    link exists, then "Shared". The popover holds both faces — an explainer
    with a create button, and the manage view (link, copy, open, revoke).
-   Revoking confirms first; the link dies immediately and re-sharing mints
-   a fresh token.
+   Revoking confirms first; the control says "Shared" until the server has
+   turned the link off, and re-sharing mints a fresh token.
 
    The freshly-minted token rides in local state until the thread list
    query echoes it back, so the manage view never flickers empty. Keyed by
@@ -52,7 +54,7 @@ export function ThreadShare({ threadId }: { threadId: string }) {
   const [creating, setCreating] = useState(false);
   const [copied, setCopied] = useState(false);
   const [confirmingStop, setConfirmingStop] = useState(false);
-  const [transcriptOpen, setTranscriptOpen] = useState(false);
+  const [stopping, setStopping] = useState(false);
 
   const shareId = thread?.shareId ?? localShareId;
   const shared = shareId !== null && shareId !== undefined;
@@ -77,15 +79,21 @@ export function ThreadShare({ threadId }: { threadId: string }) {
         setTimeout(() => setCopied(false), COPY_FLASH_MS);
       })
       .catch(() => {
-        /* Clipboard may be blocked (insecure context); the visible URL is
-           still there to select by hand. */
+        showToast("Copying is blocked. Select the link instead.");
       });
   };
 
-  const stopSharing = () => {
-    setLocalShareId(null);
-    run(unshare(threadId as Id<"threads">));
-    showToast("Sharing stopped. That link won't work anymore.");
+  const stopSharing = async () => {
+    setStopping(true);
+    try {
+      await unshare(threadId as Id<"threads">);
+      setLocalShareId(null);
+      showToast("Sharing stopped. The link no longer works.");
+    } catch {
+      showToast("Couldn't stop sharing. The link still works.");
+    } finally {
+      setStopping(false);
+    }
   };
 
   return (
@@ -95,7 +103,9 @@ export function ThreadShare({ threadId }: { threadId: string }) {
           aria-label={shared ? "Manage the share link" : "Share this conversation"}
           className={TOOLBAR_PILL_CLASS}
         >
-          {shared ? (
+          {stopping ? (
+            <IconLoader2 size={15} stroke={2} className="animate-spin" />
+          ) : shared ? (
             <IconLink size={15} stroke={2} />
           ) : (
             <IconShare2 size={15} stroke={2} />
@@ -162,20 +172,26 @@ export function ThreadShare({ threadId }: { threadId: string }) {
                     Open
                     <IconArrowUpRight size={14} stroke={2} />
                   </Button>
-                  {/* Hand-off commands + the raw markdown link — for
-                      resuming elsewhere, not for reading. */}
                   <Button
                     variant="ghost"
                     size="sm"
-                    onClick={() => setTranscriptOpen(true)}
+                    nativeButton={false}
+                    render={
+                      <a
+                        href={threadTranscriptPath(shareId)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      />
+                    }
                   >
-                    <IconMarkdown size={14} stroke={2} />
                     Transcript
+                    <IconArrowUpRight size={14} stroke={2} />
                   </Button>
                 </div>
                 <Button
                   variant="destructive"
                   size="sm"
+                  disabled={stopping}
                   onClick={() => setConfirmingStop(true)}
                 >
                   Stop sharing
@@ -189,7 +205,8 @@ export function ThreadShare({ threadId }: { threadId: string }) {
               </div>
               <p className="mt-1 text-[12.5px]/4.5 text-muted-foreground">
                 {audience} The link shows live, read-only messages, documents and
-                visualizations. Thinking, sources and attachments stay private.
+                visualizations. Thinking, sources and the photos and files you
+                sent stay private. Readers see that one was there.
               </p>
               <Button
                 className="mt-3 w-full"
@@ -207,14 +224,6 @@ export function ThreadShare({ threadId }: { threadId: string }) {
           )}
         </PopoverContent>
       </Popover>
-
-      {typeof shareId === "string" && (
-        <TranscriptHandoffDialog
-          shareId={shareId}
-          open={transcriptOpen}
-          onOpenChange={setTranscriptOpen}
-        />
-      )}
 
       <ConfirmDialog
         open={confirmingStop}

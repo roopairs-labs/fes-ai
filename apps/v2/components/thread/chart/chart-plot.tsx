@@ -24,6 +24,7 @@ import {
 import {
   formatChartTick,
   formatChartValue,
+  forX,
   isStacked,
   type ChartSpec,
 } from "@/lib/chart-spec";
@@ -92,7 +93,8 @@ export function ChartPlot({
     activeSeries !== null && activeSeries !== index ? 0.25 : 1;
 
   const anim = {
-    isAnimationActive: draw,
+    /* "auto" leaves it out for people who ask their device for less motion. */
+    isAnimationActive: draw && ("auto" as const),
     animationDuration: ANIMATION_MS,
     animationEasing: "ease-out" as const,
   };
@@ -105,9 +107,23 @@ export function ChartPlot({
   const xCaption = spec.xLabel ? (
     <Label value={spec.xLabel} position="insideBottom" offset={-4} fill="var(--color-muted-foreground)" fontSize={11} />
   ) : null;
-  const yCaption = spec.yLabel ? (
-    <Label value={spec.yLabel} angle={-90} position="insideLeft" fill="var(--color-muted-foreground)" fontSize={11} style={{ textAnchor: "middle" }} />
-  ) : null;
+  /* As wide as its numbers and its name need. The name goes in as `label`,
+     because the automatic width doesn't count a <Label> inside the axis. */
+  const yAxis = {
+    ...AXIS_PROPS,
+    width: "auto" as const,
+    tickFormatter: tick,
+    label: spec.yLabel
+      ? {
+          value: spec.yLabel,
+          angle: -90,
+          position: "insideLeft" as const,
+          fill: "var(--color-muted-foreground)",
+          fontSize: 11,
+          style: { textAnchor: "middle" as const },
+        }
+      : undefined,
+  };
 
   const margin = {
     top: 8,
@@ -117,7 +133,10 @@ export function ChartPlot({
   };
 
   if (spec.type === "pie") {
-    const total = slices.reduce((sum, slice) => sum + slice.value, 0);
+    const total = formatChartValue(
+      slices.reduce((sum, slice) => sum + slice.value, 0),
+      spec,
+    );
     return (
       <div className="mt-3 w-full">
         <ResponsiveContainer width="100%" height={PIE_HEIGHT}>
@@ -142,41 +161,36 @@ export function ChartPlot({
                   fillOpacity={dim(index)}
                 />
               ))}
-              {/* The hole earns its keep by holding the total. Positioned
-                  off the viewBox Recharts hands the label, not percentages
-                  of the canvas — the donut is centred in the plot area, not
-                  in the SVG. Real SVG text, so the PNG export gets it. */}
+              {/* The hole earns its keep by holding the total. Recharts works
+                  out the middle: for `center` its viewBox is the plot area's
+                  box, which has no cx or cy. Real SVG text, so the PNG export
+                  gets it. */}
               <Label
                 position="center"
-                content={(props: { viewBox?: unknown }) => {
-                  const box = props.viewBox as
-                    | { cx?: number; cy?: number }
-                    | undefined;
-                  const cx = box?.cx ?? 0;
-                  const cy = box?.cy ?? 0;
-                  return (
-                    <>
-                      <text
-                        x={cx}
-                        y={cy}
-                        dy={-6}
-                        textAnchor="middle"
-                        className="fill-muted-foreground text-[11px]"
-                      >
-                        total
-                      </text>
-                      <text
-                        x={cx}
-                        y={cy}
-                        dy={12}
-                        textAnchor="middle"
-                        className="fill-foreground text-[16px] font-semibold"
-                      >
-                        {formatChartValue(total, spec)}
-                      </text>
-                    </>
-                  );
-                }}
+                content={({ x, y }) => (
+                  <>
+                    <text
+                      x={x}
+                      y={y}
+                      dy={-6}
+                      textAnchor="middle"
+                      className="fill-muted-foreground text-[11px]"
+                    >
+                      total
+                    </text>
+                    <text
+                      x={x}
+                      y={y}
+                      dy={12}
+                      textAnchor="middle"
+                      className="fill-foreground font-semibold"
+                      /* A long total shrinks to stay inside the ring. */
+                      style={{ fontSize: Math.min(16, 140 / total.length) }}
+                    >
+                      {total}
+                    </text>
+                  </>
+                )}
               />
             </Pie>
           </PieChart>
@@ -190,25 +204,17 @@ export function ChartPlot({
     return (
       <div className="mt-3 w-full">
         <ResponsiveContainer width="100%" height={PLOT_HEIGHT}>
-          <ScatterChart margin={{ ...margin, left: 0 }}>
+          <ScatterChart margin={margin}>
             <CartesianGrid {...GRID_PROPS} vertical={false} />
             <XAxis
               {...AXIS_PROPS}
               type="number"
               dataKey="x"
-              tickFormatter={tick}
+              tickFormatter={(value: number) => formatChartTick(value, forX(spec))}
             >
               {xCaption}
             </XAxis>
-            <YAxis
-              {...AXIS_PROPS}
-              type="number"
-              dataKey="y"
-              width={44}
-              tickFormatter={tick}
-            >
-              {yCaption}
-            </YAxis>
+            <YAxis {...yAxis} type="number" dataKey="y" />
             <Tooltip
               content={<ChartTooltip spec={spec} scatter />}
               cursor={{ stroke: "var(--border)", strokeWidth: 1 }}
@@ -294,9 +300,7 @@ export function ChartPlot({
       <XAxis {...AXIS_PROPS} dataKey={CATEGORY_KEY} interval="preserveStartEnd">
         {xCaption}
       </XAxis>
-      <YAxis {...AXIS_PROPS} width={44} domain={yDomain(spec)} tickFormatter={tick}>
-        {yCaption}
-      </YAxis>
+      <YAxis {...yAxis} domain={yDomain(spec)} />
     </>
   );
 

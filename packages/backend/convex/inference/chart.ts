@@ -5,6 +5,7 @@ import {
   type ChartAggregate,
   type ChartBindingSpec,
 } from "./chartBinding";
+import { withPlainDashes } from "./plainDashes";
 
 /* The chart tool: the model writes a small JSON spec, the client owns the
    rendering. Nothing here draws anything — the whole point of a spec (over
@@ -116,7 +117,7 @@ function fail(message: string): never {
 }
 
 function trimTo(value: string, max: number): string {
-  const trimmed = value.trim();
+  const trimmed = withPlainDashes(value).trim();
   return trimmed.length > max ? `${trimmed.slice(0, max - 1)}…` : trimmed;
 }
 

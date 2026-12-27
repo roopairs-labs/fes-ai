@@ -68,6 +68,34 @@ describe("PoliteHttp", () => {
     expect(sleeps.at(-1)).toBe(10_000);
   });
 
+  test("a letter that arrives in two pieces stays whole", async () => {
+    const bytes = new TextEncoder().encode("Café Équipement");
+    const pieces = Array.from(bytes, (_, i) => bytes.slice(i, i + 1));
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        const piece = pieces.shift();
+        if (piece) controller.enqueue(piece);
+        else controller.close();
+      },
+    });
+    const transport: Transport = async (url) =>
+      url.endsWith("/robots.txt") ? new Response("", { status: 404 }) : new Response(body);
+    const http = new PoliteHttp({ transport, sleep: async () => {} });
+    expect(await http.text("https://a.test/list")).toBe("Café Équipement");
+  });
+
+  test("Stop ends a request that is still waiting for its answer", async () => {
+    const stop = new AbortController();
+    const transport: Transport = async (url, { signal }) => {
+      if (url.endsWith("/robots.txt")) return new Response("", { status: 404 });
+      stop.abort(new Error("The person pressed Stop."));
+      signal?.throwIfAborted();
+      return new Response("[]");
+    };
+    const http = new PoliteHttp({ transport, sleep: async () => {}, signal: stop.signal });
+    await expect(http.text("https://a.test/list")).rejects.toThrow("The person pressed Stop.");
+  });
+
   test("HTTP errors never echo a key from the URL", async () => {
     const { http } = harness({});
     const error = await http

@@ -3,15 +3,20 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { isValidElement } from "react";
+import type { FesResultFor } from "@whirl/backend/convex/fes/schemas";
+import { CompanyProfileView } from "../thread/fes/company-panel";
+import { CompanySummaryCard } from "../thread/fes/company-summary-card";
 import { FES_RENDERERS } from "../thread/fes/renderers";
 import { FES_FIXTURES } from "@/test/fixtures/fes";
 import { LOCATOR_FIXTURES } from "@/test/fixtures/fes-locator";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { TeamAccessContext } from "@/lib/team-context";
+import { ALL_MODULES } from "@/lib/module-preferences";
 import { WorkspaceModulesContext } from "@/lib/workspace-modules";
 import type { AccessMe } from "@/lib/team-access";
 import { NOT_SENT_LINE } from "./request-copy";
+import { profileCompany } from "./request-prefill";
 import { boundWorkspace, newRequestKey, sameRequestContext, RequestServiceButton } from "./request-service-button";
 import { buildRequest, initialFields, RequestRecorded, RequestServiceForm } from "./request-service-form";
 
@@ -49,7 +54,7 @@ describe("request service button", () => {
   test("membership alone does not grant access to Requests", () => {
     const html = renderToStaticMarkup(
       <TeamAccessContext.Provider value={member}>
-        <WorkspaceModulesContext.Provider value={{ kind: "ready", userId: "a", workspaceId: "w", role: "member", orders: true, requests: false }}>
+        <WorkspaceModulesContext.Provider value={{ kind: "ready", userId: "a", workspaceId: "w", role: "member", ...ALL_MODULES, requests: false }}>
           <RequestServiceButton company={company} />
         </WorkspaceModulesContext.Provider>
       </TeamAccessContext.Provider>,
@@ -60,7 +65,7 @@ describe("request service button", () => {
   test("visible with a Requests grant, and opening it is a click, not a render", () => {
     const markup = renderToStaticMarkup(
       <TeamAccessContext.Provider value={member}>
-        <WorkspaceModulesContext.Provider value={{ kind: "ready", userId: "a", workspaceId: "w", role: "member", orders: false, requests: true }}>
+        <WorkspaceModulesContext.Provider value={{ kind: "ready", userId: "a", workspaceId: "w", role: "member", ...ALL_MODULES, orders: false }}>
           <RequestServiceButton company={company} />
         </WorkspaceModulesContext.Provider>
       </TeamAccessContext.Provider>,
@@ -119,6 +124,56 @@ describe("request service binding", () => {
     const b = newRequestKey();
     expect(a).not.toBe(b);
     expect(a).toMatch(/^[a-zA-Z0-9_-]{8,72}$/);
+  });
+});
+
+describe("the card for one company", () => {
+  const result = FES_FIXTURES.find((f) => f.id === "company-full")!.phase.fes as FesResultFor<"fes_company">;
+  const { output } = result;
+  const listedAs = (types: string[]) => ({ ...output, company: { ...output.company, types } });
+  const card = (types: string[]) =>
+    renderToStaticMarkup(
+      <TeamAccessContext.Provider value={member}>
+        <WorkspaceModulesContext.Provider value={{ kind: "ready", userId: "a", workspaceId: "w", role: "member", ...ALL_MODULES, orders: false }}>
+          <CompanySummaryCard result={{ ...result, output: listedAs(types) }} animate={false} savedPhase="saved" />
+        </WorkspaceModulesContext.Provider>
+      </TeamAccessContext.Provider>,
+    );
+
+  test("offers the form, unless the directory lists the company as something else", () => {
+    const button = 'aria-label="Request service from United Service Technologies"';
+    for (const types of [["Service Companies"], ["Parts Suppliers", "Service Companies"], []])
+      expect(card(types)).toContain(button);
+    expect(card(["Manufacturer Reps"])).not.toContain(button);
+  });
+
+  test("its profile offers the form too, with the name written out", () => {
+    const profile = (types: string[]) =>
+      renderToStaticMarkup(
+        <TeamAccessContext.Provider value={member}>
+          <WorkspaceModulesContext.Provider value={{ kind: "ready", userId: "a", workspaceId: "w", role: "member", ...ALL_MODULES, orders: false }}>
+            <CompanyProfileView profile={listedAs(types)} />
+          </WorkspaceModulesContext.Provider>
+        </TeamAccessContext.Provider>,
+      );
+    expect(profile(["Service Companies"])).toContain("</svg>Request service</button>");
+    expect(profile(["Manufacturer Reps"])).not.toContain("Request service");
+  });
+
+  test("keeps that button outside the one that opens the profile", () => {
+    const [opensProfile, asks] = card(["Service Companies"]).split("</button>");
+    expect(opensProfile.match(/<button/g)).toHaveLength(1);
+    expect(asks.match(/<button/g)).toHaveLength(1);
+  });
+
+  test("gives the form the company's own number, then a location's", () => {
+    const { slug, name } = output.company;
+    const company = { slug, name, source: "fes", sourceLabel: "Listed by Jackson" };
+    expect(profileCompany(output)).toEqual({ ...company, phone: "(510) 555-0142" });
+    const branch = { ...output.locations[1]!, phone: "(916) 555-0177" };
+    const noMainNumber = { ...output, contacts: output.contacts.slice(1), locations: [{ ...branch, phone: null }, branch] };
+    expect(profileCompany(noMainNumber)).toEqual({ ...company, phone: "(916) 555-0177" });
+    expect(profileCompany({ ...output, contacts: [], locations: [] })).toEqual(company);
   });
 });
 
@@ -209,6 +264,26 @@ describe("request service dialog", () => {
     };
     const ok = buildRequest(full, company);
     expect(ok.ok).toBe(true);
+  });
+
+  test("a company with long details can still be requested", () => {
+    const fields = {
+      ...initialFields({ equipment: "Walk-in cooler", zip: "94122" }, "Jo"),
+      urgency: "today" as const,
+      problem: "Warm box since 6am",
+      contactPhone: "415-555-0199",
+    };
+    const sourceLabel = `Listed by ${"Hobart, ".repeat(80)}True`;
+    expect(buildRequest(fields, { ...company, slug: "a".repeat(150), sourceLabel })).toMatchObject({ ok: true });
+  });
+
+  test("a phone number with no link to dial is still shown", () => {
+    const recorded = (phone?: string) =>
+      renderToStaticMarkup(<RequestRecorded company={{ ...company, phone }} onDone={() => {}} />);
+    const lettered = recorded("800-FIX-COLD");
+    expect(text(lettered)).toContain("800-FIX-COLD");
+    expect(lettered).not.toMatch(/No phone on file|tel:/);
+    expect(text(recorded())).toContain("No phone on file for Bay Cold Service.");
   });
 
   test("after submit it says recorded, not sent, with a call link", () => {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo } from "react";
 import { motion } from "motion/react";
 import { IconExternalLink } from "@tabler/icons-react";
 import {
@@ -13,18 +13,18 @@ import {
 import { autoOpenMapPanel, openMapPanel, useArtifactPanel } from "@/lib/artifact-panel";
 import { selectedSlugFor, selectMapCompany, useMapSelection } from "@/lib/fes-map-selection";
 import { rise } from "@/lib/motion";
+import { panelCoversChat } from "@/lib/panel-room";
 import { RequestServiceButton } from "@/components/requests/request-service-button";
 import { locatorRequestPrefill } from "@/components/requests/request-prefill";
 import type { RequestPrefill } from "@/components/requests/request-service-form";
 import { cn } from "@/lib/utils";
-import { formatMiles, plural, safeHref, telHref } from "./fes-format";
+import { formatMiles, plural, safeHref } from "./fes-format";
 import { FesPill, WELL } from "./fes-ui";
 import { CallAction, ICON_ACTION, ResultRow } from "./listing-row";
 import { MapToggle } from "./map/map-toggle";
 import { mapViewFromLocator, plainDashes, uniqueLocatorRows } from "./map/map-view";
-
-const COLLAPSED_COUNT = 6;
-const WIDE_SCREEN = "(min-width: 768px)";
+import { ResultNotes, whatToConfirm } from "./result-notes";
+import { useShortList } from "./use-short-list";
 
 /* Service Companies from public manufacturer locators and CFESA, in the same
    numbered rows as FES Directory listings, with the same map in the side
@@ -48,7 +48,6 @@ export function LocatorResults({
   /** The reply is still streaming, so this result just arrived. */
   live?: boolean;
 }) {
-  const [expanded, setExpanded] = useState(false);
   const { output } = result;
   const rows = useMemo(() => uniqueLocatorRows(output.results), [output.results]);
   const failed = rows.length === 0 && allSourcesFailed(output.sources);
@@ -59,14 +58,12 @@ export function LocatorResults({
   const panel = useArtifactPanel();
   const mapOpen = panel.target?.kind === "map" && panel.target.view.id === view.id;
   const selectedIndex = rows.findIndex((row) => row.id === selected);
-  const showAll = expanded || selectedIndex >= COLLAPSED_COUNT;
-  const shown = showAll ? rows : rows.slice(0, COLLAPSED_COUNT);
+  const { open, shown, canFold, toggle } = useShortList(rows, selectedIndex);
   const heading = view.heading;
   const requestPrefill = useMemo(() => locatorRequestPrefill(result), [result]);
 
   useEffect(() => {
-    if (!live || !mappable) return;
-    if (window.matchMedia(WIDE_SCREEN).matches) autoOpenMapPanel(view);
+    if (live && mappable && !panelCoversChat()) autoOpenMapPanel(view);
   }, [live, mappable, view]);
 
   return (
@@ -75,8 +72,8 @@ export function LocatorResults({
       className="mb-2 flex w-full max-w-xl flex-col gap-2"
       aria-label={heading}
     >
-      <div className="flex items-center gap-2">
-        <p className="min-w-0 flex-1 text-[12.5px]/4 text-muted-foreground">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <p className="min-w-0 flex-1 basis-40 text-[12.5px]/4 break-words text-muted-foreground">
           {heading} · {failed ? "search not completed" : rows.length === 0 ? "no matches" : plural(rows.length, "Service Company", "Service Companies")}
           {" · "}from public locators, not FES Directory
         </p>
@@ -110,27 +107,21 @@ export function LocatorResults({
         </ol>
       )}
 
-      {rows.length > COLLAPSED_COUNT && (
+      {canFold && (
         <button
           type="button"
-          onClick={() => {
-            if (showAll && selectedIndex >= COLLAPSED_COUNT) selectMapCompany(null);
-            setExpanded(!showAll);
-          }}
+          onClick={toggle}
           className="self-start rounded-full px-2 py-1 text-[12.5px]/4 text-muted-foreground transition-colors duration-150 hover:text-foreground"
         >
-          {showAll ? "Show fewer" : `Show all ${rows.length}`}
+          {open ? "Show fewer" : `Show all ${rows.length}`}
         </button>
       )}
 
-      <ul className="flex flex-col gap-0.5 text-[12px]/4 text-muted-foreground">
-        {sourceLines(output.sources).map((line) => (
-          <li key={line}>{line}</li>
-        ))}
-        {output.notes.map((note) => (
-          <li key={note}>{note}</li>
-        ))}
-      </ul>
+      <ResultNotes
+        line={rows.length > 0 ? whatToConfirm({ hours: true, area: true }) : null}
+        details={sourceLines(output.sources)}
+        notes={output.notes}
+      />
     </motion.section>
   );
 }
@@ -157,7 +148,6 @@ export function LocatorRow({
   unmapped: boolean;
   onSelect: () => void;
 }) {
-  const tel = telHref(row.phone);
   const source = safeHref(row.sourceUrl);
   const meta = [row.address === null ? null : plainDashes(row.address), formatMiles(row.miles), row.hours]
     .filter(Boolean)
@@ -184,7 +174,7 @@ export function LocatorRow({
       }
       actions={
         <>
-          <CallAction phone={row.phone} tel={tel} />
+          <CallAction phone={row.phone} />
           <RequestServiceButton
             savedPhase={savedPhase}
             companyId={row.id}
@@ -206,6 +196,7 @@ export function LocatorRow({
               className={ICON_ACTION}
             >
               <IconExternalLink size={16} />
+              <span className="sr-only">Source</span>
             </a>
           )}
         </>

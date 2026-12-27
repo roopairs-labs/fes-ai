@@ -4,6 +4,7 @@ import { PersistentTextStreaming } from "@convex-dev/persistent-text-streaming";
 import { components, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
+import { isApproved } from "./integrationListing";
 import { profileFor } from "./membership/guard";
 import {
   ATTACHMENTS_TOO_LONG_ERROR,
@@ -129,7 +130,7 @@ export async function verifyMentions(
       const install = await ctx.db.get(mention.installId);
       if (!install || install.userId !== userId || !install.enabled) continue;
       const listing = await ctx.db.get(install.skillId);
-      if (!listing) continue;
+      if (!listing || !isApproved(listing)) continue;
       verified.push({ installId: mention.installId, name: listing.name });
     }
     if (verified.length > 0) skillMentions = verified;
@@ -166,7 +167,7 @@ export async function scheduleAssistantTurn(
     userName,
   }: { streamId: string; userId: string; userName?: string },
 ) {
-  await ctx.scheduler.runAfter(0, internal.inference.runAssistantTurn, {
+  await ctx.scheduler.runAfter(0, internal.replyJobs.runAssistantTurn, {
     streamId,
     userId,
     ...(userName !== undefined ? { userName } : {}),
@@ -195,7 +196,7 @@ export function userMessageRow({
   skillMentions: SkillMention[] | undefined;
   now: number;
   approvalId?: Id<"agentApprovals">;
-  /** The sending tab's id for this send (findSentTurn). */
+  /** What the sending tab said about this send. */
   sentAs?: SentAs;
 }) {
   return {
@@ -215,11 +216,13 @@ export function userMessageRow({
 
 /* ---- send idempotency ------------------------------------------------ */
 
-/** A send's own id from the tab (optional: older tabs send none), and the
- *  queued row it came through, if any. */
+/** A send's own id from the tab (optional: older tabs send none), the queued
+ *  row it came through, if any, and whether the person wrote it in the
+ *  message box (messages.typed). */
 export type SentAs = {
   clientSendId?: string;
   queuedFrom?: Id<"queuedMessages">;
+  typed?: boolean;
 };
 
 /** How long a repeated send id still finds the first send. */
@@ -229,11 +232,10 @@ export const CLIENT_SEND_WINDOW_MS = 10 * 60_000;
 export const CLIENT_SEND_SCAN = 50;
 const CLIENT_SEND_ID_MAX = 64;
 
-export function sentAsFields(sentAs: SentAs | undefined) {
-  if (!sentAs?.clientSendId) return {};
+export function sentAsFields({ clientSendId, queuedFrom, typed }: SentAs = {}) {
   return {
-    clientSendId: sentAs.clientSendId,
-    ...(sentAs.queuedFrom ? { queuedFrom: sentAs.queuedFrom } : {}),
+    ...(clientSendId ? { clientSendId, ...(queuedFrom ? { queuedFrom } : {}) } : {}),
+    ...(typed === undefined ? {} : { typed }),
   };
 }
 
@@ -346,7 +348,7 @@ export async function appendUserTurn(
     /** True when the row comes from an existing one (a queued turn) whose
      *  size the caller already checked. */
     copied?: boolean;
-    /** The sending tab's id for this send (findSentTurn). */
+    /** What the sending tab said about this send. */
     sentAs?: SentAs;
   },
 ) {
@@ -377,6 +379,8 @@ export async function appendUserTurn(
     createdAt: now + 1,
     updatedAt: now + 1,
     status,
+    // Starts the watchdog's clock (streamWatchdog.ts); the turn keeps it going.
+    heartbeatAt: now,
     phases: [],
     streamId,
     model,

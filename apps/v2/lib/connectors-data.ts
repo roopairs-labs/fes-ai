@@ -1,30 +1,31 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { useAction, useMutation, useQuery } from "convex/react";
+import { useEffect, useState } from "react";
+import { useAction, useConvexAuth, useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 
 import { api } from "@whirl/backend/convex/_generated/api";
 import type { Id } from "@whirl/backend/convex/_generated/dataModel";
 import { openAuthPopup } from "@/lib/integrations-data";
 
-/* Settings > Connectors: the curated Composio catalog, the user's
-   connections, and the actions on them. Every connector runs on Composio;
-   the backend lives in packages/backend/convex/connectors. */
+/* The apps on the Integrations page that connect through Composio: their
+   logos, the person's connections, and the actions on them. The backend lives
+   in packages/backend/convex/connectors. */
 
 export type ConnectorsOverview = FunctionReturnType<
   typeof api.connectors.overview.overview
 >;
 export type ConnectorCard = ConnectorsOverview["curated"][number];
-export type Connection = ConnectorsOverview["connections"][number];
-export type ConnectorStatus = Connection["status"];
 export type Revocation = ConnectorsOverview["revocations"][number];
 
+/** Undefined while loading, and for anyone signed out. */
 export function useConnectorsOverview(): ConnectorsOverview | undefined {
-  return useQuery(api.connectors.overview.overview, {});
+  const { isAuthenticated } = useConvexAuth();
+  return useQuery(api.connectors.overview.overview, isAuthenticated ? {} : "skip");
 }
 
-/** Refresh cached logos once per mount when the server says they're stale. */
+/** Refresh what the server keeps from Composio, like logos, when it is stale.
+ *  Asks each time `enabled` turns on, which is each time the page opens. */
 export function useCatalogRefresh(enabled: boolean) {
   const refresh = useAction(api.connectors.sync.refreshIfStale);
   useEffect(() => {
@@ -73,31 +74,39 @@ export function useConnectorActions() {
   };
 }
 
-/** The "More" view: debounced search over Composio's whole catalog. Stale
- *  answers are dropped so a slow early query can't overwrite a newer one. */
+/** "More apps": debounced search over Composio's whole catalog. Stale
+ *  answers are dropped so a slow early query can't overwrite a newer one.
+ *  While `searching`, the results are the last query's. */
 export function useCatalogSearch(query: string, enabled: boolean) {
   const search = useAction(api.connectors.overview.searchCatalog);
-  const [results, setResults] = useState<ConnectorCard[] | null>(null);
-  const [error, setError] = useState<unknown>(null);
-  const latest = useRef(0);
+  const [answer, setAnswer] = useState<{
+    query: string;
+    results: ConnectorCard[] | null;
+    error: unknown;
+  } | null>(null);
 
   useEffect(() => {
     if (!enabled) return;
-    const request = ++latest.current;
+    let latest = true;
+    const settle = (results: ConnectorCard[] | null, error: unknown) => {
+      if (latest) setAnswer({ query, results, error });
+    };
     const timer = setTimeout(() => {
-      search({ search: query })
-        .then((found) => {
-          if (request !== latest.current) return;
-          setResults(found);
-          setError(null);
-        })
-        .catch((reason: unknown) => {
-          if (request !== latest.current) return;
-          setError(reason);
-        });
+      search({ search: query }).then(
+        (found) => settle(found, null),
+        (reason: unknown) => settle(null, reason),
+      );
     }, 300);
-    return () => clearTimeout(timer);
+    return () => {
+      latest = false;
+      clearTimeout(timer);
+    };
   }, [query, enabled, search]);
 
-  return { results, error };
+  const searching = answer?.query !== query;
+  return {
+    results: answer?.results ?? null,
+    error: searching ? null : answer.error,
+    searching,
+  };
 }

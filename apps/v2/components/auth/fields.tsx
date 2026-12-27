@@ -32,6 +32,7 @@ function Labelled({
 }
 
 export function IconField({
+  ref,
   icon,
   type,
   label,
@@ -40,8 +41,10 @@ export function IconField({
   describedBy,
   autoComplete,
   required,
+  readOnly,
   autoFocus,
 }: {
+  ref?: React.Ref<HTMLInputElement>;
   icon: TablerIcon;
   type: "email" | "text";
   label: string;
@@ -51,13 +54,15 @@ export function IconField({
   describedBy?: string;
   autoComplete?: string;
   required?: boolean;
+  /** Filled in for them, and not theirs to change. */
+  readOnly?: boolean;
   autoFocus?: boolean;
 }) {
   const id = useId();
   const Glyph = icon;
   return (
     <Labelled id={id} label={label}>
-      <div className={SHELL}>
+      <div className={`${SHELL} ${readOnly ? "bg-muted" : ""}`}>
         <span
           aria-hidden
           className="flex h-full w-9 shrink-0 items-center justify-center text-muted-foreground"
@@ -65,6 +70,7 @@ export function IconField({
           <Glyph size={15} />
         </span>
         <input
+          ref={ref}
           id={id}
           type={type}
           value={value}
@@ -72,6 +78,7 @@ export function IconField({
           aria-describedby={describedBy}
           autoComplete={autoComplete}
           required={required}
+          readOnly={readOnly}
           autoFocus={autoFocus}
           className={`${INPUT} pr-3`}
         />
@@ -84,17 +91,27 @@ export function PasswordField({
   label,
   value,
   onChange,
+  minLength,
   autoComplete,
   required,
+  autoFocus,
 }: {
   label: string;
   value: string;
   onChange: (value: string) => void;
+  /** For choosing a password. The rule shows from the start, and a shorter
+   *  one is explained at the field instead of being submitted. */
+  minLength?: number;
   autoComplete?: string;
   required?: boolean;
+  autoFocus?: boolean;
 }) {
   const id = useId();
+  const ruleId = useId();
   const [show, setShow] = useState(false);
+  const [refusals, setRefusals] = useState(0);
+  const rule = minLength ? `Use at least ${minLength} characters.` : "";
+  const tooShort = value !== "" && value.length < (minLength ?? 0);
   const Glyph = show ? IconEyeOff : IconEye;
   return (
     <Labelled id={id} label={label}>
@@ -107,11 +124,26 @@ export function PasswordField({
         </span>
         <input
           id={id}
+          /* Not the minLength attribute: browsers only hold typed text to it,
+             so a password manager could fill in a short one. */
+          ref={(input) => input?.setCustomValidity(tooShort ? rule : "")}
           type={show ? "text" : "password"}
           value={value}
-          onChange={(e) => onChange(e.target.value)}
+          onChange={(e) => {
+            setRefusals(0);
+            onChange(e.target.value);
+          }}
+          onInvalid={(e) => {
+            if (!tooShort) return;
+            e.preventDefault();
+            e.currentTarget.focus();
+            setRefusals((count) => count + 1);
+          }}
+          aria-invalid={refusals > 0}
+          aria-describedby={rule ? ruleId : undefined}
           autoComplete={autoComplete}
           required={required}
+          autoFocus={autoFocus}
           className={`${INPUT} pr-1`}
         />
         <button
@@ -123,6 +155,18 @@ export function PasswordField({
           <Glyph size={15} />
         </button>
       </div>
+      {rule && (
+        <div id={ruleId} className="text-xs">
+          <p role="alert" className="text-destructive">
+            {/* Every second refusal ends in a space nobody sees. Without a
+                change to the words, a screen reader stays silent. */}
+            {refusals > 0 && (
+              <span key={refusals}>{`Too short. ${rule}${refusals % 2 ? "" : "\u00A0"}`}</span>
+            )}
+          </p>
+          {refusals === 0 && <p className="text-muted-foreground">{rule}</p>}
+        </div>
+      )}
     </Labelled>
   );
 }
@@ -132,7 +176,7 @@ export function CodeField({
   value,
   onChange,
   describedBy,
-  placeholder,
+  backup,
   autoFocus,
   required,
 }: {
@@ -141,8 +185,9 @@ export function CodeField({
   onChange: (value: string) => void;
   /** Id of the text that says where the code comes from. */
   describedBy: string;
-  /** What a code looks like, never what the field is. */
-  placeholder?: string;
+  /** One of the person's saved backup codes. Those can hold letters, which a
+   *  phone's number pad can't type. */
+  backup?: boolean;
   autoFocus?: boolean;
   required?: boolean;
 }) {
@@ -152,12 +197,13 @@ export function CodeField({
       <input
         id={id}
         type="text"
-        inputMode="numeric"
+        inputMode={backup ? "text" : "numeric"}
+        autoCapitalize="none"
         value={value}
         onChange={(e) => onChange(e.target.value)}
         aria-describedby={describedBy}
-        placeholder={placeholder}
-        autoComplete="one-time-code"
+        placeholder={backup ? undefined : "123456"}
+        autoComplete={backup ? "off" : "one-time-code"}
         autoFocus={autoFocus}
         required={required}
         className="h-11 w-full rounded-lg text-center text-lg font-medium tracking-[0.4em] tabular-nums ring-1 ring-border transition-shadow outline-none placeholder:text-base placeholder:font-normal placeholder:tracking-[0.2em] placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring"

@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { answerIsFrom, discoverAuthServer } from "../convex/inference/mcpOAuth";
+import { answerIsFrom, discoverAndRegister, discoverAuthServer } from "../convex/inference/mcpOAuth";
 
-/* Which sign-in server a custom MCP server uses. Its documents count only
-   when they are about the address they were asked for, and the answer to a
-   sign-in only when it comes from the server the person was sent to. Nothing
-   here touches the network. */
+/* Which sign-in server a custom MCP server uses, and what it is asked for.
+   Its documents count only when they are about the address they were asked
+   for, and the answer to a sign-in only when it comes from the server the
+   person was sent to. Nothing here touches the network. */
 
 const MCP = "https://mcp.example.com/mcp";
 const AUTH = "https://auth.example.com";
@@ -127,6 +127,48 @@ describe("a sign-in server with a path", () => {
   });
 });
 
+describe("the permissions a sign-in asks for", () => {
+  const documents = (needs: unknown, offers: unknown) => ({
+    [RESOURCE_DOC]: { ...pointsTo(AUTH), scopes_supported: needs },
+    [`${AUTH}/.well-known/oauth-authorization-server`]: signInDoc(AUTH, {
+      scopes_supported: offers,
+      registration_endpoint: REGISTER,
+    }),
+  });
+  const REGISTER = `${AUTH}/register`;
+
+  test.each<[string, unknown, unknown, string[] | undefined]>([
+    ["are the ones the server needs", ["mcp"], ["api", "mcp", "admin"], ["mcp"]],
+    ["are the server's own, even if its sign-in doesn't list them", ["mcp"], ["openid"], ["mcp"]],
+    ["are the server's own when its sign-in lists none", ["read", "write"], undefined, ["read", "write"]],
+    ["include staying signed in", ["mcp"], ["openid", "offline_access"], ["mcp", "offline_access"]],
+    ["include that once", ["offline_access", "mcp"], ["offline_access"], ["offline_access", "mcp"]],
+    ["are everything listed when the server doesn't say", undefined, ["read", "admin"], ["read", "admin"]],
+    ["are everything listed when the server names none", [], ["read", "admin"], ["read", "admin"]],
+    ["are left out when nobody says", undefined, undefined, undefined],
+    ["skip what isn't a name", ["mcp", 7, null, ""], ["mcp", "admin"], ["mcp"]],
+  ])("%s", async (_label, needs, offers, asked) => {
+    serve(documents(needs, offers));
+    expect((await discoverAuthServer(MCP)).scopesSupported).toEqual(asked);
+  });
+
+  test("are the same when FES AI registers", async () => {
+    const pages = documents(["mcp"], ["mcp", "admin", "offline_access"]);
+    let sent: { scope?: string } = {};
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input) !== REGISTER) {
+        const found = pages[String(input)];
+        return found ? Response.json(found) : new Response(null, { status: 404 });
+      }
+      sent = JSON.parse(String(init?.body));
+      return Response.json({ client_id: "client-1" }, { status: 201 });
+    }) as typeof fetch;
+    const { client } = await discoverAndRegister({ mcpUrl: MCP, redirectUri: "https://fes-ai.example/callback" });
+    expect(sent.scope).toBe("mcp offline_access");
+    expect(client.scope).toBe("mcp offline_access");
+  });
+});
+
 describe("the address the documents are about", () => {
   const documents = (resource: unknown) => ({
     [RESOURCE_DOC]: pointsTo(AUTH, resource),
@@ -143,6 +185,15 @@ describe("the address the documents are about", () => {
     expect((await discoverAuthServer(MCP)).resource).toBe(resource);
   });
 
+  test("may have an @ in its path", async () => {
+    const server = "https://mcp.example.com/@acme/mcp";
+    serve({
+      ["https://mcp.example.com/.well-known/oauth-protected-resource/@acme/mcp"]: pointsTo(AUTH, server),
+      [`${AUTH}/.well-known/oauth-authorization-server`]: signInDoc(AUTH),
+    });
+    expect((await discoverAuthServer(server)).resource).toBe(server);
+  });
+
   test("defaults to the server when they don't say", async () => {
     serve(documents(undefined));
     expect((await discoverAuthServer(MCP)).resource).toBe(MCP);
@@ -155,6 +206,10 @@ describe("the address the documents are about", () => {
     ["a path that only starts the same", "https://mcp.example.com/mc"],
     ["a longer path", "https://mcp.example.com/mcp/other"],
     ["not an address", "mcp"],
+    ["the server with a user name", "https://login.example.org@mcp.example.com/mcp"],
+    ["the server with a password", "https://:login.example.org@mcp.example.com/mcp"],
+    ["the server with a part after a #", `${MCP}#tools`],
+    ["the server with an empty part after a #", `${MCP}#`],
   ])("can't be %s", async (_label, resource) => {
     serve(documents(resource));
     await expect(discoverAuthServer(MCP)).rejects.toThrow(

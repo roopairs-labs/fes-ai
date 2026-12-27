@@ -1,7 +1,9 @@
 // @ts-expect-error Bun provides this module to its test runner; the Next app
 // intentionally does not include Bun's ambient types in its client tsconfig.
 import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
-import type { CaptureResult, PostHogConfig } from "posthog-js";
+import type { CaptureLogOptions, CaptureOptions, CaptureResult, PostHogConfig } from "posthog-js";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 
 /* What PostHog would receive. posthog-js needs a browser, so a stand-in
    records the config `init` was given and every explicit capture. Its
@@ -14,26 +16,26 @@ const TICKET = "sample-ticket.".padEnd(60, "y");
 const ORDER_HASH = "#url=https%3A%2F%2Fwww.homedepot.com%2Fp%2F123&qty=2&title=Filter";
 
 let config: Partial<PostHogConfig> | undefined;
-let loaded = false;
-const captured: { event: string; properties: Record<string, unknown> }[] = [];
+let online = true;
+const captured: { event: string; properties: Record<string, unknown>; timestamp?: Date }[] = [];
+const errors: { error: unknown; properties: Record<string, unknown> }[] = [];
 
 mock.module("posthog-js", () => ({
   default: {
-    get __loaded() {
-      return loaded;
-    },
     init: (_token: string, given: Partial<PostHogConfig>) => {
+      if (!online) throw new Error("offline");
       config = given;
-      loaded = true;
     },
-    capture: (event: string, properties: Record<string, unknown>) => {
-      captured.push({ event, properties });
+    capture: (event: string, properties: Record<string, unknown>, options?: CaptureOptions) => {
+      captured.push({ event, properties, ...options });
     },
+    captureException: (error: unknown, properties: Record<string, unknown>) => void errors.push({ error, properties }),
   },
 }));
 
 const storage = new Map<string, string>();
-const BROWSER_GLOBALS = ["document", "sessionStorage"] as const;
+const listeners = new Map<string, (event?: object) => void>();
+const BROWSER_GLOBALS = ["document", "location", "sessionStorage", "window"] as const;
 const saved = BROWSER_GLOBALS.map((key) => Object.getOwnPropertyDescriptor(globalThis, key));
 afterAll(() => {
   // Other test files share this process, so put things back as they were.
@@ -44,22 +46,34 @@ afterAll(() => {
   });
 });
 Object.assign(globalThis, {
-  document: { referrer: "" },
+  document: { referrer: "", readyState: "complete" },
+  location: new URL("https://fes.ai/"),
   sessionStorage: {
     getItem: (k: string) => storage.get(k) ?? null,
     setItem: (k: string, v: string) => void storage.set(k, v),
   },
+  window: {
+    addEventListener: (kind: string, listener: () => void) => void listeners.set(kind, listener),
+    removeEventListener: (kind: string) => void listeners.delete(kind),
+  },
 });
 process.env.NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN = "phc_test";
 
-/* Fresh module instances: another test file may already have loaded these
-   without a project token, which `lib/posthog` reads once at load. */
-const posthogModule: string = "./posthog?with-token";
-const funnelModule: string = "./funnel?with-token";
-const { initializePostHog } = (await import(posthogModule)) as typeof import("./posthog");
-const { captureVisitorLanded } = (await import(funnelModule)) as typeof import("./funnel");
+/* A fresh module instance: another test file may already have loaded this one
+   without a project token, which it reads once at load. */
+type PostHogModule = typeof import("./posthog");
+const freshPostHog = (name: string): Promise<PostHogModule> => import(`./posthog?${name}`);
+/** Resolves once PostHog has loaded and been given what waited for it. */
+const arrival = ({ withPostHog }: PostHogModule) =>
+  new Promise<void>((arrived) => withPostHog(() => arrived()));
 
-initializePostHog();
+const posthog = await freshPostHog("with-token");
+mock.module("./posthog", () => ({ ...posthog }));
+const { captureVisitorLanded } = await import("./funnel");
+const { TopicEvents, useTopicEvent } = await import("./topic-events");
+
+posthog.initializePostHog();
+await arrival(posthog);
 const beforeSend = config?.before_send as (e: CaptureResult | null) => CaptureResult | null;
 
 function send(event: string, properties: Record<string, unknown>, extra: Partial<CaptureResult> = {}) {
@@ -68,7 +82,79 @@ function send(event: string, properties: Record<string, unknown>, extra: Partial
 
 beforeEach(() => {
   captured.length = 0;
+  errors.length = 0;
   storage.clear();
+  Object.assign(document, { referrer: "", readyState: "complete" });
+});
+
+describe("before PostHog is in", () => {
+  const go = (address: string) => void (location.href = new URL(address, location.href).href);
+
+  test("what happens is kept with its own page and time, and sent in order once the page is up", async () => {
+    Object.assign(document, { readyState: "loading" });
+    const before = Date.now();
+    go("/about?utm_source=trade-show#prices");
+    const late = await freshPostHog("page-still-loading");
+    late.initializePostHog();
+    late.captureEvent("visitor_landed", { path: "/about" });
+    go("/pricing");
+    late.captureEvent("paywall_viewed", { source: "pricing_page" });
+    await new Promise((done) => setTimeout(done, 5));
+    expect(captured).toEqual([]);
+
+    const landing = { $current_url: "https://fes.ai/about?utm_source=trade-show", $host: "fes.ai", $pathname: "/about" };
+    const next = { $current_url: "https://fes.ai/pricing", $host: "fes.ai", $pathname: "/pricing" };
+    const up = Date.now();
+    listeners.get("load")!();
+    await arrival(late);
+    expect(captured.map(({ event, properties }) => [event, properties])).toEqual([
+      ["$pageview", landing],
+      ["visitor_landed", { ...landing, path: "/about" }],
+      ["paywall_viewed", { ...next, source: "pricing_page" }],
+    ]);
+    for (const { timestamp } of captured) {
+      expect(timestamp!.getTime()).toBeGreaterThanOrEqual(before);
+      expect(timestamp!.getTime()).toBeLessThanOrEqual(up);
+    }
+  });
+
+  test("someone still on the page they landed on is counted by PostHog itself, once", async () => {
+    const same = await freshPostHog("still-there");
+    same.initializePostHog();
+    await arrival(same);
+    expect(captured).toEqual([]);
+  });
+
+  test("an error waits for it too, with the page it happened on, and only the first few", async () => {
+    Object.assign(document, { readyState: "loading" });
+    go("/about");
+    const late = await freshPostHog("fails-early");
+    late.initializePostHog();
+    const crash = new Error("This page couldn't start.");
+    listeners.get("error")!({ error: crash });
+    for (let i = 0; i < 50; i++) listeners.get("unhandledrejection")!({ reason: i });
+    go("/pricing");
+    expect(errors).toEqual([]);
+
+    listeners.get("load")!();
+    await arrival(late);
+    expect(errors).toHaveLength(10);
+    expect(errors[0]).toMatchObject({ error: crash, properties: { $pathname: "/about" } });
+    /* From here on PostHog watches for them itself. */
+    expect([...listeners.keys()]).not.toContain("error");
+    expect([...listeners.keys()]).not.toContain("unhandledrejection");
+  });
+
+  test("a load that fails is tried again by the next event", async () => {
+    online = false;
+    const retried = await freshPostHog("offline-at-first");
+    retried.captureEvent("thread_renamed");
+    await new Promise((done) => setTimeout(done, 5));
+    online = true;
+    retried.captureEvent("thread_deleted");
+    await arrival(retried);
+    expect(captured.map(({ event }) => event)).toEqual(["thread_deleted"]);
+  });
 });
 
 describe("PostHog setup", () => {
@@ -80,6 +166,11 @@ describe("PostHog setup", () => {
 
   test("asks for no feature flags, because that request skips the scrubber", () => {
     expect(config?.advanced_disable_feature_flags).toBe(true);
+  });
+
+  test("sends the events the app names, and nothing about what was clicked", () => {
+    expect(config?.autocapture).toBe(false);
+    expect(config?.capture_dead_clicks).toBe(false);
   });
 });
 
@@ -161,6 +252,29 @@ describe("automatic capture never carries an invitation token or order hash", ()
   });
 });
 
+describe("a recording of the browser's console, which skips before_send", () => {
+  const record = config?.logs?.beforeSend as (log: CaptureLogOptions) => CaptureLogOptions;
+
+  test("the message, its details and the page's address are scrubbed", () => {
+    location.href = `https://fes.ai/invite/${TOKEN}${ORDER_HASH}`;
+    const out = record({
+      level: "error",
+      body: `Failed to load https://fes.ai/join?__clerk_ticket=${TICKET}&x=1`,
+      attributes: { "log.source": "console.error", "arg.0": { from: `/invite/${TOKEN}` } },
+    });
+
+    expect(out).toEqual({
+      level: "error",
+      body: "Failed to load https://fes.ai/join?__clerk_ticket=[token]&x=1",
+      attributes: {
+        "url.full": "https://fes.ai/invite/[token]",
+        "log.source": "console.error",
+        "arg.0": { from: "/invite/[token]" },
+      },
+    });
+  });
+});
+
 describe("the explicit landing event", () => {
   test("reports the invitation route, never the link", () => {
     (globalThis as unknown as { document: { referrer: string } }).document.referrer =
@@ -177,5 +291,30 @@ describe("the explicit landing event", () => {
         },
       },
     ]);
+  });
+});
+
+describe("which integration came up in a chat", () => {
+  function Card() {
+    const captureTopic = useTopicEvent();
+    captureTopic("integration_suggestion_shown", { integrations: ["QuickBooks"], query: "compressor invoices" });
+    captureTopic("integration_suggestion_clicked", { integration: "QuickBooks" });
+    return null;
+  }
+  const card = createElement(Card);
+  const inChat = (ordinary: boolean) => createElement(TopicEvents.Provider, { value: ordinary }, card);
+  function reported(page: ReturnType<typeof createElement>) {
+    captured.length = 0;
+    renderToStaticMarkup(page);
+    return captured.map(({ event }) => event);
+  }
+
+  test("is reported from an ordinary chat", () => {
+    expect(reported(inChat(true))).toEqual(["integration_suggestion_shown", "integration_suggestion_clicked"]);
+  });
+
+  test("isn't reported from an incognito chat, or from one that doesn't say what it is", () => {
+    expect(reported(inChat(false))).toEqual([]);
+    expect(reported(card)).toEqual([]);
   });
 });

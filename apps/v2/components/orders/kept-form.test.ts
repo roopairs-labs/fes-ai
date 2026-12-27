@@ -3,6 +3,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 
+import { ALL_MODULES } from "@/lib/module-preferences";
 import type { WorkspaceModules } from "@/lib/workspace-modules";
 import { formOwner, rebindForm } from "./form-owner";
 import {
@@ -49,7 +50,7 @@ function deferred() {
 
 /* OrdersView's route and grant, as its effect applies them. */
 const granted = (userId = "clerk_ann", workspaceId = "ws_1"): WorkspaceModules => ({
-  kind: "ready", userId, workspaceId, role: "member", orders: true, requests: true,
+  kind: "ready", userId, workspaceId, role: "member", ...ALL_MODULES,
 });
 
 function view(keeper: FormKeeper, pathname: string, access: WorkspaceModules) {

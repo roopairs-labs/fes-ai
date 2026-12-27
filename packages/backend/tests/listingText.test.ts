@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { shownLine, shownText } from "../convex/listingText";
+import { fileNameLine, plainLine, shownLine, shownText } from "../convex/listingText";
 
 /* Store listings are saved as text an admin can see on the approval page. */
 
@@ -37,6 +37,47 @@ describe("listing text", () => {
     for (const text of ["Café & Söhne: 24/7 HVAC (50%)", "冷蔵庫の修理", "تكييف", "Réfrigération 🧊"]) {
       expect(shownLine(text)).toBe(text);
       expect(shownText(text)).toBe(text);
+    }
+  });
+});
+
+describe("a name", () => {
+  test("is one line without the marks that set which way text runs", () => {
+    expect(plainLine("  Dana\r\n\u2028 Ortiz \u202E")).toBe("Dana Ortiz");
+    for (const mark of "\u061C\u200E\u200F\u202A\u202B\u202C\u202D\u202E\u2066\u2067\u2068\u2069") {
+      expect(plainLine(`Acme${mark} HVAC${mark}`)).toBe("Acme HVAC");
+    }
+  });
+
+  test("keeps the unseen characters it is spelled with", () => {
+    for (const name of ["דנה אורטיז", "علی\u200Cرضا", "ශ්\u200Dරී", "Acme \u2744\uFE0F \u{1F469}\u200D\u{1F527}"]) {
+      expect(plainLine(name)).toBe(name);
+    }
+  });
+});
+
+describe("a file's name", () => {
+  test("is one plain line", () => {
+    for (const unseen of ["\u200b\u2060\ufeff", tag("old"), "\u202e\u2066\u200f", "\u0000\u0085", "\u3164\u00ad", "\ufffc"]) {
+      expect(fileNameLine(`price${unseen}list.csv`)).toBe("pricelist.csv");
+    }
+    for (const blank of [" ", "\u00A0", "\u2003", "\u2800", "\u{1D159}"]) {
+      expect(fileNameLine(`price${blank.repeat(3)}list.csv`)).toBe("price list.csv");
+    }
+  });
+
+  test("has no folder and nothing a disk refuses", () => {
+    expect(fileNameLine("../../etc/a:b?.txt")).toBe("a-b-.txt");
+    expect(fileNameLine("C:\\temp\\list.txt. .\u200B")).toBe("list.txt");
+    expect(fileNameLine("..")).toBe("");
+  });
+
+  test("is left alone when it's ordinary", () => {
+    for (const name of [
+      "walk-in cooler (2).csv", ".env", "冷蔵庫.md", "Réfrigération 🧊.txt", "קירור.txt",
+      "قیمت\u200Cها.csv", "ශ්\u200Dරී.csv", "\u2744\uFE0F walk-in.csv", "\u{1F469}\u200D\u{1F527} checklist.md",
+    ]) {
+      expect(fileNameLine(name)).toBe(name);
     }
   });
 });

@@ -32,7 +32,7 @@ export function useView() {
   const segment = settingsOpen ? (pathname.split("/")[2] ?? "") : "";
   const section: SettingsSection = isSettingsSection(segment)
     ? segment
-    : "general";
+    : "preferences";
 
   /* The integrations store rides the same page slide as settings — it's
      the content pane's other "away from chats" face. */
@@ -48,9 +48,7 @@ export function useView() {
   const ordersOpen = pathname === "/orders";
   const agentsOpen = pathname === "/agents";
 
-  /* The team beta's two pages: Team (members, invites, access requests)
-     and Requests (service requests the team recorded). */
-  const teamOpen = pathname === "/team";
+  /* Service requests the team recorded. */
   const requestsOpen = pathname === "/requests";
 
   /* The chat face's current thread; null on home. Junk like
@@ -61,7 +59,7 @@ export function useView() {
   const threadId =
     threadSegment && !threadSegment.includes("/") ? threadSegment : null;
 
-  const openSettings = useCallback((target: SettingsSection = "general") => {
+  const openSettings = useCallback((target: SettingsSection = "preferences") => {
     window.history.pushState(null, "", settingsPath(target));
   }, []);
 
@@ -84,10 +82,6 @@ export function useView() {
 
   const openOrders = useCallback(() => {
     window.history.pushState(null, "", "/orders");
-  }, []);
-
-  const openTeam = useCallback(() => {
-    window.history.pushState(null, "", "/team");
   }, []);
 
   const openRequests = useCallback(() => {
@@ -119,7 +113,6 @@ export function useView() {
     historyOpen,
     ordersOpen,
     agentsOpen,
-    teamOpen,
     requestsOpen,
     section,
     threadId,
@@ -129,7 +122,6 @@ export function useView() {
     openIntegrations,
     openOrders,
     openAgents,
-    openTeam,
     openRequests,
     openHistory,
     openThread,

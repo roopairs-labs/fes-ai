@@ -55,13 +55,16 @@ export function MemoryRow({
 
   const forget = () => {
     onForget(memory.id).catch((error: unknown) =>
-      showToast(errorText(error, "Couldn't forget that memory. Try again.")),
+      showToast(errorText(error, "Couldn't delete that memory. Try again.")),
     );
   };
 
   if (editing) {
     return (
-      <li className="flex flex-col gap-2 px-4 py-3">
+      <li
+        className="flex flex-col gap-2 px-4 py-3"
+        data-unsaved={canSave || undefined}
+      >
         <MemoryTextarea
           value={draft}
           onChange={setDraft}
@@ -118,7 +121,7 @@ export function MemoryRow({
         </Button>
         <ArmRemoveButton
           label="this memory"
-          confirmLabel="Forget?"
+          verb="Delete"
           onRemove={forget}
         />
       </div>

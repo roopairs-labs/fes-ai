@@ -7,16 +7,16 @@ import {
   type MutationCtx,
   type QueryCtx,
 } from "../_generated/server";
-import { confirmedEmailFor } from "./emailVerification";
+import { plainLine } from "../listingText";
+import { canStillJoin, reopen, workspaceFor } from "./approvals";
+import { confirmedEmailFor, confirmedEmailOrNull } from "./emailVerification";
 import {
   accessMode,
-  activateSeat,
   activeMembershipFor,
   appError,
   isPlatformAdminUserId,
   isReservedEmail,
   membershipError,
-  mirroredName,
   mirroredPrimaryEmail,
   normalizeEmail,
   PLATFORM_WORKSPACE_NAME,
@@ -24,7 +24,7 @@ import {
   resolveIdentity,
   signedInIdentity,
 } from "./guard";
-import { createInviteRow } from "./invites";
+import { cleanEmail, createInviteRow, openInvitesFor } from "./invites";
 import {
   accessRequestStatusValidator,
   decisionValidator,
@@ -33,12 +33,12 @@ import {
 
 /* Access requests are platform level: anyone signed in with a verified
    email can ask, platform admins decide. Approval either starts a new
-   Service Company workspace with the requester as owner, or seats them in
-   an existing one. */
+   workspace for the requester to own, or picks an existing one. Either way
+   they get an invite and take their seat by accepting it (approvals.ts). */
 
 const REQUESTS_PER_DAY = 3;
 const DAY_MS = 24 * 60 * 60 * 1000;
-const LIMITS = { name: 200, company: 200, role: 200, note: 2000, workspaceName: 120 };
+export const LIMITS = { name: 200, company: 200, role: 200, note: 2000, workspaceName: 120 };
 
 export function cleanText(
   value: string | undefined,
@@ -46,7 +46,7 @@ export function cleanText(
   max: number,
   required = false,
 ): string | undefined {
-  const trimmed = value?.replace(/\s+/g, " ").trim();
+  const trimmed = plainLine(value ?? "");
   if (!trimmed) {
     if (required) throw appError("INVALID_INPUT", `Add your ${field}.`);
     return undefined;
@@ -57,17 +57,62 @@ export function cleanText(
   return trimmed;
 }
 
+/** Waiting for our staff to answer, or for the person to use their invite. */
+const isOpen = ({ status }: Doc<"accessRequests">) => status === "pending" || status === "invited";
+
+/**
+ * The person's newest request. An open one follows them to a new address; a
+ * closed one counts only for the address it was made with.
+ */
 async function latestRequest(
   ctx: QueryCtx | MutationCtx,
   userId: string,
   email: string | null,
 ): Promise<Doc<"accessRequests"> | null> {
   if (!email) return null;
+  const newest = await ctx.db
+    .query("accessRequests")
+    .withIndex("by_user", (q) => q.eq("userId", userId))
+    .order("desc")
+    .first();
+  if (newest && isOpen(newest)) return newest;
   return await ctx.db
     .query("accessRequests")
     .withIndex("by_user_email", (q) => q.eq("userId", userId).eq("email", normalizeEmail(email)))
     .order("desc")
     .first();
+}
+
+/** The confirmed address of the account that asked, else the one it asked with. */
+async function requesterEmail(
+  ctx: QueryCtx | MutationCtx,
+  request: Doc<"accessRequests">,
+): Promise<string> {
+  const current = request.userId ? await mirroredPrimaryEmail(ctx, request.userId) : null;
+  return current ?? request.email;
+}
+
+/** The seat of theirs that ended last, until they ask for access again or our staff answer them. */
+async function endedSeat(
+  ctx: QueryCtx | MutationCtx,
+  userId: string,
+): Promise<{ workspaceName: string; endedAt: number } | null> {
+  const seats = await ctx.db
+    .query("memberships")
+    .withIndex("by_user_status", (q) => q.eq("userId", userId).eq("status", "removed"))
+    .order("desc")
+    .take(50);
+  // Nothing changes a seat after it ends, so updatedAt is when it did.
+  const [last] = seats.sort((a, b) => b.updatedAt - a.updatedAt);
+  if (!last) return null;
+  const requests = await ctx.db
+    .query("accessRequests")
+    .withIndex("by_user", (q) => q.eq("userId", userId))
+    .order("desc")
+    .take(50);
+  if (requests.some((row) => (row.decidedAt ?? row.createdAt) >= last.updatedAt)) return null;
+  const workspace = await ctx.db.get(last.workspaceId);
+  return workspace && { workspaceName: workspace.name, endedAt: last.updatedAt };
 }
 
 /** How the UI decides what to show. Never throws for signed-in non-members. */
@@ -82,7 +127,10 @@ export const me = query({
         mode,
         platformAdmin: false,
         member: null,
+        endedSeat: null,
         pendingRequest: null,
+        email: null,
+        invites: [],
       };
     }
     const resolved = await resolveIdentity(ctx, identity);
@@ -103,26 +151,30 @@ export const me = query({
         email: resolved.email ?? "",
       };
     }
-    // The address comes from the webhook row, not the token (the plain
-    // Clerk session token has no email). A token email that disagrees with
-    // the row means a stale token: show no request rather than a guess.
-    const rowEmail = member ? null : await mirroredPrimaryEmail(ctx, identity.subject);
-    const tokenEmail =
-      typeof identity.email === "string" && identity.email.trim() !== ""
-        ? normalizeEmail(identity.email)
-        : null;
-    const request =
-      member || !rowEmail || (tokenEmail !== null && tokenEmail !== rowEmail)
-        ? null
-        : await latestRequest(ctx, identity.subject, rowEmail);
+    // Without a confirmed address: show no request rather than a guess.
+    const confirmed = await confirmedEmailOrNull(ctx, identity.subject, identity.email);
+    const request = member ? null : await latestRequest(ctx, identity.subject, confirmed);
     return {
       signedIn: true,
       mode,
       platformAdmin: resolved.platformAdmin,
       member,
-      pendingRequest: request
-        ? { status: request.status, createdAt: request.createdAt }
-        : null,
+      endedSeat: member ? null : await endedSeat(ctx, identity.subject),
+      pendingRequest: request && {
+        // "invite_ended": approved, but their invite no longer lets them join.
+        status:
+          request.status === "invited" && !(await canStillJoin(ctx, request, confirmed))
+            ? ("invite_ended" as const)
+            : request.status,
+        createdAt: request.createdAt,
+      },
+      // Null until Clerk's webhook has confirmed an address.
+      email: confirmed,
+      // Someone with a seat can't take another, so they are offered nothing.
+      invites:
+        member || !confirmed
+          ? []
+          : await openInvitesFor(ctx, { userId: identity.subject, email: confirmed }),
     };
   },
 });
@@ -145,6 +197,25 @@ export const requestAccess = mutation({
     if (!identity) throw membershipError("NOT_SIGNED_IN");
     const email = await confirmedEmailFor(ctx, identity.subject, identity.email);
     return await recordRequest(ctx, { ...args, userId: identity.subject, email });
+  },
+});
+
+/** For someone our staff approved whose invite no longer works. They wait for
+ *  an answer again, with what they told us before. */
+export const askAgain = mutation({
+  args: {},
+  returns: v.null(),
+  handler: async (ctx) => {
+    const identity = await signedInIdentity(ctx);
+    if (!identity) throw membershipError("NOT_SIGNED_IN");
+    const email = await confirmedEmailFor(ctx, identity.subject, identity.email);
+    const request = await latestRequest(ctx, identity.subject, email);
+    if (request?.status === "pending") return null;
+    if (request?.status !== "invited") {
+      throw appError("NOT_INVITED", "You have no invite to replace. Reload the page to ask for access.");
+    }
+    await recordRequest(ctx, { userId: identity.subject, email, name: request.name });
+    return null;
   },
 });
 
@@ -175,14 +246,23 @@ async function recordRequest(
       note: cleanText(args.note, "note", LIMITS.note),
     };
 
-    const pending = await latestRequest(ctx, userId, email);
-    if (pending?.status === "pending") {
-      // A repeat updates what was given and keeps the rest.
+    const latest = await latestRequest(ctx, userId, email);
+    if (latest && isOpen(latest)) {
+      const invited = latest.status === "invited";
+      if (invited) {
+        if (await canStillJoin(ctx, latest, email)) {
+          throw appError("ALREADY_INVITED", "You already have an invite. Reload the page to join.");
+        }
+        await reopen(ctx, latest);
+      }
+      // A repeat updates what was given and keeps the rest. Once their invite
+      // or their seat has ended, it is a new ask, so it counts from now.
       const changes = Object.fromEntries(
         Object.entries(fields).filter(([, value]) => value !== undefined),
       );
-      await ctx.db.patch(pending._id, changes);
-      return { requestId: pending._id, status: "pending" as const };
+      const asked = invited || (await endedSeat(ctx, userId)) ? { createdAt: Date.now() } : {};
+      await ctx.db.patch(latest._id, { ...changes, ...asked, email });
+      return { requestId: latest._id, status: "pending" as const };
     }
 
     const now = Date.now();
@@ -217,17 +297,19 @@ export const listRequests = query({
           .order("desc")
           .take(200)
       : await ctx.db.query("accessRequests").order("desc").take(200);
-    return rows.map((row) => ({
-      requestId: row._id,
-      email: row.email,
-      name: row.name,
-      company: row.company ?? null,
-      role: row.role ?? null,
-      note: row.note ?? null,
-      status: row.status,
-      decidedAt: row.decidedAt ?? null,
-      createdAt: row.createdAt,
-    }));
+    return await Promise.all(
+      rows.map(async (row) => ({
+        requestId: row._id,
+        email: row.status === "pending" ? await requesterEmail(ctx, row) : row.email,
+        name: plainLine(row.name),
+        company: row.company ?? null,
+        role: row.role ?? null,
+        note: row.note ?? null,
+        status: row.status,
+        decidedAt: row.decidedAt ?? null,
+        createdAt: row.createdAt,
+      })),
+    );
   },
 });
 
@@ -245,7 +327,12 @@ export const decideRequest = mutation({
       throw appError("ALREADY_DECIDED", "That request was already decided.");
     }
     const now = Date.now();
-    const decided = { decidedBy: admin.userId, decidedAt: now };
+    // Saved with the decision: the address our staff saw and decided on.
+    const decided = {
+      email: await requesterEmail(ctx, request),
+      decidedBy: admin.userId,
+      decidedAt: now,
+    };
 
     if (decision === "deny") {
       await ctx.db.patch(requestId, { status: "denied", ...decided });
@@ -254,6 +341,7 @@ export const decideRequest = mutation({
 
     if (
       isReservedEmail(request.email) ||
+      isReservedEmail(decided.email) ||
       (request.userId !== undefined && isPlatformAdminUserId(request.userId))
     ) {
       throw appError(
@@ -265,9 +353,11 @@ export const decideRequest = mutation({
       throw appError("ALREADY_A_MEMBER", "This person already belongs to a workspace.");
     }
 
-    // Approval can happen days after submission. Bind the seat to the
-    // still-verified primary identity, in this same transaction.
-    if (request.userId) await confirmedEmailFor(ctx, request.userId, request.email);
+    // Approval can happen days after submission, so the invite goes to the
+    // verified primary address the account has now.
+    const email = request.userId
+      ? await confirmedEmailFor(ctx, request.userId)
+      : cleanEmail(request.email);
 
     const target = placement ?? {
       kind: "new_workspace" as const,
@@ -277,39 +367,28 @@ export const decideRequest = mutation({
     let role: "owner" | "admin" | "member";
     if (target.kind === "new_workspace") {
       const name = cleanText(target.name, "workspace name", LIMITS.workspaceName, true)!;
-      workspaceId = await ctx.db.insert("workspaces", {
-        name,
-        ownerUserId: request.userId ?? admin.userId,
-        createdAt: now,
-        kind: "company",
-      });
+      workspaceId = await workspaceFor(ctx, request, { name, approvedBy: admin.userId });
       role = "owner";
     } else {
       const workspace = await ctx.db.get(target.workspaceId);
       if (!workspace) throw appError("NOT_FOUND", "That workspace no longer exists.");
+      // One is for our own staff, and the other is one person's own.
+      if (workspace.kind === "platform" || workspace.kind === "personal") {
+        throw appError("CLOSED_WORKSPACE", "Nobody can be added to that workspace. Choose another one.");
+      }
       workspaceId = workspace._id;
       role = target.role;
     }
 
-    let inviteUrl: string | null = null;
-    if (request.userId) {
-      await activateSeat(ctx, {
-        workspaceId,
-        userId: request.userId,
-        email: request.email,
-        // The Clerk profile name, else what they typed on the request.
-        name: (await mirroredName(ctx, request.userId)) ?? request.name,
-        role,
-      });
-    } else {
-      ({ inviteUrl } = await createInviteRow(ctx, {
-        workspaceId,
-        email: request.email,
-        role,
-        invitedBy: admin.userId,
-      }));
-    }
-    await ctx.db.patch(requestId, { status: "approved", ...decided });
-    return { status: "approved" as const, workspaceId, inviteUrl };
+    const { inviteUrl } = await createInviteRow(ctx, {
+      workspaceId,
+      email,
+      role,
+      invitedBy: admin.userId,
+      accessRequestId: requestId,
+    });
+    // The invite's address, which is how joining finds a request made without an account.
+    await ctx.db.patch(requestId, { status: "invited", ...decided, email });
+    return { status: "invited" as const, workspaceId, inviteUrl };
   },
 });

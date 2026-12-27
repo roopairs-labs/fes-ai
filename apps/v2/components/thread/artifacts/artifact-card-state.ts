@@ -17,9 +17,10 @@ import type { MessagePhase } from "@/lib/messages";
  * inline visualizations and full pages all agree on what "still working"
  * means — including the stretch where the message phase has finalized but
  * the live row is still streaming or the background builder is still
- * generating.
+ * generating. A `loading` card was finished earlier, and its content is
+ * still on its way to this screen.
  */
-export type ArtifactCardState = "working" | "complete" | "failed" | "hidden";
+export type ArtifactCardState = "working" | "loading" | "complete" | "failed" | "hidden";
 
 /* The message phase is the document card's source of truth: the row can
    briefly flip complete before the tool result finalizes the phase, and
@@ -46,8 +47,10 @@ export function deriveHtmlCardState(
   messageTerminal = false,
 ): ArtifactCardState {
   const status = live?.status;
+  /* Opening a chat waits for every page in it, finished ones too. Only a
+     page that's still being built is working: that card opens the panel. */
   const loadingRow = Boolean(phase.htmlId) && live === undefined;
-  if (loadingRow) return "working";
+  if (loadingRow) return phase.pending && !messageTerminal ? "working" : "loading";
   /* Working while: the phase is in flight and the row hasn't settled, or
      the row itself reports work. Trust the row's status over the slower
      phase flag — EXCEPT once the message has settled: nothing more is
@@ -72,87 +75,20 @@ export function deriveHtmlCardState(
   return "complete";
 }
 
-/* Whimsical rotating labels for working cards. The first entry of each
-   pool is the canonical one. */
-const DOCUMENT_CREATE_VERBS = [
-  "Writing a document",
-  "Wrangling paragraphs",
-  "Finding the words",
-  "Dotting the i's",
-  "Inking the pages",
-];
-
-const DOCUMENT_EDIT_VERBS = [
-  "Updating the document",
-  "Polishing the prose",
-  "Rearranging sentences",
-  "Trimming the margins",
-];
-
-const CODE_CREATE_VERBS = [
-  "Writing a code file",
-  "Warming up the compiler",
-  "Naming the variables",
-  "Chasing the semicolons",
-];
-
-const CODE_EDIT_VERBS = [
-  "Updating the code",
-  "Refactoring the bits",
-  "Taming the diff",
-  "Polishing the functions",
-];
-
-const VIZ_CREATE_VERBS = [
-  "Drawing a visualization",
-  "Plotting the points",
-  "Mixing the colors",
-  "Connecting the dots",
-  "Sharpening the crayons",
-];
-
-const VIZ_EDIT_VERBS = [
-  "Updating the visualization",
-  "Nudging the pixels",
-  "Tweaking the palette",
-  "Redrawing the lines",
-];
-
-const PAGE_CREATE_VERBS = [
-  "Building the page",
-  "Stacking the divs",
-  "Pouring the foundation",
-  "Painting the pixels",
-  "Hanging the header",
-];
-
-const PAGE_EDIT_VERBS = [
-  "Updating the page",
-  "Rearranging the furniture",
-  "Repainting the walls",
-];
-
-const APP_CREATE_VERBS = [
-  "Building something interactive",
-  "Wiring up the state",
-  "Assembling the components",
-  "Teaching it to react",
-  "Hooking up the hooks",
-];
-
-const APP_EDIT_VERBS = [
-  "Updating the app",
-  "Rewiring the components",
-  "Adjusting the state",
-];
-
+/* What a working card says, one plain line per kind. */
+const DOCUMENT_CREATE_VERBS = ["Writing a document"];
+const DOCUMENT_EDIT_VERBS = ["Updating the document"];
+const CODE_CREATE_VERBS = ["Writing a code file"];
+const CODE_EDIT_VERBS = ["Updating the code"];
+const VIZ_CREATE_VERBS = ["Drawing a visualization"];
+const VIZ_EDIT_VERBS = ["Updating the visualization"];
+const PAGE_CREATE_VERBS = ["Building the page"];
+const PAGE_EDIT_VERBS = ["Updating the page"];
+const APP_CREATE_VERBS = ["Building something interactive"];
+const APP_EDIT_VERBS = ["Updating the app"];
 /* An edit whose artifact kind hasn't resolved yet (the row is still
-   loading) — the pool swaps to the specific one once it's known. */
-const EDIT_UNKNOWN_VERBS = [
-  "Making edits",
-  "Rolling up sleeves",
-  "Warming up the tools",
-];
+   loading): the line swaps to the specific one once it's known. */
+const EDIT_UNKNOWN_VERBS = ["Making edits"];
 
 export function documentWorkingLook(
   phase: MessagePhase,
@@ -180,9 +116,8 @@ export function htmlWorkingLook(
 ): { icon: Icon; verbs: string[] } {
   const isEdit = (phase.op ?? "create") === "edit";
   const mode = phase.mode ?? live?.kind;
-  /* React artifacts get their own pool regardless of mode — "stacking the
-     divs" is the wrong picture for something with state. The row resolves a
-     beat after the phase does, so this only kicks in once it's known. */
+  /* React artifacts get their own line regardless of mode. The row resolves
+     a beat after the phase does, so this only kicks in once it's known. */
   if (live?.runtime === "react") {
     return isEdit
       ? { icon: IconWand, verbs: APP_EDIT_VERBS }

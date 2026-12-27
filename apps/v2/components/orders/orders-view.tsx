@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { IconPlus, IconSearch, IconShoppingCartFilled } from "@tabler/icons-react";
+import { IconPlus, IconShoppingCartFilled } from "@tabler/icons-react";
 
 import { ConvexError } from "convex/values";
 import { useQuery } from "convex/react";
@@ -23,21 +23,19 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { orderErrorText } from "./order-errors";
 import { showToast } from "@/lib/toasts";
-import { useView } from "@/lib/view";
 import { ManualCheckoutNote } from "./checkout-notice";
 import { formOwner, rebindForm } from "./form-owner";
 import type { EventExtras } from "./order-actions";
 import { OrderDetail } from "./order-detail";
 import { OrderFilters } from "./order-filters";
 import {
+  filterCounts,
   freshRecovery,
   matchesFilter,
-  ORDER_FILTERS,
   type BusyAction,
   type OrderEvent,
   type OrderFilter,
   type RequestDraft,
-  type ReconcileResolution,
   type RequestInput,
 } from "./order-model";
 import { OrderRow } from "./order-row";
@@ -87,6 +85,8 @@ const EVENT_TOASTS: Record<OrderEvent, string> = {
 
 const ACTION_FALLBACK = "Couldn't update that order. Try again.";
 
+type OrderTarget = { workspaceId: Id<"workspaces">; expectedActorUserId: string; id: Id<"purchaseOrders"> };
+
 function useMinuteClock(active: boolean) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -104,8 +104,8 @@ function useMinuteClock(active: boolean) {
 }
 
 function OrdersPanel({ keeper }: { keeper: FormKeeper }) {
-  const { authLoading, isAuthenticated, overview, list, request, transition, reconcile } = useProcurement();
-  const { openSettings } = useView();
+  const { authLoading, isAuthenticated, overview, list, waiting, request, transition, reconcile, correct } =
+    useProcurement();
   const [filter, setFilter] = useState<OrderFilter>("all");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [session, setSession] = useState<RequestSession | null>(null);
@@ -195,28 +195,36 @@ function OrdersPanel({ keeper }: { keeper: FormKeeper }) {
   }, [keeper]);
 
   const orders = list.results;
-  const firstPageLoading = !overview || list.status === "LoadingFirstPage";
+  const firstPageLoading =
+    !overview || list.status === "LoadingFirstPage" || waiting.status === "LoadingFirstPage";
   const allLoaded = list.status === "Exhausted";
-  const counts = useMemo(() => {
-    const result = {} as Record<OrderFilter, number>;
-    for (const { value } of ORDER_FILTERS) {
-      result[value] = orders.filter((order) => matchesFilter(order.status, value)).length;
-    }
-    return result;
-  }, [orders]);
-  const visible = orders.filter((order) => matchesFilter(order.status, filter));
-  const localOrder = orders.find((order) => order._id === selectedId);
-  /* Read by id when the order isn't loaded, and always for an approved one:
-     only that fresh read says whether an owner must reconcile it. */
+  const counts = useMemo(
+    () => filterCounts(orders, { results: waiting.results, status: waiting.status }),
+    [orders, waiting.results, waiting.status],
+  );
+  /* The list the picked filter reads, and loads more of. */
+  const source = filter === "attention" ? waiting : list;
+  const visible = source.results.filter((order) => matchesFilter(order.status, filter));
+  const listed = orders.find((order) => order._id === selectedId);
+  /* Read by id when the order isn't in the main list, and always for an
+     approved one: only that fresh read says whether an owner must reconcile
+     it. One opened from Needs approval leaves that list once it's decided,
+     so this read is already there to take over. */
   const linkedOrder = useQuery(
     api.procurement.orderById,
-    ordersOpen && workspaceId && selectedId && (!localOrder || localOrder.status === "approved")
+    ordersOpen && workspaceId && selectedId && (!listed || listed.status === "approved")
       ? { workspaceId, id: selectedId } : "skip",
   );
-  const selected = localOrder ?? linkedOrder;
+  const selected = listed ?? waiting.results.find((order) => order._id === selectedId) ?? linkedOrder;
   const recovery = freshRecovery(selected, linkedOrder);
   const showDetail = ordersOpen && selectedId !== null && overview !== undefined;
   const viewer = overview ? { userId: overview.userId, canApprove: overview.canApprove } : null;
+  /* Moves each time an order opens or closes, so a save knows whether the
+     panel that sent it is still there to show a refusal. */
+  const visit = useRef(0);
+  useEffect(() => {
+    visit.current += 1;
+  }, [showDetail, selectedId]);
 
   const stopSending = (requestKey: string) =>
     setSendingKey((current) => (current === requestKey ? null : current));
@@ -283,19 +291,26 @@ function OrdersPanel({ keeper }: { keeper: FormKeeper }) {
     }
   };
 
-  /* Errors come back to the panel, which shows them inline. */
-  const settle = async (order: PurchaseOrder, resolution: ReconcileResolution) => {
-    if (!overview || inFlight.current.has(order._id) || order.workspaceId !== workspaceId) return;
+  /* Errors come back to the panel, which shows them inline, or land in a
+     toast once that panel is closed. True once saved. */
+  const settle = async (
+    order: PurchaseOrder,
+    action: "reconcile" | "correct",
+    done: string,
+    save: (target: OrderTarget) => Promise<null>,
+  ) => {
+    if (!overview || inFlight.current.has(order._id) || order.workspaceId !== workspaceId) return false;
+    const sentFrom = visit.current;
     inFlight.current.add(order._id);
-    setBusy((current) => ({ ...current, [order._id]: "reconcile" }));
+    setBusy((current) => ({ ...current, [order._id]: action }));
     try {
-      await reconcile({
-        workspaceId: order.workspaceId,
-        expectedActorUserId: overview.userId,
-        id: order._id as Id<"purchaseOrders">,
-        resolution,
-      });
-      if (liveOwner.current === owner) showToast(resolution.kind === "paid" ? "Order recorded." : "Request closed.");
+      await save({ workspaceId: order.workspaceId, expectedActorUserId: overview.userId, id: order._id });
+      if (liveOwner.current === owner) showToast(done);
+      return true;
+    } catch (error) {
+      if (visit.current === sentFrom) throw error;
+      if (liveOwner.current === owner) showToast(orderErrorText(error, ACTION_FALLBACK));
+      return false;
     } finally {
       inFlight.current.delete(order._id);
       setBusy((current) => {
@@ -317,18 +332,12 @@ function OrdersPanel({ keeper }: { keeper: FormKeeper }) {
               store&apos;s site by hand.
             </p>
           </div>
-          <div className="flex items-center gap-2">
-            <Button variant="outline" onClick={() => openSettings("connectors")}>
-              <IconSearch data-icon="inline-start" />
-              Find products
+          {!signedOut && (
+            <Button disabled={!overview} onClick={openNew}>
+              <IconPlus data-icon="inline-start" />
+              New purchase request
             </Button>
-            {!signedOut && (
-              <Button disabled={!overview} onClick={openNew}>
-                <IconPlus data-icon="inline-start" />
-                New request
-              </Button>
-            )}
-          </div>
+          )}
         </header>
 
         <ManualCheckoutNote className="mt-4" />
@@ -349,18 +358,20 @@ function OrdersPanel({ keeper }: { keeper: FormKeeper }) {
         ) : orders.length === 0 && allLoaded ? (
           <EmptyState
             title="No orders yet"
-            body="Paste a product link to ask for something. Nothing is bought until an approver says yes and checks out on the store's site."
+            body="Find a product to ask for something. Nothing is bought until an approver says yes and checks out on the store's site."
             action={
               <Button size="sm" onClick={openNew}>
                 <IconPlus data-icon="inline-start" />
-                New request
+                New purchase request
               </Button>
             }
           />
         ) : (
           <section className="mt-6">
             <OrderFilters value={filter} counts={counts} onChange={setFilter} />
-            {visible.length === 0 ? (
+            {visible.length === 0 && filter === "attention" && waiting.status !== "Exhausted" ? (
+              <Skeleton className="mt-3 h-16 rounded-lg" />
+            ) : visible.length === 0 ? (
               <p className="mt-3 rounded-xl border border-dashed border-border px-4 py-6 text-center text-[13px] text-muted-foreground">
                 Nothing here right now.
               </p>
@@ -371,21 +382,23 @@ function OrdersPanel({ keeper }: { keeper: FormKeeper }) {
                 ))}
               </ul>
             )}
-            {!allLoaded && (
-              <div className="mt-4 flex flex-col items-center gap-2">
+            {source.status !== "Exhausted" && (
+              <div className="mt-4 flex justify-center">
                 <Button
                   size="sm"
                   variant="outline"
-                  disabled={list.status !== "CanLoadMore"}
+                  disabled={source.status !== "CanLoadMore"}
                   className="min-w-[112px]"
-                  onClick={() => list.loadMore(ORDERS_PAGE_SIZE)}
+                  onClick={() => source.loadMore(ORDERS_PAGE_SIZE)}
                 >
-                  {list.status === "LoadingMore" ? <Spinner /> : "Load more"}
+                  {source.status === "LoadingMore" ? <Spinner /> : "Load more"}
                 </Button>
-                <p className="text-center text-[12px] text-muted-foreground">
-                  Counts cover the {orders.length} newest orders loaded so far.
-                </p>
               </div>
+            )}
+            {!allLoaded && (
+              <p className="mt-2 text-center text-[12px] text-muted-foreground">
+                In progress, Done and All count the {orders.length} newest orders loaded so far.
+              </p>
             )}
           </section>
         )}
@@ -430,6 +443,7 @@ function OrdersPanel({ keeper }: { keeper: FormKeeper }) {
               <RequestForm
                 key={session.requestKey}
                 initial={session.draft}
+                storeSearch={session.draft.url === ""}
                 droppedUrl={session.droppedUrl}
                 pending={session.pending}
                 onSubmit={submit}
@@ -469,7 +483,13 @@ function OrdersPanel({ keeper }: { keeper: FormKeeper }) {
                 busy={busy[selected._id] ?? null}
                 onEvent={(event, extras) => send(selected, event, extras)}
                 recovery={recovery}
-                onReconcile={(resolution) => settle(selected, resolution)}
+                onReconcile={async (resolution) => {
+                  const done = resolution.kind === "paid" ? "Order recorded." : "Request closed.";
+                  await settle(selected, "reconcile", done, (target) => reconcile({ ...target, resolution }));
+                }}
+                onCorrect={(changes) =>
+                  settle(selected, "correct", "Order corrected.", (target) => correct({ ...target, changes }))
+                }
               />
             )}
           </div>

@@ -2,7 +2,6 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { IconChevronDown } from "@tabler/icons-react";
-import { useCustomer } from "autumn-js/react";
 
 import {
   DropdownMenu,
@@ -12,6 +11,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useCustomer } from "@/lib/billing";
 import {
   formatPlanPct,
   readPeriodWindow,
@@ -116,8 +116,15 @@ function arcPath(
    speak in tokens, paid-plan percentage, or concrete free-plan messages.
    Defaults to the current usage period; the dropdown narrows it to a single
    week. Hovering a slice (or its legend row) puts that model's numbers in the
-   middle. */
-export function ModelMixCard({ rows }: { rows: UsageRow[] | undefined }) {
+   middle. Without plans (`billed` false) there is no cost to split, so it
+   speaks in tokens alone. */
+export function ModelMixCard({
+  rows,
+  billed,
+}: {
+  rows: UsageRow[] | undefined;
+  billed: boolean;
+}) {
   const [mode, setMode] = useState<Mode>("tokens");
   const [windowKey, setWindowKey] = useState("period");
   const [active, setActive] = useState<number | null>(null);
@@ -125,6 +132,7 @@ export function ModelMixCard({ rows }: { rows: UsageRow[] | undefined }) {
   const { customer } = useCustomer();
   const usage = readUsageSummary(customer);
   const isFree = customer != null && usage.freeMessages !== null;
+  const periodLabel = billed ? "This period" : "Last 30 days";
 
   /* Mount-time clock, set in an effect to keep the render pure. */
   const [now, setNow] = useState<number | null>(null);
@@ -155,10 +163,10 @@ export function ModelMixCard({ rows }: { rows: UsageRow[] | undefined }) {
       return { key: `week-${i}`, label, start, end: start + WEEK_MS };
     });
     return [
-      { key: "period", label: "This period", start: period.start, end: now },
+      { key: "period", label: periodLabel, start: period.start, end: now },
       ...weeks,
     ];
-  }, [customer, now]);
+  }, [customer, now, periodLabel]);
 
   const window_ = windows.find((w) => w.key === windowKey) ?? windows[0];
 
@@ -275,61 +283,67 @@ export function ModelMixCard({ rows }: { rows: UsageRow[] | undefined }) {
         ? `${Math.round(activeSlice.share * 100)}%`
         : null;
 
+  const windowMenu = (
+    <DropdownMenu>
+      <DropdownMenuTrigger className="flex h-7 cursor-pointer items-center gap-1 rounded-full bg-well px-2.5 text-xs font-medium text-muted-foreground shadow-[inset_0_0_0_1px_var(--well-outline),inset_0_1px_0_0_var(--well-highlight)] transition-[background-color,color] duration-150 hover:bg-[color-mix(in_oklch,var(--well),var(--foreground)_5%)] hover:text-foreground">
+        {window_?.label ?? periodLabel}
+        <IconChevronDown size={13} />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent className="w-auto min-w-40">
+        <DropdownMenuRadioGroup
+          value={windowKey}
+          onValueChange={(value) => {
+            setWindowKey(value);
+            setActive(null);
+          }}
+        >
+          {windows.map((option) => (
+            <DropdownMenuRadioItem key={option.key} value={option.key}>
+              {option.label}
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+
   return (
     <SettingsCard>
       <div className="flex h-full flex-col p-4">
         <div className="flex items-center justify-between gap-4">
           <span className="text-sm font-medium">By model</span>
-          <div
-            role="radiogroup"
-            aria-label="Chart measure"
-            className="flex rounded-full bg-well p-0.5 shadow-[inset_0_0_0_1px_var(--well-outline),inset_0_1px_0_0_var(--well-highlight)]"
-          >
-            {(["tokens", "cost"] as const).map((option) => (
-              <button
-                key={option}
-                type="button"
-                role="radio"
-                aria-checked={mode === option}
-                onClick={() => {
-                  setMode(option);
-                  setActive(null);
-                }}
-                className={`h-6 cursor-pointer rounded-full px-2.5 text-xs font-medium transition-[background-color,color] duration-150 ${
-                  mode === option
-                    ? "bg-primary text-primary-foreground"
-                    : "text-muted-foreground hover:text-foreground"
-                }`}
-              >
-                {option === "tokens" ? "Tokens" : isFree ? "Messages" : "Cost"}
-              </button>
-            ))}
-          </div>
+          {billed ? (
+            <div
+              role="radiogroup"
+              aria-label="Chart measure"
+              className="flex rounded-full bg-well p-0.5 shadow-[inset_0_0_0_1px_var(--well-outline),inset_0_1px_0_0_var(--well-highlight)]"
+            >
+              {(["tokens", "cost"] as const).map((option) => (
+                <button
+                  key={option}
+                  type="button"
+                  role="radio"
+                  aria-checked={mode === option}
+                  onClick={() => {
+                    setMode(option);
+                    setActive(null);
+                  }}
+                  className={`h-6 cursor-pointer rounded-full px-2.5 text-xs font-medium transition-[background-color,color] duration-150 ${
+                    mode === option
+                      ? "bg-primary text-primary-foreground"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  {option === "tokens" ? "Tokens" : isFree ? "Messages" : "Cost"}
+                </button>
+              ))}
+            </div>
+          ) : (
+            windowMenu
+          )}
         </div>
 
-        <div className="mt-3">
-          <DropdownMenu>
-            <DropdownMenuTrigger className="flex h-7 cursor-pointer items-center gap-1 rounded-full bg-well px-2.5 text-xs font-medium text-muted-foreground shadow-[inset_0_0_0_1px_var(--well-outline),inset_0_1px_0_0_var(--well-highlight)] transition-[background-color,color] duration-150 hover:bg-[color-mix(in_oklch,var(--well),var(--foreground)_5%)] hover:text-foreground">
-              {window_?.label ?? "This period"}
-              <IconChevronDown size={13} />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent className="w-auto min-w-40">
-              <DropdownMenuRadioGroup
-                value={windowKey}
-                onValueChange={(value) => {
-                  setWindowKey(value);
-                  setActive(null);
-                }}
-              >
-                {windows.map((option) => (
-                  <DropdownMenuRadioItem key={option.key} value={option.key}>
-                    {option.label}
-                  </DropdownMenuRadioItem>
-                ))}
-              </DropdownMenuRadioGroup>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </div>
+        {billed && <div className="mt-3">{windowMenu}</div>}
 
         {rows === undefined || now === null ? (
           <div className="flex flex-1 flex-col items-center gap-4 pt-5">
@@ -343,10 +357,10 @@ export function ModelMixCard({ rows }: { rows: UsageRow[] | undefined }) {
         ) : slices.length === 0 ? (
           <div className="flex flex-1 items-center justify-center px-4 py-10 text-center text-[13px]/[18px] text-muted-foreground">
             {mode === "tokens"
-              ? "No token counts in this window. New messages carry them."
+              ? "No usage in this period."
               : messageMode
-                ? "No messages in this window."
-                : "Nothing spent in this window."}
+                ? "No messages in this period."
+                : "Nothing spent in this period."}
           </div>
         ) : (
           <>

@@ -6,23 +6,29 @@ import { getFunctionName } from "convex/server";
 import { ConvexError } from "convex/values";
 import { PUBLIC_ALLOWLIST } from "@whirl/backend/convex/membership/publicAllowlist";
 
-/* The composer on the public /about page, for someone who is not signed in to
-   the invite-only site. The stand-in Convex client answers like the server
-   does: anything outside the public allowlist is refused, and useQuery throws
-   a refusal into the render, which used to replace the whole page with the
+import type { AccessMe } from "@/lib/team-access";
+
+/* The composer on the public /about page of the invite-only site. The
+   stand-in Convex client answers like the server does: anything outside the
+   public allowlist is refused without a seat, and useQuery throws a refusal
+   (or a failure) into the render, which replaced the whole page with the
    error screen. */
 
 let active = false;
-let signedIn = false;
+let me: AccessMe;
+let failing = false;
 let asked: string[] = [];
 let refused: string[] = [];
 const answer = (query: unknown, args: unknown) => {
   if (args === "skip") return undefined;
   const name = getFunctionName(query as never);
   asked.push(name);
-  if (signedIn || name in PUBLIC_ALLOWLIST) return undefined;
+  if (name === "membership/access:me") return me;
+  if (name in PUBLIC_ALLOWLIST) return undefined;
+  if (failing) return new Error("Server Error");
+  if (me.member) return undefined;
   refused.push(name);
-  return new ConvexError({ code: "NOT_SIGNED_IN", message: "Sign in to continue." });
+  return new ConvexError({ code: me.signedIn ? "NOT_A_MEMBER" : "NOT_SIGNED_IN", message: "Refused." });
 };
 
 /* Copied before mocking: a mock replaces what the live module object holds,
@@ -31,14 +37,14 @@ const convexReact = { ...(await import("convex/react")) };
 mock.module("convex/react", () => ({
   ...convexReact,
   useConvexAuth: () =>
-    active ? { isLoading: false, isAuthenticated: signedIn } : convexReact.useConvexAuth(),
+    active ? { isLoading: false, isAuthenticated: me.signedIn } : convexReact.useConvexAuth(),
   useMutation: (ref: never) => (active ? async () => undefined : convexReact.useMutation(ref)),
   useAction: (ref: never) => (active ? async () => undefined : convexReact.useAction(ref)),
   useQuery: (query: never, args: never) => {
     if (!active) return convexReact.useQuery(query, args);
     const result = answer(query, args);
-    if (result) throw result;
-    return undefined;
+    if (result instanceof Error) throw result;
+    return result;
   },
   useQueries: (requests: Record<string, { query: never; args: never }>) =>
     active
@@ -51,11 +57,11 @@ mock.module("@clerk/nextjs", () => ({
   useUser: () => (active ? { isLoaded: true, isSignedIn: false, user: null } : clerk.useUser()),
   useAuth: () => (active ? { isLoaded: true, isSignedIn: false, userId: null } : clerk.useAuth()),
 }));
-const autumn = { ...(await import("autumn-js/react")) };
-mock.module("autumn-js/react", () => ({
-  ...autumn,
+const billing = { ...(await import("@/lib/billing")) };
+mock.module("@/lib/billing", () => ({
+  ...billing,
   useCustomer: () =>
-    active ? { customer: null, isLoading: false, error: null } : autumn.useCustomer(),
+    active ? { customer: null, isLoading: false, error: null } : billing.useCustomer(),
 }));
 const navigation = { ...(await import("next/navigation")) };
 mock.module("next/navigation", () => ({
@@ -66,10 +72,19 @@ mock.module("next/navigation", () => ({
 
 const { HeroComposer } = await import("./hero-composer");
 
+const SIGNED_OUT: AccessMe = { signedIn: false, mode: "invite_only", member: null, pendingRequest: null };
+const WAITING: AccessMe = { ...SIGNED_OUT, signedIn: true, pendingRequest: { status: "pending", createdAt: 1 } };
+const MEMBER: AccessMe = {
+  ...SIGNED_OUT,
+  signedIn: true,
+  member: { workspaceId: "w1", workspaceName: "Acme", role: "member", email: "casey@acme.test" },
+};
+
 beforeAll(() => {
   active = true;
 });
 beforeEach(() => {
+  failing = false;
   asked = [];
   refused = [];
 });
@@ -79,16 +94,30 @@ afterAll(() => {
 
 describe("the /about composer", () => {
   test("signed out, it renders and asks only for what anyone may read", () => {
-    signedIn = false;
+    me = SIGNED_OUT;
     const html = renderToStaticMarkup(<HeroComposer />);
     expect(refused).toEqual([]);
     expect(html).toContain("<textarea");
   });
 
-  test("signed in, it still asks for the live model list and tier access", () => {
-    signedIn = true;
+  test("signed in but still waiting for access, the same", () => {
+    me = WAITING;
+    const html = renderToStaticMarkup(<HeroComposer />);
+    // The daily count still asks; a refusal there just hides the count.
+    expect(refused.filter((name) => name !== "freeTier/usage:status")).toEqual([]);
+    expect(html).toContain("<textarea");
+  });
+
+  test("for a member, it asks for the live model list and tier access", () => {
+    me = MEMBER;
     renderToStaticMarkup(<HeroComposer />);
     expect(asked).toContain("models:listEnabled");
     expect(asked).toContain("models:tierAccess");
+  });
+
+  test("for a member, it stays up when every one of those requests fails", () => {
+    me = MEMBER;
+    failing = true;
+    expect(renderToStaticMarkup(<HeroComposer />)).toContain("<textarea");
   });
 });

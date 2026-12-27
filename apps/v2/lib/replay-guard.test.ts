@@ -1,40 +1,62 @@
 // @ts-expect-error Bun provides this module to its test runner; the Next app
 // intentionally does not include Bun's ambient types in its client tsconfig.
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
 
 /* posthog-js is a browser module, so the guard is tested against a stand-in
    that records what it was asked to do. What matters is the sequencing —
    when recording stops, when it resumes, and the cases where it must not
-   resume at all — and none of that needs a real recorder. */
+   resume at all — and none of that needs a real recorder. In one process Bun
+   keeps a stand-in for the files that come after, so this one is only here
+   for its own tests. */
 
+let active = false;
 let running = false;
 let loaded = true;
+let waiting: (() => void)[] = [];
 const calls: string[] = [];
 
-mock.module("posthog-js", () => ({
-  default: {
-    get __loaded() {
-      return loaded;
-    },
-    sessionRecordingStarted: () => running,
-    stopSessionRecording: () => {
-      calls.push("stop");
-      running = false;
-    },
-    startSessionRecording: () => {
-      calls.push("start");
-      running = true;
-    },
+const recorder = {
+  sessionRecordingStarted: () => running,
+  stopSessionRecording: () => {
+    calls.push("stop");
+    running = false;
+  },
+  startSessionRecording: () => {
+    calls.push("start");
+    running = true;
+  },
+};
+const posthog = { ...(await import("./posthog")) };
+mock.module("./posthog", () => ({
+  ...posthog,
+  withPostHog: (report: (posthog: typeof recorder) => void) => {
+    if (!active) posthog.withPostHog(report as never);
+    else if (loaded) report(recorder);
+    else waiting.push(() => report(recorder));
   },
 }));
+
+/** PostHog arrives, and starts recording as it does when replay is on. */
+function arrive() {
+  loaded = true;
+  running = true;
+  for (const report of waiting.splice(0)) report();
+}
 
 const { suppressReplay, MASK_TEXT, NO_CAPTURE } = await import(
   "./replay-guard",
 );
 
+beforeAll(() => {
+  active = true;
+});
+afterAll(() => {
+  active = false;
+});
 beforeEach(() => {
   running = true;
   loaded = true;
+  waiting = [];
   calls.length = 0;
 });
 
@@ -86,6 +108,26 @@ describe("suppressReplay", () => {
     const release = suppressReplay();
     release();
     expect(calls).toEqual([]);
+  });
+
+  test("PostHog arriving while something is held doesn't get to record it", () => {
+    loaded = false;
+    const gone = suppressReplay();
+    gone();
+    const release = suppressReplay();
+    arrive();
+    expect(calls).toEqual(["stop"]);
+
+    release();
+    expect(running).toBe(true);
+  });
+
+  test("PostHog arriving after the last hold has left records as usual", () => {
+    loaded = false;
+    suppressReplay()();
+    arrive();
+    expect(calls).toEqual([]);
+    expect(running).toBe(true);
   });
 
   test("a hold taken while already suppressed keeps it suppressed", () => {

@@ -8,7 +8,8 @@ export type ModelKeyProvider = Infer<typeof modelKeyProvider>;
 
 /* unverified: saved, but the provider couldn't be reached to check it.
    valid: the provider accepted it at verifiedAt.
-   invalid: the provider turned it down at verifiedAt. */
+   invalid: the provider turned it down. verifiedAt is when it was last
+   asked, whether or not it answered. */
 export const modelKeyStatus = v.union(
   v.literal("unverified"),
   v.literal("valid"),
@@ -30,4 +31,11 @@ export const modelKeyTables = {
     verifiedAt: v.optional(v.number()),
     createdAt: v.number(),
   }).index("by_userId_and_provider", ["userId", "provider"]),
+  /* How often each person has had a key checked in their current minute
+     (quota.ts). One row a person, used again. */
+  modelKeyQuota: defineTable({
+    userId: v.string(),
+    start: v.number(),
+    count: v.number(),
+  }).index("by_userId", ["userId"]),
 };

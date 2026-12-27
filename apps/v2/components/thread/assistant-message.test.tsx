@@ -11,6 +11,8 @@ mock.module("convex/react", () => ({
   ...realConvexReact,
   useConvexAuth: () => ({ isLoading: false, isAuthenticated: false }),
   useQuery: () => undefined,
+  // Optional reads (lib/use-optional-query.ts) come through here.
+  useQueries: () => ({}),
 }));
 
 const { AssistantMessage } = await import("./assistant-message");
@@ -55,7 +57,7 @@ function bannerAt(now: number, message: Partial<ChatMessage>): string {
 test("before the reset it gives the time and the way to keep going", () => {
   const banner = bannerAt(REFUSED_AT, { updatedAt: REFUSED_AT });
   expect(banner).toContain("You're out of free messages for now.");
-  expect(banner).toContain("Come back at 4:00 PM for a fresh batch");
+  expect(banner).toContain("Come back at 4:00 PM, or add your own OpenRouter key");
   expect(banner).toContain("Add my key");
   expect(banner).not.toContain("Try again");
 });
@@ -72,7 +74,7 @@ test("from the reset on it offers the reply again", () => {
 test("a retry refused on a later day counts from the refusal, not from the send", () => {
   const nextDay = Date.UTC(2026, 11, 29, 18);
   const banner = bannerAt(nextDay, { createdAt: REFUSED_AT, updatedAt: nextDay });
-  expect(banner).toContain("Come back at 4:00 PM for a fresh batch");
+  expect(banner).toContain("Come back at 4:00 PM, or add your own OpenRouter key");
 });
 
 test("other errors keep their own words and their retry", () => {
@@ -80,4 +82,13 @@ test("other errors keep their own words and their retry", () => {
   expect(banner).toContain("Something went wrong.");
   expect(banner).toContain("Try again");
   expect(banner).not.toContain("free messages");
+});
+
+test("a running reply draws a table once it is one, not as loose text", () => {
+  const heading = "| Check | How often |\n";
+  // A running reply draws each letter in its own element, so compare without spaces.
+  const reply = (status: ChatMessage["status"], content: string) =>
+    bannerAt(REFUSED_AT, { status, content }).replaceAll(" ", "");
+  expect(reply("streaming", heading)).not.toContain("Check");
+  expect(reply("streaming", heading + "|---|---|\n")).toContain("CheckHowoften");
 });

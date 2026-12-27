@@ -1,5 +1,8 @@
 import { jsonSchema, tool } from "ai";
 
+import { passesFireGuard } from "./fireGuard";
+import { withPlainDashes } from "./plainDashes";
+
 export const ASK_QUESTION_TOOL_NAME = "askUserQuestion";
 
 /** One step of the form, exactly as it lands on the message's `question` phase. */
@@ -28,8 +31,12 @@ type AskUserQuestionInput = {
   }[];
 };
 
+const QUESTION_TYPES: QuestionSpec["type"][] = ["single", "multi", "text", "attachment"];
 const MAX_QUESTIONS = 4;
 const MAX_OPTIONS = 6;
+
+/** Text the model wrote, as the form shows it. */
+const formText = (text?: string) => text && withPlainDashes(text).trim();
 
 /**
  * Raises an interactive form in the user's composer: single choice (radio),
@@ -40,8 +47,11 @@ const MAX_OPTIONS = 6;
  * up) so the user is never answering a moving target.
  */
 export function createAskUserQuestionTool({
+  said,
   onResult,
 }: {
+  /** What the person wrote in this chat, for the fire guard. */
+  said: readonly string[];
   onResult: (payload: QuestionPhasePayload) => Promise<void>;
 }) {
   return tool({
@@ -72,7 +82,7 @@ export function createAskUserQuestionTool({
               },
               type: {
                 type: "string",
-                enum: ["single", "multi", "text", "attachment"],
+                enum: QUESTION_TYPES,
                 description:
                   "single = pick one option, multi = pick any number, text = short free-text answer, attachment = ask the user to attach files.",
               },
@@ -123,12 +133,12 @@ export function createAskUserQuestionTool({
     execute: async ({ questions }) => {
       const normalized: QuestionSpec[] = [];
       for (const raw of questions.slice(0, MAX_QUESTIONS)) {
-        const prompt = raw.question?.trim();
+        const prompt = formText(raw.question);
         if (!prompt) continue;
         const options = (raw.options ?? [])
           .map((option) => {
-            const label = option.label?.trim();
-            const description = option.description?.trim();
+            const label = formText(option.label);
+            const description = formText(option.description);
             return label
               ? { label, ...(description ? { description } : {}) }
               : null;
@@ -137,14 +147,17 @@ export function createAskUserQuestionTool({
           .slice(0, MAX_OPTIONS);
         // A choice question with fewer than two real options isn't a choice —
         // degrade it to a text step instead of showing a one-button "poll".
-        const requested = raw.type ?? (options.length >= 2 ? "single" : "text");
+        // A type the form doesn't have is picked the same way as a missing one.
+        const requested =
+          QUESTION_TYPES.find((type) => type === raw.type) ??
+          (options.length >= 2 ? "single" : "text");
         const type =
           (requested === "single" || requested === "multi") &&
           options.length < 2
             ? "text"
             : requested;
-        const header = raw.header?.trim();
-        const placeholder = raw.placeholder?.trim();
+        const header = formText(raw.header);
+        const placeholder = formText(raw.placeholder);
         normalized.push({
           id: `q${normalized.length + 1}`,
           prompt,
@@ -157,9 +170,23 @@ export function createAskUserQuestionTool({
         });
       }
 
+      // These words reach the screen without passing through the reply.
+      const safe = normalized
+        .flatMap(({ prompt, header, placeholder, options = [] }) => [
+          prompt,
+          header,
+          placeholder,
+          ...options.flatMap(({ label, description }) => [label, description]),
+        ])
+        .every((text) => !text || passesFireGuard(said, text));
+
       // Settle the pending phase either way so the chip never dangles; an
       // empty payload drops it (nothing renderable was asked).
-      await onResult({ questions: normalized });
+      await onResult({ questions: safe ? normalized : [] });
+
+      if (!safe) {
+        return "The form wasn't shown, because something in it isn't safe to say when there may be smoke or fire. Answer in plain text instead.";
+      }
 
       if (normalized.length === 0) {
         return "No usable questions were provided, so nothing was shown. Ask in plain prose instead.";

@@ -1,5 +1,7 @@
 "use client";
 
+import { withoutUnfinishedTable } from "./unfinished-table";
+
 /* Stream bookkeeping for assistant turns. Generation is server-driven (the
    send/retry mutations schedule it backend-side — W-134), so every tab reads
    the reply through the reactive messages.getStreamBody query; nothing here
@@ -24,10 +26,11 @@ export function clearAssistantStream(streamId: string) {
   displayedStreamText.delete(streamId);
 }
 
-/** The exact text on screen for a stream being stopped — empty when the
- * typewriter never painted a frame. */
-export function stopAssistantStream(streamId: string): string {
-  const displayed = displayedStreamText.get(streamId) ?? "";
+/** The exact text on screen for a stream being stopped. Undefined when this
+ * tab isn't showing the reply or hasn't loaded it yet: it can't say what had
+ * been on screen, so the server keeps what has streamed so far. */
+export function stopAssistantStream(streamId: string): string | undefined {
+  const displayed = displayedStreamText.get(streamId);
   displayedStreamText.delete(streamId);
-  return displayed;
+  return displayed && withoutUnfinishedTable(displayed);
 }

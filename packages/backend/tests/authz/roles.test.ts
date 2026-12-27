@@ -35,6 +35,11 @@ const invite = (role: "owner" | "admin" | "member") => ({
   name: `invite someone as ${role}`,
   args: () => ({ email: "new.hire@authz.test", role }),
 });
+const setInviteRole = (role: "owner" | "admin") => ({
+  key: "membership/invites:setRole",
+  name: `make an invite one for an ${role}`,
+  args: (world: World) => ({ inviteId: world.invite, role }),
+});
 const setRole = (whose: "member" | "admin" | "owner", role: "owner" | "admin" | "member") => ({
   key: "membership/members:setRole",
   name: `make the ${whose} ${role === "member" ? "a member" : `an ${role}`}`,
@@ -86,8 +91,13 @@ const RULES: readonly Rule[] = [
     functions: [
       "membership/access:decideRequest",
       "membership/access:listRequests",
+      "membership/admin:listWithoutOwnerPage",
       "membership/admin:listWorkspaces",
       "membership/admin:listWorkspacesPage",
+      "membership/approvals:cancel",
+      "membership/approvals:copyLink",
+      "membership/approvals:list",
+      "membership/approvals:resend",
     ],
   },
   {
@@ -98,12 +108,17 @@ const RULES: readonly Rule[] = [
     functions: [
       invite("member"),
       invite("admin"),
+      "membership/invites:copyLink",
       "membership/invites:list",
+      "membership/invites:resend",
       "membership/invites:revoke",
+      setInviteRole("admin"),
       setRole("member", "admin"),
       removeSeat("victim"),
+      "membership/workspaceSettings:rename",
       "serviceRequests/requests:cancel",
       "workspaceModules:member",
+      "workspaceModules:setMember",
     ],
   },
   {
@@ -120,6 +135,7 @@ const RULES: readonly Rule[] = [
     refusal: "denied FORBIDDEN",
     functions: [
       invite("owner"),
+      setInviteRole("owner"),
       setRole("admin", "owner"),
       setRole("owner", "member"),
       removeSeat("owner"),
@@ -128,8 +144,8 @@ const RULES: readonly Rule[] = [
   },
 ];
 
-/** A platform admin's first action also creates their own seat in Roopairs. */
-const OWN_SEAT = " | changed memberships: added";
+/** A platform admin's first action also creates their own seat in Roopairs, and logs it. */
+const OWN_SEAT = " | changed memberships: added; workspaceEvents: added";
 
 describe("roles (invite_only)", () => {
   useAuthzEnv("invite_only");

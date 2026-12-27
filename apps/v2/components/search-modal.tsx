@@ -20,6 +20,7 @@ import { clampSearchTerms } from "@whirl/backend/convex/searchTerms";
 import { motion } from "motion/react";
 import { api } from "@whirl/backend/convex/_generated/api";
 
+import { SectionErrorFallback } from "@/components/errors/section-error-boundary";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { useFolders } from "@/lib/folders";
 import { pinRasterPath } from "@/lib/motion";
@@ -170,7 +171,8 @@ export function SearchModal({
   const threads = useThreads(isAuthenticated);
   /* Browsing with no query pages the shared listing from inside the
      palette ("Load more chats" at the end of the list), on request only. */
-  const { canLoadMore, exhausted, loadMore } = useThreadPaging(isAuthenticated);
+  const { canLoadMore, exhausted, loadMore, failed, retry } =
+    useThreadPaging(isAuthenticated);
   const pendingDeleteIds = usePendingDeleteIds();
   /* Real names for the locked chats this tab has open — used for matching
      and for the row label, so the two can't disagree. */
@@ -383,7 +385,7 @@ export function SearchModal({
      already shown, so the rows above keep their indices and the active
      row stays put; the load-more slot becomes the first new chat. */
   const showLoadMore =
-    !query && fullLibrary && threads !== undefined && threads.length > 0 && !exhausted;
+    !query && !failed && fullLibrary && threads !== undefined && threads.length > 0 && !exhausted;
   const itemCount = paletteItemCount(flat.length, showLoadMore);
   const loadMoreIndex = showLoadMore ? flat.length : -1;
 
@@ -462,7 +464,7 @@ export function SearchModal({
           popover var is hand-mixed (bg-popover/55 dies in the build) over a
           light backdrop blur. */}
       <DialogContent
-        aria-label="Search threads"
+        aria-label="Search chats"
         keepMounted
         backdropClassName="backdrop-blur-xs"
         initialFocus={inputRef}
@@ -490,10 +492,10 @@ export function SearchModal({
                 }
               }
             }}
-            placeholder="Search threads…"
+            placeholder="Search chats…"
             className="h-full min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
           />
-          <kbd className="shrink-0 rounded-md px-1.5 py-0.5 text-xs text-muted-foreground ring-1 ring-border">
+          <kbd className="shrink-0 rounded-md px-1.5 py-0.5 text-xs text-muted-foreground ring-1 ring-border coarse:hidden">
             Esc
           </kbd>
         </div>
@@ -515,7 +517,13 @@ export function SearchModal({
               <div className="flex min-h-16 items-center justify-center px-3 py-4 text-center text-sm text-muted-foreground">
                 {/* No echo of the query: it is already in the input, and a
                     long pasted SKU would overflow a narrow screen. */}
-                {!threads
+                {failed && !query ? (
+                  <SectionErrorFallback
+                    label="Your chats"
+                    variant="inline"
+                    onRetry={retry}
+                  />
+                ) : !threads
                   ? "Loading…"
                   : query
                     ? "No matching chats"

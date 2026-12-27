@@ -1,10 +1,13 @@
 "use client";
 
+import { useEffect } from "react";
 import { useConvexAuth, useMutation, usePaginatedQuery, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 
 import { api } from "@whirl/backend/convex/_generated/api";
 import type { Doc } from "@whirl/backend/convex/_generated/dataModel";
+
+import { waitingRanOut } from "./order-model";
 
 /* Client bindings for purchasing (convex/procurement.ts). The overview says
    who you are on which team; orders page in under that workspace. Nothing
@@ -31,13 +34,27 @@ export function useProcurement() {
     overview ? { workspaceId: overview.workspaceId } : "skip",
     { initialNumItems: ORDERS_PAGE_SIZE },
   );
+  /* Asked of the server on its own, so a request waiting behind newer orders
+     is never missed. */
+  const waiting = usePaginatedQuery(
+    api.procurement.listOrders,
+    overview ? { workspaceId: overview.workspaceId, status: "requested" } : "skip",
+    { initialNumItems: ORDERS_PAGE_SIZE },
+  );
+  const ranOut = waitingRanOut(waiting);
+  const { loadMore } = waiting;
+  useEffect(() => {
+    if (ranOut) loadMore(ORDERS_PAGE_SIZE);
+  }, [ranOut, loadMore]);
   return {
     authLoading: isLoading,
     isAuthenticated,
     overview,
     list,
+    waiting,
     request: useMutation(api.procurement.request),
     transition: useMutation(api.procurement.transition),
     reconcile: useMutation(api.procurement.reconcile),
+    correct: useMutation(api.procurement.correct),
   };
 }

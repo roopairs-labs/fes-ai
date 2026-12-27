@@ -17,6 +17,7 @@ import type { AttachmentUpload } from "./attachments";
 import type { ChartSpec } from "./chart-spec";
 import type { LocatorResult } from "@whirl/backend/convex/fes/locatorTypes";
 import type { FesResult } from "@whirl/backend/convex/fes/schemas";
+import type { StoreSearchResult } from "@whirl/backend/convex/storeSearch/types";
 import type { MessagePhaseKind } from "./phase-kinds";
 import {
   useCachedThreadMessages,
@@ -165,11 +166,16 @@ export type MessagePhase = {
      request was voided (cancelled / expired), or it was sent and access
      ended before its answer came back (unknown). */
   outcome?: "executed" | "failed" | "cancelled" | "expired" | "unknown";
+  /* Why a cancelled one didn't run, and what to do about it. */
+  reason?: string;
+  /* You already approved this same action in this chat, and it may have run. */
+  repeat?: boolean;
   expiresAt?: number;
   /* FES Directory results (fes_* kinds): the parsed tool result, typed by
      the backend contract (convex/fes/schemas.ts). fes_locator carries a
-     manufacturer_locator result instead (convex/fes/locatorTypes.ts). */
-  fes?: FesResult | LocatorResult;
+     manufacturer_locator result instead (convex/fes/locatorTypes.ts), and
+     fes_products a store search (convex/storeSearch/types.ts). */
+  fes?: FesResult | LocatorResult | StoreSearchResult;
 };
 
 export type ChatMessage = {
@@ -179,6 +185,8 @@ export type ChatMessage = {
    *  (lib/locked/use-locked-thread.ts), never rendered as-is. */
   content: string;
   sealed?: boolean;
+  /** Copied from a chat another person shared. */
+  fromSharedChat?: boolean;
   createdAt: number;
   /** Last write to the row (server rows only). */
   updatedAt?: number;
@@ -245,11 +253,12 @@ const OVERLOAD_SENTINEL = "__SERVER_OVERLOAD__";
 /* No usable OpenRouter key for this user (convex/modelKeys/resolve.ts). */
 const MODEL_KEY_SENTINEL_PREFIX = "__MODEL_KEY__:";
 /* The free tier's daily cap was hit (convex/freeTier/policy.ts): "user" for
-   this person's own count, "global" for the whole deployment's. */
+   this person's own count, "workspace" for the one they share with their
+   team, "global" for the whole deployment's. */
 const FREE_CAP_SENTINEL_PREFIX = "__FREE_CAP__:";
 
 export type ModelKeyProblem = "no_key" | "key_invalid" | "key_unverified";
-export type FreeCapReason = "user" | "global";
+export type FreeCapReason = "user" | "workspace" | "global";
 
 export type MessageError =
   | { kind: "gate"; feature: string }
@@ -263,10 +272,10 @@ export type MessageError =
    provider errors are often genuinely readable ("model is overloaded"). */
 function friendlyErrorDetail(detail: string): string {
   if (/ran out of memory|memory usage|out of memory/i.test(detail)) {
-    return "That message was too heavy to process. A large attachment is the usual cause. Try a smaller file, or send it on its own.";
+    return "That message was too big to process, usually because of a large file. Try a smaller file, or send it by itself.";
   }
   if (/JavaScript execution|InternalServerError|stack trace/i.test(detail)) {
-    return "The server hit a snag on that one. Try again?";
+    return "It was a problem on our side. Try again?";
   }
   return detail;
 }
@@ -291,7 +300,10 @@ export function parseMessageError(content: string): MessageError {
   }
   if (content.startsWith(FREE_CAP_SENTINEL_PREFIX)) {
     const reason = content.slice(FREE_CAP_SENTINEL_PREFIX.length);
-    return { kind: "free_cap", reason: reason === "global" ? "global" : "user" };
+    return {
+      kind: "free_cap",
+      reason: reason === "workspace" || reason === "global" ? reason : "user",
+    };
   }
   return {
     kind: "generic",
@@ -544,6 +556,8 @@ export function computeIsGenerating(
 export type SendMessageArgs = {
   threadId?: string;
   text: string;
+  /** The person wrote it in the message box (messages.typed in the schema). */
+  typed: boolean;
   /* Tier key or admin-catalog slug — both go over the wire as-is; the
      server resolves slugs against the catalog and quietly runs Auto if
      the model has since been removed. */
@@ -688,6 +702,7 @@ export function useMessageActions() {
     async ({
       threadId,
       text,
+      typed,
       model,
       attachments,
       search,
@@ -706,6 +721,7 @@ export function useMessageActions() {
           content: text,
           // One id per send: a repeat of this call can't send twice.
           clientSendId,
+          typed,
           ...(incognito ? { incognito: true } : {}),
           ...(agentId && !threadId ? { agentId } : {}),
           ...(attachments.length > 0
@@ -898,6 +914,7 @@ export function useMessageActions() {
       return updateAssistantMessage({
         threadId: threadId as Id<"threads">,
         messageId: active.id as Id<"messages">,
+        streamId: active.streamId,
         content: frozenText,
         status: "stopped",
       });

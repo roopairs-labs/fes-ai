@@ -1,8 +1,10 @@
 "use client";
 
 import { useMemo } from "react";
-import { useConvexAuth, useQuery } from "convex/react";
 import { api } from "@whirl/backend/convex/_generated/api";
+
+import { useMemberQuery } from "@/lib/use-member-query";
+import { useTurnedOff } from "@/lib/workspace-modules";
 
 /* Client bindings for the integration store, v2 edition. Mirrors the main
    app's useMentionableIntegrations (apps/legacy/app/components/
@@ -19,16 +21,18 @@ export type MentionTarget = {
 
 /**
  * The user's mentionable integrations: installed, enabled, and (for OAuth
- * ones) actually signed in. Empty while signed out or still loading.
+ * ones) actually signed in. Empty while signed out or still loading, and
+ * while a workspace admin has Integrations turned off for them.
  */
 export function useMentionableIntegrations(): MentionTarget[] {
-  const { isAuthenticated } = useConvexAuth();
-  const installed = useQuery(
+  const installed = useMemberQuery(
     api.integrationStore.listInstalled,
-    isAuthenticated ? {} : "skip",
+    {},
+    "mentionable integrations",
   );
+  const off = useTurnedOff("integrations");
   return useMemo(() => {
-    if (!installed) return [];
+    if (!installed || off) return [];
     return installed
       .filter(
         (integration) =>
@@ -41,5 +45,5 @@ export function useMentionableIntegrations(): MentionTarget[] {
         logoUrl: integration.logoUrl,
         iconSvg: integration.iconSvg,
       }));
-  }, [installed]);
+  }, [installed, off]);
 }

@@ -26,7 +26,11 @@ mock.module("@axiomhq/js", () => ({
   Axiom: FakeAxiom,
   AxiomWithoutBatching: class {},
 }));
+/* The rest stays as it is: a name left out here is missing for every test file
+   that runs after this one. */
+const clerkServer = { ...(await import("@clerk/nextjs/server")) };
 mock.module("@clerk/nextjs/server", () => ({
+  ...clerkServer,
   clerkMiddleware:
     (
       handler: (

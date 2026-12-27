@@ -141,11 +141,10 @@ function fakeComposio(
       }
       if (reply === "no-id") return json({ revoked_tokens: full, connected_account: { status: "REVOKED" } });
       if (reply === "201" || reply === "204") {
-        // A valid body, but not the documented 200. (A real Response can't
-        // carry a body with 204, so this hands the client the same fields.)
-        const body = JSON.stringify({ revoked_tokens: full, connected_account: { id, status: "REVOKED" } });
-        const status = Number(reply);
-        return { ok: true, status, text: async () => body } as unknown as Response;
+        // A valid body, but not the documented 200. (A Response can't be made
+        // with a body and a 204, so it gets its status afterwards.)
+        const answer = json({ revoked_tokens: full, connected_account: { id, status: "REVOKED" } });
+        return Object.defineProperty(answer, "status", { value: Number(reply) });
       }
       return json({
         revoked_tokens: reply ?? ["access_token", "refresh_token"],
@@ -170,6 +169,9 @@ function fakeComposio(
 let composio: ReturnType<typeof fakeComposio>;
 
 beforeEach(() => {
+  /* Pins and cleanups are scheduled jobs. On the real clock they run while a
+     test is still looking, or land in the next one. */
+  vi.useFakeTimers();
   vi.stubEnv("COMPOSIO_API_KEY", "org-test-key");
   vi.stubEnv("CONVEX_SITE_URL", SITE);
   composio = fakeComposio();
@@ -177,6 +179,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
 });
@@ -244,6 +247,24 @@ describe("connect start", () => {
       attempt: { connectedAccountId: "ca_1" },
     });
     expect(JSON.stringify(row)).not.toContain("org-test-key");
+  });
+
+  test("when Composio never answers, connecting ends with a sentence instead of hanging", async () => {
+    const t = convexTest(schema, modules);
+    const timeUp = vi.spyOn(AbortSignal, "timeout").mockReturnValue(AbortSignal.abort());
+    onTestFinished(() => timeUp.mockRestore());
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        (_input: unknown, init?: RequestInit) =>
+          new Promise((_, reject) => {
+            if (init?.signal?.aborted) reject(init.signal.reason);
+          }),
+      ),
+    );
+    await expect(t.withIdentity(alice).action(api.connectors.flow.connect, { toolkit: "gmail" })).rejects.toThrow(
+      "The connection service didn't answer. Try again in a moment.",
+    );
   });
 
   test("a second click reuses the row's one link session and replaces the attempt", async () => {
@@ -1432,6 +1453,17 @@ describe("callback identity verifier", () => {
     expect(row?.composio).toMatchObject({ status: "connected", connectedAccountId: "ca_1" });
   });
 
+  test("a finished link that's opened again says so, and the connection stays", async () => {
+    const t = convexTest(schema, modules);
+    const { serverId } = await startGmail(t);
+    const finish = () => t.withIdentity(alice).action(api.connectors.flow.completeVerifiedAuth, { sessionUri: "su_1" });
+    await finish();
+    const connected = await t.run((ctx) => ctx.db.get(serverId));
+
+    await expect(finish()).rejects.toThrow("This sign-in already finished or was cancelled. Check the connection in Integrations.");
+    expect(await t.run((ctx) => ctx.db.get(serverId))).toEqual(connected);
+  });
+
   test("someone else finishing the link can't attach their account", async () => {
     const t = convexTest(schema, modules);
     const { serverId } = await startGmail(t);
@@ -1448,7 +1480,7 @@ describe("callback identity verifier", () => {
     const res = await t.fetch(
       callbackUrl({ server: serverId, attempt: install!.attempt!.id, connected_account_id: "ca_1" }),
     );
-    expect(await res.text()).toContain('"ok":false');
+    expect(res.headers.get("Location")).toContain("/connectors/verify#flow=connector&");
     const row = await t.run((ctx) => ctx.db.get(serverId));
     expect(row?.composio).toMatchObject({ status: "pending" });
   });

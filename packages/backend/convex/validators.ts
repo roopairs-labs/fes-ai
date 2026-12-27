@@ -40,6 +40,19 @@ export const artifactBindingValidator = v.object({
 
 export type ArtifactBinding = Infer<typeof artifactBindingValidator>;
 
+/** The client FES AI registered for a sign-in, and where that sign-in happens.
+ *  The sign-in carries it while it's open (`mcpOAuthFlows.client`). Once it's
+ *  finished, the server's row takes it over (`mcpServers.oauth`). */
+export const oauthClientFields = {
+  clientId: v.string(),
+  clientSecretCipher: v.optional(v.string()),
+  authorizationEndpoint: v.string(),
+  tokenEndpoint: v.string(),
+  registrationEndpoint: v.optional(v.string()),
+  scope: v.optional(v.string()),
+  resource: v.optional(v.string()),
+};
+
 export const searchSourceValidator = v.object({
   url: v.string(),
   title: v.string(),
@@ -390,6 +403,8 @@ export const phaseValidator = v.union(
   v.object({
     kind: v.literal("image"),
     prompt: v.optional(v.string()),
+    // Which of the reply's pictures this card waits for (beginImageGeneration).
+    callIdx: v.optional(v.number()),
     count: v.optional(v.number()),
     images: v.optional(v.array(v.string())),
     // The stored files behind `images` (background paints), so a lock or
@@ -428,6 +443,7 @@ export const phaseValidator = v.union(
   fesPhaseValidator("fes_brands"),
   fesPhaseValidator("fes_compare"),
   fesPhaseValidator("fes_locator"),
+  fesPhaseValidator("fes_products"),
   // An agent's request to take an action, and the user's answer
   // (convex/agentApprovals.ts). Written settled, never pending.
   v.object(approvalPhaseFields),
@@ -555,10 +571,8 @@ export const compactionUsageValidator = v.object({
   extraCost: v.optional(v.number()),
 });
 
-// One home-screen conversation starter. `icon` is a key from the closed set in
-// convex/suggestions/types.ts — validated on the way in (suggestions/parse.ts)
-// and again on the way out (the client's Tabler registry), so an unknown key
-// can never reach a glyph lookup.
+// One stored home-screen starter. Nothing writes these any more; the validator
+// stays for the rows already in homeSuggestions.
 export const homeSuggestionValidator = v.object({
   prompt: v.string(),
   icon: v.string(),

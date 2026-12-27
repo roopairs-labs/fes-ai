@@ -20,9 +20,9 @@ import { MemorySyncRow } from "./memory-sync-row";
 
 /** Ingestion stages worth calling out; "done" is the boring happy path. */
 function statusLine(source: MemorySource): string | null {
-  if (source.status === "failed") return "Couldn't be indexed";
+  if (source.status === "failed") return "FES AI couldn't read this chat";
   if (source.status !== "done" && source.status !== "unknown") {
-    return "Still indexing";
+    return "Still reading";
   }
   return null;
 }
@@ -63,11 +63,11 @@ export function SourcesCard({
   return (
     <section>
       <SettingsGroupHeader
-        title="Synced chats"
+        title="Chats FES AI has read"
         description={
           totalItems > 0
-            ? `${totalItems} ${totalItems === 1 ? "conversation" : "conversations"} FES AI reads memories out of.`
-            : "The conversations FES AI reads memories out of."
+            ? `${totalItems} ${totalItems === 1 ? "chat" : "chats"}. Removing one here doesn't delete the chat.`
+            : "FES AI saves memories from the chats listed here."
         }
       />
       <SettingsCard>
@@ -84,7 +84,7 @@ export function SourcesCard({
           </div>
         ) : data.sources.length === 0 ? (
           <p className="p-4 text-sm text-muted-foreground">
-            Nothing synced yet. Chats land here once FES AI has stored them.
+            No chats yet. A chat shows up here once FES AI has read it.
           </p>
         ) : (
           <ul className="flex flex-col divide-y divide-border">
@@ -106,7 +106,7 @@ export function SourcesCard({
                     {/* Supermemory writes a real summary for most documents,
                         which beats repeating the title back at the user. */}
                     <p className="mt-0.5 truncate text-[11.5px] text-muted-foreground">
-                      {[status ?? source.summary ?? "Stored in memory", stamp]
+                      {[status ?? source.summary ?? "Read", stamp]
                         .filter(Boolean)
                         .join(" · ")}
                     </p>

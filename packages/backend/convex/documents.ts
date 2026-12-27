@@ -1,6 +1,8 @@
 import { ConvexError, v } from "convex/values";
 
 import { internalMutation, type MutationCtx } from "./_generated/server";
+import { plainDashesAfter } from "./inference/plainDashes";
+import { assertOpenAttempt, attemptStreamId, isOpenAttempt } from "./inference/replyAttempt";
 import {
   applyFindReplaceEdits,
   findReplaceEditValidator,
@@ -12,6 +14,7 @@ import {
 } from "./artifactContent";
 import { assertStillAllowed, isStillAllowed, mutation, query } from "./membership/guard";
 import { liveParentThread, requireLiveParentThread } from "./artifactParent";
+import { fileNameLine } from "./listingText";
 
 /** A single targeted edit: replace one exact, unique snippet with another. */
 export const documentEditValidator = findReplaceEditValidator;
@@ -171,6 +174,7 @@ export const openStreamingDocument = internalMutation({
     threadId: v.id("threads"),
     userId: v.string(),
     assistantId: v.id("messages"),
+    streamId: attemptStreamId,
     format: v.union(v.literal("markdown"), v.literal("code")),
     contentOffset: v.optional(v.number()),
   },
@@ -184,6 +188,7 @@ export const openStreamingDocument = internalMutation({
     if (!assistant || assistant.threadId !== args.threadId) {
       throw new Error("Assistant message not found");
     }
+    assertOpenAttempt(assistant, args.streamId);
 
     // Incognito chats get no share token: nothing in them opens by link.
     const incognito = parent.incognito === true;
@@ -248,9 +253,8 @@ export const patchStreamingContent = internalMutation({
        finalize; nothing watching a half-written document sorts by it. */
     const patch: Record<string, unknown> = {};
     if (title !== doc.title) patch.title = title;
-    if (fileName !== undefined && fileName !== doc.fileName) {
-      patch.fileName = fileName;
-    }
+    const name = fileName === undefined ? undefined : fileNameLine(fileName);
+    if (name !== undefined && name !== doc.fileName) patch.fileName = name;
     if (language !== undefined && language !== doc.language) {
       patch.language = language;
     }
@@ -291,7 +295,7 @@ export const finalizeDocument = internalMutation({
     await ctx.db.patch(documentId, {
       title,
       format,
-      ...(fileName !== undefined ? { fileName } : {}),
+      ...(fileName !== undefined ? { fileName: fileNameLine(fileName) } : {}),
       ...(language !== undefined ? { language } : {}),
       status: "complete",
       updatedAt: Date.now(),
@@ -309,16 +313,21 @@ export const finalizeDocument = internalMutation({
  */
 export const applyDocumentEdits = internalMutation({
   args: {
-    documentId: v.id("documents"),
+    // As the model wrote it, so it may not be an id at all.
+    documentId: v.string(),
     userId: v.string(),
     // The chat the turn runs in, from the turn itself, never from the model.
     // Optional only for a reply that was already running when this shipped:
     // its call names no chat, so it is refused rather than failing validation.
     threadId: v.optional(v.id("threads")),
+    /** The reply making the edits, and its run. */
+    assistantId: v.optional(v.id("messages")),
+    streamId: attemptStreamId,
     edits: v.array(documentEditValidator),
   },
-  handler: async (ctx, { documentId, userId, threadId, edits }) => {
-    const doc = await ctx.db.get(documentId);
+  handler: async (ctx, { documentId, userId, threadId, assistantId, streamId, edits }) => {
+    const id = ctx.db.normalizeId("documents", documentId);
+    const doc = id && (await ctx.db.get(id));
     if (
       !doc ||
       doc.userId !== userId ||
@@ -330,6 +339,15 @@ export const applyDocumentEdits = internalMutation({
         applied: 0,
         failed: [{ find: "", reason: "document not found in this chat" }],
         title: "",
+        content: "",
+      };
+    }
+    if (assistantId && !isOpenAttempt(await ctx.db.get(assistantId), streamId)) {
+      return {
+        ok: false as const,
+        applied: 0,
+        failed: [{ find: "", reason: "the reply was stopped" }],
+        title: doc.title,
         content: "",
       };
     }
@@ -346,11 +364,12 @@ export const applyDocumentEdits = internalMutation({
     const { ok, applied, failed, content } = applyFindReplaceEdits(
       await readDocumentBody(ctx, doc),
       edits,
+      doc.format === "code" ? undefined : plainDashesAfter,
     );
 
     if (applied > 0) {
       await setDocumentBody(ctx, doc, content);
-      await ctx.db.patch(documentId, {
+      await ctx.db.patch(doc._id, {
         status: "complete",
         updatedAt: Date.now(),
       });

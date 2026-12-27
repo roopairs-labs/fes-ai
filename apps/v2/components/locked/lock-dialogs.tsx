@@ -4,13 +4,14 @@ import { useEffect } from "react";
 import { useConvexAuth } from "convex/react";
 
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { errorText } from "@/lib/integrations-data";
 import { forgetAllKeys } from "@/lib/locked/keyring";
 import {
   closeLockDialog,
   useLockDialog,
 } from "@/lib/locked/lock-dialogs";
+import { useForgetOldKeys } from "@/lib/locked/old-keys";
 import { useLockActions } from "@/lib/locked/thread-lock";
-import { UnlockDecryptError } from "@/lib/locked/unlock-bodies";
 import { useSuppressReplay } from "@/lib/replay-guard";
 import { showToast } from "@/lib/toasts";
 import { useView } from "@/lib/view";
@@ -42,6 +43,8 @@ export function LockDialogs() {
     if (isAuthenticated) return;
     forgetAllKeys();
   }, [isAuthenticated]);
+
+  useForgetOldKeys();
 
   return (
     <>
@@ -80,11 +83,7 @@ export function LockDialogs() {
           void actions
             .unlock(dialog.threadId)
             .catch((error) =>
-              showToast(
-                error instanceof UnlockDecryptError
-                  ? error.message
-                  : "FES AI cannot remove the lock. Try again.",
-              ),
+              showToast(errorText(error, "FES AI cannot remove the lock. Try again.")),
             );
         }}
       />

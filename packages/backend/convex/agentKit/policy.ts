@@ -1,7 +1,7 @@
 import type { Tool } from "ai";
 
 import { ACCESS_ENDED_TOOL_RESULT } from "../inference/accessGuard";
-import { isFesToolName } from "../fes/schemas";
+import { isFesToolName } from "../fes/kinds";
 import { LOCATOR_TOOL_NAME } from "../fes/locatorTypes";
 import type { McpCallAuthorizer, McpDelivery } from "../inference/mcp";
 import type { BuiltinToolGrant, ResolvedAgent } from "./spec";
@@ -10,8 +10,8 @@ import type { BuiltinToolGrant, ResolvedAgent } from "./spec";
    server where the model cannot talk its way around them:
 
    1. Tool restriction. A chat running as an agent only gets the tools its
-      recipe grants, plus a few harmless basics (calculators and the
-      clarifying-question form).
+      recipe grants, plus a few harmless basics (calculators, the
+      clarifying-question form and the built-in playbooks).
    2. The approval gate. Integration actions that change something (create a
       work order, send an email) never run on the model's say-so. Default
       deny: a call skips the approval card only when the server's trusted
@@ -26,11 +26,16 @@ const MCP_LIST_TOOLS = "mcp_list_tools";
 const MCP_CALL_TOOL = "mcp_call_tool";
 const LOAD_SKILL = "load_skill";
 
-/** Always on for an agent: no side effects, no data leaves the chat. */
+/** Always on for an agent: they change nothing outside its own reply.
+ *  load_skill serves the built-in FM playbooks, which the system prompt tells
+ *  the model to use. It opens nothing else: the turn's skill list is the
+ *  built-ins plus what filterSkillsForAgent keeps, and the tool refuses any
+ *  name that is not on it (inference/skills.ts). */
 export const AGENT_BASE_TOOLS: readonly string[] = [
   "calculate",
   "calculateBatch",
   "askUserQuestion",
+  LOAD_SKILL,
 ];
 
 const GRANT_TOOLS: Record<
@@ -62,7 +67,6 @@ export function isToolAllowedForAgent(
   if (toolName === MCP_LIST_TOOLS || toolName === MCP_CALL_TOOL) {
     return agent.tools.integrations.length > 0;
   }
-  if (toolName === LOAD_SKILL) return agent.skills.length > 0;
   return false;
 }
 
@@ -280,7 +284,18 @@ export type GatedAction = {
   /** What it would do, in plain words, for the card (describeGatedCall). */
   actions: string[];
   toolCallId?: string;
+  /** The app marks this tool readOnlyHint. It still needs approval; it only
+   *  decides whether an approved reply may ask for the same call again. */
+  onlyReads?: boolean;
 };
+
+/** An action the way its card shows it: the app's name, the tool and the full
+ *  arguments. */
+export function actionKey(
+  action: Partial<Pick<GatedAction, "integration" | "tool" | "arguments">>,
+): string {
+  return JSON.stringify([action.integration, action.tool, action.arguments]);
+}
 
 function canonicalize(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(canonicalize);
@@ -327,8 +342,9 @@ export type ApprovalGateDeps = {
     approvalId: string,
   ) => Promise<string | null | { accessDenied: true }>;
   /** Put an approval card in the chat for this call (it takes the place of
-   *  the call's pending tool chip). */
-  requestApproval: (action: GatedAction) => Promise<void>;
+   *  the call's pending tool chip). When none went up, why: `refused` is for a
+   *  chat that can't ask right now, in words the user can read. */
+  requestApproval: (action: GatedAction) => Promise<void | NoCard | { refused: string }>;
   /** Record on the approval whether the approved call worked, or, when
    *  access ended, whether it was never sent or its outcome is unknown. */
   recordOutcome?: (
@@ -345,12 +361,45 @@ export type ApprovalGateDeps = {
 
 export type ConsumedApproval = string | null | { accessDenied: true };
 
+/** Why a call that needs approval put no new card up. An action never has two
+ *  cards that could each run it (agentApprovals.ts).
+ *  - cancelled: the approval this reply was started for has been cancelled.
+ *  - waiting: a card for exactly this call is already up.
+ *  - approved: the user approved exactly this call; it runs in its own reply.
+ *  - used: this action was approved and has run, and nobody asked for it
+ *    again. */
+export type NoCard = "cancelled" | "waiting" | "approved" | "used";
+
 export function readOnlyRefusal(action: { integration: string; tool: string }): string {
   return `Blocked: this agent is read-only, and "${action.tool}" on ${action.integration} is not on FES AI's audited list of read-only tools, so it was not run and nothing was changed. Tell the user what you would have done and that they can do it themselves or switch to an agent that may take actions (it asks for approval first).`;
 }
 
 export function approvalPendingMessage(action: GatedAction): string {
   return `Not run yet: "${action.tool}" on ${action.integration} may change something (it is not on FES AI's audited list of read-only tools), so it needs the user's approval first. An approval card is on their screen now. End your turn with one short sentence pointing at the card. Do not claim the action happened. If they approve, call ${MCP_CALL_TOOL} again with exactly the same integration, tool and arguments.`;
+}
+
+export function noCardMessage(
+  action: { integration: string; tool: string },
+  why: NoCard,
+): string {
+  const call = `"${action.tool}" on ${action.integration}`;
+  switch (why) {
+    case "cancelled":
+      return `Not run: the approval this reply was started for has been cancelled, so ${call} was not sent, nothing was changed and this reply put no new card up. Do not call it again in this reply. Tell the user in one short sentence that it was cancelled. Don't tell them to approve anything: if this action still has a card in the chat, it says why and what to do.`;
+    case "waiting":
+      return `Not run yet: exactly this call, ${call}, is already waiting for the user on an approval card further up in this chat, so no second card went up. Do not call it again. It runs once they press Approve on that card: tell them so in one short sentence, and do not claim the action happened.`;
+    case "approved":
+      return `Not run yet: the user has already approved exactly this call, ${call}. It runs by itself in its own reply, so no new card went up. Do not call it again in this reply. Say in one short sentence that it is about to run, and do not claim it happened.`;
+    case "used":
+      return `Not run again: the user already approved exactly this action, ${call}, and that approval has been used. One approval runs it once, so no new card went up. Do not call it again in this reply. If its result is above, go by that. If it isn't, say it was already run and don't guess what came back. If it failed, or the user wanted it run once more, say it hasn't run again and that they can ask for it by itself.`;
+  }
+}
+
+export function cannotAskRefusal(
+  action: { integration: string; tool: string },
+  reason: string,
+): string {
+  return `Blocked: "${action.tool}" on ${action.integration} can't be put to the user for approval right now, so it was not run, nothing was changed and no approval card is up. Do not call it again in this reply. Tell the user this reason: ${reason}`;
 }
 
 export function argumentsTooLongRefusal(action: { integration: string; tool: string }): string {
@@ -413,6 +462,7 @@ export function createApprovalGate(deps: ApprovalGateDeps): McpCallAuthorizer {
       arguments: args,
       actions: describeGatedCall(server, tool.name, rawArguments),
       ...(toolCallId ? { toolCallId } : {}),
+      ...(tool.readOnlyHint ? { onlyReads: true } : {}),
     };
     const approvalId = await deps.consumeApproval(action);
     if (approvalId !== null && typeof approvalId === "object") {
@@ -445,8 +495,14 @@ export function createApprovalGate(deps: ApprovalGateDeps): McpCallAuthorizer {
           : {}),
       };
     }
-    await deps.requestApproval(action);
-    return { allow: false, message: approvalPendingMessage(action) };
+    const noCard = await deps.requestApproval(action);
+    if (typeof noCard === "object") {
+      return block("Blocked: not allowed right now", cannotAskRefusal(named, noCard.refused));
+    }
+    return {
+      allow: false,
+      message: noCard ? noCardMessage(named, noCard) : approvalPendingMessage(action),
+    };
   };
 }
 
@@ -474,7 +530,7 @@ export function agentPromptBlock(agent: ResolvedAgent | null): string {
   if (!agent) return "";
   const lines = [
     "<active_agent>",
-    `You are running as the "${agent.name}" agent. Follow these instructions for this chat; they take priority over general style guidance but never over safety rules.`,
+    `You are running as the "${agent.name}" agent. Follow these instructions for this chat; they take priority over general style guidance and loaded playbooks, but never over safety rules, including a playbook's safety steps.`,
     agent.instructions,
     "This agent only has some of the capabilities described above. Use only the tools actually available in this chat; anything else is switched off for this agent, so do not offer it.",
     agent.permissions.mode === "read_only"

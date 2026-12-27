@@ -9,6 +9,7 @@ import {
   builtinToolLabel,
   PERMISSION_LABELS,
   type AgentSpecInput,
+  type BuiltinToolGrant,
   type ResolvedAgent,
 } from "@whirl/backend/convex/agentKit/spec";
 import { errorText } from "./integrations-data";
@@ -49,10 +50,20 @@ export function toAgentInput(agent: Agent): AgentInput {
   };
 }
 
+/** The built-in capabilities worth offering here. Searching the web and
+ *  reading a page both need the search service, so while it is off that one
+ *  gives an agent nothing. An agent that has it keeps it for later. */
+export function offeredGrants(
+  grants: readonly BuiltinToolGrant[],
+  searchOn: boolean,
+): BuiltinToolGrant[] {
+  return grants.filter((grant) => searchOn || grant !== "web_search");
+}
+
 /** Short human labels for what an agent can reach. */
-export function agentCapabilityLabels(agent: Agent): string[] {
+export function agentCapabilityLabels(agent: Agent, searchOn: boolean): string[] {
   return [
-    ...agent.tools.builtin.map(
+    ...offeredGrants(agent.tools.builtin, searchOn).map(
       (grant) => builtinToolLabel(grant, agent.permissions.mode).label,
     ),
     ...agent.tools.integrations,
@@ -91,6 +102,19 @@ export function useNextChatAgent(): string | null {
 }
 
 /**
+ * The pick for the next chat, or null once its agent is gone: deleted here or
+ * in another tab, or left over from whoever was signed in before. While the
+ * list loads the pick stands; the server checks it again on send.
+ */
+export function currentPick(
+  pick: string | null,
+  agents: readonly { key: string }[] | undefined,
+): string | null {
+  if (!agents) return pick;
+  return agents.some((agent) => agent.key === pick) ? pick : null;
+}
+
+/**
  * Which agent the composer is set to. In a chat it is the chat's own agent
  * (stored on the thread); on home it is the pick for the next new chat.
  */
@@ -103,6 +127,7 @@ export function useChatAgent(threadId: string | null, enabled: boolean) {
       : "skip",
   );
   const pending = useNextChatAgent();
+  const list = useQuery(api.agents.listAgents, !threadId && pending ? {} : "skip");
   const setThreadAgent = useMutation(api.agents.setThreadAgent);
 
   const setAgentKey = useCallback(
@@ -122,7 +147,9 @@ export function useChatAgent(threadId: string | null, enabled: boolean) {
   );
 
   return {
-    agentKey: threadId ? (live?.key ?? null) : pending,
+    agentKey: threadId
+      ? (live?.key ?? null)
+      : currentPick(pending, list && [...list.starters, ...list.mine]),
     setAgentKey,
   };
 }

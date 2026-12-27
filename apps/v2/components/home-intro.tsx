@@ -1,12 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import { IconGhost2Filled } from "@tabler/icons-react";
 import { AnimatePresence, motion } from "motion/react";
 
 import { FES_STARTERS, HOME_HEADLINE, HOME_SUBLINE } from "@/lib/fes-starters";
 import { useShowSuggestionsPref } from "@/lib/home-prefs";
-import { pickIncognitoTagline, useIncognitoState } from "@/lib/incognito";
+import { useIncognitoState } from "@/lib/incognito";
 import { EASE_OUT, pinRasterPath, rise, SHED_BLUR } from "@/lib/motion";
 
 /* The home face's dressing around the composer: a two-tone headline above
@@ -42,27 +41,30 @@ const blurSwap = {
 };
 
 export function HomeGreeting() {
-  /* Incognito: the headline steps aside for a tagline, re-rolled on every
-     entry, swapped with the same blur-crossfade. */
+  /* Incognito: the headline steps aside for what the mode does, swapped
+     with the same blur-crossfade. */
   const { enabled: incognito } = useIncognitoState();
-  const [tagline, setTagline] = useState(pickIncognitoTagline);
-  useEffect(() => {
-    if (incognito) setTagline(pickIncognitoTagline());
-  }, [incognito]);
 
   return (
     <div className="mb-7 flex min-h-[60px] items-end justify-center text-center md:min-h-20">
       <AnimatePresence mode="popLayout" initial={false}>
         {incognito ? (
-          <motion.div
+          <motion.h1
             key="incognito"
             {...blurSwap}
             transformTemplate={pinRasterPath}
-            className="flex items-center justify-center gap-3"
+            className={HEADLINE_CLASS}
           >
-            <IconGhost2Filled size={28} className="text-foreground-soft" />
-            <h1 className={HEADLINE_CLASS}>{tagline}</h1>
-          </motion.div>
+            <IconGhost2Filled
+              size={28}
+              aria-hidden
+              className="mr-2.5 inline align-[-0.12em] text-foreground-soft"
+            />
+            Incognito chat.{" "}
+            <span className="text-muted-foreground md:block">
+              Not in your history. Deleted when you leave incognito.
+            </span>
+          </motion.h1>
         ) : (
           <motion.h1
             key="headline"

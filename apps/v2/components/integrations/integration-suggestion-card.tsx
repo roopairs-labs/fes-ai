@@ -16,7 +16,9 @@ import {
   type StoreIntegration,
 } from "@/lib/integrations-data";
 import type { MessagePhase } from "@/lib/messages";
-import { captureEvent } from "@/lib/posthog";
+import { useTopicEvent } from "@/lib/topic-events";
+import { cn } from "@/lib/utils";
+import { useTurnedOff } from "@/lib/workspace-modules";
 
 /* Chat suggestions are a recommendation, not a transplanted store list: the
    phase provides durable ids + name snapshots, while this card hydrates
@@ -62,17 +64,19 @@ export function IntegrationSuggestionCard({
     null,
   );
   const [authOpen, setAuthOpen] = useState(false);
+  const off = useTurnedOff("integrations");
   const shownEventSent = useRef(false);
+  const captureTopic = useTopicEvent();
 
   useEffect(() => {
     if (shownEventSent.current || items.length === 0) return;
     shownEventSent.current = true;
-    captureEvent("integration_suggestion_shown", {
+    captureTopic("integration_suggestion_shown", {
       count: items.length,
       integrations: items.map((item) => item.name),
       query: phase.query,
     });
-  }, [items, phase.query]);
+  }, [captureTopic, items, phase.query]);
 
   if (items.length === 0) return null;
   if (integrations !== undefined && integrations.length === 0) return null;
@@ -84,7 +88,7 @@ export function IntegrationSuggestionCard({
 
   const openEntry = (entry: StoreIntegration) => {
     if (!ready) return;
-    captureEvent("integration_suggestion_clicked", {
+    captureTopic("integration_suggestion_clicked", {
       integration: entry.name,
       installed: entry.installedConnected,
     });
@@ -104,7 +108,7 @@ export function IntegrationSuggestionCard({
             key={entry.id}
             entry={entry}
             ready={ready}
-            onOpen={() => openEntry(entry)}
+            onOpen={off ? undefined : () => openEntry(entry)}
           />
         ))}
       </motion.div>
@@ -128,16 +132,22 @@ function SuggestionTile({
 }: {
   entry: StoreIntegration;
   ready: boolean;
-  onOpen: () => void;
+  /** Left out while Integrations is off for them: there's nothing to install. */
+  onOpen?: () => void;
 }) {
   const installed = entry.installedConnected;
   const needsConnection = entry.installedServerId !== null && !installed;
 
   return (
-    <div className="flex items-center gap-3 rounded-2xl bg-well px-3.5 py-3 shadow-[inset_0_0_0_1px_var(--well-outline),inset_0_1px_0_0_var(--well-highlight)] transition-colors duration-150 hover:bg-accent">
+    <div
+      className={cn(
+        "flex items-center gap-3 rounded-2xl bg-well px-3.5 py-3 shadow-[inset_0_0_0_1px_var(--well-outline),inset_0_1px_0_0_var(--well-highlight)] transition-colors duration-150",
+        onOpen && "hover:bg-accent",
+      )}
+    >
       <button
         type="button"
-        disabled={!ready}
+        disabled={!ready || !onOpen}
         onClick={onOpen}
         className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 text-left disabled:cursor-default"
       >
@@ -172,7 +182,7 @@ function SuggestionTile({
           <IconCircleCheckFilled size={14} />
           Installed
         </span>
-      ) : (
+      ) : onOpen ? (
         <Button
           type="button"
           size="sm"
@@ -183,7 +193,7 @@ function SuggestionTile({
           <IconDownload size={13} stroke={2.25} />
           {needsConnection ? "Connect" : "Install"}
         </Button>
-      )}
+      ) : null}
     </div>
   );
 }

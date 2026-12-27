@@ -204,3 +204,86 @@ describe("handing a workspace over", () => {
     });
   });
 });
+
+describe("someone alone in their workspace", () => {
+  test("can leave it to join another team, and the invites they sent stop working", async () => {
+    const t = setup();
+    const own = await seedWorkspace(t, "Sam's Kitchen", [["sam", "owner"]]);
+    const beta = await seedWorkspace(t, "Beta Refrigeration", [["gus", "owner"]]);
+    await mirrorEmail(t, "sam", "sam@acme.test");
+    await mirrorEmail(t, "pal", "pal@acme.test");
+    const toPal = await inviteToken(t, "sam", "pal@acme.test");
+    const toSam = await inviteToken(t, "gus", "sam@acme.test");
+    const asSam = t.withIdentity(person("sam"));
+    expect(await code(asSam.mutation(api.membership.invites.accept, { token: toSam }))).toBe("ALREADY_IN_WORKSPACE");
+
+    const before = await t.run((ctx) => ctx.db.get(own.workspaceId));
+    await asSam.mutation(api.membership.members.remove, { membershipId: own.seats.sam! });
+
+    expect((await asSam.query(api.membership.access.me, {})).member).toBeNull();
+    expect(await t.run((ctx) => ctx.db.get(own.workspaceId))).toEqual(before);
+    const asPal = t.withIdentity(person("pal"));
+    expect(await code(asPal.mutation(api.membership.invites.accept, { token: toPal }))).toBe("INVITE_REVOKED");
+    expect(await asSam.mutation(api.membership.invites.accept, { token: toSam })).toEqual({
+      workspaceId: beta.workspaceId,
+      role: "member",
+    });
+  });
+
+  test("can't step down instead: the workspace they are in keeps its owner", async () => {
+    const t = setup();
+    const { seats } = await seedWorkspace(t, "Sam's Kitchen", [["sam", "owner"]]);
+    const stepDown = t
+      .withIdentity(person("sam"))
+      .mutation(api.membership.members.setRole, { membershipId: seats.sam!, role: "admin" });
+    expect(await code(stepDown)).toBe("LAST_OWNER");
+  });
+
+  test("a teammate counts only while they have a seat and an account", async () => {
+    const t = setup();
+    const { seats } = await seedAcme(t);
+    const asAnn = t.withIdentity(person("ann"));
+    const leave = () => asAnn.mutation(api.membership.members.remove, { membershipId: seats.ann! });
+    await asAnn.mutation(api.membership.members.remove, { membershipId: seats.bob! });
+    expect(await code(leave())).toBe("LAST_OWNER");
+    // Deleted before we ended the seats of deleted accounts, so cat's is still there.
+    await t.run((ctx) =>
+      ctx.db.insert("clerkUsers", { subject: "cat", primaryEmailVerified: false, deleted: true, eventAt: 1, updatedAt: 1 }),
+    );
+    expect(await code(leave())).toBeUndefined();
+  });
+
+  test("an owner whose account is gone can't remove the last one who can still run it", async () => {
+    const t = setup();
+    const { seats } = await seedWorkspace(t, "Sam's Kitchen", [["ann", "owner"], ["eve", "owner"]]);
+    // Deleted before we ended the seats of deleted accounts, so ann's is still there.
+    await t.run((ctx) =>
+      ctx.db.insert("clerkUsers", { subject: "ann", primaryEmailVerified: false, deleted: true, eventAt: 1, updatedAt: 1 }),
+    );
+    const asAnn = t.withIdentity(person("ann"));
+    expect(await code(asAnn.mutation(api.membership.members.remove, { membershipId: seats.eve! }))).toBe("LAST_OWNER");
+  });
+
+  test("gets it back, as its owner, when our staff let them in again", async () => {
+    vi.stubEnv("FES_PLATFORM_ADMIN_USER_IDS", "ops");
+    const t = setup();
+    const { workspaceId, seats } = await seedWorkspace(t, "Sam's Kitchen", [["sam", "owner"]]);
+    await mirrorEmail(t, "sam", "sam@acme.test");
+    const asSam = t.withIdentity(person("sam"));
+    await asSam.mutation(api.membership.members.remove, { membershipId: seats.sam! });
+
+    const { requestId } = await asSam.mutation(api.membership.access.requestAccess, { name: "Sam" });
+    await t.withIdentity(person("ops")).mutation(api.membership.access.decideRequest, {
+      requestId,
+      decision: "approve",
+      placement: { kind: "existing_workspace", workspaceId, role: "admin" },
+    });
+    const [invite] = (await asSam.query(api.membership.access.me, {})).invites;
+    await asSam.mutation(api.membership.invites.accept, { inviteId: invite!.inviteId });
+    await t.mutation(internal.membership.accountEvents.appointOwner, { membershipId: seats.sam! });
+    expect((await asSam.query(api.membership.access.me, {})).member).toMatchObject({
+      workspaceName: "Sam's Kitchen",
+      role: "owner",
+    });
+  });
+});

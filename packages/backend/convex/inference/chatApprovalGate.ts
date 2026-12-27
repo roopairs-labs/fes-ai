@@ -3,13 +3,16 @@ import type {
   FunctionReturnType,
   OptionalRestArgs,
 } from "convex/server";
+import { ConvexError } from "convex/values";
 
 import { internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import {
+  actionKey,
   createApprovalGate,
   PLAIN_CHAT_APPROVAL_KEY,
   type ApprovalGateDeps,
+  type NoCard,
 } from "../agentKit/policy";
 import type { ResolvedAgent } from "../agentKit/spec";
 import { isAccessDenial } from "../membership/accessGate";
@@ -24,10 +27,13 @@ type RunMutation = <Mutation extends FunctionReference<"mutation", "internal">>(
 export type ChatApprovalTurn = {
   threadId: Id<"threads">;
   assistantId: Id<"messages">;
+  streamId?: string;
   incognito: boolean;
   agent: ResolvedAgent | null;
   /** Set only on the continuation turn of a still-valid approval. */
   approvalContinuation?: Id<"agentApprovals">;
+  /** Actions the chat's earlier cards say already ran (agentApprovals.ts). */
+  ranActions?: string[];
 };
 
 /**
@@ -39,7 +45,7 @@ export type ChatApprovalTurn = {
  * chat runs it in ask-first mode under PLAIN_CHAT_APPROVAL_KEY, so nothing
  * unaudited auto-runs there either. An approval is used only by the
  * continuation turn it started: any other turn has no approvalContinuation,
- * consumes nothing and raises a fresh card instead.
+ * consumes nothing and asks for a card instead.
  */
 export function createChatApprovalGate(options: {
   runMutation: RunMutation;
@@ -78,11 +84,13 @@ export function createChatApprovalGate(options: {
     requestApproval: async (action) => {
       // requestApproval re-reads the seat in its own transaction; a refusal
       // ends the turn instead of raising a card.
+      let asked: Id<"agentApprovals"> | { noCard: NoCard };
       try {
-        await runMutation(internal.agentApprovals.requestApproval, {
+        asked = await runMutation(internal.agentApprovals.requestApproval, {
           userId,
           threadId: turn.threadId,
           assistantId: turn.assistantId,
+          streamId: turn.streamId,
           agentKey: approvalKey,
           serverId: action.serverId as Id<"mcpServers">,
           serverRevision: action.serverRevision,
@@ -94,12 +102,23 @@ export function createChatApprovalGate(options: {
           ...(action.toolCallId
             ? { idempotencyKey: `${turn.assistantId}:${action.toolCallId}` }
             : {}),
+          approvalContinuation: turn.approvalContinuation,
+          onlyReads: action.onlyReads,
+          ranBefore: turn.ranActions?.includes(actionKey(action)),
         });
       } catch (error) {
-        if (!isAccessDenial(error)) throw error;
-        options.onAccessDenied();
-        return;
+        if (isAccessDenial(error)) {
+          options.onAccessDenied();
+          return;
+        }
+        // Its own refusals are plain sentences. Thrown on, one would reach
+        // the model as an "Uncaught ConvexError" with a file path.
+        if (error instanceof ConvexError && typeof error.data === "string") {
+          return { refused: error.data };
+        }
+        throw error;
       }
+      if (typeof asked === "object") return asked.noCard;
       options.onApprovalRequested();
     },
     recheckApproval: (approvalId) =>

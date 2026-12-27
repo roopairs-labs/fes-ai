@@ -35,6 +35,13 @@ type BindingResult =
 
 const HOST = window.parent;
 
+/* An artifact makes no peer connections. They go before any of its code runs,
+   for browsers that don't read the frame's Connection-Allowlist header
+   (lib/artifact-frame-csp.ts). */
+for (const name of ["RTCPeerConnection", "webkitRTCPeerConnection", "mozRTCPeerConnection"]) {
+  Reflect.deleteProperty(window, name);
+}
+
 /* --- host RPC -------------------------------------------------------------- */
 
 let nextRequestId = 1;
@@ -360,6 +367,24 @@ window.addEventListener("message", (event: MessageEvent) => {
     }
   }
 });
+
+/* A link to another page would take the artifact's place, and the page around
+   this frame doesn't let it go there (lib/frame-policy.ts), which some browsers
+   answer with an error page. So the link does nothing, whichever button opens
+   it. Captured, because an artifact's own handler may stop the event first. */
+function keepArtifact(event: MouseEvent) {
+  const link = event
+    .composedPath()
+    .find(
+      (node): node is Element =>
+        node instanceof Element && node.matches("a[*|href], area[*|href]"),
+    );
+  if (!link || event.button === 2) return;
+  const href = link.getAttribute("href") ?? link.getAttribute("xlink:href");
+  if (!/^\s*(#|mailto:|tel:)/i.test(href ?? "")) event.preventDefault();
+}
+window.addEventListener("click", keepArtifact, true);
+window.addEventListener("auxclick", keepArtifact, true);
 
 if (window.ResizeObserver) {
   new ResizeObserver(reportHeight).observe(document.documentElement);

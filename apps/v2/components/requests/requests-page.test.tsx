@@ -17,6 +17,7 @@ const text = (markup: string) =>
 
 const row = (over: Partial<RequestRow>): RequestRow => ({
   _id: "r1",
+  _creationTime: 1,
   company: { name: "Bay Cold Service", phone: "4155550100", source: "fes" },
   equipment: "Walk-in cooler",
   brand: "True",
@@ -62,6 +63,13 @@ describe("requests page", () => {
     expect(markup).toContain('data-status="submitted"');
     for (const label of ["Open", "All", "Submitted", "Contacted", "Scheduled", "Completed", "Cancelled"])
       expect(out).toContain(label);
+  });
+
+  test("a row counts from the day the request was made, not the day it last changed", () => {
+    const made = new Date(2026, 11, 24).getTime();
+    const row = { ...summary(1), _creationTime: made, updatedAt: Date.now() };
+    const out = text(renderToStaticMarkup(<RequestsList rows={[row]} filter="open" {...base} />));
+    expect(out).toContain("Bay Cold Service · Needed Dec 24");
   });
 
   test("only exhausted filters claim no matches; an unfinished empty page still offers Load more", () => {

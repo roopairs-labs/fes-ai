@@ -35,6 +35,12 @@ for (const [mode, build] of Object.entries(BUILDERS)) {
     expect(prompt.startsWith(EMERGENCY_SAFETY_SYSTEM_INSTRUCTION)).toBe(true);
     expect(prompt).toContain(WARRANTY_SYSTEM_INSTRUCTION);
   });
+
+  test(`${mode} chat: a short reply never cuts a safety step, and checks stay ones an operator can do safely`, () => {
+    const prompt = build();
+    expect(prompt).toMatch(/never cut a safety step to fit/i);
+    expect(prompt).toMatch(/only give checks an operator can safely do/i);
+  });
 }
 
 /* Equipment Help listed "gas valve position" as a safe check and answered a
@@ -47,6 +53,38 @@ test("Equipment Help offers no gas part as a safe check and points back to the e
   expect(safeChecks).not.toMatch(/\b(gas|valves?|pilots?|burners?|refrigerant)\b/i);
   expect(instructions).toMatch(/gas smell[^.]*follow the emergency safety rules above word for word/i);
   expect(instructions).not.toMatch(/make it safe/i);
+});
+
+/* It also sent the model "straight to the checks" ahead of its own safety
+   step, which left out a pilot that keeps going out and a warm walk-in full of
+   food. Both have an emergency rule that says what comes first. */
+test("Equipment Help covers every emergency rule before any question or check", () => {
+  const { instructions } = findStarterAgent("starter:equipment-help")!;
+  const rules = EMERGENCY_SAFETY_SYSTEM_INSTRUCTION.split("\n").filter((line) => /^\d+\. /.test(line));
+  const named = [
+    /gas smell/i,
+    /\bsmoke\b/i,
+    /burning smell/i,
+    /refrigerant leak/i,
+    /pilot or burner/i,
+    /running warm with food inside/i,
+    /\bfire\b/i,
+    /carbon monoxide alarm/i,
+    /someone hurt/i,
+  ];
+  expect(rules).toHaveLength(named.length);
+  const firstStep = instructions.split("\n").find((line) => line.startsWith("1. "))!;
+  for (const emergency of named) expect(firstStep).toMatch(emergency);
+  expect(firstStep).toMatch(/word for word, before any question or check/i);
+});
+
+test("Equipment Help keeps staff out of panels, safety switches, gas, refrigerant and live parts", () => {
+  const { instructions } = findStarterAgent("starter:equipment-help")!;
+  const never = instructions.match(/Never suggest[^.]*\./)?.[0];
+  for (const work of ["opening panels", "bypassing safety switches", "gas valves", "gas lines", "refrigerant", "live electrical parts"]) {
+    expect(never).toContain(work);
+  }
+  expect(instructions).toMatch(/water near electrical parts[^.]*keep clear of it and call a qualified technician/i);
 });
 
 test("the locked prompt still says it is locked with no tools", () => {

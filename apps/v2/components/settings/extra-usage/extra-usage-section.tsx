@@ -3,12 +3,14 @@
 import { useState } from "react";
 import { useUser } from "@clerk/nextjs";
 import { IconCoinFilled, IconLogin2 } from "@tabler/icons-react";
-import { useCustomer } from "autumn-js/react";
 
 import { AuthModal } from "@/components/auth/auth-modal";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useCustomer } from "@/lib/billing";
+import { useBillingState } from "@/lib/deployment-features";
 import { readExtraUsage } from "@/lib/extra-usage";
+import { NO_PAID_PLANS } from "@/lib/free-tier";
 import { formatUsd } from "@/lib/money";
 import { useRecentUsage } from "@/lib/usage-data";
 import { UsageMeter } from "../../usage-meter";
@@ -19,6 +21,7 @@ import { TopUpCard } from "./topup-card";
 /* The extra-usage tab, ported from v1's settings modal: balance at the top,
    the top-up flow, and the ledger of requests the bucket has covered. */
 export function ExtraUsageSection() {
+  const billing = useBillingState();
   const { user, isLoaded } = useUser();
   const { customer, isLoading } = useCustomer();
   const rows = useRecentUsage(200);
@@ -27,12 +30,16 @@ export function ExtraUsageSection() {
   const header = (
     <SettingsHeader
       title="Extra usage"
-      description="A dollar bucket that catches you when the plan runs dry."
+      description="A prepaid balance for when your plan's usage runs out."
     />
   );
 
-  /* Signed in + no customer yet = Autumn still loading, not a free plan. */
-  const loading = !isLoaded || (!customer && (isLoading || !!user));
+  /* Signed in + no customer yet = Autumn still loading, not a free plan.
+     With billing off it never answers, so nothing waits for it. */
+  const loading =
+    !isLoaded ||
+    billing === "unknown" ||
+    (billing === "on" && !customer && (isLoading || !!user));
   if (loading) {
     return (
       <>
@@ -69,6 +76,21 @@ export function ExtraUsageSection() {
     );
   }
 
+  if (billing === "off") {
+    return (
+      <>
+        {header}
+        <SettingsCard>
+          <SettingsRow
+            icon={IconCoinFilled}
+            title="Nothing to top up"
+            description={NO_PAID_PLANS}
+          />
+        </SettingsCard>
+      </>
+    );
+  }
+
   const extra = readExtraUsage(customer);
 
   if (extra.unlimited) {
@@ -78,8 +100,8 @@ export function ExtraUsageSection() {
         <SettingsCard>
           <SettingsRow
             icon={IconCoinFilled}
-            title="You're unlimited"
-            description="Your plan has no usage cap, so there's nothing extra to buy. Nice."
+            title="Your plan is unlimited"
+            description="There's no usage limit, so there's nothing extra to buy."
           />
         </SettingsCard>
       </>
@@ -93,8 +115,8 @@ export function ExtraUsageSection() {
         <SettingsCard>
           <SettingsRow
             icon={IconCoinFilled}
-            title="A paid-plan perk"
-            description="Extra usage tops up a plan's included pool. Pick a plan first, then you can load up a balance that never expires."
+            title="Available on paid plans"
+            description="Choose a plan first. Then you can add a balance here that never expires."
           />
         </SettingsCard>
       </>
@@ -124,8 +146,7 @@ export function ExtraUsageSection() {
               </>
             ) : (
               <p className="mt-1 text-[13px]/[18px] text-muted-foreground">
-                Nothing loaded yet. Top up below and it&apos;ll wait
-                patiently.
+                No balance yet. Add some below.
               </p>
             )}
           </div>

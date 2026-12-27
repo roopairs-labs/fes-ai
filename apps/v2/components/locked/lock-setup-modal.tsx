@@ -22,10 +22,14 @@ import {
   StepModalIconButton,
   SuccessStep,
 } from "@/components/ui/step-modal";
+import { errorText } from "@/lib/integrations-data";
 import { ratePassword } from "@/lib/locked/crypto";
 import { downloadRecoveryKey } from "@/lib/locked/recovery-file";
 import { useLockActions } from "@/lib/locked/thread-lock";
+import { useModelAccess } from "@/lib/model-access";
 import { showToast } from "@/lib/toasts";
+import { useFreeTier } from "@/lib/use-free-tier";
+import { useView } from "@/lib/view";
 import {
   LockPoint,
   PasswordField,
@@ -127,11 +131,7 @@ export function LockSetupModal({
       setConfirmation("");
       goTo("key");
     } catch (cause) {
-      setError(
-        cause instanceof Error
-          ? cause.message
-          : "FES AI cannot lock this chat. Try again.",
-      );
+      setError(errorText(cause, "FES AI cannot lock this chat. Try again."));
     } finally {
       setBusy(false);
     }
@@ -204,20 +204,23 @@ export function LockSetupModal({
 
           <div className="mt-5 rounded-xl bg-well px-3.5 py-3 text-left shadow-[inset_0_0_0_1px_var(--well-outline),inset_0_1px_0_0_var(--well-highlight)]">
             <p className="text-[12px]/[1.5] text-muted-foreground">
-              A locked chat has no search, tools, documents, images, or memory.
-              You cannot share it. Replies stop if you close this tab.
+              A locked chat has no search, tools, documents, images, voice
+              input, or memory. You cannot share it. Replies stop if you close
+              this tab.
             </p>
           </div>
 
           {converting && (
             <StepHint tone="warn">
-              FES AI deletes the files and documents in this chat.
+              FES AI deletes the files, documents and results in this chat, like company lists and charts.
             </StepHint>
           )}
 
-          <Button className="mt-4 h-10 w-full" onClick={() => goTo("password")}>
-            Set a password
-          </Button>
+          <IntroAction
+            converting={converting}
+            onStart={() => goTo("password")}
+            onLeave={() => onOpenChange(false)}
+          />
         </div>
       )}
 
@@ -329,6 +332,56 @@ export function LockSetupModal({
         />
       )}
     </StepModal>
+  );
+}
+
+/** The intro's way on. A locked chat never runs on the shared key
+ *  (convex/lockedInference.ts). A new one couldn't answer without a key of
+ *  your own, so that comes first. A chat you already have still locks and
+ *  opens without one; only new replies need it. */
+function IntroAction({
+  converting,
+  onStart,
+  onLeave,
+}: {
+  converting: boolean;
+  onStart: () => void;
+  onLeave: () => void;
+}) {
+  const { isPaid } = useModelAccess();
+  const freeTier = useFreeTier(isPaid);
+  const { openModelKey } = useView();
+
+  if (freeTier && !converting) {
+    return (
+      <>
+        <StepHint tone="warn">
+          Locked chats need your own OpenRouter key.
+        </StepHint>
+        <Button
+          className="mt-4 h-10 w-full"
+          onClick={() => {
+            onLeave();
+            openModelKey();
+          }}
+        >
+          Add your key
+        </Button>
+      </>
+    );
+  }
+  return (
+    <>
+      {freeTier && (
+        <StepHint tone="warn">
+          You can still read this chat. New replies need your own OpenRouter
+          key.
+        </StepHint>
+      )}
+      <Button className="mt-4 h-10 w-full" onClick={onStart}>
+        Set a password
+      </Button>
+    </>
   );
 }
 

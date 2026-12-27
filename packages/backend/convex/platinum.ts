@@ -23,7 +23,7 @@ import {
   internalQuery,
   type QueryCtx,
 } from "./_generated/server";
-import { requireAdmin } from "./admin";
+import { requireAdmin } from "./adminIdentity";
 import { sendEmail } from "./email";
 import {
   platinumInviteHtml,
@@ -76,6 +76,13 @@ export const availability = query({
   handler: async (ctx): Promise<{ open: boolean }> => {
     return { open: await readOpen(ctx) };
   },
+});
+
+/** Whether checkout may sell Platinum right now. */
+export const isOpen = internalQuery({
+  args: {},
+  returns: v.boolean(),
+  handler: async (ctx) => await readOpen(ctx),
 });
 
 /** Admin: flip Platinum open or closed for everyone. */

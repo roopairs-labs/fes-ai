@@ -5,6 +5,8 @@ import { clean, joinAddress, toCoordinate, toPhone, toWebsite } from "../core/te
 import type { Listing, ListingKind } from "../types";
 
 const SOURCE = "alto-shaam";
+/** The page with the search and the map. Companies link here, since the data below isn't made to be read. */
+export const ALTO_SHAAM_PAGE_URL = "https://www.alto-shaam.com/en/how-to-buy";
 export const ALTO_SHAAM_DATA_URL = "https://www.alto-shaam.com/en-US/RsdListing/GetData";
 
 /** Same request the page's rsd-listing.js makes: POST, no body, XHR header (without it the site returns HTML). */
@@ -43,7 +45,7 @@ export function normalizeAltoShaam(rows: AltoShaamRow[], seenAt: string): Listin
     return [
       {
         source: SOURCE,
-        sourceUrl: ALTO_SHAAM_DATA_URL,
+        sourceUrl: ALTO_SHAAM_PAGE_URL,
         seenAt,
         kind: type.kind,
         name: clean(row.name) ?? row.name,
@@ -69,7 +71,7 @@ async function loadAll(ctx: ConnectorContext): Promise<Listing[]> {
 export const altoShaam: Connector = {
   id: SOURCE,
   name: "Alto-Shaam How to Buy",
-  homepage: "https://www.alto-shaam.com/",
+  homepage: ALTO_SHAAM_PAGE_URL,
   terms: {
     status: "allowed",
     checkedOn: "2026-12-23",

@@ -9,14 +9,14 @@
  *     being inlined as text into every iframe, and
  *  2. it can carry response headers — specifically a CSP.
  *
- * The CSP is the part that matters. An artifact with data bindings has real
- * integration data in the frame, and `connect-src 'none'` plus a closed
- * `img-src` means there is no way to send it anywhere: no fetch, no
- * websocket, no beacon, no pixel to an attacker's host. The model is told not
- * to try; this is what makes it true.
+ * The CSP is the part that matters (lib/artifact-frame-csp.ts). An artifact
+ * with data bindings has real integration data in the frame, so the document
+ * loads nothing from another host and makes no requests. The model is told
+ * not to try; this is what holds it to that. Where the frame may go is up to
+ * the page around it (lib/frame-policy.ts).
  */
 
-import { artifactFrameCsp } from "@/lib/artifact-frame-csp";
+import { artifactFrameConnections, artifactFrameCsp } from "@/lib/artifact-frame-csp";
 import { frameOrigin } from "@/lib/frame-origin";
 
 // The CSP is built per request (lib/artifact-frame-csp.ts) so it can name
@@ -59,10 +59,13 @@ const SHELL = `<!doctype html>
 </html>`;
 
 export function GET(request: Request) {
+  const origin = frameOrigin(request);
+  const convexUrl = process.env.NEXT_PUBLIC_CONVEX_URL;
   return new Response(SHELL, {
     headers: {
       "Content-Type": "text/html; charset=utf-8",
-      "Content-Security-Policy": artifactFrameCsp(frameOrigin(request), process.env.NEXT_PUBLIC_CONVEX_URL),
+      "Content-Security-Policy": artifactFrameCsp(origin, convexUrl),
+      "Connection-Allowlist": artifactFrameConnections(origin, convexUrl),
       "X-Content-Type-Options": "nosniff",
       // The shell never changes between deploys; the runtime it pulls in is
       // fingerprint-free, so keep that one revalidating.

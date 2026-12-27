@@ -1,20 +1,24 @@
 "use client";
 
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { IconCircleCheckFilled, IconLoader2 } from "@tabler/icons-react";
 
 import { FesLogo } from "@/components/fes-logo";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { teamErrorText, type AccessMe, type GateState } from "@/lib/team-access";
+import { cn } from "@/lib/utils";
+import { InviteEnded } from "./invite-ended";
+import { OfflineNote } from "./offline-note";
 
 /* The private beta's front door. Signed-out visitors get a landing page
    (never the chat): what FES AI is, "Private beta", and two ways in. A
-   signed-in person who isn't on a team gets the request form, then a
-   pending note. All presentational: the shell (access-gate-connected.tsx)
-   owns the Convex calls and the Clerk modal. */
+   signed-in person who isn't on a team gets the invites waiting for them
+   (invite-offer.tsx), word that they're no longer on theirs (seat-ended.tsx),
+   or the request form, then a pending note. All presentational: the shell
+   (access-gate-connected.tsx) owns the Convex calls and the Clerk modal. */
 
-function GateFrame({ children }: { children: ReactNode }) {
+export function GateFrame({ children }: { children: ReactNode }) {
   return (
     <div className="flex min-h-dvh w-full items-center justify-center bg-background px-5 py-10">
       <div className="w-full max-w-sm">{children}</div>
@@ -32,18 +36,30 @@ export function GateLoading() {
   );
 }
 
-export function GateError({ onRetry }: { onRetry?: () => void }) {
+export function GateError({
+  title = "Couldn't check your access",
+  detail = "Check your connection and try again.",
+  onRetry,
+  children,
+}: {
+  title?: string;
+  detail?: string;
+  onRetry?: () => void;
+  /** A quieter way on, below Retry. */
+  children?: ReactNode;
+}) {
   return (
     <GateFrame>
       <div className="flex flex-col items-center text-center" role="alert">
         <FesLogo size={32} />
-        <h1 className="mt-4 text-lg font-semibold tracking-tight">Couldn&apos;t check your access</h1>
-        <p className="mt-1 text-sm text-muted-foreground">Check your connection and try again.</p>
+        <h1 className="mt-4 text-lg font-semibold tracking-tight">{title}</h1>
+        <p className="mt-1 text-sm text-balance text-muted-foreground">{detail}</p>
         {onRetry && (
           <Button onClick={onRetry} className="mt-5 h-10 w-full">
             Retry
           </Button>
         )}
+        {children}
       </div>
     </GateFrame>
   );
@@ -108,19 +124,51 @@ export function accessRequestArgs(fields: AccessRequestFields): {
   return out;
 }
 
+/** A screen's title. It takes the focus when the button that led here is gone. */
+function Title({
+  takesFocus = false,
+  className,
+  children,
+}: {
+  takesFocus?: boolean;
+  className?: string;
+  children: ReactNode;
+}) {
+  const ref = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (takesFocus) ref.current?.focus();
+  }, [takesFocus]);
+  return (
+    <h1 ref={ref} tabIndex={-1} className={cn("text-xl font-semibold tracking-tight outline-none", className)}>
+      {children}
+    </h1>
+  );
+}
+
 export const PENDING_COPY = "Thanks. Check back here for a decision on your beta request.";
 
-export function RequestAccessPending({ onSignOut }: { onSignOut?: () => void }) {
+export function RequestAccessPending({ takesFocus }: { takesFocus: boolean }) {
   return (
     <div className="flex flex-col items-center text-center">
       <IconCircleCheckFilled size={32} className="text-foreground" />
-      <h1 className="mt-3 text-xl font-semibold tracking-tight">Request received</h1>
+      <Title takesFocus={takesFocus} className="mt-3">
+        Request received
+      </Title>
       <p className="mt-2 text-sm text-muted-foreground">{PENDING_COPY}</p>
-      {onSignOut && (
-        <Button variant="ghost" size="sm" onClick={onSignOut} className="mt-5">
-          Sign out
-        </Button>
-      )}
+    </div>
+  );
+}
+
+function RequestRefused({ onAskAgain }: { onAskAgain: () => void }) {
+  return (
+    <div className="text-center">
+      <h1 className="text-xl font-semibold tracking-tight">Your request wasn&apos;t approved</h1>
+      <p className="mt-2 text-sm text-balance text-muted-foreground">
+        If your company already uses FES AI, ask its admin for an invite. If something has changed, you can ask again.
+      </p>
+      <Button onClick={onAskAgain} className="mt-5 h-10 w-full">
+        Ask again
+      </Button>
     </div>
   );
 }
@@ -128,11 +176,15 @@ export function RequestAccessPending({ onSignOut }: { onSignOut?: () => void }) 
 export function RequestAccessForm({
   onSubmit,
   defaultName = "",
-  email,
+  offline = false,
+  takesFocus = false,
 }: {
   onSubmit: (args: ReturnType<typeof accessRequestArgs>) => Promise<void>;
   defaultName?: string;
-  email?: string;
+  /** The connection is down. What's sent waits, and goes when it's back. */
+  offline?: boolean;
+  /** Opened by a button that is now gone, so the focus moves here. */
+  takesFocus?: boolean;
 }) {
   const [fields, setFields] = useState<AccessRequestFields>({ name: defaultName, company: "", role: "", note: "" });
   const [busy, setBusy] = useState(false);
@@ -161,9 +213,9 @@ export function RequestAccessForm({
   return (
     <form onSubmit={submit} className="flex flex-col gap-3" aria-label="Request access">
       <div className="mb-2 text-center">
-        <h1 className="text-xl font-semibold tracking-tight">Request access</h1>
+        <Title takesFocus={takesFocus}>Request access</Title>
         <p className="mt-1 text-sm text-muted-foreground">
-          FES AI is in private beta.{email ? ` You're signed in as ${email}.` : ""} Tell us a little about your team.
+          FES AI is in private beta. Tell us a little about your team.
         </p>
       </div>
       <label className="flex flex-col gap-1 text-sm">
@@ -200,39 +252,70 @@ export function RequestAccessForm({
           {error}
         </p>
       )}
-      <Button type="submit" disabled={busy} className="h-10">
-        {busy ? "Sending" : "Request access"}
-      </Button>
+      <div>
+        <Button
+          type="submit"
+          disabled={busy}
+          focusableWhenDisabled
+          className="h-10 w-full data-disabled:pointer-events-none data-disabled:opacity-50"
+        >
+          {busy ? "Sending" : "Request access"}
+        </Button>
+        <OfflineNote shown={busy && offline}>
+          You&apos;re offline. Your request will go through when you&apos;re back online.
+        </OfflineNote>
+      </div>
     </form>
   );
 }
 
-/** The request-access face: the form, or the pending note once sent. */
+/** The request-access face: the form, the pending note once sent, the answer
+ *  when it was no, or word that the invite they got no longer works. */
 export function RequestAccessScreen({
   me,
   onSubmit,
-  onSignOut,
+  onAskAgain,
   defaultName,
+  offline,
 }: {
   me: AccessMe;
   onSubmit: (args: ReturnType<typeof accessRequestArgs>) => Promise<void>;
-  onSignOut?: () => void;
+  /** Asks for another invite, with what they told us before. */
+  onAskAgain: () => Promise<unknown>;
   defaultName?: string;
+  offline?: boolean;
 }) {
+  const request = me.pendingRequest;
+  /* Which refusal they're asking again about, so that the next answer shows
+     even when it is another refusal. */
+  const [askingAgain, setAskingAgain] = useState<number | null>(null);
+  /* The form goes once its request is in, and the focus with it. */
+  const [sent, setSent] = useState(false);
+  if (request?.status === "denied" && request.createdAt !== askingAgain) {
+    return <RequestRefused onAskAgain={() => setAskingAgain(request.createdAt)} />;
+  }
+  if (request?.status === "pending") return <RequestAccessPending takesFocus={sent} />;
+  if (request?.status === "invite_ended") {
+    return (
+      <InviteEnded
+        offline={offline}
+        onAskAgain={() => {
+          setSent(true);
+          return onAskAgain();
+        }}
+      />
+    );
+  }
   return (
-    <GateFrame>
-      {me.pendingRequest?.status === "denied" ? (
-        <div className="text-center">
-          <h1 className="text-xl font-semibold">Request not approved</h1>
-          <p className="mt-2 text-sm text-muted-foreground">If your company already has access, ask its admin for an invite.</p>
-          {onSignOut && <Button variant="ghost" className="mt-4" onClick={onSignOut}>Sign out</Button>}
-        </div>
-      ) : me.pendingRequest?.status === "pending" ? (
-        <RequestAccessPending {...(onSignOut ? { onSignOut } : {})} />
-      ) : (
-        <RequestAccessForm onSubmit={onSubmit} {...(defaultName ? { defaultName } : {})} />
-      )}
-    </GateFrame>
+    <RequestAccessForm
+      onSubmit={(args) => {
+        setSent(true);
+        return onSubmit(args);
+      }}
+      offline={offline}
+      takesFocus={askingAgain !== null}
+      {...(defaultName ? { defaultName } : {})}
+    />
   );
 }
 
@@ -247,12 +330,13 @@ export function AccessGateView({
   state: GateState;
   children: ReactNode;
   landing: ReactNode;
+  /** For someone signed in without a seat, invited or not. */
   requestAccess: ReactNode;
   onRetry?: () => void;
 }) {
   if (state === "loading") return <GateLoading />;
   if (state === "error") return <GateError {...(onRetry ? { onRetry } : {})} />;
   if (state === "sign_in") return <>{landing}</>;
-  if (state === "request_access") return <>{requestAccess}</>;
+  if (state === "invited" || state === "ended" || state === "request_access") return <>{requestAccess}</>;
   return <>{children}</>;
 }

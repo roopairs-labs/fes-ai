@@ -11,7 +11,13 @@ import { usePageVisible } from "./page-visibility";
    as it catches up.
 
    `animate` false renders the full text immediately — messages that were
-   already complete when the thread opened never type themselves out. */
+   already complete when the thread opened never type themselves out.
+
+   The same goes for the part of a running reply that was already written
+   when this view opened (a reload, a second tab, coming back to the chat):
+   it shows at once, and only what arrives after it types. Typing it all out
+   again would hide words the person had already read, and Stop keeps exactly
+   what is on screen. */
 
 const TICK_MS = 28;
 const MAX_STEP = 64;
@@ -30,13 +36,19 @@ function cadenceFor(length: number): { tickMs: number; scale: number } {
 }
 
 export function useTypewriter(
-  sourceText: string,
+  /** The reply so far. Undefined until it has loaded. */
+  loadedText: string | undefined,
   animate: boolean,
+  /** The reply ended early, so its text is final: what was on screen when
+   *  someone pressed Stop, or all the model wrote before it broke off. */
   halted = false,
 ): { text: string; caughtUp: boolean } {
-  const [visibleCount, setVisibleCount] = useState(() =>
-    animate ? 0 : sourceText.length,
-  );
+  const sourceText = loadedText ?? "";
+  /* Null until the reply has loaded. */
+  const [visibleCount, setVisibleCount] = useState(loadedText?.length ?? null);
+  if (visibleCount === null && loadedText !== undefined) {
+    setVisibleCount(sourceText.length);
+  }
 
   /* A reply arriving in a tab nobody is looking at gets handed over whole.
      Metering it out costs a re-render — and a full re-read of the message —
@@ -45,21 +57,14 @@ export function useTypewriter(
      Catching up while hidden also means there's nothing left to replay when
      it returns: the text is simply there. */
   const visible = usePageVisible();
-  if (!visible && visibleCount < sourceText.length) {
+  if (!visible && visibleCount !== null && visibleCount < sourceText.length) {
     setVisibleCount(sourceText.length);
   }
 
   /* A retried message starts a fresh, shorter stream — never point past
      the end of the new text. */
-  const clamped = Math.min(visibleCount, sourceText.length);
+  const clamped = Math.min(visibleCount ?? sourceText.length, sourceText.length);
   const caughtUp = clamped >= sourceText.length;
-  const [haltedAt, setHaltedAt] = useState<number | null>(null);
-
-  /* Capture the painted character count on the render that observes Stop.
-     Later persisted chunks may still arrive while the backend winds down;
-     they must never move this boundary. */
-  if (halted && haltedAt === null) setHaltedAt(clamped);
-  if (!halted && haltedAt !== null) setHaltedAt(null);
 
   useEffect(() => {
     if (!animate || halted || caughtUp || !visible) return;
@@ -67,7 +72,7 @@ export function useTypewriter(
     const id = setInterval(() => {
       startTransition(() => {
         setVisibleCount((count) => {
-          const current = Math.min(count, sourceText.length);
+          const current = Math.min(count ?? sourceText.length, sourceText.length);
           const remaining = sourceText.length - current;
           if (remaining <= 0) return count;
           const step = Math.ceil((remaining * scale) / 8);
@@ -78,12 +83,6 @@ export function useTypewriter(
     return () => clearInterval(id);
   }, [sourceText, animate, halted, caughtUp, visible]);
 
-  if (!animate) return { text: sourceText, caughtUp: true };
-  if (halted) {
-    return {
-      text: sourceText.slice(0, haltedAt ?? clamped),
-      caughtUp: true,
-    };
-  }
+  if (!animate || halted) return { text: sourceText, caughtUp: true };
   return { text: sourceText.slice(0, clamped), caughtUp };
 }

@@ -4,6 +4,7 @@ import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import { internalQuery, type ActionCtx } from "./_generated/server";
 import { isPaidCustomer } from "./inference/billing";
+import { LOCKED_THREAD_TITLE } from "./lockedThreads";
 import {
   isSupermemoryConfigured,
   supermemoryContainerTagForUser,
@@ -108,7 +109,7 @@ export const threadTitlesForSources = internalQuery({
       if (!id) continue;
       const thread = await ctx.db.get(id);
       if (!thread || thread.userId !== userId) continue;
-      titles[raw] = thread.title;
+      titles[raw] = thread.lock ? LOCKED_THREAD_TITLE : thread.title;
     }
     return titles;
   },
@@ -236,9 +237,9 @@ export const listSources = action({
 export const deleteSource = action({
   args: { id: v.string() },
   handler: async (ctx, { id }): Promise<null> => {
-    await requireMemoryAccess(ctx);
+    const { containerTag } = await requireMemoryAccess(ctx);
     try {
-      await deleteSupermemoryDocument(id);
+      await deleteSupermemoryDocument({ containerTag, id });
     } catch (error) {
       rethrowFriendly(error, "Couldn't remove that chat. Try again.");
     }

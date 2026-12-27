@@ -99,6 +99,21 @@ export const matchVerifiedAttempt = internalMutation({
   },
 });
 
+/** Whether any sign-in this person started is still waiting to be finished. */
+export const signInUnderWay = internalQuery({
+  args: { userId: v.string() },
+  handler: async (ctx, { userId }): Promise<boolean> => {
+    const rows = await ctx.db
+      .query("mcpServers")
+      .withIndex("by_user", (q) => q.eq("userId", userId))
+      .collect();
+    return rows.some((row) => {
+      const attempt = currentInstall(row)?.attempt;
+      return attempt !== undefined && attempt.usedAt === undefined;
+    });
+  },
+});
+
 export const getRow = internalQuery({
   args: { serverId: v.id("mcpServers") },
   handler: async (ctx, { serverId }) => ctx.db.get(serverId),
@@ -224,6 +239,32 @@ async function queuePin(ctx: MutationCtx, serverId: Id<"mcpServers">, connectedA
     connectedAccountId,
   });
 }
+
+type UnnamedAccount = { serverId: Id<"mcpServers">; connectedAccountId: string };
+
+/** Ask Composio who signed in, off this transaction and in one job
+ *  (flow.nameAccounts). */
+async function queueAccountNames(ctx: MutationCtx, userId: string, accounts: UnnamedAccount[]) {
+  if (accounts.length === 0) return;
+  await ctx.scheduler.runAfter(0, internal.connectors.flow.nameAccounts, { userId, accounts });
+}
+
+/** Save what flow.nameAccounts heard, only while the row is still on that
+ *  account. */
+export const setAccountName = internalMutation({
+  args: {
+    serverId: v.id("mcpServers"),
+    connectedAccountId: v.string(),
+    accountName: v.union(v.string(), v.null()),
+  },
+  handler: async (ctx, args): Promise<null> => {
+    const row = await ctx.db.get(args.serverId);
+    const install = currentInstall(row);
+    if (!row || install?.connectedAccountId !== args.connectedAccountId) return null;
+    await patchInstall(ctx, row, { ...install, accountName: args.accountName });
+    return null;
+  },
+});
 
 export type CleanupItem = {
   kind: "account" | "session";
@@ -735,6 +776,8 @@ const PIN_QUEUE_LIMIT = 50;
  * Settings open (sync.refreshIfStale): queue pinning for the user's
  * connected rows whose session isn't pinned to their committed account, such
  * as rows connected before pinning existed or a pin that ran out of retries.
+ * Also asks for the account name of connected rows that never got an answer,
+ * except store installs: no screen shows theirs.
  */
 export const queueUnpinnedForUser = internalMutation({
   args: { userId: v.string() },
@@ -743,14 +786,19 @@ export const queueUnpinnedForUser = internalMutation({
       .query("mcpServers")
       .withIndex("by_user", (q) => q.eq("userId", userId))
       .take(500);
+    const unnamed: UnnamedAccount[] = [];
     let queued = 0;
     for (const row of rows) {
       const install = currentInstall(row);
-      if (!install?.connectedAccountId || !needsPin(install)) continue;
-      if (queued >= PIN_QUEUE_LIMIT) break;
+      if (!install?.connectedAccountId || install.status !== "connected") continue;
+      if (install.accountName === undefined && !row.integrationId) {
+        unnamed.push({ serverId: row._id, connectedAccountId: install.connectedAccountId });
+      }
+      if (!needsPin(install) || queued >= PIN_QUEUE_LIMIT) continue;
       await queuePin(ctx, row._id, install.connectedAccountId);
       queued += 1;
     }
+    await queueAccountNames(ctx, userId, unnamed);
     return queued;
   },
 });
@@ -827,7 +875,8 @@ export const setLinkSession = internalMutation({
  * link was being minted) nothing is stored: the minted account and the link
  * session it came from are queued for deletion in this transaction and the
  * caller reports an error instead of a redirect. An ended seat throws; the
- * caller queues the minted account.
+ * caller queues the minted account. An attempt this replaces can't connect
+ * any more, so its account is queued for deletion too.
  */
 export const setAttempt = internalMutation({
   args: {
@@ -854,19 +903,23 @@ export const setAttempt = internalMutation({
     await assertStillAllowed(ctx, row.userId);
     // The baseline is read here, server-side, never taken from the caller.
     const { baselineAccountId: _ignored, ...attempt } = args.attempt;
-    await patchInstall(ctx, row, {
+    const replaced = install.attempt;
+    const next: ComposioInstall = {
       ...install,
       attempt: {
         ...attempt,
         ...(install.connectedAccountId ? { baselineAccountId: install.connectedAccountId } : {}),
       },
-    });
+    };
+    await patchInstall(ctx, row, next);
+    if (replaced) await queueOrphanCleanup(ctx, next, replaced.connectedAccountId, replaced.id, row.userId);
     return { status: "stored" };
   },
 });
 
 /**
- * Queue deletion of the provider account a denied sign-in made.
+ * Queue deletion of the provider account of a sign-in that was refused,
+ * failed, or was replaced by a newer one.
  *
  * Execution sessions are pinned to the committed account (flow.pinSession),
  * so a refused account can't be used by the row. It would still sit ACTIVE
@@ -977,7 +1030,9 @@ function failClosed(
 }
 
 /**
- * Spend an attempt on its first callback, atomically.
+ * Spend an attempt on its first callback, atomically. With a `nextId` only
+ * the link is spent: the attempt goes on under that id, for the one browser
+ * that is told it (finish.handOver).
  *
  * - "fresh": this callback may go on to finish the connection. Carries the
  *   account id stored on the attempt, for cleanup if a later step refuses.
@@ -990,7 +1045,7 @@ function failClosed(
  *   (failClosed). The callback itself makes no provider call.
  */
 export const useAttempt = internalMutation({
-  args: { serverId: v.id("mcpServers"), attemptId: v.string() },
+  args: { serverId: v.id("mcpServers"), attemptId: v.string(), nextId: v.optional(v.string()) },
   handler: async (
     ctx,
     args,
@@ -1007,7 +1062,8 @@ export const useAttempt = internalMutation({
     }
     const now = Date.now();
     if (await isStillAllowed(ctx, row.userId)) {
-      await patchInstall(ctx, row, { ...install, attempt: { ...attempt, usedAt: now } });
+      const next = args.nextId ? { ...attempt, id: args.nextId } : { ...attempt, usedAt: now };
+      await patchInstall(ctx, row, { ...install, attempt: next });
       return {
         status: "fresh",
         connectedAccountId: attempt.connectedAccountId,
@@ -1211,6 +1267,9 @@ export const markConnected = internalMutation({
       },
     );
     if (account !== undefined && !pinned) await queuePin(ctx, row._id, account);
+    if (account !== undefined && !row.integrationId) {
+      await queueAccountNames(ctx, row.userId, [{ serverId: row._id, connectedAccountId: account }]);
+    }
     const replaced =
       previous && args.connectedAccountId && previous !== args.connectedAccountId
         ? previous
@@ -1222,24 +1281,22 @@ export const markConnected = internalMutation({
   },
 });
 
-/** A failed attempt: keep the row, say why. Only the attempt that failed is
- * touched, so a late failure can't clear a newer connect the user started. */
+/** A failed attempt: keep the row, say why, and queue its provider account
+ * for deletion. Only the attempt that failed is touched, so a late failure
+ * can't clear a newer connect the user started. */
 export const markError = internalMutation({
   args: { serverId: v.id("mcpServers"), attemptId: v.string(), error: v.string() },
   handler: async (ctx, args) => {
     const row = await ctx.db.get(args.serverId);
     const install = currentInstall(row);
     if (!row || !install) return null;
-    if (install.attempt?.id !== args.attemptId) return null;
+    const { attempt: failed, ...kept } = install;
+    if (failed?.id !== args.attemptId) return null;
     // A working connection stays working: a failed reconnect attempt
     // doesn't take it down.
-    if (install.status === "connected") return null;
-    await patchInstall(
-      ctx,
-      row,
-      { ...install, status: "error", error: args.error, attempt: undefined },
-      { lastError: args.error },
-    );
+    if (install.status === "connected") await patchInstall(ctx, row, kept);
+    else await patchInstall(ctx, row, { ...kept, status: "error", error: args.error }, { lastError: args.error });
+    await queueOrphanCleanup(ctx, kept, failed.connectedAccountId, failed.id, row.userId);
     return null;
   },
 });

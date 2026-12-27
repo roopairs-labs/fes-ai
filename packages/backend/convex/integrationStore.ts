@@ -7,16 +7,27 @@ import {
   query as publicQuery,
   internalMutation,
   internalQuery,
+  type ActionCtx,
   type QueryCtx,
 } from "./_generated/server";
-import { beginConnect } from "./connectors/flow";
-import { requireComposioClient } from "./connectors/composioApi";
+import { startConnect } from "./connectors/flow";
 import { composioStatus } from "./connectors/state";
 import { isPaidCustomer } from "./inference/billing";
 import { encryptSecret } from "./inference/crypto";
+import { mcpListTools, type McpHeader } from "./inference/mcp";
+import { diagnosticFromThrownError, isAuthFailure } from "./inference/mcpDiagnostics";
 import { isApproved, reviewedListing } from "./integrationListing";
-import { MAX_MCP_SERVERS_PER_USER, SERVER_LIMIT_MESSAGE } from "./mcpServers";
-import { action, assertStillAllowed, query } from "./membership/guard";
+import { HEADER_VALUE, MAX_MCP_SERVERS_PER_USER, SERVER_LIMIT_MESSAGE } from "./mcpServers";
+import { accessGateFor, isAccessDenial } from "./membership/accessGate";
+import {
+  action,
+  assertStillAllowed,
+  membershipError,
+  query,
+  signedInIdentity,
+} from "./membership/guard";
+import { isTransientStatus } from "./outbound/call";
+import { refuseWhenTurnedOff } from "./workspaceModules";
 
 // The user-facing side of the integration store: browsing approved
 // integrations, installing one, and managing the installs. Registration and
@@ -103,7 +114,7 @@ export const listStore = publicQuery({
     const listable = rows.filter(isListable);
     listable.sort((a, b) => a.name.localeCompare(b.name));
 
-    const identity = await ctx.auth.getUserIdentity();
+    const identity = await signedInIdentity(ctx);
     const installed = identity
       ? await installsByIntegration(ctx, identity.subject)
       : new Map<Id<"integrations">, Doc<"mcpServers">>();
@@ -292,11 +303,100 @@ export const listSuggested = query({
   },
 });
 
+/** The listing for a new install. Throws when this person can't install it. */
+async function installableListing(
+  ctx: QueryCtx,
+  userId: string,
+  id: Id<"integrations">,
+): Promise<Doc<"integrations">> {
+  const row = await ctx.db.get(id);
+  if (!row || !isListable(row)) {
+    throw new ConvexError("That integration isn't available right now.");
+  }
+
+  // Bounded like addServer: below the cap this reads every row, so the
+  // duplicate check is complete; at the cap the install is refused anyway.
+  const servers = await ctx.db
+    .query("mcpServers")
+    .withIndex("by_user", (q) => q.eq("userId", userId))
+    .take(MAX_MCP_SERVERS_PER_USER);
+  if (servers.some((s) => s.integrationId === id)) {
+    throw new ConvexError("You already have this integration installed.");
+  }
+  if (servers.length >= MAX_MCP_SERVERS_PER_USER) {
+    throw new ConvexError(SERVER_LIMIT_MESSAGE);
+  }
+  return row;
+}
+
+/** What was pasted for an "apiKey" listing, as the headers its app reads.
+ *  Empty for every other listing. */
+function pastedKeys(
+  { authMode, authFields = [] }: Doc<"integrations">,
+  secrets: McpHeader[] = [],
+): McpHeader[] {
+  if (authMode !== "apiKey") return [];
+  const pasted = new Map(secrets.map(({ key, value }) => [key, value.trim()]));
+  return authFields.map(({ key, label }) => {
+    const value = pasted.get(key);
+    if (!value) throw new ConvexError(`Fill in "${label}" first.`);
+    if (value.length > MAX_SECRET_VALUE_LENGTH) {
+      throw new ConvexError(`"${label}" is too long.`);
+    }
+    if (!HEADER_VALUE.test(value)) {
+      throw new ConvexError(
+        `"${label}" has a character that can't be sent, such as "…" or a line break. Copy it again.`,
+      );
+    }
+    return { key, value };
+  });
+}
+
+/** Lists the app's tools with the pasted keys. Throws with what to tell the
+ *  person when the app turns the keys down, or can't say if they work. */
+async function tryKeys(
+  ctx: ActionCtx,
+  userId: string,
+  { name, mcpUrl }: Doc<"integrations">,
+  keys: McpHeader[],
+): Promise<void> {
+  const access = accessGateFor(ctx, userId);
+  const several = keys.length > 1;
+  try {
+    const tools = await mcpListTools(mcpUrl!, keys, {
+      beforeRequest: () => access.allowed(),
+    });
+    // Every listing has tools, so an empty list isn't a yes.
+    if (tools.length > 0) return;
+  } catch (error) {
+    if (isAccessDenial(error)) throw membershipError("NOT_A_MEMBER");
+    const failure = diagnosticFromThrownError("tools/list", error);
+    if (isAuthFailure(failure)) {
+      throw new ConvexError(
+        several
+          ? `${name} refused those keys. Check them and paste them again.`
+          : `${name} refused that key. Check it and paste it again.`,
+      );
+    }
+    if (
+      failure.code === "TIMEOUT" ||
+      failure.code === "CONNECTION_ERROR" ||
+      isTransientStatus(failure.status ?? 0)
+    ) {
+      throw new ConvexError(`Couldn't reach ${name}, so nothing was saved. Try again in a moment.`);
+    }
+  }
+  throw new ConvexError(
+    `${name} didn't connect, so nothing was saved. Check the ${several ? "keys" : "key"}, or try again later.`,
+  );
+}
+
 /**
  * Install a store integration: create the linked `mcpServers` row. For
- * "apiKey" listings, `secrets` carries the user's value for each auth field —
- * encrypted here and stored as headers, never returned to any client. OAuth
- * listings connect afterwards via the standard mcpOAuthFlow:startOAuth popup.
+ * "apiKey" listings, `secrets` carries the user's value for each auth field.
+ * The app has to accept them first; then they are encrypted and stored as
+ * headers, never returned to any client. OAuth listings connect afterwards
+ * via the standard mcpOAuthFlow:startOAuth popup.
  *
  * An action so it can ask Autumn about the caller's plan — integrations are
  * paid-only, enforced here (and again at runtime in the stream), with the
@@ -313,6 +413,7 @@ export const install = action({
   handler: async (ctx, args): Promise<{ serverId: Id<"mcpServers"> }> => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new ConvexError("Not authenticated");
+    await refuseWhenTurnedOff(ctx, identity.subject, "integrations");
 
     // Same gate as mcpServers.testConnection / mcpOAuthFlow.startOAuth: skip
     // only when Autumn isn't configured (local dev without billing).
@@ -323,28 +424,37 @@ export const install = action({
         autumn,
         customerId: identity.subject,
       });
-      if (!paid) throw new Error("Integrations are a paid feature.");
+      if (!paid) throw new ConvexError("Integrations are a paid feature.");
     }
+
+    const listing: Doc<"integrations"> = await ctx.runQuery(
+      internal.integrationStore.getInstallable,
+      { id: args.id },
+    );
+    const keys = pastedKeys(listing, args.secrets);
+    if (keys.length > 0) await tryKeys(ctx, identity.subject, listing, keys);
 
     const result: { serverId: Id<"mcpServers"> } = await ctx.runMutation(
       internal.integrationStore.installInternal,
-      args,
+      { ...args, triedUrl: listing.mcpUrl },
     );
     // No-auth Composio toolkits need a session but no sign-in, so they go
     // live here instead of through the connect popup.
-    const listing: Doc<"integrations"> | null = await ctx.runQuery(
-      internal.composio.getListing,
-      { id: args.id },
-    );
-    if (listing?.composio?.noAuth) {
-      await beginConnect(
-        ctx,
-        requireComposioClient(),
-        identity.subject,
-        result.serverId,
-      );
+    if (listing.composio?.noAuth) {
+      await startConnect(ctx, identity.subject, result.serverId);
     }
     return result;
+  },
+});
+
+/** The checks the install write makes, for `install` to make first: no key is
+ *  sent to an app when the install couldn't be saved anyway. */
+export const getInstallable = internalQuery({
+  args: { id: v.id("integrations") },
+  handler: async (ctx, { id }): Promise<Doc<"integrations">> => {
+    const identity = await ctx.auth.getUserIdentity();
+    if (!identity) throw new ConvexError("Not authenticated");
+    return await installableListing(ctx, identity.subject, id);
   },
 });
 
@@ -356,6 +466,8 @@ export const installInternal = internalMutation({
     secrets: v.optional(
       v.array(v.object({ key: v.string(), value: v.string() })),
     ),
+    /** The address where the app just accepted these keys. */
+    triedUrl: v.optional(v.string()),
   },
   handler: async (ctx, args): Promise<{ serverId: Id<"mcpServers"> }> => {
     const identity = await ctx.auth.getUserIdentity();
@@ -363,41 +475,15 @@ export const installInternal = internalMutation({
     const userId = identity.subject;
     await assertStillAllowed(ctx, userId);
 
-    const row = await ctx.db.get(args.id);
-    if (!row || !isListable(row)) {
-      throw new Error("That integration isn't available right now.");
+    const row = await installableListing(ctx, userId, args.id);
+    const keys = pastedKeys(row, args.secrets);
+    // An admin can edit a live listing. Keys only go to the address that took them.
+    if (keys.length > 0 && args.triedUrl !== row.mcpUrl) {
+      throw new ConvexError(`${row.name} was just changed. Try again.`);
     }
-
-    // Bounded like addServer: below the cap this reads every row, so the
-    // duplicate check is complete; at the cap the install is refused anyway.
-    const servers = await ctx.db
-      .query("mcpServers")
-      .withIndex("by_user", (q) => q.eq("userId", userId))
-      .take(MAX_MCP_SERVERS_PER_USER);
-    if (servers.some((s) => s.integrationId === args.id)) {
-      throw new Error("You already have this integration installed.");
-    }
-    if (servers.length >= MAX_MCP_SERVERS_PER_USER) {
-      throw new ConvexError(SERVER_LIMIT_MESSAGE);
-    }
-
-    const authMode = row.authMode ?? "none";
     const headers: { key: string; valueCipher: string }[] = [];
-    if (authMode === "apiKey") {
-      const provided = new Map(
-        (args.secrets ?? []).map((s) => [s.key, s.value]),
-      );
-      for (const field of row.authFields ?? []) {
-        const value = provided.get(field.key)?.trim();
-        if (!value) throw new Error(`Fill in "${field.label}" first.`);
-        if (value.length > MAX_SECRET_VALUE_LENGTH) {
-          throw new Error(`"${field.label}" is too long.`);
-        }
-        headers.push({
-          key: field.key,
-          valueCipher: await encryptSecret(value),
-        });
-      }
+    for (const { key, value } of keys) {
+      headers.push({ key, valueCipher: await encryptSecret(value) });
     }
 
     // Composio-backed extensions connect per user through a v3.1 session
@@ -411,11 +497,12 @@ export const installInternal = internalMutation({
       url: row.mcpUrl!,
       enabled: true,
       integrationId: args.id,
-      authMode: authMode === "oauth" ? "oauth" : "headers",
+      authMode: row.authMode === "oauth" ? "oauth" : "headers",
       headers,
       composio: row.composio
         ? { toolkit: row.composio.slug, status: "pending" }
         : undefined,
+      lastConnectedAt: keys.length > 0 ? now : undefined,
       createdAt: now,
       updatedAt: now,
     });
@@ -436,13 +523,8 @@ export const startComposioConnect = action({
   handler: async (ctx, args): Promise<{ redirectUrl: string }> => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new ConvexError("Not authenticated");
-    const { redirectUrl } = await beginConnect(
-      ctx,
-      requireComposioClient(),
-      identity.subject,
-      args.id,
-    );
-    if (!redirectUrl) throw new Error("This integration is already connected.");
+    const { redirectUrl } = await startConnect(ctx, identity.subject, args.id);
+    if (!redirectUrl) throw new ConvexError("This integration is already connected.");
     return { redirectUrl };
   },
 });

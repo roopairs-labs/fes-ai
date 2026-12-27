@@ -2,21 +2,24 @@
 
 import type { ReactNode } from "react";
 import { usePathname } from "next/navigation";
+import { MODULES, type ModuleKey } from "@/lib/module-preferences";
 import { useWorkspaceModules } from "@/lib/workspace-modules";
 import { TeamPageFrame } from "./team/team-parts";
 
 /** The shell retains its last page behind chat. A protected page must not
- *  run its queries off-route or while its workspace grant is unknown. */
+ *  run its queries off-route or while its workspace grant is unknown. A module
+ *  that works without a seat has nothing to protect, so its page stays up
+ *  until the grant says it's turned off. */
 export function WorkspaceModulePage({ module, children, blockedContent }: {
-  module: "orders" | "requests";
+  module: ModuleKey;
   children: ReactNode;
   blockedContent?: ReactNode;
 }) {
   const pathname = usePathname();
   const access = useWorkspaceModules();
-  if (pathname !== `/${module}`) return null;
-  if (access.kind === "ready" && access[module]) return children;
-  const title = module === "orders" ? "Orders" : "Requests";
+  const { label: title, needsSeat } = MODULES[module];
+  if (needsSeat && pathname !== `/${module}`) return null;
+  if (access.kind === "ready" ? access[module] : !needsSeat) return children;
   const message = access.kind === "loading"
     ? "Checking your workspace access…"
     : access.kind === "unavailable"

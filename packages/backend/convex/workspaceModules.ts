@@ -1,7 +1,8 @@
-import { ConvexError, v, type Infer } from "convex/values";
+import { ConvexError, v } from "convex/values";
 
+import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
-import type { MutationCtx, QueryCtx } from "./_generated/server";
+import { internalQuery, type ActionCtx, type MutationCtx, type QueryCtx } from "./_generated/server";
 import {
   activeMembershipFor,
   appError,
@@ -11,25 +12,30 @@ import {
   roleAtLeast,
   type Role,
 } from "./membership/guard";
+import { PERMISSIONS } from "./membership/permissions";
 import { roleValidator } from "./membership/validators";
+import { recordWorkspaceEvent } from "./workspaceEvents/record";
+import {
+  ALL_MODULES,
+  MODULE_KEYS,
+  moduleLabels,
+  MODULES,
+  perModule,
+  savedModules,
+  type ModuleFlags,
+  type ModuleKey,
+} from "./workspaceModules/registry";
 import { moduleNameValidator } from "./workspaceModules/tables";
 
-/* Which of Orders and Requests each ordinary member may use, decided by the
-   owners and admins of their workspace. This is access, not navigation:
-   every public Orders and Requests function calls requireModule against the
-   caller's live seat, so hiding a tab is never the only barrier.
+/* Which modules (workspaceModules/registry.ts) each ordinary member may use,
+   decided by the owners and admins of their workspace. This is access, not
+   navigation: every public function of a module calls requireModule against
+   the caller's live seat, so hiding a tab is never the only barrier.
 
    Authority always comes from the caller's active seat. The expected
    workspace, actor and target membership ids a client sends are stale-click
    checks only; the target user id picks whose switch changes and must hold
    an active seat in the caller's own workspace. */
-
-export type ModuleName = Infer<typeof moduleNameValidator>;
-export type ModuleRights = { orders: boolean; requests: boolean };
-
-const FULL: ModuleRights = { orders: true, requests: true };
-
-const LABEL: Record<ModuleName, string> = { orders: "Orders", requests: "Requests" };
 
 type Seat = { workspaceId: Id<"workspaces">; userId: string; role: Role };
 
@@ -42,15 +48,20 @@ async function findRow(ctx: QueryCtx, workspaceId: Id<"workspaces">, userId: str
     .unique();
 }
 
-function effective(role: Role, row: Doc<"workspaceModules"> | null): ModuleRights {
-  if (roleAtLeast(role, "admin") || !row) return FULL;
-  return { orders: row.orders, requests: row.requests };
+function effective(role: Role, row: Doc<"workspaceModules"> | null): ModuleFlags {
+  if (roleAtLeast(role, "admin") || !row) return ALL_MODULES;
+  return savedModules(row);
 }
 
 /** The modules this seat may use right now. */
-export async function rightsFor(ctx: QueryCtx | MutationCtx, seat: Seat): Promise<ModuleRights> {
-  if (roleAtLeast(seat.role, "admin")) return FULL;
+export async function rightsFor(ctx: QueryCtx | MutationCtx, seat: Seat): Promise<ModuleFlags> {
+  if (roleAtLeast(seat.role, "admin")) return ALL_MODULES;
   return effective(seat.role, await findRow(ctx, seat.workspaceId, seat.userId));
+}
+
+/** What a member reads when they reach for a module that's off for them. */
+export function turnedOffText(module: ModuleKey): string {
+  return `Your access to ${MODULES[module].label} is turned off in this workspace. Ask a workspace admin to turn it on.`;
 }
 
 /**
@@ -60,7 +71,7 @@ export async function rightsFor(ctx: QueryCtx | MutationCtx, seat: Seat): Promis
 export async function requireModule(
   ctx: QueryCtx | MutationCtx,
   seat: Seat,
-  module: ModuleName,
+  module: ModuleKey,
   expectedActorUserId?: string,
 ): Promise<void> {
   // A queued click must not be attributed to the next person on a shared device.
@@ -68,11 +79,37 @@ export async function requireModule(
     throw appError("ACCOUNT_CHANGED", "Your account changed. Reload and try again.");
   }
   if ((await rightsFor(ctx, seat))[module]) return;
-  throw new ConvexError({
-    code: "MODULE_DISABLED",
-    module,
-    message: `${LABEL[module]} is turned off for you in this workspace. Ask a workspace admin to turn it on.`,
-  });
+  throw new ConvexError({ code: "MODULE_DISABLED", module, message: turnedOffText(module) });
+}
+
+/** Whether an admin turned this module off for them. False for anyone
+ *  without a seat: no admin decides for them. */
+export async function isTurnedOff(
+  ctx: QueryCtx | MutationCtx | ActionCtx,
+  userId: string,
+  module: ModuleKey,
+): Promise<boolean> {
+  if (!("db" in ctx)) return await ctx.runQuery(internal.workspaceModules.turnedOff, { userId, module });
+  const seat = await activeMembershipFor(ctx, userId);
+  return seat !== null && !(await rightsFor(ctx, seat))[module];
+}
+
+/** isTurnedOff for an action, which can't read the database itself. */
+export const turnedOff = internalQuery({
+  args: { userId: v.string(), module: moduleNameValidator },
+  returns: v.boolean(),
+  handler: async (ctx, { userId, module }): Promise<boolean> => await isTurnedOff(ctx, userId, module),
+});
+
+/** For a module people without a seat have too. Plain text, unlike
+ *  requireModule: the chat and those pages show the words of an error only
+ *  when they are all it holds. */
+export async function refuseWhenTurnedOff(
+  ctx: QueryCtx | MutationCtx | ActionCtx,
+  userId: string,
+  module: ModuleKey,
+): Promise<void> {
+  if (await isTurnedOff(ctx, userId, module)) throw new ConvexError(turnedOffText(module));
 }
 
 async function callerSeat(ctx: QueryCtx) {
@@ -81,7 +118,7 @@ async function callerSeat(ctx: QueryCtx) {
   return { userId: identity.subject, seat: await activeMembershipFor(ctx, identity.subject) };
 }
 
-const rightsFields = { orders: v.boolean(), requests: v.boolean() };
+const rightsFields = perModule(() => v.boolean());
 
 /** The caller's own rights in their current workspace, or null with no seat. */
 export const mine = query({
@@ -123,7 +160,7 @@ export const member = query({
   handler: async (ctx, { membershipId }) => {
     const { userId, seat } = await callerSeat(ctx);
     if (!seat) throw membershipError("NOT_A_MEMBER");
-    if (!roleAtLeast(seat.role, "admin")) throw membershipError("FORBIDDEN");
+    if (!roleAtLeast(seat.role, PERMISSIONS.team.setModules)) throw membershipError("FORBIDDEN");
     const target = await ctx.db.get(membershipId);
     if (!target || target.status !== "active" || target.workspaceId !== seat.workspaceId) {
       return null;
@@ -146,7 +183,7 @@ export const member = query({
 
 /**
  * Turns one module on or off for one ordinary member. Desired state, so a
- * repeated click writes nothing, and the other module is never touched.
+ * repeated click writes nothing, and the other modules are never touched.
  * existingSeatMutation refuses callers without a seat, so this never seats
  * a platform admin as a side effect.
  */
@@ -169,7 +206,7 @@ export const setMember = existingSeatMutation({
     if (seat.workspaceId !== args.expectedWorkspaceId) {
       throw appError("WORKSPACE_CHANGED", "Your workspace changed. Reload and try again.");
     }
-    if (!roleAtLeast(seat.role, "admin")) throw membershipError("FORBIDDEN");
+    if (!roleAtLeast(seat.role, PERMISSIONS.team.setModules)) throw membershipError("FORBIDDEN");
     const target = await activeMembershipFor(ctx, args.targetUserId);
     if (!target || target.workspaceId !== seat.workspaceId) {
       throw appError("NOT_FOUND", "That person is not in your workspace.");
@@ -178,7 +215,7 @@ export const setMember = existingSeatMutation({
       throw appError("MEMBER_CHANGED", "That person's seat changed. Reload and try again.");
     }
     if (target.role !== "member") {
-      throw appError("FULL_ACCESS_ROLE", "Owners and admins always have Orders and Requests.");
+      throw appError("FULL_ACCESS_ROLE", `Owners and admins always have ${moduleLabels(MODULE_KEYS)}.`);
     }
     const row = await findRow(ctx, seat.workspaceId, target.userId);
     const current = effective(target.role, row);
@@ -192,6 +229,9 @@ export const setMember = existingSeatMutation({
         ...next,
         updatedBy: userId,
         updatedAt: change.updatedAt,
+      });
+      await recordWorkspaceEvent(ctx, seat, {
+        kind: "module_switched", userId: target.userId, module: args.module, on: args.enabled,
       });
     }
     return { workspaceId: seat.workspaceId, userId: target.userId, ...next };

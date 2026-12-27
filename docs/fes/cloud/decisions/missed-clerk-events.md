@@ -12,9 +12,23 @@ It happens when:
 - our endpoint fails for longer than the retries last: 7 retries over about 28 hours ([Svix](https://docs.svix.com/retries), which delivers Clerk's webhooks)
 - the signing secret on our side is wrong for that long
 
-Today someone has to replay the message in Clerk's dashboard, which works for 30 days. A change to the person's Clerk profile sends a new message too, but they can't open their profile in our app until they're let in.
+Today someone has to replay the message in Clerk's dashboard, which works for 30 days, or 7 for a deletion. A change to the person's Clerk profile sends a new message too, but they can't open their profile in our app until they're let in.
 
 Clerk says not to build sign-up on this: "if you are onboarding a new user, you can't rely on the webhook delivery as part of that flow" ([webhooks overview](https://clerk.com/docs/guides/development/webhooks/overview)).
+
+## A deletion that never arrived
+
+The person keeps their seat. If they were the only owner, they still count as one, so `appointOwner` refuses to name another. After those 7 days, give our backend the message by hand:
+
+```
+npx convex run --deployment <name> membership/clerkEvents:apply '{"messageId": "by-hand-<user id>", "event": {"type": "user.deleted", "subject": "<user id>", "eventAt": <when it was deleted, in milliseconds>}}'
+```
+
+If you don't know when it was deleted, use the current time. That also withdraws invites sent to any of their addresses after the deletion.
+
+`<name>` is production's full name from the Convex dashboard, such as `joyful-capybara-123`, with nothing in front of it. In a checkout whose local Convex database was set up without a Convex account, `--prod`, `--deployment prod` and `--deployment prod:joyful-capybara-123` all quietly run against the local one.
+
+Check in Clerk's dashboard first that the account is gone. A deletion is final here, so doing this to someone who still has an account locks them out.
 
 ## Options
 

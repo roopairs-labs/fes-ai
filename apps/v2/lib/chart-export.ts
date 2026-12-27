@@ -1,6 +1,7 @@
 "use client";
 
 import { formatChartValue, type ChartSpec } from "./chart-spec";
+import { wrapText } from "./wrap-text";
 
 /* Downloading a chart as a picture.
 
@@ -19,6 +20,7 @@ const TITLE_SIZE = 15;
 const SUB_SIZE = 12;
 const LEGEND_SIZE = 12;
 const FOOT_SIZE = 11;
+const SWATCH = 8;
 const LINE_GAP = 6;
 const MIN_WIDTH = 420;
 
@@ -188,13 +190,24 @@ function textNode(
   );
 }
 
+/** What the legend says: a pie's slices with their values, or the series. */
+function legendTexts(spec: ChartSpec): string[] {
+  if (spec.type !== "pie") return spec.series.map((series) => series.name);
+  const values = spec.series[0]?.values ?? [];
+  return (spec.categories ?? []).map((category, index) => {
+    const value = values[index];
+    return value === null || value === undefined
+      ? category
+      : `${category}  ${formatChartValue(value, spec)}`;
+  });
+}
+
 type LegendEntry = { label: string; index: number; x: number; row: number };
 
 /** Legend entries, wrapped into rows that fit the export's width. Each
  *  carries its own slot index — two categories can share a name, and
  *  looking the color up by label would hand them the same hue. */
 function layoutLegend(labels: string[], width: number): LegendEntry[] {
-  const SWATCH = 8;
   const GAP = 14;
   const entries: LegendEntry[] = [];
   let x = 0;
@@ -246,28 +259,40 @@ function buildExportSvg({
   const plotWidth = plot.width.baseVal.value;
   const plotHeight = plot.height.baseVal.value;
 
-  const legendLabels =
-    spec.type === "pie"
-      ? (spec.categories ?? [])
-      : spec.series.map((series) => series.name);
+  const legendLabels = legendTexts(spec);
   const showLegend = legendLabels.length >= 2;
 
   const contentWidth = Math.max(
     plotWidth,
-    textWidth(spec.title, TITLE_SIZE, 600),
     MIN_WIDTH - PAD * 2,
+    ...legendLabels.map((label) => SWATCH + 5 + textWidth(label, LEGEND_SIZE)),
   );
   const width = contentWidth + PAD * 2;
 
   const body: SVGElement[] = [];
   let y = PAD;
 
+  /** Text from the left edge, on as many lines as it needs. Leaves `y` on the
+   *  last of them. */
+  const write = (
+    text: string,
+    size: number,
+    color: string,
+    { weight = 400, room = contentWidth } = {},
+  ) => {
+    const lines = wrapText(text, room, (part) => textWidth(part, size, weight));
+    lines.forEach((line, index) => {
+      if (index > 0) y += size + LINE_GAP;
+      body.push(textNode(line, PAD, y, size, color, { weight }));
+    });
+  };
+
   y += TITLE_SIZE;
-  body.push(textNode(spec.title, PAD, y, TITLE_SIZE, ink, { weight: 600 }));
+  write(spec.title, TITLE_SIZE, ink, { weight: 600 });
 
   if (spec.subtitle) {
     y += LINE_GAP + SUB_SIZE;
-    body.push(textNode(spec.subtitle, PAD, y, SUB_SIZE, muted));
+    write(spec.subtitle, SUB_SIZE, muted);
   }
 
   // The plot keeps its own size and sits centered — a donut is much narrower
@@ -286,7 +311,6 @@ function buildExportSvg({
   if (showLegend) {
     const entries = layoutLegend(legendLabels, contentWidth);
     y += 14;
-    const pieValues = spec.series[0]?.values ?? [];
     for (const entry of entries) {
       const rowY = y + entry.row * (LEGEND_SIZE + 6);
       const cx = PAD + entry.x + 4;
@@ -298,12 +322,7 @@ function buildExportSvg({
           fill: swatches[entry.index] ?? muted,
         }),
       );
-      const value = spec.type === "pie" ? pieValues[entry.index] : undefined;
-      const label =
-        value === null || value === undefined
-          ? entry.label
-          : `${entry.label}  ${formatChartValue(value, spec)}`;
-      body.push(textNode(label, cx + 9, rowY + 4, LEGEND_SIZE, muted));
+      body.push(textNode(entry.label, cx + 9, rowY + 4, LEGEND_SIZE, muted));
     }
     const rows = Math.max(...entries.map((entry) => entry.row)) + 1;
     y += rows * (LEGEND_SIZE + 6);
@@ -313,7 +332,9 @@ function buildExportSvg({
      signature on the right where one belongs. */
   y += 16;
   if (spec.source) {
-    body.push(textNode(spec.source, PAD, y, FOOT_SIZE, muted));
+    write(spec.source, FOOT_SIZE, muted, {
+      room: contentWidth - textWidth(WATERMARK, FOOT_SIZE) - PAD,
+    });
   }
   body.push(
     textNode(WATERMARK, width - PAD, y, FOOT_SIZE, muted, { anchor: "end" }),
@@ -349,6 +370,8 @@ function fileName(title: string): string {
     .slice(0, 60);
   return `${slug || "chart"}.png`;
 }
+
+const NO_PICTURE = "Your browser couldn't turn it into a picture.";
 
 /**
  * Save the card as a PNG at 2×. Throws with a readable reason — the caller
@@ -386,21 +409,21 @@ export async function downloadChartPng({
     } catch {
       // The browser only ever says "the source image cannot be decoded",
       // which tells nobody anything. Say what it means instead.
-      throw new Error("The chart didn't survive being turned into a picture.");
+      throw new Error(NO_PICTURE);
     }
 
     const canvas = document.createElement("canvas");
     canvas.width = Math.ceil(width * SCALE);
     canvas.height = Math.ceil(height * SCALE);
     const context = canvas.getContext("2d");
-    if (!context) throw new Error("This browser wouldn't give up a canvas.");
+    if (!context) throw new Error(NO_PICTURE);
     context.scale(SCALE, SCALE);
     context.drawImage(image, 0, 0, width, height);
 
     const blob = await new Promise<Blob | null>((resolve) =>
       canvas.toBlob(resolve, "image/png"),
     );
-    if (!blob) throw new Error("The image came back empty.");
+    if (!blob) throw new Error(NO_PICTURE);
 
     const pngUrl = URL.createObjectURL(blob);
     const link = document.createElement("a");

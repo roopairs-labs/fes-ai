@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo } from "react";
 import { motion } from "motion/react";
-import { askedBrand } from "@whirl/backend/convex/fes/provenance";
+import { plainNotes } from "@whirl/backend/convex/fes/plainNotes";
+import { askedBrand, countsTheList } from "@whirl/backend/convex/fes/provenance";
 import type { FesResultFor } from "@whirl/backend/convex/fes/schemas";
 
 import {
@@ -14,8 +15,9 @@ import {
 import { cachedCompanyProfile, retryCompanyLocation } from "@/lib/fes-locations";
 import { selectedSlugFor, selectMapCompany, useMapSelection } from "@/lib/fes-map-selection";
 import { rise } from "@/lib/motion";
+import { panelCoversChat } from "@/lib/panel-room";
 import { listingRequestPrefill } from "@/components/requests/request-prefill";
-import { EMPTY_LISTINGS } from "./empty-copy";
+import { EMPTY_LISTINGS, MORE_COMPANIES } from "./empty-copy";
 import { cn } from "@/lib/utils";
 import { WELL } from "./fes-ui";
 import { ListingRow } from "./listing-row";
@@ -23,15 +25,14 @@ import { LocateCompanies } from "./map/locate-companies";
 import { MapToggle } from "./map/map-toggle";
 import { countLabel, mapViewFromListings, summarizeListings } from "./map/map-view";
 import { useCompanyPoints } from "./map/use-company-points";
-
-const COLLAPSED_COUNT = 6;
-const WIDE_SCREEN = "(min-width: 768px)";
+import { ResultNotes, whatToConfirm } from "./result-notes";
+import { useShortList } from "./use-short-list";
 
 /* The short results list for search_companies, nearby and find_by_brand,
    with a map of everybody in the side panel. A fresh search opens the map
-   on wide screens; on a phone the Map button opens it. Server notes (filters
-   the data couldn't answer) sit under the list instead of silently dropping
-   results. */
+   where it fits beside the list; elsewhere the Map button opens it. Server
+   notes (filters the data couldn't answer) sit under the list instead of
+   silently dropping results. */
 export function ListingResults({
   result,
   animate,
@@ -47,8 +48,8 @@ export function ListingResults({
   /** The reply is still streaming, so this result just arrived. */
   live?: boolean;
 }) {
-  const [expanded, setExpanded] = useState(false);
-  const { cards, heading, notes, hasMore } = summarizeListings(result);
+  const { cards, heading, hasMore, ...summary } = summarizeListings(result);
+  const notes = plainNotes(summary.notes, cards.length);
   const view = useMemo(() => mapViewFromListings(result, mapId), [result, mapId]);
   const points = useCompanyPoints(view);
   const selection = useMapSelection();
@@ -56,14 +57,12 @@ export function ListingResults({
   const panel = useArtifactPanel();
   const mapOpen = panel.target?.kind === "map" && panel.target.view.id === view.id;
   const selectedIndex = cards.findIndex((card) => card.slug === selected);
-  const showAll = expanded || selectedIndex >= COLLAPSED_COUNT;
-  const shown = showAll ? cards : cards.slice(0, COLLAPSED_COUNT);
+  const { open, shown, canFold, toggle } = useShortList(cards, selectedIndex);
   const brand = askedBrand(result);
   const requestPrefill = useMemo(() => listingRequestPrefill(result), [result]);
 
   useEffect(() => {
-    if (!live || view.companies.length === 0) return;
-    if (window.matchMedia(WIDE_SCREEN).matches) autoOpenMapPanel(view);
+    if (live && view.companies.length > 0 && !panelCoversChat()) autoOpenMapPanel(view);
   }, [live, view]);
 
   return (
@@ -74,8 +73,8 @@ export function ListingResults({
     >
       {(live || mapOpen) && cards.length > 0 && <LocateCompanies view={view} />}
 
-      <div className="flex items-center gap-2">
-        <p className="min-w-0 flex-1 truncate text-[12.5px]/4 text-muted-foreground">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <p className="min-w-0 flex-1 basis-40 text-[12.5px]/4 break-words text-muted-foreground">
           {heading} · {cards.length === 0 ? "no matches" : countLabel(view.companies)}
         </p>
         {cards.length > 0 && <MapToggle view={view} open={mapOpen} />}
@@ -108,27 +107,25 @@ export function ListingResults({
         </ol>
       )}
 
-      {cards.length > COLLAPSED_COUNT && (
+      {canFold && (
         <button
           type="button"
-          onClick={() => {
-            if (showAll && selectedIndex >= COLLAPSED_COUNT) selectMapCompany(null);
-            setExpanded(!showAll);
-          }}
+          onClick={toggle}
           className="self-start rounded-full px-2 py-1 text-[12.5px]/4 text-muted-foreground transition-colors duration-150 hover:text-foreground"
         >
-          {showAll ? "Show fewer" : `Show all ${cards.length}`}
+          {open ? "Show fewer" : `Show all ${cards.length}`}
         </button>
       )}
 
-      {(notes.length > 0 || hasMore) && (
-        <ul className="flex flex-col gap-0.5 text-[12px]/4 text-muted-foreground">
-          {notes.map((note) => (
-            <li key={note}>{note}</li>
-          ))}
-          {hasMore && <li>More companies match. Ask to narrow it down.</li>}
-        </ul>
-      )}
+      {/* Coverage is only known to be missing when the search had a place. */}
+      <ResultNotes
+        line={whatToConfirm({
+          hours: cards.some((card) => card.hours?.state !== "as_published"),
+          area: cards.some((card) => card.coverage?.state === "unknown"),
+        })}
+        details={notes.filter(countsTheList)}
+        notes={[...notes.filter((note) => !countsTheList(note)), ...(hasMore ? [MORE_COMPANIES] : [])]}
+      />
     </motion.section>
   );
 }

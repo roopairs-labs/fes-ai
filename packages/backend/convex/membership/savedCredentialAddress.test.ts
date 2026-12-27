@@ -214,7 +214,7 @@ describe("testing a connector", () => {
     const result = await asBob(t).action(api.mcpServers.testConnection, { id, url: MCP_URL });
     expect(result).toMatchObject({
       ok: false,
-      error: "Connectors manage their own address and sign-in. Reconnect it from Settings > Connectors instead.",
+      error: "This app manages its own address and sign-in. Reconnect it from Integrations instead.",
     });
     expect(sent).toEqual([]);
   });
@@ -293,8 +293,10 @@ describe("a sign-in under way while the address changes", () => {
     await asBob(t).mutation(api.mcpServers.updateServer, { id, url: NEW_URL });
 
     const sent = fakeNetwork();
-    const page = await t.fetch("/mcp/oauth/callback?code=code-1&state=state-1");
-    expect(await page.text()).toContain("This sign-in link has expired. Try connecting again.");
+    const error = await asBob(t)
+      .action(api.mcpOAuthFlow.finishOAuth, { state: "state-1", code: "code-1", iss: [] })
+      .catch(dataOf);
+    expect(error).toBe("This sign-in link has expired. Try connecting again.");
     expect(sent).toEqual([]);
     const row = await read(t, id);
     expect(row.oauth?.connected).toBe(false);

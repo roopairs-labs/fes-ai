@@ -81,7 +81,8 @@ async function fixture() {
     devon: t.withIdentity(user("devon")),
   };
 }
-const { request, transition, overview, listOrders } = api.procurement;
+const { request, transition, overview, listOrders, chatReceipt } = api.procurement;
+const CHAT_KEY = `chat_${"a".repeat(64)}`;
 async function orders(client: Awaited<ReturnType<typeof fixture>>["bob"]) {
   const { workspaceId } = await client.query(overview, {});
   return (
@@ -103,6 +104,34 @@ describe("team procurement", () => {
     expect(one.page.length).toBeLessThanOrEqual(1);
   });
 
+  test("asking for one status finds an old request behind any number of newer orders", async () => {
+    const { alice, bob, chris, elsewhere, args, workspaceId } = await fixture();
+    const old = await bob.mutation(request, { ...args, requestKey: "old-waiting" });
+    for (let i = 0; i < 30; i++) {
+      const id = await bob.mutation(request, { ...args, requestKey: `newer-order-${i}` });
+      await alice.mutation(transition, { workspaceId, id, event: i % 2 ? "approve" : "decline" });
+    }
+    const recent = await bob.mutation(request, { ...args, requestKey: "new-waiting" });
+    const paginationOpts = { numItems: 25, cursor: null };
+    const newest = await alice.query(listOrders, { workspaceId, paginationOpts });
+    expect(newest.page.map((order) => order._id)).not.toContain(old);
+    const waiting = async () => await alice.query(listOrders, { workspaceId, status: "requested", paginationOpts });
+    const first = await waiting();
+    expect(first.page.map((order) => order._id)).toEqual([recent, old]);
+    expect(first.isDone).toBe(true);
+
+    // A decision takes it off the list right away.
+    await alice.mutation(transition, { workspaceId, id: old, event: "approve" });
+    expect((await waiting()).page.map((order) => order._id)).toEqual([recent]);
+
+    // Another company sees neither, and a page stays capped whatever is asked for.
+    expect((await chris.query(listOrders, { workspaceId: elsewhere, status: "requested", paginationOpts })).page).toEqual([]);
+    await expect(chris.query(listOrders, { workspaceId, status: "requested", paginationOpts })).rejects.toThrow();
+    for (let i = 0; i < 100; i++) await bob.mutation(request, { ...args, requestKey: `bulk-waiting-${i}` });
+    const bulk = await alice.query(listOrders, { workspaceId, status: "requested", paginationOpts: { numItems: 1000, cursor: null } });
+    expect([bulk.page.length, bulk.isDone]).toEqual([100, false]);
+  });
+
   test("receipt links resolve only for current team members, even off the first page", async () => {
     const { t, seat, workspaceId, elsewhere, alice, bob, chris, args } = await fixture();
     const id = await bob.mutation(request, args);
@@ -122,6 +151,85 @@ describe("team procurement", () => {
     await expect(bob.query(read, { workspaceId, id })).rejects.toThrow();
     await expect(t.query(read, { workspaceId, id })).rejects.toThrow();
   });
+  test("a chat card finds its latest request, and asking again after it closed files a new one", async () => {
+    const { alice, bob, workspaceId, args } = await fixture();
+    const lookup = { workspaceId, expectedActorUserId: "bob", requestKey: CHAT_KEY };
+    const find = () => bob.query(chatReceipt, lookup);
+    expect(await find()).toBeNull();
+
+    const first = await bob.mutation(request, { ...args, requestKey: CHAT_KEY });
+    const { title, quantity, maxCents, shipTo } = args;
+    expect(await find()).toEqual({
+      id: first, status: "requested", askAgainKey: `${CHAT_KEY}_02`,
+      title, quantity, maxCents, shipTo, url: "https://www.homedepot.com/p/battery/123456789",
+    });
+    await alice.mutation(transition, { workspaceId, id: first, event: "decline" });
+    expect(await find()).toMatchObject({ id: first, status: "declined" });
+
+    const again = { ...args, requestKey: `${CHAT_KEY}_02`, quantity: 1, po: "PO-7" };
+    const second = await bob.mutation(request, again);
+    expect(second).not.toBe(first);
+    expect(await bob.mutation(request, again)).toBe(second);
+    expect(await find()).toMatchObject({
+      id: second, status: "requested", quantity: 1, po: "PO-7", askAgainKey: `${CHAT_KEY}_03`,
+    });
+    expect((await orders(bob)).map((order) => order._id)).toEqual([second, first]);
+  });
+
+  test("the tenth and later requests from one message are still the latest", async () => {
+    const { alice, bob, workspaceId, args } = await fixture();
+    const find = () => bob.query(chatReceipt, { workspaceId, expectedActorUserId: "bob", requestKey: CHAT_KEY });
+    let requestKey = CHAT_KEY;
+    for (let i = 0; i < 11; i++) {
+      const id = await bob.mutation(request, { ...args, requestKey });
+      await alice.mutation(transition, { workspaceId, id, event: "decline" });
+      const latest = await find();
+      expect(latest?.id).toBe(id);
+      requestKey = latest!.askAgainKey;
+    }
+    expect(requestKey).toBe(`${CHAT_KEY}_12`);
+  });
+
+  test("a chat card shows the request that's still open, and can't ask for more until it closes", async () => {
+    const { t, alice, bob, workspaceId, args } = await fixture();
+    const find = () => bob.query(chatReceipt, { workspaceId, expectedActorUserId: "bob", requestKey: CHAT_KEY });
+    const ask = (requestKey: string) => bob.mutation(request, { ...args, requestKey });
+    const stillOpen = { data: { code: "STILL_OPEN" } };
+    const first = await ask(CHAT_KEY);
+    await expect(ask(`${CHAT_KEY}_02`)).rejects.toMatchObject(stillOpen);
+    await alice.mutation(transition, { workspaceId, id: first, event: "decline" });
+    const second = await ask(`${CHAT_KEY}_02`);
+    await alice.mutation(transition, { workspaceId, id: second, event: "decline" });
+
+    // An order closed too early opens again: a lost package turns up.
+    await t.run((ctx) => ctx.db.patch(first, { status: "shipped" }));
+    expect(await find()).toMatchObject({ id: first, status: "shipped" });
+    await expect(ask(`${CHAT_KEY}_03`)).rejects.toMatchObject(stillOpen);
+    expect((await orders(bob)).map((order) => order._id)).toEqual([second, first]);
+    await t.run((ctx) => ctx.db.patch(first, { status: "delivered" }));
+    expect(await find()).toMatchObject({ id: second, status: "declined", askAgainKey: `${CHAT_KEY}_03` });
+    expect(await ask(`${CHAT_KEY}_03`)).toBeTruthy();
+  });
+
+  test("a chat card never finds someone else's request, or another message's", async () => {
+    const { t, seat, workspaceId, elsewhere, alice, bob, chris, args } = await fixture();
+    await bob.mutation(request, { ...args, requestKey: CHAT_KEY });
+    const bobs = { workspaceId, expectedActorUserId: "bob", requestKey: CHAT_KEY };
+    for (const last of ["9", "b"])
+      expect(await bob.query(chatReceipt, { ...bobs, requestKey: CHAT_KEY.slice(0, -1) + last })).toBeNull();
+    expect(await alice.query(chatReceipt, { ...bobs, expectedActorUserId: "alice" })).toBeNull();
+    expect(await chris.query(chatReceipt, { ...bobs, workspaceId: elsewhere, expectedActorUserId: "chris" })).toBeNull();
+    const refused = (code: string) => ({ data: { code } });
+    await expect(chris.query(chatReceipt, { ...bobs, expectedActorUserId: "chris" }))
+      .rejects.toMatchObject(refused("WORKSPACE_CHANGED"));
+    for (const requestKey of ["chat_", `${CHAT_KEY}_02`, "po_test_receipt_1"])
+      await expect(bob.query(chatReceipt, { ...bobs, requestKey })).rejects.toMatchObject(refused("INVALID_REQUEST_KEY"));
+    await expect(alice.query(chatReceipt, bobs)).rejects.toThrow(/account changed/);
+    await expect(t.query(chatReceipt, bobs)).rejects.toThrow();
+    await t.run((ctx) => ctx.db.patch(seat, { status: "removed" }));
+    await expect(bob.query(chatReceipt, bobs)).rejects.toThrow();
+  });
+
   test("a reload finds only this account’s manual receipt on this team", async () => {
     const { alice, bob, chris, workspaceId, elsewhere, args, t, seat } = await fixture();
     const lookup = api.procurement.manualReceipt;
@@ -475,6 +583,187 @@ describe("checkout changes queued on another device", () => {
     await alice.mutation(api.procurement.reconcile, { ...target, resolution });
     const order = (await orders(bob))[0];
     expect(order).toMatchObject({ status: "ordered", totalCents: 0, buyerId: "devon" });
-    expect(order.history.at(-1)).toMatchObject({ reconciled: true, reconciledBy: "alice" });
+    expect(order.history.at(-1)).toMatchObject({ reconciled: true, reconciledBy: "alice", byUserId: "alice" });
+  });
+});
+
+describe("correcting a recorded receipt", () => {
+  const { correct, orderById } = api.procurement;
+  async function shipped() {
+    const f = await fixture();
+    const id = await f.bob.mutation(request, f.args);
+    const target = { workspaceId: f.workspaceId, id };
+    await f.devon.mutation(transition, { ...target, event: "approve" });
+    await f.devon.mutation(transition, { ...target, event: "record", orderNumber: "WM-5582", totalCents: 2000 });
+    await f.devon.mutation(transition, { ...target, event: "ship", carrier: "UPS", trackingNumber: "1Z-OLD" });
+    const read = async () => (await f.bob.query(orderById, target))!;
+    return { ...f, id, target, read };
+  }
+
+  test("an admin fixes the order number, total and tracking, and the history keeps the old values", async () => {
+    const { devon, target, read } = await shipped();
+    const before = await read();
+    const changes = {
+      orderNumber: { from: "WM-5582", to: "WM-55821" },
+      totalCents: { from: 2000, to: 20000 },
+      carrier: { from: "UPS", to: "FedEx" },
+      trackingNumber: { from: "1Z-OLD", to: "7712" },
+    };
+    await devon.mutation(correct, { ...target, expectedActorUserId: "devon", changes });
+    const after = await read();
+    expect(after).toMatchObject({
+      orderNumber: "WM-55821", totalCents: 20000, carrier: "FedEx", trackingNumber: "7712",
+      status: "shipped", buyerId: "devon", maxCents: before.maxCents,
+    });
+    expect(after.history.slice(0, -1)).toEqual(before.history);
+    expect(after.history.at(-1)).toMatchObject({
+      by: "devon@example.test", byUserId: "devon", status: "shipped", corrected: changes,
+    });
+  });
+
+  test("every step says who did it by id, so two people with one name stay apart", async () => {
+    const { t, alice, devon, target, read } = await shipped();
+    await t.run(async (ctx) => {
+      const name = "Sam Rivera";
+      const [owner] = await ctx.db.query("clerkUsers").collect();
+      await ctx.db.patch(owner!._id, { name });
+      for (const seat of await ctx.db.query("memberships").collect()) await ctx.db.patch(seat._id, { name });
+    });
+    await alice.mutation(transition, { ...target, event: "deliver" });
+    const changes = { orderNumber: { from: "WM-5582", to: "WM-55821" } };
+    await devon.mutation(correct, { ...target, expectedActorUserId: "devon", changes });
+    const { history } = await read();
+    expect(history.slice(-2).map((step) => step.by)).toEqual(["Sam Rivera", "Sam Rivera"]);
+    expect(history.map((step) => step.byUserId)).toEqual(["bob", "devon", "devon", "devon", "alice", "devon"]);
+  });
+
+  test("a delivered order can still be corrected, one field at a time", async () => {
+    const { alice, devon, target, read } = await shipped();
+    await devon.mutation(transition, { ...target, event: "deliver" });
+    const changes = { totalCents: { from: 2000, to: 0 } };
+    await alice.mutation(correct, { ...target, expectedActorUserId: "alice", changes });
+    const order = await read();
+    expect(order).toMatchObject({ status: "delivered", totalCents: 0, orderNumber: "WM-5582", trackingNumber: "1Z-OLD" });
+    expect(order.history.at(-1)).toMatchObject({ by: "alice", status: "delivered", corrected: changes });
+  });
+
+  test("a form opened before someone else's fix cannot undo it", async () => {
+    const { alice, devon, target, read } = await shipped();
+    const first = { ...target, expectedActorUserId: "devon", changes: { orderNumber: { from: "WM-5582", to: "WM-55821" } } };
+    await devon.mutation(correct, first);
+    const stale = { orderNumber: { from: "WM-5582", to: "WM-99999" }, totalCents: { from: 2000, to: 2100 } };
+    await expect(alice.mutation(correct, { ...target, expectedActorUserId: "alice", changes: stale }))
+      .rejects.toMatchObject({ data: { code: "ORDER_CHANGED" } });
+    expect(await read()).toMatchObject({ orderNumber: "WM-55821", totalCents: 2000 });
+    // The same fix sent twice is one fix.
+    await devon.mutation(correct, first);
+    expect((await read()).history.filter((entry) => entry.corrected)).toHaveLength(1);
+  });
+
+  test.each([
+    ["orderNumber", "WM-5582", "WM-1", "WM-2"],
+    ["totalCents", 2000, 1, 2],
+    ["carrier", "UPS", "FedEx", "DHL"],
+    ["trackingNumber", "1Z-OLD", "1Z-1", "1Z-2"],
+  ] as const)("a stale %s is refused, not saved over the newer one", async (field, from, first, second) => {
+    const { alice, devon, target, read } = await shipped();
+    await devon.mutation(correct, { ...target, expectedActorUserId: "devon", changes: { [field]: { from, to: first } } });
+    await expect(alice.mutation(correct, { ...target, expectedActorUserId: "alice", changes: { [field]: { from, to: second } } }))
+      .rejects.toMatchObject({ data: { code: "ORDER_CHANGED" } });
+    expect((await read())[field]).toBe(first);
+  });
+
+  test("only a current owner or admin of that workspace can correct an order", async () => {
+    const { t, alice, bob, chris, devon, elsewhere, target, read } = await shipped();
+    const changes = { orderNumber: { from: "WM-5582", to: "HACKED" } };
+    const before = await read();
+    for (const [client, expectedActorUserId, workspaceId] of [
+      [bob, "bob", target.workspaceId],
+      [chris, "chris", target.workspaceId],
+      [chris, "chris", elsewhere],
+      [t, "alice", target.workspaceId],
+      [alice, "devon", target.workspaceId],
+    ] as const) {
+      await expect(client.mutation(correct, { ...target, workspaceId, expectedActorUserId, changes })).rejects.toThrow();
+    }
+    const { membershipId } = (await alice.query(api.membership.members.list, {})).find((row) => row.userId === "devon")!;
+    await alice.mutation(api.membership.members.setRole, { membershipId, role: "member" });
+    await expect(devon.mutation(correct, { ...target, expectedActorUserId: "devon", changes })).rejects.toThrow();
+    await alice.mutation(api.membership.members.setRole, { membershipId, role: "admin" });
+    await alice.mutation(api.membership.members.remove, { membershipId });
+    await expect(devon.mutation(correct, { ...target, expectedActorUserId: "devon", changes })).rejects.toThrow();
+    expect(await read()).toEqual(before);
+  });
+
+  test("there is nothing to correct until it was recorded", async () => {
+    const { bob, devon, args, workspaceId } = await fixture();
+    const id = await bob.mutation(request, args);
+    const target = { workspaceId, id };
+    const fix = { ...target, expectedActorUserId: "devon" };
+    const receipt = { orderNumber: { from: "", to: "WM-1" }, totalCents: { from: 0, to: 100 } };
+    await expect(devon.mutation(correct, { ...fix, changes: receipt })).rejects.toThrow();
+    await devon.mutation(transition, { ...target, event: "approve" });
+    await expect(devon.mutation(correct, { ...fix, changes: receipt })).rejects.toThrow();
+    await devon.mutation(transition, { ...target, event: "record", orderNumber: "WM-1", totalCents: 100 });
+    const tracking = { carrier: { from: "", to: "UPS" }, trackingNumber: { from: "", to: "1Z" } };
+    await expect(devon.mutation(correct, { ...fix, changes: tracking })).rejects.toThrow();
+    const order = await bob.query(orderById, target);
+    expect(order).toMatchObject({ status: "ordered", orderNumber: "WM-1", totalCents: 100 });
+    expect(order?.trackingNumber).toBeUndefined();
+    expect(order?.history).toHaveLength(3);
+  });
+
+  test("a corrected value follows the rules it was recorded under", async () => {
+    const { devon, target, read } = await shipped();
+    const before = await read();
+    for (const changes of [
+      { orderNumber: { from: "WM-5582", to: " " } },
+      { orderNumber: { from: "WM-5582", to: "9".repeat(97) } },
+      { trackingNumber: { from: "1Z-OLD", to: "1Z\u202E" } },
+      { carrier: { from: "UPS", to: "x".repeat(61) } },
+      { totalCents: { from: 2000, to: -1 } },
+      { totalCents: { from: 2000, to: 10.5 } },
+    ]) {
+      await expect(devon.mutation(correct, { ...target, expectedActorUserId: "devon", changes })).rejects.toThrow();
+    }
+    expect(await read()).toEqual(before);
+    const padded = { orderNumber: { from: "WM-5582", to: "  WM-55821 " } };
+    await devon.mutation(correct, { ...target, expectedActorUserId: "devon", changes: padded });
+    expect((await read()).orderNumber).toBe("WM-55821");
+  });
+
+  test("a corrected total passes the approved limit only when an owner saves it", async () => {
+    const { alice, devon, target, read } = await shipped();
+    const over = { totalCents: { from: 2000, to: 30001 } };
+    await expect(devon.mutation(correct, { ...target, expectedActorUserId: "devon", changes: over }))
+      .rejects.toMatchObject({ data: { code: "OVER_LIMIT", message: expect.stringContaining("$300.00") } });
+    expect((await read()).totalCents).toBe(2000);
+    await expect(alice.mutation(correct, {
+      ...target, expectedActorUserId: "alice", changes: { totalCents: { from: 2000, to: 100_000_001 } },
+    })).rejects.toThrow();
+    await alice.mutation(correct, { ...target, expectedActorUserId: "alice", changes: over });
+    expect(await read()).toMatchObject({ totalCents: 30001, maxCents: 30000 });
+    // An admin can still fix anything else on it.
+    const number = { orderNumber: { from: "WM-5582", to: "WM-55821" } };
+    await devon.mutation(correct, { ...target, expectedActorUserId: "devon", changes: number });
+    expect(await read()).toMatchObject({ orderNumber: "WM-55821", totalCents: 30001 });
+    // Bringing it back under the limit needs no exception.
+    const back = { totalCents: { from: 30001, to: 30000 } };
+    await devon.mutation(correct, { ...target, expectedActorUserId: "devon", changes: back });
+    expect((await read()).totalCents).toBe(30000);
+  });
+
+  test("an order stops taking corrections at 50 steps but can still be delivered", async () => {
+    const { t, devon, id, target, read } = await shipped();
+    await t.run(async (ctx) => {
+      const order = (await ctx.db.get(id))!;
+      const step = order.history.at(-1)!;
+      await ctx.db.patch(id, { history: [...order.history, ...Array(50 - order.history.length).fill(step)] });
+    });
+    const changes = { orderNumber: { from: "WM-5582", to: "WM-55821" } };
+    await expect(devon.mutation(correct, { ...target, expectedActorUserId: "devon", changes }))
+      .rejects.toMatchObject({ data: { code: "HISTORY_FULL" } });
+    await devon.mutation(transition, { ...target, event: "deliver" });
+    expect((await read()).status).toBe("delivered");
   });
 });

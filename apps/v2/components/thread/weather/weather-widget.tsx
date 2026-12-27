@@ -1,10 +1,8 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { IconCheck, IconCloudOff, IconMapPin } from "@tabler/icons-react";
-import { useMutation } from "convex/react";
+import { useMemo } from "react";
+import { IconCloudOff } from "@tabler/icons-react";
 import { motion } from "motion/react";
-import { api } from "@whirl/backend/convex/_generated/api";
 
 import type { MessagePhase, WeatherDay, WeatherHour } from "@/lib/messages";
 import { rise } from "@/lib/motion";
@@ -14,13 +12,14 @@ import {
   resolveWeatherUnits,
   useUnitsPref,
 } from "@/lib/units";
+import { LocationPill } from "./location-pill";
 import { WeatherCurrent } from "./weather-current";
 import { WeatherDailyList } from "./weather-daily-list";
 import { WeatherHourlyStrip } from "./weather-hourly-strip";
 
 /* The inline weather card: everything it shows rides in the phase itself
    (lib/messages.ts) — no table behind it. Temperatures are stored in the
-   units the server fetched; the units preference (settings → general)
+   units the server fetched; the units preference (settings → preferences)
    converts at render so a flip re-paints every widget instantly. */
 
 function convertHourly(
@@ -46,50 +45,6 @@ function convertDaily(
     max: convertTemp(day.max, from, to),
     min: convertTemp(day.min, from, to),
   }));
-}
-
-/** A subtle "use my exact location" affordance, shown only on coarse guesses. */
-function PreciseLocationPill() {
-  const reportPrecise = useMutation(api.userContext.reportPreciseLocation);
-  const [saved, setSaved] = useState(false);
-
-  if (typeof navigator === "undefined" || !navigator.geolocation) return null;
-  if (saved) {
-    return (
-      <span className="flex items-center gap-1 text-[11px]/4 text-muted-foreground">
-        <IconCheck size={12} stroke={2.5} />
-        precise next time
-      </span>
-    );
-  }
-
-  const onClick = () => {
-    navigator.geolocation.getCurrentPosition(
-      (position) => {
-        void reportPrecise({
-          latitude: position.coords.latitude,
-          longitude: position.coords.longitude,
-        })
-          .then(() => setSaved(true))
-          .catch(() => {});
-      },
-      () => {
-        /* User declined or it failed — leave the pill as-is, no nagging. */
-      },
-      { timeout: 8000 },
-    );
-  };
-
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="flex cursor-pointer items-center gap-1 rounded-full px-1.5 py-0.5 text-[11px]/4 text-muted-foreground transition-colors duration-150 hover:text-foreground"
-    >
-      <IconMapPin size={12} stroke={2} />
-      use exact location
-    </button>
-  );
 }
 
 export function WeatherWidget({
@@ -155,13 +110,15 @@ export function WeatherWidget({
       className="mb-2 w-full max-w-md rounded-2xl bg-well p-4 shadow-[inset_0_0_0_1px_var(--well-outline),inset_0_1px_0_0_var(--well-highlight)]"
     >
       <div className="mb-3 flex items-center justify-between gap-2">
-        <span className="truncate text-[13.5px]/4 font-medium">
-          {phase.place ?? "Weather"}
+        <span className="text-[13.5px]/4 font-medium wrap-anywhere">
+          {phase.place ?? "Your saved location"}
         </span>
         {phase.approximate ? (
-          <PreciseLocationPill />
+          <LocationPill label="Use exact location" />
+        ) : phase.place ? (
+          <span className="text-[11px]/4 text-muted-foreground">Now</span>
         ) : (
-          <span className="text-[11px]/4 text-muted-foreground">now</span>
+          <LocationPill label="Update location" />
         )}
       </div>
 

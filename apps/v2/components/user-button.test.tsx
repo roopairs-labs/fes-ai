@@ -15,9 +15,10 @@ let billingOn: boolean;
 
 const realConvexReact = await import("convex/react");
 const realClerk = await import("@clerk/nextjs");
-const realAutumn = await import("autumn-js/react");
+const realBilling = await import("@/lib/billing");
 mock.module("convex/react", () => ({
   ...realConvexReact,
+  useConvexAuth: () => ({ isLoading: false, isAuthenticated: true }),
   useQueries: () => ({ features: { billing: billingOn, search: true, memory: true } }),
 }));
 mock.module("@clerk/nextjs", () => ({
@@ -25,7 +26,7 @@ mock.module("@clerk/nextjs", () => ({
   useClerk: () => ({ signOut: async () => {} }),
   useUser: () => ({ isLoaded: true, isSignedIn: true, user: OLIVIA }),
 }));
-mock.module("autumn-js/react", () => ({ ...realAutumn, useCustomer: () => billing }));
+mock.module("@/lib/billing", () => ({ ...realBilling, useCustomer: () => billing }));
 mock.module("@/components/auth/auth-modal", () => ({ AuthModal: () => null }));
 
 const { UserButton } = await import("./user-button");
@@ -51,6 +52,8 @@ const nameAlone = { revealed: true, opensMenu: true, text: "O Olivia Owner" };
 
 test("billing off: the name and menu, no plan", () => {
   expect(row(false, { error: new Error("Billing is off, skipping Autumn call") })).toEqual(nameAlone);
+  // Not even one that is known.
+  expect(row(false, { customer: { products: [] } })).toEqual(nameAlone);
 });
 
 test("billing slow or failing: the name and menu, no guess at the plan", () => {

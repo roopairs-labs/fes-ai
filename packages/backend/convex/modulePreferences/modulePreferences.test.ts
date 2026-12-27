@@ -16,8 +16,8 @@ const who = (subject: string) => ({
   emailVerified: true,
 });
 
-const CHAT_ONLY = { orders: false, requests: false };
-const EVERYTHING = { orders: true, requests: true };
+const CHAT_ONLY = { integrations: false, agents: false, orders: false, requests: false };
+const EVERYTHING = { integrations: true, agents: true, orders: true, requests: true };
 
 type T = ReturnType<typeof convexTest>;
 
@@ -99,8 +99,43 @@ for (const mode of ["public", "invite_only"] as const) {
       expect(await alice.query(api.modulePreferences.get, {})).toBeNull();
       expect(await alice.mutation(api.modulePreferences.save, { ...CHAT_ONLY, expectedWorkspaceId: acme })).toBeNull();
       expect(await alice.query(api.modulePreferences.get, {})).toEqual(CHAT_ONLY);
-      await alice.mutation(api.modulePreferences.save, { orders: true, requests: false, expectedWorkspaceId: acme });
-      expect(await alice.query(api.modulePreferences.get, {})).toEqual({ orders: true, requests: false });
+      await alice.mutation(api.modulePreferences.save, { ...CHAT_ONLY, orders: true, expectedWorkspaceId: acme });
+      expect(await alice.query(api.modulePreferences.get, {})).toEqual({ ...CHAT_ONLY, orders: true });
+    });
+
+    test("a tab from before Agents and Integrations had a switch changes the others and leaves those alone", async () => {
+      const t = convexTest(schema, modules);
+      const { acme } = await seed(t);
+      const target = { expectedWorkspaceId: acme, expectedUserId: "alice" };
+      const older = { orders: false, requests: false };
+      const save = (subject: string) =>
+        t.withIdentity(who(subject)).mutation(api.modulePreferences.save, { ...older, expectedWorkspaceId: acme });
+      const alice = t.withIdentity(who("alice"));
+      const shown = () => alice.query(api.modulePreferences.get, {});
+
+      // Never chosen: both keep their default, which is on.
+      await save("bob");
+      expect(await t.withIdentity(who("bob")).query(api.modulePreferences.get, {}))
+        .toEqual({ ...CHAT_ONLY, integrations: true, agents: true });
+
+      // Hidden in a newer tab: they stay hidden.
+      for (const module of ["integrations", "agents"] as const) {
+        await alice.mutation(api.modulePreferences.change, { ...target, change: { kind: "toggle", module, visible: false } });
+      }
+      expect(await shown()).toEqual({ ...EVERYTHING, integrations: false, agents: false });
+      await save("alice");
+      expect(await shown()).toEqual(CHAT_ONLY);
+      await alice.mutation(api.modulePreferences.change, { ...target, change: { kind: "setup", ...older } });
+      expect(await shown()).toEqual(CHAT_ONLY);
+    });
+
+    test("a choice saved before Agents and Integrations had a switch still shows both", async () => {
+      const t = convexTest(schema, modules);
+      const { acme } = await seed(t);
+      const saved = { workspaceId: acme, userId: "alice", orders: false, requests: true, updatedAt: 1 };
+      await t.run((ctx) => ctx.db.insert("modulePreferences", saved));
+      const alice = t.withIdentity(who("alice"));
+      expect(await alice.query(api.modulePreferences.get, {})).toEqual({ ...EVERYTHING, orders: false });
     });
 
     test("saving the same choice again is a no-op; a change updates the one row", async () => {
@@ -276,15 +311,18 @@ for (const mode of ["public", "invite_only"] as const) {
       const t = convexTest(schema, modules);
       const { acme } = await seed(t);
       const alice = t.withIdentity(who("alice"));
-      const hide = (module: "orders" | "requests") => ({
+      const hide = (module: "integrations" | "agents" | "orders" | "requests") => ({
         expectedWorkspaceId: acme, expectedUserId: "alice",
         change: { kind: "toggle" as const, module, visible: false },
       });
       const tabA = hide("orders");
       const tabB = hide("requests");
       await alice.mutation(api.modulePreferences.change, tabA);
-      expect(await alice.query(api.modulePreferences.get, {})).toEqual({ orders: false, requests: true });
+      expect(await alice.query(api.modulePreferences.get, {})).toEqual({ ...EVERYTHING, orders: false });
       await alice.mutation(api.modulePreferences.change, tabB);
+      expect(await alice.query(api.modulePreferences.get, {})).toEqual({ ...EVERYTHING, orders: false, requests: false });
+      await alice.mutation(api.modulePreferences.change, hide("agents"));
+      await alice.mutation(api.modulePreferences.change, hide("integrations"));
       expect(await alice.query(api.modulePreferences.get, {})).toEqual(CHAT_ONLY);
       const before = await rows(t);
       await alice.mutation(api.modulePreferences.change, tabA);
