@@ -8,6 +8,8 @@ import { procurementTables } from "./procurement/tables";
 import { agentTables } from "./agentKit/tables";
 import { membershipTables } from "./membership/tables";
 import { sharingTables } from "./sharing/tables";
+import { guestTables } from "./guests/tables";
+import { adminReadTables } from "./adminRead/tables";
 import { uploadTables } from "./uploads/tables";
 import { threadAudienceValidator } from "./sharing/validators";
 import { serviceRequestTables } from "./serviceRequests/tables";
@@ -45,6 +47,8 @@ export default defineSchema({
   ...procurementTables,
   ...membershipTables,
   ...sharingTables,
+  ...guestTables,
+  ...adminReadTables,
   ...uploadTables,
   ...serviceRequestTables,
   ...modulePreferenceTables,
@@ -241,6 +245,10 @@ export default defineSchema({
     // prompt side that's genuinely the user's, sans system prompt and tool
     // schemas. The usage tab shows this instead of the provider's lump.
     promptContentTokens: v.optional(v.number()),
+    // Copied from a shared chat when this chat's owner continued it
+    // (threads.forkSharedThread). Absent on the owner's own messages and the
+    // replies to them.
+    fromSharedChat: v.optional(v.boolean()),
     // This row's `content` is a sealed envelope, not readable text — the row
     // belongs to a locked thread (see threads.lock). Nothing server-side may
     // treat it as prose: no title model, no memory extraction, no compaction,
