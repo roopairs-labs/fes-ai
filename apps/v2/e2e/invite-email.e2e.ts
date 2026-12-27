@@ -46,9 +46,10 @@ test("an owner invites someone by email, and they open it, make their account an
   await expect(page.getByRole("textbox", { name: "Email" })).toHaveValue(dana.email);
   await page.getByRole("textbox", { name: "Name" }).fill("Dana Ortiz");
   await page.getByRole("textbox", { name: "Password" }).fill("correct horse battery");
+  /* Our server makes the account. If it couldn't, the page would ask for a code. */
+  const account = page.waitForResponse("**/invite/account");
   await page.getByRole("button", { name: "Create account" }).click();
-  await page.getByRole("textbox", { name: "Code" }).fill("424242");
-  await page.getByRole("button", { name: "Verify email" }).click();
+  expect(await (await account).json()).toEqual({ userId: dana.id, ticket: expect.any(String) });
 
   const question = `Why is our walk-in at 50F? (${project.name})`;
   await setReply({ to: question, steps: [{ text: "Check the condenser coil first." }] });

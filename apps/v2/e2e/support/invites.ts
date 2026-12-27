@@ -66,6 +66,9 @@ function answerForms(person: Person, cookie: string) {
   Object.assign(signIn, {
     status: "complete",
     password: ({ identifier }: { identifier: string }) => checkAddress(identifier),
+    ticket: async ({ ticket }: { ticket: string }) => ({
+      error: ticket.endsWith(person.id) ? null : new Error(`"${ticket}" is not for ${person.id}.`),
+    }),
     finalize,
   });
   Object.assign(signUp, {

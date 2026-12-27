@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { buffer } from "node:stream/consumers";
 
 import { answerClerk, sessionToken } from "./clerk";
+import { answerClerkApi } from "./clerk-api";
 import { clerkScript } from "./clerk-browser";
 import { answerDirectory } from "./directory";
 import { answerLimble } from "./limble";
@@ -82,9 +83,11 @@ export async function startOutside(folder: string): Promise<{ certificate: strin
   return { certificate };
 }
 
-/** What the page in place of Clerk's script needs, and what a test sets up. */
+/** What the page in place of Clerk's script needs, what a test sets up, and
+ *  what our server asks Clerk. */
 async function answerPageOrTest(request: Request): Promise<Response> {
   const url = new URL(request.url);
+  if (url.pathname.startsWith("/v1/")) return answerClerkApi(request);
   switch (`${request.method} ${url.pathname}`) {
     case "GET /clerk.js":
       return new Response(clerkScript(), { headers: { "Content-Type": "text/javascript" } });
