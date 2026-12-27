@@ -276,6 +276,29 @@ test("every playbook repeating the smoke and sparks rule puts people and 911 ahe
   }
 });
 
+/* Leaving a fryer on while its oil smokes is how it catches fire, so this is
+   the one time the smoke rule's "do not touch it" doesn't hold. */
+test("the fryer playbook turns smoking oil off first and never uses water", () => {
+  const line = findBuiltinSkill("Fryer not heating")!.instructions.match(/^- Oil is smoking.*$/m)?.[0];
+  expect(line).toMatch(/not burning: this is the exception to "do not touch it"\. Turn the fryer off first if you can do it safely, keep people back, and never put water on hot oil\. If it catches fire, get everyone out and call 911\./i);
+});
+
+test("every playbook keeps the pilot and gas limits, and the slicer is unplugged first", () => {
+  const playbooks = BUILTIN_SKILLS.filter(({ instructions }) => instructions.includes("Owner-safe checks"));
+  expect(playbooks.length).toBeGreaterThan(0);
+  for (const { instructions } of playbooks) {
+    expect(instructions).toMatch(/will not stay lit: turn the appliance off and call a qualified technician\. No relighting, pilot cleaning, thermocouple or alignment steps\./);
+    expect(instructions).toMatch(/Never guide the user into gas valves, gas lines, pilots, burners, electrical work past resetting a breaker, or refrigerant\./);
+  }
+  expect(findBuiltinSkill("Slicer safety and problems")!.instructions).toMatch(/^1\. Before touching the blade area for any reason: turn it off, unplug it/m);
+});
+
+test("a playbook's reply starts with its safety and food safety steps, then the likely cause", () => {
+  for (const { name, instructions } of BUILTIN_SKILLS.filter(({ instructions }) => instructions.includes("Owner-safe checks"))) {
+    expect({ name, order: /Keep the reply short: after any safety or food safety steps, lead with the most likely cause/.test(instructions) }).toEqual({ name, order: true });
+  }
+});
+
 /* A reply gives 3 to 5 checks and the slicer's first three are its safety
    steps, so trimming the list could drop the one about unplugging it. */
 test("a short reply keeps a playbook's safety steps", () => {

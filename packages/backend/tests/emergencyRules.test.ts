@@ -54,6 +54,12 @@ for (const [mode, prompt] of Object.entries(MODES)) {
     expect(text).toMatch(/do not go back in until the fire department/i);
   });
 
+  test(`${mode}: hot oil that smokes but isn't burning is turned off first, and gets no water`, () => {
+    const text = rule(prompt, "Grease or oil fire");
+    expect(text).toMatch(/smokes but is not burning, also instead of rule 2: the first line must be: Turn the fryer or burner off now if you can do it safely, and keep everyone back\./);
+    expect(text).toMatch(/never put water on hot oil, leave it off, and call a qualified technician\. If it catches fire, get everyone out and call 911\.$/i);
+  });
+
   test(`${mode}: a carbon monoxide alarm sends everyone outside, with no hunt for the source`, () => {
     const text = rule(prompt, "Carbon monoxide alarm");
     expect(text).toContain("the first line must be: Get everyone outside to fresh air now and call 911.");

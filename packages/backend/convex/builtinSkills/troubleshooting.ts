@@ -49,7 +49,7 @@ function playbook(lines: {
     "",
     CALL_A_PRO,
     "",
-    "Keep the reply short: lead with the most likely cause, give the 3 to 5 checks that fit this case, always keep the safety steps, and ask at most one question (usually brand and model).",
+    "Keep the reply short: after any safety or food safety steps, lead with the most likely cause, give the 3 to 5 checks that fit this case, always keep the safety steps, and ask at most one question (usually brand and model).",
   ].join("\n");
 }
 
@@ -131,7 +131,7 @@ export const TROUBLESHOOTING_SKILLS: BuiltinSkill[] = [
       ],
       callNow: [
         "Any gas smell, a pilot or burner that will not light, the high limit trips again, or an error returns after one reset.",
-        "Oil is smoking or heating out of control: turn it off, keep people back, and never put water on hot oil.",
+        "Oil is smoking or heating out of control, but not burning: this is the exception to \"do not touch it\". Turn the fryer off first if you can do it safely, keep people back, and never put water on hot oil. If it catches fire, get everyone out and call 911.",
       ],
     }),
   },
