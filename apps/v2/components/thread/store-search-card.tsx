@@ -117,11 +117,15 @@ function WaitingSearch({
   const search = useAction(api.storeSearch.fromCard);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const strangers =
-    notTyped.length <= NAMED_WORDS ? joinWords(notTyped.map((word) => `“${word}”`), "or") : "some of these words";
+  /** The words last pressed, which the person may have changed. */
+  const [asked, setAsked] = useState(term);
+  const strangers = notTyped.filter((word) => asked.split(" ").includes(word));
+  const named =
+    strangers.length <= NAMED_WORDS ? joinWords(strangers.map((word) => `“${word}”`), "or") : "some of these words";
 
   const run = async (words: string) => {
     onPress();
+    setAsked(words);
     setBusy(true);
     setError(null);
     try {
@@ -139,7 +143,9 @@ function WaitingSearch({
       <SearchLine outcome={error ? "search not completed" : "not searched yet"} />
       <div className={cn(WELL, "flex flex-col gap-3 p-3.5")}>
         <p className="text-[13.5px]/5 [overflow-wrap:anywhere]">
-          You didn&apos;t type {strangers} in this chat, so check the search before it&apos;s sent.
+          {strangers.length > 0
+            ? `You didn't type ${named} in this chat, so check the search before it's sent.`
+            : "Check the search before it's sent."}
         </p>
         <StoreSearchBox initialTerm={term} busy={busy} error={error} onSearch={(words) => void run(words)} />
       </div>
