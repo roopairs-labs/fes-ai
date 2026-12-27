@@ -8,6 +8,8 @@ import { procurementTables } from "./procurement/tables";
 import { agentTables } from "./agentKit/tables";
 import { membershipTables } from "./membership/tables";
 import { sharingTables } from "./sharing/tables";
+import { guestTables } from "./guests/tables";
+import { adminReadTables } from "./adminRead/tables";
 import { uploadTables } from "./uploads/tables";
 import { threadAudienceValidator } from "./sharing/validators";
 import { serviceRequestTables } from "./serviceRequests/tables";
@@ -45,6 +47,8 @@ export default defineSchema({
   ...procurementTables,
   ...membershipTables,
   ...sharingTables,
+  ...guestTables,
+  ...adminReadTables,
   ...uploadTables,
   ...serviceRequestTables,
   ...modulePreferenceTables,
