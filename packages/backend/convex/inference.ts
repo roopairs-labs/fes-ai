@@ -454,7 +454,7 @@ export const getRequestForStream = internalQuery({
     };
 
     let pendingEvents: string[] = [];
-    for (const message of quoteCopiedMessages(hydratedHistory, { shareLinks })) {
+    for (const message of quoteCopiedMessages(hydratedHistory, { shareLinks, answering: true })) {
       if (message.role === "assistant") {
         pendingEvents.push(...assistantHistoryEvents(message, { shareLinks }));
         const prose = message.content.trim();
