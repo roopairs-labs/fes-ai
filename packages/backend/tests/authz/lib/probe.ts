@@ -39,6 +39,11 @@ type ProbeResult = {
   scheduled: string[];
 };
 
+/** A request to an HTTP route: its path with any query, and the rest of the init. */
+export type RouteCall = RequestInit & { path: string };
+/** `outcome` carries the body's text whatever the status, and an error only if the route threw. */
+type RouteResult = ProbeResult & { status: number };
+
 type FieldJson = { fieldType: ValidatorJson; optional: boolean };
 
 /** An id in convex-test's format that names no row. */
@@ -166,6 +171,20 @@ export class Stage {
       egress: egressAttempts().slice(egressBefore),
       scheduled,
     };
+  }
+
+  /** Sends one request to an HTTP route as one actor. */
+  async request(actor: ActorName, build: (world: World) => RouteCall): Promise<RouteResult> {
+    let status = 0;
+    const result = await this.observe((t, world) =>
+      attempt(async () => {
+        const { path, ...init } = build(world);
+        const response = await as(t, actor).fetch(path, init);
+        status = response.status;
+        return await response.text();
+      }),
+    );
+    return { ...result, status };
   }
 
   /** Calls one function as one actor. */
