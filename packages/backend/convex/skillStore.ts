@@ -11,6 +11,7 @@ import {
 } from "./_generated/server";
 import { findRuntimeCustomSkill } from "./customSkills";
 import { isPaidCustomer } from "./inference/billing";
+import { isApproved } from "./integrationListing";
 import { action, assertStillAllowed, mutation, query } from "./membership/guard";
 
 // The user-facing side of the store's Skills tab: browsing approved skills,
@@ -25,11 +26,6 @@ import { action, assertStillAllowed, mutation, query } from "./membership/guard"
 const MAX_STORE_ENTRIES = 200;
 // Installs are uncapped, so list queries need their own explicit bound.
 const MAX_LISTED_INSTALLS = 500;
-
-/** Rows written before the approval workflow existed count as approved. */
-function isApproved(row: Doc<"skills">): boolean {
-  return (row.status ?? "approved") === "approved";
-}
 
 /** Listable = approved by an admin and switched on by its developer. */
 function isListable(row: Doc<"skills">): boolean {
@@ -98,7 +94,8 @@ export const listStore = publicQuery({
  * The caller's installed skills for the manage tab: the install row
  * (enable/disable) joined with the listing's branding. A listing that was
  * deleted or unlisted after install still shows, just with whatever branding
- * survives — though a delisted skill won't load in chat anymore.
+ * survives — though a delisted skill won't load in chat anymore. Branding is
+ * part of what an admin approves, so an unapproved listing shows none of it.
  */
 export const listInstalled = query({
   args: {},
@@ -112,10 +109,11 @@ export const listInstalled = query({
     installs.sort((a, b) => b.createdAt - a.createdAt);
     return Promise.all(
       installs.map(async (install) => {
-        const listing = await ctx.db.get(install.skillId);
+        const current = await ctx.db.get(install.skillId);
+        const listing = current && isApproved(current) ? current : null;
         return {
           installId: install._id,
-          name: listing?.name ?? "Removed skill",
+          name: listing?.name ?? (current ? "Unavailable skill" : "Removed skill"),
           description: listing?.description,
           author: listing?.author,
           verified: listing?.verified === true,

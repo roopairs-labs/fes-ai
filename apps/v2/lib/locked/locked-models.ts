@@ -10,6 +10,7 @@ import {
 } from "@whirl/backend/convex/lockedPolicy";
 
 import type { ComposerModel } from "../models";
+import { useOptionalQuery } from "../use-optional-query";
 
 /* Which models a locked chat may run, from the server.
  *
@@ -23,8 +24,14 @@ import type { ComposerModel } from "../models";
  * retention refuses to send rather than guessing, so `known` starts false
  * and the composer says why. */
 
-export function useLockedModelPolicy(enabled: boolean): LockedModelPolicy {
-  const live = useQuery(api.zeroRetention.lockedModels, enabled ? {} : "skip");
+/** For the actions every chat mounts, locked or not. A failed read stays
+ *  closed, and an ordinary chat keeps working without the answer. */
+export function useLockedModelPolicy(): LockedModelPolicy {
+  const live = useOptionalQuery(
+    api.zeroRetention.lockedModels,
+    {},
+    "locked chat models",
+  );
   return live ?? NO_LOCKED_MODELS;
 }
 
@@ -52,9 +59,14 @@ export function lockedSendRejection(
     : "FES AI is still checking which models keep no data. One moment.";
 }
 
-/** Convenience for callers that only hold the thread's locked flag. */
+/** For the message box, which only holds the thread's locked flag. A locked
+ *  chat can't send anything without the answer, so here a failed read is
+ *  thrown (useQuery) and the chat offers "Try again", instead of a Send
+ *  button that stays grey with nothing to say why. */
 export function useLockedModels(isLocked: boolean, models: ComposerModel[]) {
-  const policy = useLockedModelPolicy(isLocked);
+  const policy =
+    useQuery(api.zeroRetention.lockedModels, isLocked ? {} : "skip") ??
+    NO_LOCKED_MODELS;
   const allowed = useMemo(
     () => (isLocked ? filterLockedModels(models, policy) : models),
     [isLocked, models, policy],
