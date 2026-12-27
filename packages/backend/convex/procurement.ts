@@ -138,7 +138,7 @@ export const chatReceipt = query({
     v.object({ id: v.id("purchaseOrders"), status: orderStatus, askAgainKey: v.string(), ...askedFields }),
   ),
   handler: async (ctx, { workspaceId, expectedActorUserId, requestKey }) => {
-    const member = await requireMember(ctx);
+    const member = await requireMember(ctx, { minRole: PERMISSIONS.orders.request });
     await requireModule(ctx, member, "orders", expectedActorUserId);
     if (workspaceId !== member.workspaceId)
       throw appError("WORKSPACE_CHANGED", "Your workspace changed. Close this and start again.");
