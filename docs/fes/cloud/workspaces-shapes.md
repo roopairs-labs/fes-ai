@@ -77,7 +77,7 @@ Personal sidebar choices never grant anything. The role list is `Role` in `membe
 
 - Write a line with `recordWorkspaceEvent` (`workspaceEvents/record.ts`), in the same mutation as the change, after the write, and only when something changed. The helper fills in names as they are at that moment.
 - The kinds are in `workspaceEvents/validators.ts`: joined, left, removed, role changed, module switched, workspace renamed, and an invite sent, cancelled or given another role. A new kind ships before anything writes it (rule 3). Ask workspace-shapes for one.
-- Written today: joining (`activateSeat`, which names the approver when someone was let in through an access request), leaving, removing, role changes and module switches. The invite and rename lines come with those features.
+- Written today: joining (`activateSeat`, which names the approver when someone was let in through an access request), leaving, removing, role changes, module switches and workspace renames. The invite lines come with that feature.
 - It never holds chat text. Admin reads of private chats stay in `adminReadAudit`, because those rows also grant the read.
 - Nothing reads it yet. The page for owners and admins needs a design first.
 
