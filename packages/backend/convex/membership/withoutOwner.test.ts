@@ -87,6 +87,15 @@ describe("a workspace that lost its only owner", () => {
     expect(await picker(t)).toMatchObject([{ name: "Pair", hasOwner: false }, { name: "Solo", hasOwner: false, memberCount: 0 }]);
   });
 
+  test("isn't listed when nobody ever joined it", async () => {
+    const t = setup();
+    await t.run((ctx) =>
+      ctx.db.insert("workspaces", { name: "Not Joined", ownerUserId: "dee", createdAt: Date.now(), kind: "company" }),
+    );
+    expect(await listed(t)).toEqual([]);
+    expect(await picker(t)).toEqual([{ name: "Not Joined", hasOwner: false, ownerEmail: null, memberCount: 0 }]);
+  });
+
   test("lists its first 50 people, admins before members", async () => {
     const t = setup();
     const crowd = Array.from({ length: 50 }, (_, i): [string, "member"] => [`member${i}`, "member"]);
