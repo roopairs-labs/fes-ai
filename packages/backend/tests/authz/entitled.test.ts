@@ -22,7 +22,6 @@ const LISTED: Readonly<Record<string, readonly string[]>> = {
   "nothing private to reach": [
     "admin:getActiveMultiplier",
     "admin:isAdmin",
-    "agents:createAgent",
     "customSkills:addSkill",
     "features:get",
     "folders:createFolder",
@@ -83,7 +82,6 @@ const LISTED: Readonly<Record<string, readonly string[]>> = {
   ],
   "reached in convex/workspaceModules/workspaceModules.test.ts": [
     "procurement:overview",
-    "workspaceModules:mine",
   ],
 };
 
