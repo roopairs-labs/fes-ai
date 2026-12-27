@@ -82,6 +82,11 @@ describe("callback page", () => {
     expect(html).not.toContain('"*"');
   });
 
+  test("goes back to Integrations when the sign-in took over the whole tab", () => {
+    process.env.SITE_URL = "https://app.example.com";
+    expect(callbackHtml({ ok: true })).toContain('var url="https://app.example.com/integrations";');
+  });
+
   test("still escapes provider text", () => {
     process.env.SITE_URL = "https://app.example.com";
     const html = callbackHtml({ ok: false, error: "</script><b>x</b>" });

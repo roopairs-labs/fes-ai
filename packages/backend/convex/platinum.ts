@@ -23,7 +23,7 @@ import {
   internalQuery,
   type QueryCtx,
 } from "./_generated/server";
-import { requireAdmin } from "./admin";
+import { requireAdmin } from "./adminIdentity";
 import { sendEmail } from "./email";
 import {
   platinumInviteHtml,

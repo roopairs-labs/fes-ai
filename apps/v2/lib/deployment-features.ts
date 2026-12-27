@@ -50,7 +50,7 @@ export type BillingState = "on" | "off" | "unknown";
 
 /** Whether this deployment sells plans, for screens that would otherwise
  *  show one nobody can buy while "assume it's on" holds. A failed read is
- *  "off": app/providers.tsx never calls the billing service then either. */
+ *  "off": lib/billing.ts never asks the billing service then either. */
 export function useBillingState(): BillingState {
   const { features } = useQueries(FEATURES_QUERY);
   if (features === undefined) return "unknown";

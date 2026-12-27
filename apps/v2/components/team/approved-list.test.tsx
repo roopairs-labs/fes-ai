@@ -23,7 +23,6 @@ function approved(fields: Partial<ApprovedRow> = {}, emailOn = true) {
     sentAt: now - DAY,
     expiresAt: now + 13 * DAY,
     delivery: { state: "sent", at: now - DAY },
-    alreadyMember: false,
     ...fields,
   };
   const markup = renderToStaticMarkup(

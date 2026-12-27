@@ -29,17 +29,20 @@ const NO_CUSTOMER = "error No customer identifier found for Autumn.identify()";
 /** What each function that may answer someone with no seat does for them. */
 const OPEN: Readonly<Record<string, string | Readonly<Record<Caller, string>>>> = {
   // Billing calls run the gate inside Autumn's identify callback.
-  "autumn:attach": NO_CUSTOMER,
   "autumn:billingPortal": NO_CUSTOMER,
-  "autumn:cancel": NO_CUSTOMER,
-  "autumn:checkout": NO_CUSTOMER,
   "autumn:createCustomer": NO_CUSTOMER,
   // The price list. Autumn is asked without a customer.
   "autumn:listProducts": "ok (data) | egress 1",
   "deployment:current": "ok (data) | markers deployment.version",
   "features:get": "ok (data)",
   "integrationStore:listStore": "ok (empty)",
-  "membership/access:me": "ok (data)",
+  // Someone invited is told where and by whom, and someone removed where their seat was.
+  "membership/access:me": {
+    visitor: "ok (data)",
+    pending: "ok (data)",
+    invited: "ok (data) | markers people.admin,workspaces.acme",
+    removed: "ok (data) | markers workspaces.acme",
+  },
   // Asking for access writes the caller's own request.
   "membership/access:requestAccess": {
     visitor: "denied NOT_SIGNED_IN",
@@ -91,9 +94,7 @@ describe("callers with no seat (invite_only)", () => {
         const line = summarize(await stage.probe(entry, caller));
         const listed = OPEN[entry.key];
         const expected = typeof listed === "string" ? listed : listed?.[caller];
-        // An open function not listed above may answer, and nothing more.
-        const right = expected === undefined ? !line.includes(" | ") : line === expected;
-        if (!right) wrong.push(`${entry.key}: ${line}`);
+        if (line !== expected) wrong.push(`${entry.key}: ${line}`);
       }
       expect(wrong).toEqual([]);
     }, 60_000);

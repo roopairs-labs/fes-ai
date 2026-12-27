@@ -118,6 +118,7 @@ const RULES: readonly Rule[] = [
       "membership/workspaceSettings:rename",
       "serviceRequests/requests:cancel",
       "workspaceModules:member",
+      "workspaceModules:setMember",
     ],
   },
   {

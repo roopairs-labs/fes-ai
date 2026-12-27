@@ -15,7 +15,8 @@ import { FesErrorNotice, FesSkeleton, WELL } from "./fes/fes-ui";
 import type { PhaseRenderer } from "./phase-renderer";
 import { PurchaseTurn } from "./purchase-request-review";
 import { StoreSearchBox } from "./store-search-box";
-import { SearchLine, SentNote, StoreProducts } from "./store-search-products";
+import { SearchLine, SentNote } from "./store-search-list";
+import { StoreProducts } from "./store-search-products";
 
 /* A store search in the chat. When the person typed the words themselves, the
    words are on the card first and the products follow. When they didn't, it

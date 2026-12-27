@@ -467,12 +467,6 @@ export function cleanEmail(raw: string): string {
   if (email.length > 254 || !EMAIL_PATTERN.test(email)) {
     throw appError("INVALID_INPUT", "Enter a valid email address.");
   }
-  if (isReservedEmail(email)) {
-    throw appError(
-      "PLATFORM_ADMIN_EMAIL",
-      "Platform admins are seated in the platform workspace automatically.",
-    );
-  }
   return email;
 }
 
@@ -495,8 +489,15 @@ export async function createInviteRow(
   ctx: MutationCtx,
   input: Sending & { workspaceId: Id<"workspaces">; email: string; role: Role },
 ): Promise<{ inviteId: Id<"invites">; inviteUrl: string; expiresAt: number }> {
-  const { workspaceId, email, role, invitedBy, accessRequestId } = input;
+  const { workspaceId, role, invitedBy, accessRequestId } = input;
+  const email = cleanEmail(input.email);
   await requireNotAMember(ctx, workspaceId, email);
+  if (isReservedEmail(email)) {
+    throw appError(
+      "PLATFORM_ADMIN_EMAIL",
+      "Platform admins are seated in the platform workspace automatically.",
+    );
+  }
   const [waiting] = await waitingFor(ctx, workspaceId, email);
   if (waiting) {
     const invite = await renew(ctx, waiting, { invitedBy, role, accessRequestId });
@@ -649,8 +650,6 @@ export const inviteRowFields = {
   // The last time it was sent or renewed.
   sentAt: v.number(),
   delivery: v.union(v.object({ state: v.literal("not_sent") }), inviteDeliveryValidator),
-  // The address already belongs to someone here, so this has nothing to do.
-  alreadyMember: v.boolean(),
 };
 
 export async function inviteRow(ctx: QueryCtx, invite: Doc<"invites">, now: number) {
@@ -663,7 +662,6 @@ export async function inviteRow(ctx: QueryCtx, invite: Doc<"invites">, now: numb
     createdAt: invite.createdAt,
     sentAt: sentAtOf(invite),
     delivery: invite.delivery ?? { state: "not_sent" as const },
-    alreadyMember: (await seatWithEmail(ctx, invite.workspaceId, invite.email)) !== null,
   };
 }
 
@@ -699,7 +697,8 @@ export const create = mutation({
 });
 
 /** Everyone invited who hasn't joined: every open invite, then expired ones.
- *  "revoked" here means its sender can no longer invite, so it needs a resend. */
+ *  "revoked" here means its sender can no longer invite, so it needs a resend.
+ *  An address that someone here uses is left out for as long as they use it. */
 export const list = query({
   args: {},
   returns: v.array(v.object(inviteRowFields)),
@@ -715,8 +714,12 @@ export const list = query({
       )
       .order("desc")
       .take(MAX_LISTED);
+    const seats = await Promise.all(
+      rows.map((row) => seatWithEmail(ctx, row.workspaceId, row.email)),
+    );
+    const waiting = rows.filter((_, index) => !seats[index]);
     const now = Date.now();
-    return await Promise.all(rows.map((row) => inviteRow(ctx, row, now)));
+    return await Promise.all(waiting.map((row) => inviteRow(ctx, row, now)));
   },
 });
 
