@@ -100,6 +100,22 @@ describe("the workspace audit log", () => {
     expect(await lines(t, acme)).toEqual([]);
   });
 
+  test("someone who comes back adds a line too", async () => {
+    const t = setup();
+    const acme = await workspace(t, "Acme");
+    await seat(t, acme, "ann", undefined, "owner");
+    const cy = await seat(t, acme, "cy", undefined, "admin");
+    await mirror(t, "cy", "Cy");
+    const as = (subject: string) => t.withIdentity({ subject, issuer: "https://test.fes.ai" });
+    await as("ann").mutation(api.membership.members.remove, { membershipId: cy });
+    const { inviteUrl } = await as("ann").mutation(api.membership.invites.create, { email: "cy@acme.test", role: "member" });
+    await as("cy").mutation(api.membership.invites.accept, { token: inviteUrl.split("/invite/")[1]! });
+    expect((await lines(t, acme)).reverse().map(({ event }) => event)).toEqual([
+      { kind: "member_removed", userId: "cy", name: "Cy", role: "admin" },
+      { kind: "member_joined", userId: "cy", name: "Cy", role: "member" },
+    ]);
+  });
+
   test("a line says who did what to whom, with the names they had then", async () => {
     const t = setup();
     const acme = await workspace(t, "Acme");
@@ -147,6 +163,21 @@ describe("the workspace audit log", () => {
     await t.run((ctx) => recordWorkspaceEvent(ctx, { workspaceId: acme, userId: "bob" },
       { kind: "module_switched", userId: "cy", module: "orders", on: false }));
     expect(await lines(t, acme)).toMatchObject([{ actorName: "bob.new@acme.test", event: { name: "cy@acme.test" } }]);
+  });
+
+  test("someone who came back goes by the seat they have now, and a seat with no address gives no name", async () => {
+    const t = setup();
+    const acme = await workspace(t, "Acme");
+    const seats = [["cy", "cy.old@acme.test", 2], ["cy", "cy.new@acme.test", 4], ["cy", "cy.first@acme.test", 1], ["pat", "", 1]] as const;
+    for (const [userId, email, updatedAt] of seats) {
+      const id = await seat(t, acme, userId);
+      await t.run((ctx) => ctx.db.patch(id, { email, updatedAt }));
+    }
+    await t.run((ctx) => recordWorkspaceEvent(ctx, { workspaceId: acme, userId: "pat" },
+      { kind: "module_switched", userId: "cy", module: "orders", on: false }));
+    const [line] = await lines(t, acme);
+    expect(line!.event).toMatchObject({ name: "cy.new@acme.test" });
+    expect(line).not.toHaveProperty("actorName");
   });
 
   test("a line FES AI wrote itself has no actor, and an invite names the address", async () => {

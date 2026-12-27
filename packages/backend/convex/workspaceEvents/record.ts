@@ -1,11 +1,11 @@
-import type { Id } from "../_generated/dataModel";
+import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import type { WorkspaceEvent } from "./validators";
 
 type WithoutName<T> = T extends unknown ? Omit<T, "name"> : never;
 
 /** Their name now, also when the account was just deleted: the Clerk mirror
- *  keeps it. Without one, what their seat in this workspace says, or the
+ *  keeps it. Without one, what their latest seat in this workspace says, or the
  *  verified address the Team page shows. */
 async function nameOf(ctx: MutationCtx, workspaceId: Id<"workspaces">, userId: string) {
   const account = await ctx.db
@@ -15,11 +15,12 @@ async function nameOf(ctx: MutationCtx, workspaceId: Id<"workspaces">, userId: s
   const mirrored = account?.name?.trim();
   if (mirrored) return mirrored;
   const seats = ctx.db.query("memberships").withIndex("by_user", (q) => q.eq("userId", userId));
+  let latest: Doc<"memberships"> | undefined;
   for await (const seat of seats) {
-    if (seat.workspaceId !== workspaceId) continue;
-    return seat.name?.trim() || (account?.primaryEmailVerified && account.primaryEmail) || seat.email;
+    if (seat.workspaceId === workspaceId && (!latest || seat.updatedAt >= latest.updatedAt)) latest = seat;
   }
-  return undefined;
+  if (!latest) return undefined;
+  return latest.name?.trim() || (account?.primaryEmailVerified && account.primaryEmail) || latest.email || undefined;
 }
 
 /**
