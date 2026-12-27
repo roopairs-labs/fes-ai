@@ -9,7 +9,7 @@ import { RequestServiceButton } from "@/components/requests/request-service-butt
 import type { RequestPrefill } from "@/components/requests/request-service-form";
 import { cn } from "@/lib/utils";
 import { CoveragePill } from "./coverage-pill";
-import { evidenceText, formatMiles, hoursLine, telHref } from "./fes-format";
+import { evidenceText, formatMiles, formatPhone, hoursLine, telHref } from "./fes-format";
 import { FesPill } from "./fes-ui";
 
 /* One Service Company in the short results list: number (matching its map
@@ -47,7 +47,6 @@ export function ListingRow({
   onSelect: () => void;
   onOpenProfile: () => void;
 }) {
-  const tel = telHref(card.phone);
   const meta = [card.place, formatMiles(card.miles), hoursLine(card.hours)].filter(Boolean).join(" · ");
   const claims = (card.evidence ?? []).filter(
     (evidence) => !card.listedBy.some((brand) => evidence.label === `Listed by ${brand}`),
@@ -92,7 +91,7 @@ export function ListingRow({
       }
       actions={
         <>
-          <CallAction phone={card.phone} tel={tel} />
+          <CallAction phone={card.phone} />
           <RequestServiceButton
             savedPhase={savedPhase}
             companyId={card.slug}
@@ -237,14 +236,18 @@ export function ResultRow({
   );
 }
 
-export function CallAction({ phone, tel }: { phone: string | null; tel: string | null }) {
+/** The call link, or the number itself when it can't be dialed from a link. */
+export function CallAction({ phone }: { phone: string | null }) {
+  const number = phone && formatPhone(phone);
+  if (!number) return <span className="sr-only">No phone on file</span>;
+  const tel = telHref(phone);
   return tel ? (
-    <a href={tel} aria-label={`Call ${phone}`} title={`Call ${phone}`} className={ICON_ACTION}>
+    <a href={tel} aria-label={`Call ${number}`} title={`Call ${number}`} className={ICON_ACTION}>
       <IconPhoneFilled size={15} />
       <span className="sr-only">Call</span>
     </a>
   ) : (
-    <span className="sr-only">No phone on file</span>
+    <span className="px-2 text-[12.5px]/4 text-muted-foreground">{number}</span>
   );
 }
 

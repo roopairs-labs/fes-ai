@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { openCompanyPanel } from "@/lib/artifact-panel";
 import { cachedCompanyProfile } from "@/lib/fes-locations";
 import { EASE_OUT } from "@/lib/motion";
-import { formatMiles, telHref } from "../fes-format";
+import { formatMiles, formatPhone, telHref } from "../fes-format";
 import type { FesMapView, MapCompany } from "./map-view";
 
 /* The highlighted Service Company, floating over the bottom of the map:
@@ -27,6 +27,7 @@ export function SelectedCompanyCard({
   onDismiss: () => void;
 }) {
   const tel = telHref(company.phone);
+  const number = company.phone && formatPhone(company.phone);
   const meta = [company.place, formatMiles(company.miles), mapped ? null : "Location not mapped"]
     .filter(Boolean)
     .join(" · ");
@@ -58,11 +59,20 @@ export function SelectedCompanyCard({
         </button>
       </div>
       <div className="flex flex-wrap items-center gap-2 pl-7.5">
-        {tel && (
-          <Button size="sm" className="rounded-full px-3" nativeButton={false} render={<a href={tel} />}>
+        {tel ? (
+          <Button
+            size="sm"
+            className="rounded-full px-3"
+            nativeButton={false}
+            aria-label={`Call ${number}`}
+            title={`Call ${number}`}
+            render={<a href={tel} />}
+          >
             <IconPhoneFilled />
             Call
           </Button>
+        ) : (
+          number && <span className="text-[12px]/4 text-muted-foreground">{number}</span>
         )}
         {company.external ? (
           <>
