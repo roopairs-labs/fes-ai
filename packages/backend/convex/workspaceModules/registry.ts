@@ -7,8 +7,8 @@ import type { moduleNameValidator } from "./tables";
    read it, so a module is named and described in one place. The keys are the
    ones the server stores and accepts (tables.ts): a key with no entry here
    fails the typecheck, and so does an entry with no key. The phone tab bar
-   (mobile/tab-sections.ts) places modules by hand, and nothing fails if one
-   is missing there.
+   (mobile/tab-sections.ts) places modules by hand, and a test in
+   module-setup.test.tsx fails if one has no place there.
 
    Plain data with type-only imports, so the web app can import it too. */
 
@@ -23,7 +23,7 @@ export const MODULES: Record<ModuleKey, { label: string; description: string }> 
     description: "Request parts and supplies for approval. Nothing is bought automatically.",
   },
   requests: {
-    label: "Requests",
+    label: "Service requests",
     description: "Record service requests for your team. This does not contact the Service Company.",
   },
 };
@@ -39,7 +39,7 @@ export function perModule<T>(value: (module: ModuleKey) => T): Record<ModuleKey,
 export const ALL_MODULES: ModuleFlags = perModule(() => true);
 export const NO_MODULES: ModuleFlags = perModule(() => false);
 
-/** The names as a sentence reads them: "Orders and Requests". */
+/** The names as a sentence reads them: "Orders and Service requests". */
 export function moduleLabels(modules: readonly ModuleKey[]): string {
   const labels = modules.map((module) => MODULES[module].label);
   const last = labels.pop() ?? "";
