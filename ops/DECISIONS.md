@@ -400,3 +400,24 @@ One line each: when, who, what, why.
 - 2026-12-27 FESA-54 (fes-ai#168): Nobody is promoted automatically. Giving someone control of a company should be a person's choice. What an only owner has to do before leaving is question 3 in `docs/fes/cloud/decisions/leaving-and-deletion.md`, for David.
 - 2026-12-27 FESA-54 (fes-ai#168): Nothing they made is erased. That is question 2 in the same document.
 - 2026-12-27 FESA-54 (fes-ai#168): Accounts deleted before this ships keep their seat until an owner removes it on the Team page. Cleaning them up in one go changes existing rows, so it is a separate PR that waits for David.
+- 2026-12-27 FESA-21 (fes-ai#229): Both people get a second stay, not just one. One is an owner at Beta now and the other a member, and code can treat the two differently.
+- 2026-12-27 FESA-60 (fes-ai#224): The limit is per app, not per chat. Why: `mcp_list_tools` has the same limit per app, so there's one number to know.
+- 2026-12-27 FESA-60 (fes-ai#224): A tool that doesn't fit comes by name, even if it's the only one. Why: chat can still ask for its inputs, and the list stays within the limit.
+- 2026-12-27 FESA-60 (fes-ai#220): The rule in the label is word for word the one web pages have, so there's one rule to keep up to date.
+- 2026-12-27 FESA-60 (fes-ai#220): Tool lists get one more sentence, "Use it to choose a tool and fill in its inputs", because the model has to work with them.
+- 2026-12-27 FESA-60 (fes-ai#220): The block names the app but not the tool, because the model already knows which tool it called.
+- 2026-12-27 FESA-60 (fes-ai#220): A custom server's tool can't be run if its name breaks the rule above. Store apps use names like `GMAIL_SEND_EMAIL`.
+- 2026-12-27 FESA-45 (fes-ai#147): A small loader (`lib/on-demand.ts`) instead of `next/dynamic`. `next/dynamic` suspends on its first render even when the code is already there, and React then keeps the placeholder up for 300 ms. That would be a blink every time a chat opens.
+- 2026-12-27 FESA-45 (fes-ai#147): Shared chats start loading message code during the access check. Starting after it made them about 0.2 s slower on fast 4G. It is only the app's own code; the chat itself still waits for the check.
+- 2026-12-27 FESA-28 (fes-ai#108): Open Settings replaces Try again for a bad key, because trying again with it fails again. With a shared key, closing the message and pressing the microphone works right away.
+- 2026-12-27 FESA-28 (fes-ai#108): Tabs left open from before the release show "Voice input couldn't transcribe that" for a bad key until they reload, because they don't know the new code.
+- 2026-12-27 FESA-28 (fes-ai#93): A key marked unchecked is still asked about on every message, because an existing test expects the very next use to pick up a good one.
+- 2026-12-27 FESA-46 (fes-ai#66): A note, not a refusal. Refusing the reply would end old chats for people who left a paid plan.
+- 2026-12-27 FESA-46 (fes-ai#66): The history is read a second time. The plan is only known after the first read. The second read happens only on a free plan with a big file in the chat. Every other reply gains one storage lookup per file in the chat.
+- 2026-12-27 FESA-46 (fes-ai#66): Someone without a paid plan who uses their own OpenRouter key gets the note too. The cap already treats a newly sent file that way.
+- 2026-12-27 FESA-17 (fes-ai#65): The `homeSuggestions` table stays in `schema.ts` and its rows stay stored. Deleting stored data is a separate choice.
+- 2026-12-27 FESA-17 (fes-ai#65): The comment above that table's validator in `validators.ts` still names the removed files. That file belongs to another thread, so the wording goes to them.
+- 2026-12-27 FESA-56 (fes-ai#45): One v5 call now instead of a v3 fix, because the v3 call stops working in four days.
+- 2026-12-27 FESA-56 (fes-ai#45): The sync checks each chat again right before reading it, because a chat can be locked while a long sync runs.
+- 2026-12-27 FESA-24 (fes-ai#11): Always on, with no switch per agent: the prompt already lists the playbooks, and they are fixed text that ships with the app.
+- 2026-12-27 FESA-24 (fes-ai#11): Agent instructions win over a loaded playbook, except its safety steps: the tool tells the model to follow a playbook for the rest of the turn, which could otherwise override what the agent's author wrote.
