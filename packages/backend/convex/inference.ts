@@ -392,6 +392,7 @@ export const getRequestForStream = internalQuery({
           ...(doc.fileName ? { fileName: doc.fileName } : {}),
           ...(doc.language ? { language: doc.language } : {}),
           ...(doc.shortId ? { link: documentShareLink(doc.shortId) } : {}),
+          ...(doc.fromSharedChat ? { fromSharedChat: true } : {}),
         })),
     );
 
@@ -417,6 +418,7 @@ export const getRequestForStream = internalQuery({
           ...(row.shortId && (row.bindings?.length ?? 0) === 0
             ? { link: visualShareLink(row.shortId) }
             : {}),
+          ...(row.fromSharedChat ? { fromSharedChat: true } : {}),
         })),
     );
 
