@@ -557,7 +557,7 @@ export function createLocatorTool({
         );
       }
       const run = lookup(input, toolCallId, abortSignal);
-      answered.set(key, run.then(({ ok }) => (ok ? toolCallId : null)));
+      answered.set(key, run.then(({ ok }) => (ok ? toolCallId : null), () => null));
       return (await run).text;
     },
   });
