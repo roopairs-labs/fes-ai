@@ -1,0 +1,169 @@
+import type { Page } from "@playwright/test";
+
+import { expect, test as base } from "../support/fixtures";
+import type { Step } from "../support/model";
+
+const COOLER = "Warm walk-in cooler";
+const ICE = "Noisy ice machine";
+const REPAIR = "Cooler repair nearby";
+const ANSWER = "Check the coil first.";
+const UNDO_WINDOW_MS = 20_000;
+const PHONE = { width: 390, height: 844 };
+
+const messageBox = (page: Page) => page.getByPlaceholder("Ask anything");
+const chat = (page: Page, title: string) => page.getByRole("button", { name: title, exact: true });
+const toasts = (page: Page) => page.getByRole("region", { name: "Notifications" });
+const toast = (page: Page, title: string) => toasts(page).getByRole("group", { name: `Deleted "${title}"` });
+const undo = (page: Page, title: string) => toast(page, title).getByRole("button", { name: "Undo" });
+
+const test = base.extend<{ startChat: (title: string, ...steps: Step[]) => Promise<void> }>({
+  startChat: async ({ page, setReply, signIn }, provide) => {
+    await signIn();
+    await page.goto("/");
+    await provide(async (title, ...steps) => {
+      await setReply({ to: title, title, steps: [...steps, { text: ANSWER }] });
+      await page.getByRole("button", { name: "New", exact: true }).click();
+      await messageBox(page).fill(title);
+      await page.getByRole("button", { name: "Send message" }).click();
+      await expect(page.getByText(ANSWER)).toBeVisible();
+      await expect(chat(page, title)).toBeVisible();
+    });
+  },
+});
+
+/** Opens the current chat in a second tab, which hears of a delete only from
+ *  the server. */
+async function openElsewhere(page: Page) {
+  const elsewhere = await page.context().newPage();
+  await elsewhere.goto(page.url());
+  await expect(elsewhere.getByText(ANSWER)).toBeVisible();
+  return elsewhere;
+}
+
+async function deleteChat(page: Page, title: string) {
+  await page.getByRole("button", { name: `Actions for ${title}` }).press("Enter");
+  await page.getByRole("menuitem", { name: "Delete" }).press("Enter");
+  await expect(chat(page, title)).toBeHidden();
+  await expect(undo(page, title)).toBeVisible();
+}
+
+test("a toast is announced in a region that was there first, even behind an open dialog", async ({ page, startChat }) => {
+  await startChat(ICE);
+  await expect(toasts(page)).toBeEmpty();
+  await expect(toasts(page)).toHaveAttribute("aria-live", "polite");
+  const region = await toasts(page).elementHandle();
+  await deleteChat(page, ICE);
+  expect(await toasts(page).evaluate((node, before) => node === before, region)).toBe(true);
+
+  await page.getByRole("button", { name: "Search" }).press("Enter");
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await expect(undo(page, ICE)).toBeVisible();
+});
+
+/* In these three the clock runs as usual until the test moves it. From then on
+   the browser's own animations are late by as much, so only look at what has
+   none. */
+
+test("F6 goes to the newest toast and back, and Undo keeps only its own chat", async ({ page, startChat }) => {
+  await startChat(COOLER);
+  const cooler = await openElsewhere(page);
+  await startChat(ICE);
+  const ice = await openElsewhere(page);
+  await page.clock.install();
+  await deleteChat(page, COOLER);
+  await deleteChat(page, ICE);
+  await messageBox(page).focus();
+  await page.keyboard.press("F6");
+  await expect(undo(page, ICE)).toBeFocused();
+  await page.keyboard.press("F6");
+  await expect(messageBox(page)).toBeFocused();
+
+  await page.keyboard.press("F6");
+  await page.keyboard.press("Shift+Tab");
+  await expect(undo(page, COOLER)).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(chat(page, COOLER)).toBeVisible();
+  await expect(messageBox(page)).toBeFocused();
+
+  await page.clock.runFor(UNDO_WINDOW_MS);
+  await expect(ice.getByText("Chat not found")).toBeVisible();
+  await expect(cooler.getByText(ANSWER)).toBeVisible();
+});
+
+for (const { who, rest, leave } of [
+  {
+    who: "keyboard focus",
+    rest: (page: Page) => page.keyboard.press("F6"),
+    leave: (page: Page) => page.keyboard.press("F6"),
+  },
+  {
+    who: "the pointer",
+    rest: (page: Page) => undo(page, ICE).hover(),
+    leave: (page: Page) => page.mouse.move(0, 0),
+  },
+]) {
+  test(`a delete waits while ${who} is on Undo, then goes through`, async ({ page, startChat }) => {
+    await startChat(ICE);
+    const ice = await openElsewhere(page);
+    await page.clock.install();
+    await deleteChat(page, ICE);
+    await rest(page);
+    await page.clock.runFor(UNDO_WINDOW_MS);
+    await expect(undo(page, ICE)).not.toHaveAttribute("inert");
+    await leave(page);
+    await page.clock.runFor(UNDO_WINDOW_MS);
+    await expect(ice.getByText("Chat not found")).toBeVisible();
+
+    await page.keyboard.press("F6");
+    await expect(toasts(page).locator(":focus")).toHaveCount(0);
+  });
+}
+
+test.describe("on a touch screen", () => {
+  test.use({ hasTouch: true });
+
+  test("a delete goes through after a tap on its toast", async ({ page, startChat }) => {
+    await startChat(ICE);
+    const ice = await openElsewhere(page);
+    await page.clock.install();
+    await deleteChat(page, ICE);
+    await toast(page, ICE).getByText("Deleted").tap();
+    await page.clock.runFor(UNDO_WINDOW_MS);
+    await expect(ice.getByText("Chat not found")).toBeVisible();
+  });
+});
+
+test("on a phone, a toast keeps off the message box and the tabs", async ({ page, startChat }) => {
+  await startChat(ICE);
+  await startChat(COOLER);
+  await deleteChat(page, ICE);
+  await page.setViewportSize(PHONE);
+  await expect(undo(page, ICE)).toBeInViewport();
+  for (const name of ["Choose model", "More sections"]) {
+    await page.getByRole("button", { name }).click({ trial: true });
+  }
+});
+
+for (const { how, press } of [
+  { how: "a tap", press: (page: Page) => undo(page, ICE).click() },
+  {
+    how: "F6 and Enter",
+    press: async (page: Page) => {
+      await page.keyboard.press("F6");
+      await page.keyboard.press("Enter");
+    },
+  },
+]) {
+  test(`over a document that fills a phone's screen, ${how} undoes and leaves focus in the document`, async ({ page, startChat }) => {
+    await startChat(ICE);
+    await startChat(REPAIR, { tool: "search_companies", input: { near: { zip: "94539" } } });
+    await page.getByRole("button", { name: /^Open profile/ }).first().click();
+    await deleteChat(page, ICE);
+    await page.setViewportSize(PHONE);
+    const company = page.getByRole("dialog");
+    await expect(company.locator(":focus")).toHaveCount(1);
+    await press(page);
+    await expect(toast(page, ICE)).toBeHidden();
+    await expect(company.locator(":focus")).toHaveCount(1);
+  });
+}
