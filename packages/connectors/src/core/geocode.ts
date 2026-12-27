@@ -53,10 +53,12 @@ const ZippopotamPlace = z.object({
 
 /** A city lookup returns every ZIP in the city. The one nearest their middle stands in for the city. */
 export function parseZippopotamPlace(data: unknown): PlaceZip {
-  const places = parseWith("zippopotam", ZippopotamPlace, data).places.map((place) => ({
+  const listed = parseWith("zippopotam", ZippopotamPlace, data).places.map((place) => ({
     zip: place["post code"],
     point: { lat: Number(place.latitude), lng: Number(place.longitude) },
   }));
+  /* ZIPs with no area of their own share one stand-in position, often far out, so each counts once. */
+  const places = [...new Map(listed.map((place) => [`${place.point.lat},${place.point.lng}`, place])).values()];
   const middle = {
     lat: median(places.map(({ point }) => point.lat)),
     lng: median(places.map(({ point }) => point.lng)),
@@ -81,12 +83,12 @@ export function zippopotamPlaceGeocoder(http: PoliteHttp): PlaceGeocoder {
   };
 }
 
-const SHORT_WORDS: Readonly<Record<string, string>> = { st: "saint", ft: "fort", mt: "mount" };
+const SHORT_WORDS: Readonly<Record<string, string>> = { st: "saint", ste: "sainte", ft: "fort", mt: "mount" };
 
 /** "St. Louis" as "saint louis", the way Zippopotam lists it. */
 function spelledOut(city: string): string {
   return city
     .toLowerCase()
-    .replace(/\b(st|ft|mt)\b\.?\s*/g, (_, word: string) => `${SHORT_WORDS[word]} `)
+    .replace(/\b(st|ste|ft|mt)\b\.?\s*/g, (_, word: string) => `${SHORT_WORDS[word]} `)
     .trim();
 }

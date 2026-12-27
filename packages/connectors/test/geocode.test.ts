@@ -12,6 +12,7 @@ const PLACES: Record<string, { "post code": string; latitude: string; longitude:
   "/us/fl/port saint lucie": { "post code": "34952", latitude: "27.2889", longitude: "-80.298" },
   "/us/tx/fort worth": { "post code": "76102", latitude: "32.7582", longitude: "-97.328" },
   "/us/ny/mount vernon": { "post code": "10550", latitude: "40.9079", longitude: "-73.8379" },
+  "/us/mi/sault sainte marie": { "post code": "49783", latitude: "46.4151", longitude: "-84.2854" },
 };
 
 function zippopotam() {
@@ -51,6 +52,7 @@ describe("a city written short", () => {
     ["Port St. Lucie", "FL", "34952"],
     ["Ft. Worth", "TX", "76102"],
     ["Mt Vernon", "NY", "10550"],
+    ["Sault Ste. Marie", "MI", "49783"],
   ];
   for (const [city, state, zip] of cases) {
     test(`${city}, ${state} is found under its full name`, async () => {
@@ -79,4 +81,19 @@ test("a city is placed at the ZIP nearest its middle, not at the first one liste
     { "post code": "10024", latitude: "40.7980", longitude: "-73.9740" },
   ];
   expect(parseZippopotamPlace({ places })).toEqual({ zip: "10016", point: { lat: 40.745, lng: -73.978 } });
+});
+
+test("ZIPs that share one stand-in position count once towards the middle", () => {
+  /* Seven of San Francisco's 76 as they were on 2026-12-27. 43 of the 76 share the first position,
+     which is in the ocean. */
+  const places = [
+    { "post code": "94101", latitude: "37.7848", longitude: "-122.7278" },
+    { "post code": "94102", latitude: "37.7813", longitude: "-122.4167" },
+    { "post code": "94103", latitude: "37.7725", longitude: "-122.4147" },
+    { "post code": "94110", latitude: "37.7509", longitude: "-122.4153" },
+    { "post code": "94119", latitude: "37.7848", longitude: "-122.7278" },
+    { "post code": "94120", latitude: "37.7848", longitude: "-122.7278" },
+    { "post code": "94125", latitude: "37.7848", longitude: "-122.7278" },
+  ];
+  expect(parseZippopotamPlace({ places }).zip).toBe("94102");
 });
