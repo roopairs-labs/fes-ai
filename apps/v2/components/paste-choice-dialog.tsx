@@ -64,7 +64,7 @@ export function PasteChoiceDialog({
           <ChoiceRow
             icon={IconPaperclip}
             title="Attach as a file"
-            blurb="The message box stays clear for your question"
+            blurb="It's sent with your message"
             onClick={() => choose("attachment")}
           />
           <label className="mt-1 flex cursor-pointer items-center gap-2 self-start py-1 text-[13px] text-muted-foreground">
