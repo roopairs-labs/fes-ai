@@ -62,6 +62,10 @@ const LINKED =
 const NO_EQUIPMENT =
   "Nothing here says which equipment a company works on, so never write that one can repair what the user has. Have them ask when they call.";
 const UNKNOWN_BRAND = "If the brand's name was a guess, find it with list_brands and search once more.";
+/* A search for "Vulcan fryer thermostat" finds nobody, which says nothing about
+   where to buy one. */
+const NO_SUCH_WORDS =
+  "The words searched for only match a company's name or description. If they name a brand, use find_by_brand. If they name a product or part, FES Directory can't find it, because it only has companies: never tell the user it can't be bought.";
 
 export function summarizeForModel(result: FesResult): string {
   return wrap(result.tool, digest(result), instructionsFor(result));
@@ -80,6 +84,7 @@ function instructionsFor(result: FesResult): string[] {
         ...(askedBrand(result) ? [LINKED] : []),
         NO_EQUIPMENT,
         ...sparse(result.output.results),
+        ...(result.input.query && result.output.results.length === 0 ? [NO_SUCH_WORDS] : []),
         ...(result.output.notes.some(isUnknownBrand) ? [UNKNOWN_BRAND] : []),
       ];
     default:

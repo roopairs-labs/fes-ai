@@ -84,11 +84,16 @@ const ONE_CALL =
 const SPECS: Record<FesToolName, ToolSpec> = {
   search_companies: {
     description:
-      "Search FES Directory for food equipment companies (service companies, manufacturers, reps, dealers, parts suppliers) by text, type, brand, ZIP or place. Use for most \"find me a…\" questions. Results show as cards." + ONE_CALL,
+      "Search FES Directory for food equipment companies by name, type or place. Use it to look up a company the user names, for a kind of company in a city or state, for who is open now, or for a brand within a set number of miles. Otherwise use find_by_brand when they name a brand, and nearby when they give a ZIP. It only finds companies, never a product or part to buy. Results show as cards." + ONE_CALL,
     input: {
       type: "object",
       properties: {
-        query: { type: "string", maxLength: 120 },
+        query: {
+          type: "string",
+          maxLength: 120,
+          description:
+            "A company's name, or a word or two from its description. Every word has to match, so never pass a product, a part or a whole question.",
+        },
         type: CATEGORY,
         brand: { type: "string", maxLength: 80, description: "Brand name or slug." },
         zip: USER_ZIP,
@@ -103,7 +108,7 @@ const SPECS: Record<FesToolName, ToolSpec> = {
   },
   nearby: {
     description:
-      "List companies near a ZIP, covered first, then by distance (defaults to service companies). Use when the user gives a ZIP, wants who is close and names no brand. It isn't matched to brands: for one they named, use find_by_brand, and come here only if that finds nobody. Pass the equipment and brand they named." + ONE_CALL,
+      "List companies near a ZIP, covered first, then by distance: service companies, or another kind with type. Use when the user gives a ZIP, wants who is close and names no brand. It isn't matched to brands: for one they named, use find_by_brand, and come here only if that finds nobody. Pass the equipment and brand they named." + ONE_CALL,
     input: {
       type: "object",
       properties: {
@@ -126,7 +131,7 @@ const SPECS: Record<FesToolName, ToolSpec> = {
   },
   find_by_brand: {
     description:
-      "Find companies tied to one brand: who services it, is listed by it, reps it, sells it or stocks its parts. Each result says why it matched. For a repair, use relation services and the user's ZIP, and pass the equipment they named." +
+      "Find companies tied to one brand: who services it, is listed by it, reps it, sells it or stocks its parts. Use it whenever the user names a brand and wants a company. Each result says why it matched. It has no products, prices or stock. For a repair, use relation services and the user's ZIP, and pass the equipment they named." +
       ` With a ZIP, companies over ${FAR_MILES} miles away show only when nobody is closer, unless relation is reps, sells or parts. If the user wants to look farther, use search_companies with the brand and a radius, or leave out the ZIP.` +
       ONE_CALL,
     input: {
@@ -149,7 +154,7 @@ const SPECS: Record<FesToolName, ToolSpec> = {
   },
   get_company: {
     description:
-      "Open one company's full profile: locations, hours, contacts, brands, memberships, service areas and sources. Use when the user asks about a specific company.",
+      "Open one company's full profile: locations, hours, contacts, brands, memberships, service areas and sources. Use when the user asks about a specific company. If you only have its name, find the slug with search_companies first.",
     input: {
       type: "object",
       properties: { slug: SLUG },
@@ -159,7 +164,7 @@ const SPECS: Record<FesToolName, ToolSpec> = {
   },
   check_coverage: {
     description:
-      "Check whether one company covers a ZIP or place. Use for \"do they come out to…\" questions. Answers covered, edge, not listed or unknown.",
+      "Check whether one company covers a ZIP or place. Use for \"do they come out to…\" questions. Answers covered, edge, not listed or unknown. For who covers a place, use nearby or search_companies.",
     input: {
       type: "object",
       properties: {
@@ -173,7 +178,7 @@ const SPECS: Record<FesToolName, ToolSpec> = {
   },
   list_brands: {
     description:
-      "Look up brands in FES Directory by name, with counts of linked companies. Use to resolve a brand name or browse brands.",
+      "Look up brands in FES Directory by name, with counts of linked companies. Use to check that a brand is on file, how it's spelled or how many companies are tied to it. It doesn't name them: use find_by_brand or get_brand for that.",
     input: {
       type: "object",
       properties: {
@@ -185,7 +190,7 @@ const SPECS: Record<FesToolName, ToolSpec> = {
   },
   get_brand: {
     description:
-      "One brand's page: owner, aliases, servicers (listed by the brand vs. company says), reps by region, parts sources and dealers.",
+      "One brand's page: owner, aliases, servicers (listed by the brand vs. company says), reps by region, parts sources and dealers. Use for who owns a brand, or for everyone tied to it in a state. For who is near the user, use find_by_brand.",
     input: {
       type: "object",
       properties: {
@@ -198,7 +203,7 @@ const SPECS: Record<FesToolName, ToolSpec> = {
   },
   compare_companies: {
     description:
-      "Compare 2 to 4 companies side by side: types, distance, coverage, phone, hours, brands in common, Listed by, memberships, sources.",
+      "Compare 2 to 4 companies side by side: types, distance, coverage, phone, hours, brands in common, Listed by, memberships, sources. Use when the user weighs companies against each other. It doesn't compare products or prices.",
     input: {
       type: "object",
       properties: {
