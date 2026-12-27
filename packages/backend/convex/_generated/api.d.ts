@@ -152,6 +152,7 @@ import type * as messages from "../messages.js";
 import type * as modelFavorites from "../modelFavorites.js";
 import type * as modelKeys_manage from "../modelKeys/manage.js";
 import type * as modelKeys_openrouter from "../modelKeys/openrouter.js";
+import type * as modelKeys_rejection from "../modelKeys/rejection.js";
 import type * as modelKeys_resolve from "../modelKeys/resolve.js";
 import type * as modelKeys_tables from "../modelKeys/tables.js";
 import type * as models from "../models.js";
@@ -376,6 +377,7 @@ declare const fullApi: ApiFromModules<{
   modelFavorites: typeof modelFavorites;
   "modelKeys/manage": typeof modelKeys_manage;
   "modelKeys/openrouter": typeof modelKeys_openrouter;
+  "modelKeys/rejection": typeof modelKeys_rejection;
   "modelKeys/resolve": typeof modelKeys_resolve;
   "modelKeys/tables": typeof modelKeys_tables;
   models: typeof models;
