@@ -2,7 +2,6 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { IconChevronDown } from "@tabler/icons-react";
-import { useCustomer } from "autumn-js/react";
 
 import {
   DropdownMenu,
@@ -12,6 +11,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useCustomer } from "@/lib/billing";
 import {
   formatPlanPct,
   readPeriodWindow,

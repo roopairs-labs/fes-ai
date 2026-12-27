@@ -41,6 +41,29 @@ const listeners = new Set<() => void>();
    only the first time; closing it mid-stream must stick. */
 const autoOpened = new Set<string>();
 
+/* How many open forms need the panel to stay as it is. Something that opened
+   by itself would take away the profile a form belongs to, and on a phone it
+   would cover the form. */
+let holds = 0;
+
+/** Keeps the panel as it is until the returned function is called. */
+export function holdArtifactPanel(): () => void {
+  let held = true;
+  holds += 1;
+  return () => {
+    if (held) holds -= 1;
+    held = false;
+  };
+}
+
+/** Whether something new may open by itself. It gets one chance: what comes in
+ *  while the panel is held stays in the chat, one click away. */
+function mayOpenByItself(id: string): boolean {
+  if (autoOpened.has(id)) return false;
+  autoOpened.add(id);
+  return holds === 0;
+}
+
 function set(next: PanelState) {
   state = next;
   for (const listener of listeners) listener();
@@ -73,8 +96,7 @@ export function openMapPanel(view: FesMapView) {
    the panel covers the chat, so the list's Map button opens it instead).
    It never replaces a document or page someone is reading. */
 export function autoOpenMapPanel(view: FesMapView) {
-  if (autoOpened.has(view.id)) return;
-  autoOpened.add(view.id);
+  if (!mayOpenByItself(view.id)) return;
   const current = state.target?.kind;
   if (current === "document" || current === "html") return;
   set({ ...state, target: { kind: "map", view } });
@@ -90,13 +112,11 @@ export function toggleArtifactFullscreen() {
 }
 
 export function autoOpenStreamingDocument(documentId: string) {
-  if (autoOpened.has(documentId)) return;
-  openDocumentPanel(documentId);
+  if (mayOpenByItself(documentId)) openDocumentPanel(documentId);
 }
 
 export function autoOpenStreamingHtml(htmlId: string) {
-  if (autoOpened.has(htmlId)) return;
-  openHtmlPanel(htmlId);
+  if (mayOpenByItself(htmlId)) openHtmlPanel(htmlId);
 }
 
 const CLOSED: PanelState = { target: null, fullscreen: false };

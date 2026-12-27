@@ -93,6 +93,8 @@ const KNOWN: Readonly<Record<string, Counts & { tag: "ACCESS" | "MIGRATE" | "OWN
   "connectors/rows.ts": { tag: "RESOURCE", compare: 3 },
   // compare 1: dismissRevocation (the cleanup entry is the caller's).
   "connectors/overview.ts": { tag: "RESOURCE", compare: 1 },
+  // compare 1: finishConnection (the caller started this sign-in).
+  "connectors/finish.ts": { tag: "RESOURCE", compare: 1 },
   "membership/access.ts": { tag: "RESOURCE", compare: 1 },
   "membership/admin.ts": { tag: "RESOURCE", compare: 1 },
   "membership/guard.ts": { tag: "RESOURCE", compare: 2 },

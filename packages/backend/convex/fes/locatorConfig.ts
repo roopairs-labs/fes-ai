@@ -38,6 +38,10 @@ export const LOCATOR_HOST_INTERVAL_MS = 2_000;
 /** The longest one request waits for its host slot before the source is reported as busy. */
 export const LOCATOR_MAX_GATE_WAIT_MS = 30_000;
 
+/** How long one lookup may take. The chat gives up on it after 45 s (LOCATOR_TOOL_DEADLINE_MS in
+ *  inference/stream.ts), so it ends before that, shows what it has and gives its leases back. */
+export const LOCATOR_LOOKUP_LIMIT_MS = 40_000;
+
 /** A robots.txt Crawl-delay above this is capped for the shared gate (and the wait cap still applies). */
 export const LOCATOR_MAX_HOST_INTERVAL_MS = 60_000;
 

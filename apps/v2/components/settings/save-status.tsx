@@ -48,13 +48,15 @@ export function SaveProblem({ box }: { box: SavedText }) {
       className="flex flex-wrap gap-x-2 text-xs/5 text-destructive"
     >
       {box.problem}
-      <button
-        type="button"
-        onClick={() => void box.leave()}
-        className="cursor-pointer rounded-sm font-medium underline underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        Try again
-      </button>
+      {box.canRetry && (
+        <button
+          type="button"
+          onClick={() => void box.leave()}
+          className="cursor-pointer rounded-sm font-medium underline underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          Try again
+        </button>
+      )}
     </p>
   );
 }
