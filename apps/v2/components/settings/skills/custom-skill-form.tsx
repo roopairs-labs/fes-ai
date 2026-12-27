@@ -46,6 +46,10 @@ export function CustomSkillForm({
   const trimmedName = name.trim();
   const trimmedInstructions = instructions.trim();
   const canSubmit = trimmedName.length > 0 && trimmedInstructions.length > 0;
+  const changed =
+    name !== (skill?.name ?? "") ||
+    description !== (skill?.description ?? "") ||
+    instructions !== (skill?.instructions ?? "");
 
   const handleSave = async () => {
     if (!canSubmit || saving) return;
@@ -64,7 +68,7 @@ export function CustomSkillForm({
   };
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-3" data-unsaved={changed || undefined}>
       <label className="flex flex-col gap-1.5">
         <FieldLabel>Name</FieldLabel>
         <Input
