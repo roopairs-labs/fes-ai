@@ -26,7 +26,8 @@ function setup() {
 }
 type T = ReturnType<typeof setup>;
 
-/** Bob has one integration, Tracker, and its access token has just run out. */
+/** Bob has one integration, Tracker, and its access token has just run out.
+ *  Gives back the tag for it, as a message carries it. */
 async function connectTracker(t: T) {
   const now = Date.now();
   const oauth = {
@@ -38,7 +39,7 @@ async function connectTracker(t: T) {
     expiresAt: now,
     connected: true,
   };
-  await t.run((ctx) =>
+  const serverId = await t.run((ctx) =>
     ctx.db.insert("mcpServers", {
       userId: "bob",
       name: "Tracker",
@@ -50,6 +51,7 @@ async function connectTracker(t: T) {
       updatedAt: now,
     }),
   );
+  return { serverId, name: "Tracker" };
 }
 
 /** One step of the model's reply: a tool call, or the closing words. */
@@ -69,13 +71,23 @@ function modelStep(call?: { name: string; arguments: string }) {
   });
 }
 
-/** Bob asks something, and the model calls `tool` on `integration`. Gives back
- *  what the model was told. */
-async function told(t: T, tool: string, integration: string, renewal: Response) {
+type Asked = {
+  /** The tool the model calls, and the integration it names. */
+  tool: string;
+  integration: string;
+  /** What the sign-in server answers when it is asked for a new token. */
+  renew: () => Response;
+  /** The integrations Bob tagged in his message. */
+  tagged?: Awaited<ReturnType<typeof connectTracker>>[];
+};
+
+/** Bob asks something, and the model calls a tool. Gives back what the model
+ *  was told. */
+async function told(t: T, { tool, integration, renew, tagged = [] }: Asked) {
   let answer: string | undefined;
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
-    if (url === `${TRACKER}/token`) return renewal.clone();
+    if (url === `${TRACKER}/token`) return renew();
     if (url.startsWith(TRACKER)) throw new Error("Tracker was asked without a sign-in.");
     const { stream, messages } = JSON.parse(String(init?.body ?? "{}"));
     // The other model requests (a title for the chat) are not what is tested.
@@ -87,7 +99,10 @@ async function told(t: T, tool: string, integration: string, renewal: Response) 
     answer = last.content;
     return modelStep();
   });
-  await t.withIdentity(BOB).mutation(api.messages.sendUserMessage, { content: "which tickets are open?" });
+  await t.withIdentity(BOB).mutation(api.messages.sendUserMessage, {
+    content: "which tickets are open?",
+    integrations: tagged,
+  });
   await t.finishAllScheduledFunctions(() => vi.advanceTimersByTime(20));
   return JSON.parse(answer!).error;
 }
@@ -112,27 +127,29 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const DOWN = new Response("down for maintenance", { status: 503 });
-const REFUSED = Response.json({ error: "invalid_grant" }, { status: 400 });
+const down = () => new Response("down for maintenance", { status: 503 });
+const refused = () => Response.json({ error: "invalid_grant" }, { status: 400 });
+
+const NOT_RENEWED = {
+  integration: "Tracker",
+  code: "SIGN_IN_NOT_RENEWED",
+  reason: "Tracker is connected, but its sign-in couldn't be renewed just now.",
+  retry: { safe: false, guidance: expect.stringMatching(/asking again in a few minutes.*don't need to reconnect/) },
+};
 
 describe.each(["mcp_list_tools", "mcp_call_tool"])("%s", (tool) => {
   test("a sign-in that couldn't be renewed just now: connected, and worth asking again later", async () => {
     const t = setup();
     await connectTracker(t);
 
-    expect(await told(t, tool, "Tracker", DOWN)).toMatchObject({
-      integration: "Tracker",
-      code: "SIGN_IN_NOT_RENEWED",
-      reason: "Tracker is connected, but its sign-in couldn't be renewed just now.",
-      retry: { safe: false, guidance: expect.stringMatching(/asking again in a few minutes.*don't need to reconnect/) },
-    });
+    expect(await told(t, { tool, integration: "Tracker", renew: down })).toMatchObject(NOT_RENEWED);
   });
 
   test("a sign-in that has expired: connected, and needs a reconnect", async () => {
     const t = setup();
     await connectTracker(t);
 
-    expect(await told(t, tool, "Tracker", REFUSED)).toMatchObject({
+    expect(await told(t, { tool, integration: "Tracker", renew: refused })).toMatchObject({
       integration: "Tracker",
       code: "SIGN_IN_EXPIRED",
       reason: "Tracker is connected, but its sign-in has expired.",
@@ -144,10 +161,22 @@ describe.each(["mcp_list_tools", "mcp_call_tool"])("%s", (tool) => {
     const t = setup();
     await connectTracker(t);
 
-    expect(await told(t, tool, "Payroll", DOWN)).toMatchObject({
+    expect(await told(t, { tool, integration: "Payroll", renew: down })).toMatchObject({
       integration: "Payroll",
       code: "INTEGRATION_NOT_CONNECTED",
       reason: 'No integration named "Payroll". Connected integrations: "Tracker".',
     });
   });
+});
+
+/* A tagged integration is looked up before the model starts. The model then
+   asks for it by itself, and has to hear what that first lookup found. */
+test("an integration tagged in the message is told the same way, after one try", async () => {
+  const t = setup();
+  const tracker = await connectTracker(t);
+  const renew = vi.fn(down);
+
+  const asked = { tool: "mcp_list_tools", integration: "Tracker", renew, tagged: [tracker] };
+  expect(await told(t, asked)).toMatchObject(NOT_RENEWED);
+  expect(renew).toHaveBeenCalledTimes(1);
 });
