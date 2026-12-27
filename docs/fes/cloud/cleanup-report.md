@@ -4,13 +4,13 @@
 
 - Done: baseline of every CI step, a dead-code scanner that covers all packages at once, and its first run at `e0aac3d`.
 - Not done: checking each item by hand, any cleanup, handoffs to the threads that own the files.
-- Next step: fix the console typecheck (below), then check the `apps/console`, `brand/` and `scripts/` items and clean one area per PR.
+- Next step: check the `apps/console`, `brand/` and `scripts/` items and clean one area per PR. On hold: about 35 threads are editing the same files.
 
 ## Baseline at e0aac3d
 
 Install, typecheck and test steps from `.github/workflows/ci.yml` all exit 0 on Bun 1.4.4 (CI pins 1.4.5).
 
-`apps/console` is not in CI and its build is broken. `bun run build` exits 1: Vite finishes, then `tsc --noEmit` fails on `packages/backend/convex/inference.ts:213`, where `findLast` needs the ES2023 lib and `apps/console/tsconfig.json` sets ES2022. The call arrived in `594446e` (Dec 24). With `--lib DOM,DOM.Iterable,ES2023` passed on the command line those errors are gone. The tsconfig is not changed yet.
+`apps/console` is not in CI and its build is broken. `bun run build` exits 1: Vite finishes, then `tsc --noEmit` fails on `packages/backend/convex/inference.ts:213`, where `findLast` needs the ES2023 lib and `apps/console/tsconfig.json` sets ES2022. The call arrived in `a8c260f` (Dec 23). An earlier version of this report said `594446e` (Dec 24), which is only where a shallow checkout's history starts. The one-line fix is on `fes/cloud/cleanup-2`.
 
 ## How the lists were made
 
