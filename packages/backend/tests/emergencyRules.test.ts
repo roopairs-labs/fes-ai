@@ -62,7 +62,7 @@ for (const [mode, prompt] of Object.entries(MODES)) {
     const text = rule(prompt, "Burning smell or sparks, with no smoke or fire");
     expect(text).toContain("the first line must be: Do not touch the equipment. Then: keep everyone away from it and call a qualified technician.");
     expect(text.match(/[^.:]*breaker[^.]*\./gi)).toEqual([
-      " For a burning smell without sparks, shut the power off at the breaker if it can be reached safely.",
+      " For a burning smell without sparks, shut the power off at the breaker if it can be reached safely, never at the plug or at a switch or disconnect on or near the equipment.",
     ]);
     expect(text).toMatch(/if smoke or fire starts, get everyone out, then call 911 from outside\.$/i);
   });

@@ -22,11 +22,11 @@ export const OWNER_RULES =
 /** People are in it, and none of them is an owner. */
 const needsOwner = ({ hasOwner, memberCount }: WorkspaceOption) => !hasOwner && memberCount > 0;
 
-/** The companies someone can join. The ones that need an owner come first. The
- *  platform workspace isn't one: it seats platform admins only. */
+/** The companies someone can join. The ones that need an owner come first. Ours
+ *  isn't one, which seats platform admins only, nor is a personal workspace. */
 export function companyChoices(workspaces: WorkspaceOption[]) {
   return workspaces
-    .filter(({ kind }) => kind !== "platform")
+    .filter(({ kind }) => kind !== "platform" && kind !== "personal")
     .sort((a, b) => Number(needsOwner(b)) - Number(needsOwner(a)))
     .map((workspace) => {
       const note = workspace.memberCount === 0 ? "Empty" : needsOwner(workspace) ? "No owner" : workspace.ownerEmail;

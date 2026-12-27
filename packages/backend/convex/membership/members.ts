@@ -17,7 +17,7 @@ import {
 } from "./guard";
 import { deactivateTeamMembershipsFor } from "../sharing/teams";
 import { recordWorkspaceEvent } from "../workspaceEvents/record";
-import { sentAtOf } from "./invites";
+import { sentAtOf, withdrawInvitesTo } from "./invites";
 import { PERMISSIONS } from "./permissions";
 import { roleValidator } from "./validators";
 
@@ -94,6 +94,12 @@ export async function endSeat(
     removedBy: endedBy,
   });
   await ctx.db.patch(seat._id, { status: "removed", updatedAt: Date.now() });
+  if (await hasPeople(ctx, seat.workspaceId, {})) return;
+  // We can hear late of a deleted account, and have let someone in by then.
+  const account = options.accountDeleted
+    ? await ctx.db.query("clerkUsers").withIndex("by_subject", (q) => q.eq("subject", seat.userId)).first()
+    : null;
+  await withdrawInvitesTo(ctx, seat.workspaceId, account?.eventAt ?? Date.now());
 }
 
 async function loadTarget(

@@ -30,7 +30,7 @@ function MoreLink({ to, label, onNavigate }: { to: CompanyTabId; label: string; 
   );
 }
 
-export function OverviewTab({ profile, onNavigate }: CompanyTabProps) {
+export function OverviewTab({ profile, requestPrefill, onNavigate }: CompanyTabProps) {
   const { company, brands, locations, memberships, serviceAreas, sources } = profile;
   const serviceCompany = profileCompany(profile);
   const listedBy = brands.filter(isManufacturerListing);
@@ -50,7 +50,13 @@ export function OverviewTab({ profile, onNavigate }: CompanyTabProps) {
         {company.description ?? <span className="text-muted-foreground">No description on file.</span>}
       </p>
       {serviceCompany && (
-        <RequestServiceButton labelled company={serviceCompany} savedPhase="profile" companyId={company.slug} />
+        <RequestServiceButton
+          labelled
+          company={serviceCompany}
+          prefill={requestPrefill}
+          savedPhase="profile"
+          companyId={company.slug}
+        />
       )}
       <div className="grid grid-cols-1 gap-2 @lg:grid-cols-3">
         {glance.map(([to, label, value]) => (

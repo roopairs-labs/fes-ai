@@ -45,8 +45,9 @@ async function someoneIsLeft(ctx: MutationCtx, workspaceId: Id<"workspaces">): P
  * Makes a member the owner of a workspace whose owners have all deleted their
  * accounts. Refuses while an owner is left, who can do it on the Team page.
  *
- * If the next owner has no seat yet, have them ask for access and approve them
- * into this workspace first. An invite from the old owner no longer works.
+ * If the next owner has no seat yet, have them ask for access, approve them into
+ * this workspace, and wait until they've accepted. An invite from the old owner
+ * no longer works.
  *
  * In our own workspace it's only for platform admins, who own it. One without a
  * seat doesn't need it: they get theirs by using the app.

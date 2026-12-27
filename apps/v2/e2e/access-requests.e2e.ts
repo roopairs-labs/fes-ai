@@ -2,6 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 
 import { expect, test } from "./support/fixtures";
 import type { Person } from "./support/people";
+import { baseURL } from "./support/server";
 
 const REQUESTS = "/settings/access-requests";
 
@@ -35,6 +36,39 @@ const asDrawn = (element: Locator) =>
       .map(({ letter }) => letter)
       .join("");
   });
+
+test("someone waiting is offered their invite once our staff approve, and joins with one press", async ({
+  browser,
+  page,
+  signIn,
+}) => {
+  await signIn({ seat: "platform-admin" });
+  const office = await browser.newContext({ baseURL, storageState: await page.context().storageState() });
+  const { email } = await signIn({ seat: "none", firstName: "Dana", lastName: "Ortiz" });
+  await ask(page, { Company: "Dana's Diner" });
+
+  const requests = await office.newPage();
+  await requests.goto(REQUESTS);
+  const card = requests.locator(`[data-request="${email}"]`);
+  const row = requests.getByRole("listitem").filter({ hasText: email });
+  await card.getByRole("button", { name: "Approve as owner" }).click();
+  await expect(card).toBeHidden();
+  await expect(row).toContainText("Dana's Diner");
+  // Nothing was emailed, so it says how the link gets there instead.
+  await expect(row).toContainText("Email isn't set up, so send them the link.");
+  await expect(row.getByRole("button", { name: "Copy link" })).toBeVisible();
+
+  await expect(page.getByRole("heading", { name: "Join Dana's Diner" })).toBeVisible();
+  await row.getByRole("button", { name: `Cancel the invite for ${email}` }).click();
+  await expect(row).toBeHidden();
+  await expect(page.getByRole("heading", { name: "Request received" })).toBeVisible();
+
+  await card.getByRole("button", { name: "Approve as owner" }).click();
+  await page.getByRole("button", { name: "Join Dana's Diner" }).click();
+  await expect(page.getByPlaceholder("Ask anything").first()).toBeVisible();
+  await expect(row).toBeHidden();
+  await office.close();
+});
 
 test("an address reads as it's written, next to a name in any alphabet", async ({ page, signIn }) => {
   const { email } = await signIn({ seat: "none", firstName: "24dana", lastName: "Ortiz" });

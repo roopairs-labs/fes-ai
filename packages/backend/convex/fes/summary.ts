@@ -30,7 +30,7 @@ const MORE_BRANDS = "More brands match. Ask to narrow it down.";
 /* What the user has in front of them, so the model neither repeats it nor
    points at something that isn't there. */
 const CARDS_WITH_CONTACTS =
-  "The user sees this result as cards, phones and hours included. Don't repeat card fields; never claim more than the labels say.";
+  "The user sees this result as cards, phones included, and hours where they're on file. Don't repeat card fields; never claim more than the labels say.";
 const PLAIN_CARDS =
   "The user sees this result as cards, without phones or hours. Never claim more than the labels say.";
 const ON_SCREEN: Record<FesToolName, string> = {

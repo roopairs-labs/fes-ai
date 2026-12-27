@@ -113,6 +113,7 @@ export function ArtifactPanel() {
           <CompanyPanelBody
             slug={target.slug}
             profile={target.profile}
+            requestPrefill={target.back?.requestPrefill}
             fullscreen={isFullscreen}
             onBack={
               target.back
