@@ -19,10 +19,10 @@ import {
   GoogleButton,
   isEmailTaken,
   isSignedInAlready,
+  ResendCode,
   StepTitle,
   stepMotion,
   SubmitButton,
-  SubtleAction,
   SwitchHint,
 } from "./bits";
 import { useGoogleEnabled, useNamesEnabled, usePasswordMinLength } from "./auth-strategies";
@@ -154,10 +154,12 @@ export function SignUpPanel({
   };
 
   const handleResend = async () => {
-    if (!signUp || busy) return;
+    if (!signUp || busy) return false;
     setError(null);
     const { error } = await signUp.verifications.sendEmailCode();
-    setError(failureOf(error));
+    const failure = failureOf(error);
+    setError(failure);
+    return !failure;
   };
 
   const handleGoogle = async () => {
@@ -174,8 +176,9 @@ export function SignUpPanel({
       redirectUrl: "/sso-callback",
       redirectCallbackUrl: "/sso-callback",
     });
-    if (error) {
-      setError(describeError(error));
+    const failure = failureOf(error);
+    if (failure) {
+      setError(failure);
       setBusy(false);
       setRedirecting(false);
     }
@@ -265,13 +268,10 @@ export function SignUpPanel({
               describedBy={hintId}
               value={code}
               onChange={setCode}
-              placeholder="123456"
               autoFocus
               required
             />
-            <SubtleAction onClick={handleResend} className="-mt-0.5 self-start">
-              Resend code
-            </SubtleAction>
+            <ResendCode onSend={handleResend} />
             <ErrorNote message={error} />
             <SubmitButton busy={busy}>Verify email</SubmitButton>
           </form>

@@ -137,10 +137,10 @@ test("with no connection it says so, and never that a code was sent", async ({ p
   await expect(title).toHaveText("Verify your email");
 
   await context.setOffline(true);
-  await dialog.getByRole("button", { name: "Resend code" }).click();
+  await dialog.getByRole("button", { name: "Send a new code" }).click();
   await expect(error).toHaveText(OFFLINE);
   await context.setOffline(false);
-  await dialog.getByRole("button", { name: "Resend code" }).click();
+  await dialog.getByRole("button", { name: "Send a new code" }).click();
   await expect(error).toBeEmpty();
 
   await context.setOffline(true);

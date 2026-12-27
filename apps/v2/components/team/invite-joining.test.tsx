@@ -195,6 +195,27 @@ describe("joining", () => {
   });
 });
 
+describe("the focus", () => {
+  test("goes along to each new button, once something here has had it", async () => {
+    await open({ preview: invite("signed_out") });
+    await page.focus("THE FORM");
+    await act(async () => form?.onCreated?.(DEE.id));
+    await now({ user: DEE, preview: invite("confirming") });
+    expect(page.focused()).toBe("Joining");
+
+    answer = refuseWith({ data: { code: "ALREADY_IN_WORKSPACE" } });
+    await now({ preview: invite("invited") });
+    expect(page.focused()).toBe("Open FES AI");
+  });
+
+  test("is left alone on a page that was only opened", async () => {
+    await open({ user: DEE, preview: invite("confirming") });
+    await now({ preview: invite("invited") });
+    expect(page.text()).toContain("Accept invite");
+    expect(page.focused()).toBe(null);
+  });
+});
+
 describe("waiting for the server to hear about their email", () => {
   test("after a while it says what is slow, and Retry loads the page again", async () => {
     await open({ user: DEE, preview: invite("confirming") });

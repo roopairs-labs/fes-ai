@@ -1,10 +1,11 @@
-import { ConvexError, getDocumentSize, v, type Value } from "convex/values";
+import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import { type MutationCtx, type QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { isAdminIdentity, requireAdmin } from "./admin";
 import { shownLine, shownText } from "./listingText";
 import { appError, mutation, profileFor, query } from "./membership/guard";
+import { readWithinBudget } from "./reviewQueue";
 import { claimUploads } from "./uploads/ownership";
 
 // Backend for the Whirl Console (apps/console). A skill is a pasted block of
@@ -25,9 +26,6 @@ const MAX_PENDING_REQUESTS = 200;
 const MAX_LISTED_SKILLS = 200;
 /** How many of one person's skills can wait for review at once. */
 const MAX_PENDING_PER_PERSON = 10;
-// Convex fails a call that reads more than 16 MiB, and one skill can take
-// 400 KB. Reads across many skills stop at half of that limit.
-const MAX_BYTES_READ = 8 * 1024 * 1024;
 
 /** Store authors whose admin-submitted skills get the blue checkmark. */
 const VERIFIED_AUTHOR = "whirl";
@@ -92,25 +90,12 @@ async function requireOwnedSkill(
   return row;
 }
 
-/** Rows in order, until they add up to MAX_BYTES_READ or there are `limit` of them. */
-async function readWithinBudget(rows: AsyncIterable<Doc<"skills">>, limit = Infinity) {
-  const read: Doc<"skills">[] = [];
-  let bytes = 0;
-  for await (const row of rows) {
-    read.push(row);
-    bytes += getDocumentSize(row as Record<string, Value>);
-    if (read.length >= limit || bytes >= MAX_BYTES_READ) break;
-  }
-  return read;
-}
-
 /** Sending a skill to review, new or edited, takes one of the person's places. */
 async function requireReviewPlace(ctx: MutationCtx, userId: string) {
-  const own = ctx.db
+  const pending = await ctx.db
     .query("skills")
-    .withIndex("by_user", (q) => q.eq("userId", userId))
-    .order("desc");
-  const pending = (await readWithinBudget(own)).filter((row) => statusOf(row) === "pending");
+    .withIndex("by_userId_and_status", (q) => q.eq("userId", userId).eq("status", "pending"))
+    .take(MAX_PENDING_PER_PERSON);
   if (pending.length >= MAX_PENDING_PER_PERSON) {
     throw appError(
       "PENDING_SKILL_LIMIT",
