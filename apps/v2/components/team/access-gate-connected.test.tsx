@@ -6,6 +6,7 @@ import { getFunctionName } from "convex/server";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { OFFLINE_HINT_DELAY_MS } from "@/lib/connection-hint";
+import { storageInTest } from "@/lib/storage-in-test";
 import { ME_TIMEOUT_MS, type AccessMe, type OpenInvite } from "@/lib/team-access";
 import { useSignOut } from "@/lib/team-context";
 import { mountInTest } from "./mount-in-test";
@@ -29,6 +30,11 @@ let connected = true;
 /** Where Clerk is with them. It takes someone off the page before its server
  *  has answered a sign-out. */
 let session: "signed in" | "signing out" | "signed out" = "signed in";
+const CLERK_SAYS = {
+  "signed in": { isLoaded: true, isSignedIn: true, userId: "u1" },
+  "signing out": { isLoaded: false, isSignedIn: undefined, userId: undefined },
+  "signed out": { isLoaded: true, isSignedIn: false, userId: null },
+};
 /** What each button on the last screen does. */
 let presses = new Map<string, () => void>();
 
@@ -55,14 +61,17 @@ mock.module("convex/react", () => ({
 const clerk = { ...(await import("@clerk/nextjs")) };
 const clerkInTests = {
   openUserProfile: (...args: unknown[]) => void asked.push(["openUserProfile", ...args]),
-  signOut: (...args: unknown[]) => {
-    asked.push(["signOut", ...args]);
-    return signOutReply();
+  /** Once what it was given is done, it asks for the page again. */
+  signOut: async (leave: () => unknown) => {
+    asked.push(["signOut"]);
+    await signOutReply();
+    await leave();
+    asked.push(["refresh"]);
   },
 };
 mock.module("@clerk/nextjs", () => ({
   ...clerk,
-  useAuth: () => (active ? { isLoaded: true, isSignedIn: true, userId: "u1" } : clerk.useAuth()),
+  useAuth: () => (active ? CLERK_SAYS[session] : clerk.useAuth()),
   useClerk: () => (active ? clerkInTests : clerk.useClerk()),
   useUser: () => {
     if (!active) return clerk.useUser();
@@ -82,6 +91,7 @@ mock.module("@/components/ui/button", () => ({
 }));
 
 const { AccessGate, ShareAccessGate } = await import("./access-gate-connected");
+const { OnePersonPerPage } = await import("@/components/one-person-per-page");
 const { Button } = await import("@/components/ui/button");
 
 /** Lets this much time go by, once a test has stopped the clock. */
@@ -121,19 +131,25 @@ function gate(answer: Partial<AccessMe>) {
 /** The gate on a page that stays open: it can be pressed, and the server can
  *  send a new answer. */
 async function visit(first: Partial<AccessMe> | undefined, address = "/", inside: ReactNode = "CHAT APP") {
-  const app = (pathname = address) =>
-    address.startsWith("/share/") ? (
-      <ShareAccessGate>SHARED CHAT</ShareAccessGate>
-    ) : (
-      <AccessGate pathname={pathname}>{inside}</AccessGate>
-    );
+  const app = (pathname = address) => (
+    <OnePersonPerPage>
+      {address.startsWith("/share/") ? (
+        <ShareAccessGate>SHARED CHAT</ShareAccessGate>
+      ) : (
+        <AccessGate pathname={pathname}>{inside}</AccessGate>
+      )}
+    </OnePersonPerPage>
+  );
   me = first && { ...noSeat, ...first };
   session = "signed in";
   asked = [];
   reply = async () => undefined;
   presses = new Map();
   const page = await mountInTest(app(), address);
-  Object.assign(location, { reload: () => void asked.push(["reload"]) });
+  Object.assign(location, {
+    reload: () => void asked.push(["reload"]),
+    replace: (address: string) => void asked.push(["open", address]),
+  });
   return {
     ...page,
     /** The next answer about who this is. */
@@ -167,11 +183,14 @@ async function visit(first: Partial<AccessMe> | undefined, address = "/", inside
   };
 }
 
+let saved: ReturnType<typeof storageInTest>;
 beforeAll(() => {
   active = true;
+  saved = storageInTest();
 });
 afterAll(() => {
   active = false;
+  saved.restore();
 });
 
 describe("the account line", () => {
@@ -188,12 +207,13 @@ describe("the account line", () => {
     });
   }
 
-  test("Account opens Clerk's account window, and Sign out ends on the front page", () => {
-    const screen = gate({});
-    screen.press("Account");
+  test("Account opens Clerk's account window, and Sign out ends on the front page", async () => {
+    const page = await visit({});
+    await page.press("Account");
     expect(asked).toEqual([["openUserProfile"]]);
-    screen.press("Sign out");
-    expect(asked).toEqual([["openUserProfile"], ["signOut", { redirectUrl: "/" }]]);
+    await page.press("Sign out");
+    expect(asked).toEqual([["openUserProfile"], ["signOut"], ["open", "/"]]);
+    await page.unmount();
   });
 
   test("a signed-out visitor doesn't get one", () => {
@@ -224,13 +244,14 @@ describe("a sign-out Clerk refuses", () => {
     expect(page.text()).toBe(REFUSED);
 
     await page.press("Retry");
-    expect(asked).toEqual([
-      ["signOut", { redirectUrl: "/" }],
-      ["signOut", { redirectUrl: "/" }],
-    ]);
+    expect(asked).toEqual([["signOut"], ["signOut"]]);
     expect(page.text()).toBe("");
     await refuse();
     expect(page.text()).toBe(REFUSED);
+
+    signOutReply = async () => undefined;
+    await page.press("Retry");
+    expect(asked.slice(2)).toEqual([["signOut"], ["open", "/"]]);
     await page.unmount();
   });
 
@@ -243,10 +264,7 @@ describe("a sign-out Clerk refuses", () => {
     expect(page.text()).toBe(REFUSED);
 
     await page.press("Retry");
-    expect(asked).toEqual([
-      ["signOut", { redirectUrl: "/" }],
-      ["signOut", { redirectUrl: "/" }],
-    ]);
+    expect(asked).toEqual([["signOut"], ["signOut"]]);
     await page.unmount();
   });
 
@@ -256,7 +274,7 @@ describe("a sign-out Clerk refuses", () => {
     await page.signingOut();
     await refuse();
     await page.press("Stay signed in");
-    expect(asked).toEqual([["signOut", { redirectUrl: "/" }], ["reload"]]);
+    expect(asked).toEqual([["signOut"], ["reload"]]);
     expect(page.address()).toBe("/thread/t1");
     await page.unmount();
   });

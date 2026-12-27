@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { useClerk, useUser } from "@clerk/nextjs";
+import { useContext, useEffect, useState, type ReactNode } from "react";
+import { useUser } from "@clerk/nextjs";
 import type { Id } from "@whirl/backend/convex/_generated/dataModel";
-import { useConvexAuth, useMutation, useQueries, type RequestForQueries } from "convex/react";
+import { useConvex, useConvexAuth, useMutation, useQueries, type RequestForQueries } from "convex/react";
 
 import { AuthModal } from "@/components/auth/auth-modal";
 import { Button } from "@/components/ui/button";
@@ -118,6 +118,8 @@ function NoSeat({ me, syncUrl }: { me: AccessMe; syncUrl: boolean }) {
   );
 }
 
+const askMe = (): RequestForQueries => ({ me: { query: teamApi.me, args: {} } });
+
 /** Wraps the shell: reads `me` once, shares it, and swaps the app for the
  *  landing page, an invite or the request form when the deployment is invite
  *  only. The server still refuses non-members on every call; this is the face. */
@@ -133,16 +135,18 @@ export function AccessGate({
   syncUrl?: boolean;
 }) {
   const { isLoading, isAuthenticated } = useConvexAuth();
-  const clerk = useClerk();
-  const [signOutRefused, setSignOutRefused] = useState(false);
-  const signOut = () => {
-    setSignOutRefused(false);
-    void clerk.signOut({ redirectUrl: "/" }).catch(() => setSignOutRefused(true));
-  };
-  /* useQueries hands a failure back instead of throwing it into the render,
-     so the gate can display a retry screen rather than mounting the app. */
-  const requests = useMemo<RequestForQueries>(() => ({ me: { query: teamApi.me, args: {} } }), []);
-  const result = useQueries(requests).me as AccessMe | Error | undefined;
+  const { leaving, signOut, stay } = useContext(SignOutContext);
+  const refused = leaving === "refused";
+  /* From the moment they press Log out there is nothing left to show them. */
+  const authLoading = isLoading || leaving === "asking";
+  /* useQueries keeps its last answer for as long as it gets the same object, so
+     each connection has its own. */
+  const client = useConvex();
+  const [asking, setAsking] = useState(() => ({ client, requests: askMe() }));
+  if (asking.client !== client) setAsking({ client, requests: askMe() });
+  /* It hands a failure back instead of throwing it into the render, so the gate
+     can display a retry screen rather than mounting the app. */
+  const result = useQueries(asking.requests).me as AccessMe | Error | undefined;
   const failed = result instanceof Error;
   const answer = failed ? undefined : result;
   /* Signing out counts at once. Our server may not have heard of it yet, and
@@ -154,8 +158,8 @@ export function AccessGate({
   /* What they wait for, if anything. Every wait gets the full limit. Signing
      out starts a new one, often long after the page opened, and must not begin
      on the error screen. */
-  const loading = !signOutRefused && accessGate(me, { authLoading: isLoading, failed }) === "loading";
-  const waiting = loading && (me && !isLoading ? "address" : "me");
+  const loading = !refused && accessGate(me, { authLoading, failed }) === "loading";
+  const waiting = loading && (me && !authLoading ? "address" : "me");
   const [ranOut, setRanOut] = useState<typeof waiting>(false);
   useEffect(() => {
     if (!waiting) return;
@@ -169,7 +173,7 @@ export function AccessGate({
   /* Fails closed: loading, then "Couldn't check your access" on an error
      or timeout. The shell mounts only once this fresh answer says public
      or member; nothing cached from an earlier visit counts. */
-  const state = accessGate(me, { authLoading: isLoading, failed, timedOut });
+  const state = accessGate(me, { authLoading, failed, timedOut });
 
   /* /request-access is the URL of the request face; a member who lands on
      it goes home. replaceState: neither hop is a page worth going back to. */
@@ -182,16 +186,14 @@ export function AccessGate({
     }
   }, [syncUrl, state, pathname, me?.member]);
 
-  /* Clerk has already taken them off the page and only brings them back on a
-     fresh one, at the same address. */
-  if (signOutRefused) {
+  if (refused) {
     return (
       <GateError
         title="Couldn't sign you out"
         detail="You're still signed in. Check your connection and try again."
-        onRetry={signOut}
+        onRetry={() => signOut("/")}
       >
-        <Button variant="ghost" onClick={() => window.location.reload()} className="mt-2 h-10 w-full">
+        <Button variant="ghost" onClick={stay} className="mt-2 h-10 w-full">
           Stay signed in
         </Button>
       </GateError>
@@ -200,16 +202,14 @@ export function AccessGate({
 
   return (
     <TeamAccessContext.Provider value={me}>
-      <SignOutContext.Provider value={signOut}>
-        <AccessGateView
-          state={state}
-          landing={<LandingWithAuth />}
-          requestAccess={me ? <NoSeat me={me} syncUrl={syncUrl} /> : null}
-          onRetry={() => window.location.reload()}
-        >
-          <WorkspaceModulesProvider>{children}</WorkspaceModulesProvider>
-        </AccessGateView>
-      </SignOutContext.Provider>
+      <AccessGateView
+        state={state}
+        landing={<LandingWithAuth />}
+        requestAccess={me ? <NoSeat me={me} syncUrl={syncUrl} /> : null}
+        onRetry={() => window.location.reload()}
+      >
+        <WorkspaceModulesProvider>{children}</WorkspaceModulesProvider>
+      </AccessGateView>
     </TeamAccessContext.Provider>
   );
 }

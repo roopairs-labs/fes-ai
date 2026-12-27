@@ -10,6 +10,9 @@ import { baseURL, OUTSIDE_URL } from "./server";
 export const expect = baseExpect.configure({ timeout: 15_000 });
 
 type Fixtures = {
+  /** Makes a new person without signing them in. They can use the sign-in form,
+   *  with their email and any password. */
+  addPerson: (person?: NewPerson) => Promise<Person>;
   /** Makes a new person and signs this browser in as them. Without options
    *  they own a new, empty workspace. Call it before `page.goto`. */
   signIn: (person?: NewPerson) => Promise<Person>;
@@ -20,11 +23,16 @@ type Fixtures = {
 };
 
 export const test = base.extend<Fixtures>({
-  signIn: async ({ context, request }, provide) => {
+  addPerson: async ({ request }, provide) => {
     await provide(async (options = {}) => {
       const response = await request.post(`${OUTSIDE_URL}/people`, { data: options });
       if (!response.ok()) throw new Error(`Making a test person failed: ${await response.text()}`);
-      const person: Person = await response.json();
+      return response.json();
+    });
+  },
+  signIn: async ({ addPerson, context }, provide) => {
+    await provide(async (options) => {
+      const person = await addPerson(options);
       await context.addCookies([{ name: PERSON_COOKIE, value: personCookie(person), url: baseURL }]);
       return person;
     });

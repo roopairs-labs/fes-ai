@@ -1,6 +1,7 @@
 import { jsonSchema, tool } from "ai";
 
 import { passesFireGuard } from "./fireGuard";
+import { withPlainDashes } from "./plainDashes";
 
 export const ASK_QUESTION_TOOL_NAME = "askUserQuestion";
 
@@ -33,6 +34,9 @@ type AskUserQuestionInput = {
 const QUESTION_TYPES: QuestionSpec["type"][] = ["single", "multi", "text", "attachment"];
 const MAX_QUESTIONS = 4;
 const MAX_OPTIONS = 6;
+
+/** Text the model wrote, as the form shows it. */
+const formText = (text?: string) => text && withPlainDashes(text).trim();
 
 /**
  * Raises an interactive form in the user's composer: single choice (radio),
@@ -129,12 +133,12 @@ export function createAskUserQuestionTool({
     execute: async ({ questions }) => {
       const normalized: QuestionSpec[] = [];
       for (const raw of questions.slice(0, MAX_QUESTIONS)) {
-        const prompt = raw.question?.trim();
+        const prompt = formText(raw.question);
         if (!prompt) continue;
         const options = (raw.options ?? [])
           .map((option) => {
-            const label = option.label?.trim();
-            const description = option.description?.trim();
+            const label = formText(option.label);
+            const description = formText(option.description);
             return label
               ? { label, ...(description ? { description } : {}) }
               : null;
@@ -152,8 +156,8 @@ export function createAskUserQuestionTool({
           options.length < 2
             ? "text"
             : requested;
-        const header = raw.header?.trim();
-        const placeholder = raw.placeholder?.trim();
+        const header = formText(raw.header);
+        const placeholder = formText(raw.placeholder);
         normalized.push({
           id: `q${normalized.length + 1}`,
           prompt,

@@ -17,7 +17,7 @@ import {
   readHtmlBody,
 } from "./artifactContent";
 import { uniqueDocumentShortId } from "./documents";
-import { approvedCallMayBeSent, deleteApprovalsForThread } from "./agentApprovals";
+import { approvedCallMayBeSent, rollBackApprovals } from "./agentApprovals";
 import { settleIfJobDies } from "./jobWatch";
 import { removeThread } from "./threadCleanup";
 import { clearCompactionSummary, isCompacting } from "./threadCompaction";
@@ -1201,11 +1201,6 @@ export const rollbackToMessage = mutationGeneric({
     }
 
     const doomedIds = new Set(doomed.map((message: any) => message._id as string));
-    // Approvals raised by the removed replies go with them, so a card that
-    // no longer exists can't be approved and its call can't run.
-    await deleteApprovalsForThread(ctx, threadId, (row) =>
-      doomedIds.has(row.assistantId as string),
-    );
     for (const message of doomed) {
       if (message.streamId) {
         try {
@@ -1219,6 +1214,7 @@ export const rollbackToMessage = mutationGeneric({
       }
       await ctx.db.delete(message._id);
     }
+    await rollBackApprovals(ctx, threadId, doomedIds);
     // A locked transcript just changed: tabs holding the old revision
     // must not edit or retry against it unseen.
     const revision = thread.lock
