@@ -2,7 +2,7 @@
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-import { api } from "../_generated/api";
+import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import schema from "../schema";
 import { recordWorkspaceEvent } from "../workspaceEvents/record";
@@ -60,6 +60,7 @@ describe("the workspace audit log", () => {
 
     const told = (await lines(t, acme)).reverse().map(({ actorName, event }) => ({ by: actorName, ...event }));
     expect(told).toEqual([
+      { by: "Ann", kind: "invite_sent", email: "eve@acme.test", role: "member" },
       { by: "Eve", kind: "member_joined", userId: "eve", name: "Eve", role: "member" },
       { by: "Bob", kind: "module_switched", userId: "eve", name: "Eve", module: "orders", on: false },
       { by: "Ann", kind: "role_changed", userId: "cy", name: "Cy", from: "member", to: "admin" },
@@ -81,6 +82,64 @@ describe("the workspace audit log", () => {
     });
     expect(await lines(t, workspaceId!)).toMatchObject([
       { actorName: "Pat", event: { kind: "member_joined", userId: "dee", name: "Dee", role: "owner" } },
+    ]);
+  });
+
+  test("an invite adds a line when it is sent, sent again, given another role or cancelled, and only then", async () => {
+    const t = setup();
+    const acme = await workspace(t, "Acme");
+    await seat(t, acme, "ann", undefined, "owner");
+    await seat(t, acme, "bob", undefined, "admin");
+    for (const [id, name] of [["ann", "Ann"], ["bob", "Bob"]] as const) await mirror(t, id, name);
+    const { create, resend, setRole, copyLink, revoke } = api.membership.invites;
+    const as = (subject: string) => t.withIdentity({ subject, issuer: "https://test.fes.ai" });
+
+    const { inviteId } = await as("ann").mutation(create, { email: "Eve@Acme.test", role: "admin" });
+    await as("bob").mutation(resend, { inviteId });
+    await as("bob").mutation(copyLink, { inviteId });
+    for (let i = 0; i < 2; i += 1) await as("ann").mutation(setRole, { inviteId, role: "member" });
+    await expect(as("ann").mutation(create, { email: "eve@acme.test", role: "member" })).rejects.toThrow();
+    for (let i = 0; i < 2; i += 1) await as("bob").mutation(revoke, { inviteId });
+
+    const told = (await lines(t, acme)).reverse().map(({ actorName, event }) => ({ by: actorName, ...event }));
+    expect(told).toEqual([
+      { by: "Ann", kind: "invite_sent", email: "eve@acme.test", role: "admin" },
+      { by: "Bob", kind: "invite_sent", email: "eve@acme.test", role: "admin" },
+      { by: "Ann", kind: "invite_role_changed", email: "eve@acme.test", from: "admin", to: "member" },
+      { by: "Bob", kind: "invite_cancelled", email: "eve@acme.test", role: "member" },
+    ]);
+  });
+
+  test("an approval that sends an invite says who approved it", async () => {
+    const t = setup();
+    vi.stubEnv("FES_PLATFORM_ADMIN_USER_IDS", "pat");
+    await mirror(t, "pat", "Pat");
+    const requestId = await t.run((ctx) => ctx.db.insert("accessRequests", {
+      email: "dee@diner.test", name: "Dee", company: "Dee's Diner", status: "pending", createdAt: 1,
+    }));
+    const { workspaceId } = await t.withIdentity({ subject: "pat", issuer: "https://test.fes.ai" })
+      .mutation(api.membership.access.decideRequest, { requestId, decision: "approve" });
+    expect(await lines(t, workspaceId!)).toMatchObject([
+      { actorName: "Pat", event: { kind: "invite_sent", email: "dee@diner.test", role: "owner" } },
+    ]);
+  });
+
+  test("an invite that raises a member's role says who sent it, not that they raised it themselves", async () => {
+    const t = setup();
+    const acme = await workspace(t, "Acme");
+    await seat(t, acme, "ann", undefined, "owner");
+    await seat(t, acme, "cy");
+    await mirror(t, "ann", "Ann");
+    const cy = await mirror(t, "cy", "Cy");
+    const as = (subject: string) => t.withIdentity({ subject, issuer: "https://test.fes.ai" });
+    const { inviteId } = await as("ann").mutation(api.membership.invites.create, { email: "cy.new@acme.test", role: "admin" });
+    await t.run((ctx) => ctx.db.patch(cy, { primaryEmail: "cy.new@acme.test" }));
+    for (let i = 0; i < 2; i += 1) await as("cy").mutation(api.membership.invites.accept, { inviteId });
+
+    const told = (await lines(t, acme)).reverse().map(({ actorName, event }) => ({ by: actorName, ...event }));
+    expect(told).toEqual([
+      { by: "Ann", kind: "invite_sent", email: "cy.new@acme.test", role: "admin" },
+      { by: "Ann", kind: "role_changed", userId: "cy", name: "Cy", from: "member", to: "admin" },
     ]);
   });
 
@@ -112,6 +171,7 @@ describe("the workspace audit log", () => {
     await as("cy").mutation(api.membership.invites.accept, { token: inviteUrl.split("/invite/")[1]! });
     expect((await lines(t, acme)).reverse().map(({ event }) => event)).toEqual([
       { kind: "member_removed", userId: "cy", name: "Cy", role: "admin" },
+      { kind: "invite_sent", email: "cy@acme.test", role: "member" },
       { kind: "member_joined", userId: "cy", name: "Cy", role: "member" },
     ]);
   });
@@ -163,6 +223,19 @@ describe("the workspace audit log", () => {
     await t.run((ctx) => recordWorkspaceEvent(ctx, { workspaceId: acme, userId: "bob" },
       { kind: "module_switched", userId: "cy", module: "orders", on: false }));
     expect(await lines(t, acme)).toMatchObject([{ actorName: "bob.new@acme.test", event: { name: "cy@acme.test" } }]);
+  });
+
+  test("someone with no name who deletes their account goes by the last address they had", async () => {
+    const t = setup();
+    const acme = await workspace(t, "Acme");
+    await seat(t, acme, "cy");
+    const { recordClerkUser } = internal.membership.emailVerification;
+    await t.mutation(recordClerkUser, {
+      subject: "cy", primaryEmail: "cy.new@acme.test", primaryEmailVerified: true, deleted: false, eventAt: 1,
+    });
+    await t.mutation(recordClerkUser, { subject: "cy", primaryEmail: null, primaryEmailVerified: false, deleted: true, eventAt: 2 });
+    await t.run((ctx) => recordWorkspaceEvent(ctx, { workspaceId: acme }, { kind: "member_removed", userId: "cy", role: "member" }));
+    expect((await lines(t, acme))[0]!.event).toMatchObject({ kind: "member_removed", name: "cy.new@acme.test" });
   });
 
   test("someone who came back goes by the seat they have now, and a seat with no address gives no name", async () => {

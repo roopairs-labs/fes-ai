@@ -17,7 +17,9 @@ import {
   downloadDocx,
   downloadMarkdown,
   downloadPdf,
+  wordConverter,
 } from "@/lib/document-export";
+import { showToast } from "@/lib/toasts";
 
 type ExportFormat = "markdown" | "docx" | "pdf";
 
@@ -48,6 +50,7 @@ export function DocumentDownloadMenu({
 
   useEffect(() => {
     if (!open) return;
+    wordConverter.warm();
     const onDown = (event: MouseEvent) => {
       if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
     };
@@ -72,7 +75,7 @@ export function DocumentDownloadMenu({
       else if (format === "docx") await downloadDocx(name, html);
       else downloadPdf(name, html);
     } catch {
-      // Swallow — a failed export shouldn't break the editor.
+      showToast("Download failed. Reload and try again.");
     }
   };
 

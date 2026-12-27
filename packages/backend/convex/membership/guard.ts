@@ -196,6 +196,37 @@ export async function seatStillUses(
 }
 
 /**
+ * A seat is what they were asking for, so nothing of theirs is left waiting.
+ * Requests from before asking needed an account are found by their address.
+ * What closes takes the seat's address, as when our staff decide one: with an
+ * older one, a refusal at the seat's address would be their latest answer.
+ */
+async function closeOpenRequests(
+  ctx: MutationCtx,
+  { userId, email }: { userId: string; email: string },
+  now: number,
+): Promise<void> {
+  const theirs = await ctx.db
+    .query("accessRequests")
+    .withIndex("by_user", (q) => q.eq("userId", userId))
+    .order("desc")
+    .take(20);
+  const withoutAccount = await ctx.db
+    .query("accessRequests")
+    .withIndex("by_user_email", (q) => q.eq("userId", undefined).eq("email", email))
+    .order("desc")
+    .take(20);
+  for (const request of [...theirs, ...withoutAccount]) {
+    if (request.status !== "pending") continue;
+    await ctx.db.patch(request._id, {
+      status: "approved",
+      decidedAt: now,
+      email: email || request.email,
+    });
+  }
+}
+
+/**
  * The single writer for active seats. Runs inside the caller's mutation, so
  * the check and the write commit together (Convex mutations are
  * serializable). Reuses only a seat with the same subject in the same
@@ -240,6 +271,7 @@ export async function activateSeat(
       );
     }
   }
+  await closeOpenRequests(ctx, { userId: seat.userId, email }, now);
   let membershipId = sameEmail.find((row) => row.userId === seat.userId)?._id;
   if (membershipId) {
     await ctx.db.patch(membershipId, { role: seat.role, status: "active", updatedAt: now });
@@ -295,6 +327,18 @@ export async function mirroredName(ctx: DbCtx, subject: string): Promise<string 
     .first();
   if (!row || row.deleted) return undefined;
   return row.name?.trim() || undefined;
+}
+
+/** Whether Clerk has told us this account was deleted. */
+export async function isAccountDeleted(
+  ctx: { db: QueryCtx["db"] },
+  subject: string,
+): Promise<boolean> {
+  const row = await ctx.db
+    .query("clerkUsers")
+    .withIndex("by_subject", (q) => q.eq("subject", subject))
+    .first();
+  return row?.deleted === true;
 }
 
 /**
@@ -396,6 +440,8 @@ export async function ensureOwnerSeat(
   if (!isPlatformAdminUserId(user.userId)) throw membershipError("FORBIDDEN");
   const existing = await activeMembershipFor(ctx, user.userId);
   if (existing) return existing;
+  // A session token outlives its account by up to a minute.
+  if (await isAccountDeleted(ctx, user.userId)) throw membershipError("FORBIDDEN");
   let workspace = await platformWorkspace(ctx);
   if (!workspace) {
     const workspaceId = await ctx.db.insert("workspaces", {

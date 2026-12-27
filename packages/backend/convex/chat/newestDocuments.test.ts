@@ -68,7 +68,8 @@ describe.each([
     const prompt = await promptFor(t);
 
     expect(prompt).toContain(newest!.body);
-    expect(prompt).not.toContain(oldest!.title);
+    expect(prompt).not.toContain(oldest!.body.slice(0, 100));
+    expect(prompt).toContain(`- "${oldest!.title}" (`);
   });
 
   test("an older one that was edited last comes first", async () => {

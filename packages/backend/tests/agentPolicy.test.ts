@@ -114,11 +114,13 @@ describe("tool restriction", () => {
     expect(names).not.toContain("generateImage");
   });
 
-  test("integration and skill gateways only appear when granted", () => {
+  test("the integration gateway only appears when granted; load_skill always does", () => {
+    // load_skill serves the built-in playbooks to every agent. Which of the
+    // user's own skills it may open is covered in agentKit/agentSkills.test.ts.
     const withIntegrations = Object.keys(applyAgentToolPolicy(custom(), toolSet()));
     expect(withIntegrations).toContain("mcp_list_tools");
     expect(withIntegrations).toContain("mcp_call_tool");
-    expect(withIntegrations).not.toContain("load_skill");
+    expect(withIntegrations).toContain("load_skill");
 
     const withSkills = Object.keys(
       applyAgentToolPolicy(
@@ -130,6 +132,12 @@ describe("tool restriction", () => {
     expect(withSkills).toContain("createDocument");
     expect(withSkills).not.toContain("mcp_call_tool");
   });
+});
+
+test("an agent's instructions outrank a loaded playbook, but never its safety steps", () => {
+  expect(withAgentPrompt("BASE", custom())).toContain(
+    "take priority over general style guidance and loaded playbooks, but never over safety rules, including a playbook's safety steps.",
+  );
 });
 
 describe("read-only agents and documents", () => {

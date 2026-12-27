@@ -1,4 +1,6 @@
-/* What one Settings > Connectors row shows: the connection's status line,
+import { formatRelative } from "./relative-time";
+
+/* What a card on the Integrations page says: the connection's status line,
    and separately one reminder per revoke still being followed
    (overview.revocations, newest first). Reminders don't depend on the
    connection: a new connection, or a newer account's success, never hides
@@ -9,6 +11,9 @@
 
 export type ConnectorStatusKind =
   | "connected"
+  | "last_failed"
+  | "unchecked"
+  | "paused"
   | "finishing"
   | "needs_reconnect"
   | "error"
@@ -22,7 +27,13 @@ export type ConnectorStatusKind =
 export type StatusLineInput = {
   name: string;
   fallback: string;
-  connection?: { status: string; error: string | null };
+  connection?: {
+    status: string;
+    error: string | null;
+    connectedAt?: number | null;
+    /** "keys" when the person pasted keys instead of signing in. */
+    signIn?: string | null;
+  };
 };
 
 export type ReminderState = "removing" | "removed" | "partial" | "failed";
@@ -31,20 +42,41 @@ export function connectorStatusLine({
   fallback,
   connection,
 }: StatusLineInput): { kind: ConnectorStatusKind; text: string } {
+  const keys = connection?.signIn === "keys";
   switch (connection?.status) {
-    case "connected":
-      return { kind: "connected", text: "Connected" };
+    case "connected": {
+      // Saved keys prove nothing until the app has accepted them once.
+      const unproven = keys && !connection.connectedAt;
+      // The sign-in is fine, so there is nothing to fix: the next chat may work.
+      if (connection.error) {
+        return {
+          kind: "last_failed",
+          text: unproven
+            ? "Keys saved, but the last chat couldn't use them"
+            : "Connected, but the last chat couldn't use it",
+        };
+      }
+      if (unproven) return { kind: "unchecked", text: "Keys saved, not checked yet" };
+      return {
+        kind: "connected",
+        text: connection.connectedAt
+          ? `Connected ${formatRelative(connection.connectedAt)}`
+          : "Connected",
+      };
+    }
+    case "paused":
+      return { kind: "paused", text: "Paused" };
     case "finishing":
       return { kind: "finishing", text: "Finishing setup…" };
     case "needs_reconnect":
-      return { kind: "needs_reconnect", text: "Needs reconnect" };
-    case "error":
       return {
-        kind: "error",
-        text: connection.error ? `Error: ${connection.error}` : "Error",
+        kind: "needs_reconnect",
+        text: keys ? "Its keys stopped working" : "Sign-in expired",
       };
+    case "error":
+      return { kind: "error", text: connection.error ?? "Couldn't connect" };
     case "pending":
-      return { kind: "pending", text: "Sign-in not finished" };
+      return { kind: "pending", text: keys ? "Keys missing" : "Sign-in not finished" };
   }
   return { kind: "idle", text: fallback };
 }
@@ -105,7 +137,7 @@ export type HiddenRevocations = {
   hiddenSettledCapped: boolean;
 };
 
-/** The "+N more" lines when Settings holds back unresolved reminders past
+/** The "+N more" lines when the page holds back unresolved reminders past
  *  its per-state limit. Pending ones can't be dismissed, so they only say
  *  they're still being removed; settled ones point at dismissing. */
 export function hiddenRemindersText(hidden: HiddenRevocations): string[] {
@@ -136,6 +168,7 @@ export function isWideStatus(kind: ConnectorStatusKind): boolean {
     kind === "removed" ||
     kind === "revoke_partial" ||
     kind === "revoke_failed" ||
+    kind === "last_failed" ||
     kind === "error"
   );
 }
