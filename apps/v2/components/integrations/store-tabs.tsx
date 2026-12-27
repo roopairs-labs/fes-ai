@@ -14,17 +14,26 @@ import { cn } from "@/lib/utils";
  *
  * Shared by the store (two or three chips, side by side) and the settings
  * face on a phone (nine, in a scroller — that's where the rail's section
- * rows go when there's no rail). */
+ * rows go when there's no rail).
+ *
+ * A screen reader hears plain buttons. Calling them tabs would promise arrow
+ * keys and a panel, and there are neither. */
 export function StoreTabs<T extends string>({
   value,
   onChange,
   tabs,
+  label,
+  nav = false,
   className,
   glide = true,
 }: {
   value: T;
   onChange: (value: T) => void;
   tabs: { value: T; label: string; count?: number }[];
+  /** What the chips choose between, for a screen reader. */
+  label: string;
+  /** The chips are pages of their own, rather than ways to narrow this one. */
+  nav?: boolean;
   className?: string;
   /** The fill travels from chip to chip on a shared layoutId. Switch it off
    *  for a set that scrolls: the pill would fly across the ones in between,
@@ -40,7 +49,9 @@ export function StoreTabs<T extends string>({
   useEffect(() => {
     const list = listRef.current;
     if (!list || list.scrollWidth <= list.clientWidth) return;
-    const chip = list.querySelector<HTMLElement>('[aria-selected="true"]');
+    const chip = list.querySelector<HTMLElement>(
+      '[aria-pressed="true"], [aria-current]',
+    );
     if (!chip) return;
     const overflowLeft = chip.offsetLeft - list.scrollLeft;
     const overflowRight =
@@ -55,7 +66,8 @@ export function StoreTabs<T extends string>({
   return (
     <div
       ref={listRef}
-      role="tablist"
+      role={nav ? "navigation" : "group"}
+      aria-label={label}
       className={cn("flex items-center gap-1.5", className)}
     >
       {tabs.map((tab) => {
@@ -64,8 +76,8 @@ export function StoreTabs<T extends string>({
           <button
             key={tab.value}
             type="button"
-            role="tab"
-            aria-selected={active}
+            aria-pressed={nav ? undefined : active}
+            aria-current={nav && active ? "true" : undefined}
             onClick={() => onChange(tab.value)}
             className={`group relative h-8 shrink-0 cursor-pointer rounded-full px-3.5 transition-[box-shadow,background-color,scale] duration-150 active:scale-[0.96] ${
               active

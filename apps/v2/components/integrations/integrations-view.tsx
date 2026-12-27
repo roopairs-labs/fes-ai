@@ -9,6 +9,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { api } from "@whirl/backend/convex/_generated/api";
 import type { Id } from "@whirl/backend/convex/_generated/dataModel";
 import { AuthModal } from "@/components/auth/auth-modal";
+import { matchCount, SearchStatus } from "@/components/search-status";
 import { SettingsCard, SettingsRow } from "@/components/settings/settings-rows";
 import { Button } from "@/components/ui/button";
 import { hiddenRemindersText } from "@/lib/connector-status";
@@ -74,6 +75,19 @@ export function IntegrationsView() {
   const [more, setMore] = useState(false);
   const [dialog, setDialog] = useState<PageDialog | null>(null);
   const [authOpen, setAuthOpen] = useState(false);
+  const chips = useRef<HTMLDivElement>(null);
+  const moreApps = useRef<HTMLDivElement>(null);
+
+  /* Both of these buttons go away once they're pressed, so the keyboard first
+     moves to what they lead to. */
+  const showAll = () => {
+    chips.current?.querySelector("button")?.focus();
+    setFilter("all");
+  };
+  const showMore = () => {
+    moreApps.current?.focus({ preventScroll: true });
+    setMore(true);
+  };
 
   const { busy, actions } = useCardActions({
     blocked: signedOut ? () => setAuthOpen(true) : locked ? openPricing : null,
@@ -154,7 +168,8 @@ export function IntegrationsView() {
   const soon = filter === "all" ? listed.soon.filter((entry) => matchesSearch(entry, q)) : [];
   // "Connected" lists the person's own servers too, below the cards.
   const onlyOwn = filter === "connected" && !q && own.length > 0;
-  const nothing = !onlyOwn && attention.length + groups.length + soon.length === 0;
+  const matches = attention.length + groups.flatMap((group) => group.items).length + soon.length;
+  const nothing = !onlyOwn && matches === 0;
 
   return (
     <div className="flex min-h-0 flex-1 overflow-y-auto px-4 [scrollbar-gutter:stable_both-edges] md:px-6">
@@ -170,18 +185,29 @@ export function IntegrationsView() {
             </p>
           </div>
           <SearchBox value={query} onChange={setQuery} />
+          <SearchStatus
+            text={
+              !q
+                ? ""
+                : matches === 0
+                  ? `Nothing matching “${q}”.`
+                  : matchCount(matches, "integration", q)
+            }
+          />
         </header>
 
         {!signedOut && (
-          <StoreTabs
-            className="mt-6"
-            value={filter}
-            onChange={setFilter}
-            tabs={[
-              { value: "all", label: "All" },
-              { value: "connected", label: "Connected", count: connected || undefined },
-            ]}
-          />
+          <div ref={chips} className="mt-6">
+            <StoreTabs
+              label="Filter integrations"
+              value={filter}
+              onChange={setFilter}
+              tabs={[
+                { value: "all", label: "All" },
+                { value: "connected", label: "Connected", count: connected || undefined },
+              ]}
+            />
+          </div>
         )}
 
         {locked && (
@@ -225,23 +251,31 @@ export function IntegrationsView() {
                   </p>
                 ))}
               {nothing && !(more && filter === "all") && (
-                <NothingFound query={q} filter={filter} onShowAll={() => setFilter("all")} />
+                <NothingFound query={q} filter={filter} onShowAll={showAll} />
               )}
-              {filter === "all" &&
-                canSearchMore &&
-                (more ? (
-                  <MoreApps query={q} listed={listed} busy={busy} actions={actions} />
-                ) : (
-                  <div className="mb-7 flex flex-wrap items-center justify-between gap-x-4 gap-y-3 px-1">
-                    <p className="text-[13px] text-muted-foreground">
-                      Don&apos;t see your app? There are more that we haven&apos;t tested yet.
-                    </p>
-                    <Button variant="secondary" size="sm" onClick={() => setMore(true)}>
-                      <IconSearch size={13} stroke={2} />
-                      {q ? `Look for “${q}”` : "Show more apps"}
-                    </Button>
-                  </div>
-                ))}
+              {filter === "all" && canSearchMore && (
+                <div
+                  ref={moreApps}
+                  tabIndex={-1}
+                  role="group"
+                  aria-label="More apps"
+                  className="outline-none"
+                >
+                  {more ? (
+                    <MoreApps query={q} listed={listed} busy={busy} actions={actions} />
+                  ) : (
+                    <div className="mb-7 flex flex-wrap items-center justify-between gap-x-4 gap-y-3 px-1">
+                      <p className="text-[13px] text-muted-foreground">
+                        Don&apos;t see your app? There are more that we haven&apos;t tested yet.
+                      </p>
+                      <Button variant="secondary" size="sm" onClick={showMore}>
+                        <IconSearch size={13} stroke={2} />
+                        {q ? `Look for “${q}”` : "Show more apps"}
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              )}
             </motion.div>
           </AnimatePresence>
           {!signedOut && !locked && <AdvancedServers own={own} filter={filter} />}
