@@ -2,6 +2,7 @@ import { paginationOptsValidator, type PaginationOptions } from "convex/server";
 
 import type { Doc, Id } from "../_generated/dataModel";
 import { query, type QueryCtx } from "../_generated/server";
+import { plainLine } from "../listingText";
 import { displayEmailFor, isAccountDeleted, mirroredName, requirePlatformAdmin } from "./guard";
 import { hasOwner } from "./members";
 
@@ -63,7 +64,7 @@ async function summarizeWorkspace(ctx: QueryCtx, workspace: Doc<"workspaces">) {
   const owner = await ownerOf(ctx, workspace);
   return {
     workspaceId: workspace._id,
-    name: workspace.name,
+    name: plainLine(workspace.name),
     kind: workspace.kind ?? "company",
     /** Told apart from an owner we have no address for. */
     hasOwner: owner !== null,

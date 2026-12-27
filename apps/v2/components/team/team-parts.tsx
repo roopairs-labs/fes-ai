@@ -55,8 +55,10 @@ export function AccessRequestCard({
 
   return (
     <div className="p-4" data-request={request.email}>
+      {/* Apart from each other: a name can be in a script that runs the other way. */}
       <div className="text-sm font-medium">
-        {request.name} <span className="font-normal text-muted-foreground">{request.email}</span>
+        <bdi>{request.name}</bdi>{" "}
+        <bdi className="font-normal text-muted-foreground">{request.email}</bdi>
       </div>
       <p className="mt-0.5 text-[13px] text-muted-foreground">
         {[request.company, request.role].filter(Boolean).join(" · ") || "No company given"}

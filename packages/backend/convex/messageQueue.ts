@@ -219,11 +219,8 @@ export const remove = mutation({
   handler: async (ctx, { queuedId }) => {
     const userId = await currentUserId(ctx);
     const row = await ctx.db.get(queuedId);
-    // Already sent (or already removed): nothing to take back.
-    if (!row) return null;
-    if (row.userId !== userId) {
-      throw new Error("Queued message not found");
-    }
+    // Already sent, already removed or never theirs: nothing to take back.
+    if (row?.userId !== userId) return null;
     await ctx.db.delete(queuedId);
     await releaseQueueHold(ctx, row.userId, storageIdsOf(row.attachments));
     return null;

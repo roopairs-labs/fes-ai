@@ -558,10 +558,8 @@ export const compactionUsageValidator = v.object({
   extraCost: v.optional(v.number()),
 });
 
-// One home-screen conversation starter. `icon` is a key from the closed set in
-// convex/suggestions/types.ts — validated on the way in (suggestions/parse.ts)
-// and again on the way out (the client's Tabler registry), so an unknown key
-// can never reach a glyph lookup.
+// One stored home-screen starter. Nothing writes these any more; the validator
+// stays for the rows already in homeSuggestions.
 export const homeSuggestionValidator = v.object({
   prompt: v.string(),
   icon: v.string(),
