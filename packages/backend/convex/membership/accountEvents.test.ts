@@ -325,6 +325,22 @@ describe("appointing an owner", () => {
     expect(await roster(t, workspaceId)).toEqual({ ann: "owner", bob: "owner" });
   });
 
+  test("someone the old owner had invited comes in by asking for access, then takes over", async () => {
+    const t = setup();
+    const { workspaceId } = await company(t, { ann: "owner", cat: "member" });
+    const fromAnn = await as(t, "ann").mutation(api.membership.invites.create, { email: "sue@acme.test", role: "owner" });
+    await mirror(t, "sue", { email: "sue@acme.test" });
+    await deleteAccount(t, "ann");
+    expect(await accept(t, "sue", fromAnn)).toBe("INVITE_REVOKED");
+
+    const { requestId } = await as(t, "sue").mutation(api.membership.access.requestAccess, { name: "Sue" });
+    const placement = { kind: "existing_workspace" as const, workspaceId, role: "admin" as const };
+    await as(t, "ops").mutation(api.membership.access.decideRequest, { requestId, decision: "approve", placement });
+    const seats = await t.run((ctx) => ctx.db.query("memberships").collect());
+    expect(await appoint(t, seats.find((seat) => seat.userId === "sue")!._id)).toBe("ok");
+    expect(await roster(t, workspaceId)).toEqual({ ann: "removed", cat: "member", sue: "owner" });
+  });
+
   test("needs an active seat and an account", async () => {
     const t = setup();
     const { seats } = await company(t, { ann: "owner", bob: "admin", cat: "member" });
