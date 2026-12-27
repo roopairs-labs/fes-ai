@@ -556,6 +556,8 @@ export function computeIsGenerating(
 export type SendMessageArgs = {
   threadId?: string;
   text: string;
+  /** The person wrote it in the message box (messages.typed in the schema). */
+  typed: boolean;
   /* Tier key or admin-catalog slug — both go over the wire as-is; the
      server resolves slugs against the catalog and quietly runs Auto if
      the model has since been removed. */
@@ -700,6 +702,7 @@ export function useMessageActions() {
     async ({
       threadId,
       text,
+      typed,
       model,
       attachments,
       search,
@@ -718,6 +721,7 @@ export function useMessageActions() {
           content: text,
           // One id per send: a repeat of this call can't send twice.
           clientSendId,
+          typed,
           ...(incognito ? { incognito: true } : {}),
           ...(agentId && !threadId ? { agentId } : {}),
           ...(attachments.length > 0
