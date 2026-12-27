@@ -1,6 +1,5 @@
-import posthog from "posthog-js";
-
 import { forgetCachedWrites } from "./idle-storage";
+import { withPostHog } from "./posthog";
 
 /* Most of what the app saves in a browser has nobody's name on it: chats,
    connected apps, picks. So it goes when the person does, and the next one
@@ -38,7 +37,7 @@ function empty(store: Storage): void {
 export function forgetSaved(): void {
   forgetCachedWrites();
   /* It would save their name and email again from memory. */
-  if (posthog.__loaded) posthog.reset();
+  withPostHog((posthog) => posthog.reset());
   try {
     empty(localStorage);
     empty(sessionStorage);

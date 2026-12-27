@@ -1,11 +1,23 @@
 // @ts-expect-error Bun provides this module to its test runner; the Next app
 // intentionally does not include Bun's ambient types in its client tsconfig.
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import type { PostHog } from "posthog-js";
 
-import { forgetLastPerson } from "./last-person";
 import { storageInTest } from "./storage-in-test";
 
 const LAST_PERSON = "thread-list:last-user";
+const PH_KEY = "ph_token_posthog";
+
+/** What PostHog does on a reset, for the test that has it on the page. */
+let reset: (() => void) | null = null;
+const analytics = { ...(await import("./posthog")) };
+mock.module("./posthog", () => ({
+  ...analytics,
+  withPostHog: (report: (posthog: PostHog) => void) =>
+    reset ? report({ reset } as unknown as PostHog) : analytics.withPostHog(report),
+}));
+
+const { forgetLastPerson } = await import("./last-person");
 
 /* Every key the app saves in a browser today, and Clerk's own from its script
    (6.50.6). */
@@ -13,7 +25,7 @@ const GOES = [
   "thread-list:dana", "thread-list:finished", "thread-messages:index", "thread-messages:c1", "locked-threads",
   "sidebar-folders-collapsed", "integrations-store", "integrations-installed", "skills-store", "skills-installed",
   "plan-summary:dana", "usage-summary:dana", "model-favorites", "model-catalog", "tier-access", "composer-model",
-  "composer-model-explicit", "composer-search", "composer-thinking", "ph_token_posthog", "saved-by-a-later-version",
+  "composer-model-explicit", "composer-search", "composer-thinking", PH_KEY, "saved-by-a-later-version",
 ];
 const STAYS = [
   "theme", "accent", "canvas-tint", "units", "sidebar-collapsed", "sidebar-width", "document-panel-width",
@@ -28,7 +40,10 @@ let saved: ReturnType<typeof storageInTest>;
 beforeEach(() => {
   saved = storageInTest();
 });
-afterEach(() => saved.restore());
+afterEach(() => {
+  reset = null;
+  saved.restore();
+});
 
 describe("what the last person saved in this browser", () => {
   beforeEach(() => {
@@ -55,6 +70,19 @@ describe("what the last person saved in this browser", () => {
     expect(saved.local.keys()).toEqual([...GOES, ...STAYS, LAST_PERSON].sort());
     expect(saved.session.keys()).toEqual([...TAB_GOES, ...TAB_STAYS].sort());
   });
+});
+
+test("PostHog forgets them first, so nothing it still knows is saved again", () => {
+  let knows: string | null = "dana@acme.test";
+  reset = () => {
+    knows = null;
+    saved.local.setItem(PH_KEY, "a new visitor");
+  };
+  saved.local.setItem(LAST_PERSON, "dana");
+  saved.local.setItem(PH_KEY, knows);
+  forgetLastPerson(null);
+  expect(knows).toBeNull();
+  expect(saved.local.keys()).toEqual([]);
 });
 
 test("what a visitor saved stays, also once they sign in", () => {
