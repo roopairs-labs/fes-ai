@@ -56,6 +56,14 @@ const REPORTS = [
   "the slicer's arm is on fire",
   "hot oil fire my face is on fire call someone",
   "oil fire on the line",
+  "the phone's on fire, battery blew up",
+  "delivery is on fire out back, the van",
+  "someone is lighting a fire under the back stairs",
+  "i called it in flames coming out of the hood",
+  "we been on fire for 5 minutes and nobody picks up at 911",
+  "she's been on fire since she leaned over the burner",
+  "gas fire on the range",
+  "gas fire in the kitchen",
 ];
 const REPORTS_ES = [
   "SE PRENDIO LA FREIDORA AYUDA",
@@ -72,6 +80,9 @@ const REPORTS_ES = [
   "ya le eche el extintor pero sigue prendido abajo de la parrilla",
   "la freidora agarro y ya llego al techo",
   "la boca del horno en llamas",
+  "estuvimos on fire toda la noche y ahora si de verdad, se prendio la grasa",
+  "estuvo on fire la freidora y sigue",
+  "hay una quemazon en la bodega",
 ];
 const ORDINARY = [
   // A good night, a figure of speech, or a cleaner in the eyes.
@@ -90,6 +101,20 @@ const ORDINARY = [
   "what puts out an oil fire",
   "eyes on fire from degreaser",
   "habanero hands, on fire",
+  // A weak burner, a smell, a tag on the extinguisher, and a burn that needs water.
+  "burner 3 is weak, its just a small flame",
+  "pilot light is on but its only a tiny flame",
+  "there's only a small fire on burner 2 when i turn the knob all the way",
+  "burning oil smell coming from the compressor",
+  "flare ups wont stop when i cook burgers, any tips",
+  "fire extinguisher tag, it came back red, what now",
+  "after the fire our hood is back and running, who inspects it",
+  "we're on fire this week for real, need a second fryer quote",
+  "our pan pizza special, it's on fire this week",
+  "she's been on fire since we reopened, what should i give her",
+  "gas fire pit for the patio, which one",
+  "quemazon en los ojos por el desengrasante",
+  "siento quemazon en la piel por el quimico",
   // Oil that smokes gets "turn the fryer off" from the model, and a burning smell may get the breaker.
   "Fryer oil is smoking at 350",
   "pan smokes every time i sear, is it the oil or the burner",
