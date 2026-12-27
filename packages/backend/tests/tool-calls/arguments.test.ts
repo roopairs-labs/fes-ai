@@ -187,8 +187,8 @@ test.each([0, 12, "00000"])("a ZIP of %p stands for no ZIP", async (zip) => {
 
 test.each([0, -1, "all"])("a limit of %p means no limit, not an empty list", async (limit) => {
   const { run, onScreen } = recordedDirectory();
-  await run("find_by_brand", { ...HOBART, limit });
-  expect(cardsOf(onScreen()[0])).toHaveLength(19);
+  await run("find_by_brand", { ...HOBART, relation: "sells", limit });
+  expect(cardsOf(onScreen()[0])).toHaveLength(6);
 });
 
 test("every category the tools advertise is one the directory accepts", async () => {

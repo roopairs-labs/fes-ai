@@ -332,7 +332,7 @@ describe("FES tools near a ZIP", () => {
       hasMore: false,
     });
     const text = (await tools.find_by_brand.execute!(
-      { brand: "Hobart", zip: "94538", limit: 3 },
+      { brand: "Hobart", relation: "sells", zip: "94538", limit: 3 },
       { toolCallId: "t", messages: [] } as never,
     )) as string;
 

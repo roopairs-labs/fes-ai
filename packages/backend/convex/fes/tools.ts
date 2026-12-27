@@ -1,17 +1,11 @@
 import { jsonSchema, tool, type Tool } from "ai";
 
 import { FesDirectoryError, type FesClient } from "./client";
-import {
-  FES_TOOLS,
-  type CompanyCard,
-  type FesPhaseKind,
-  type FesResult,
-  type FesToolName,
-  type FesToolOutput,
-} from "./schemas";
+import { FES_TOOLS, type FesPhaseKind, type FesResult, type FesToolName } from "./schemas";
 import { readInput, type FesInput, type FieldRule, type InputRules } from "./input";
+import { FAR_MILES, nearestFirst } from "./nearestFirst";
 import { askedBrand, rankForBrand } from "./provenance";
-import { placeConflictNotice, placeGap, stateName, type PlaceGeoDeps } from "./placeCheck";
+import { placeConflictNotice, type PlaceGeoDeps } from "./placeCheck";
 import { duplicateForModel, errorForModel, noticeForModel, summarizeForModel } from "./summary";
 
 /* The 8 native FES Directory tools. Always on and unmetered: they read public
@@ -132,7 +126,9 @@ const SPECS: Record<FesToolName, ToolSpec> = {
   },
   find_by_brand: {
     description:
-      "Find companies tied to one brand: who services it, is listed by it, reps it, sells it or stocks its parts. Each result says why it matched. For a repair, use relation services and the user's ZIP, and pass the equipment they named." + ONE_CALL,
+      "Find companies tied to one brand: who services it, is listed by it, reps it, sells it or stocks its parts. Each result says why it matched. For a repair, use relation services and the user's ZIP, and pass the equipment they named." +
+      ` With a ZIP, companies over ${FAR_MILES} miles away show only when nobody is closer, unless relation is reps, sells or parts. If the user wants to look farther, use search_companies with the brand and a radius, or leave out the ZIP.` +
+      ONE_CALL,
     input: {
       type: "object",
       properties: {
@@ -245,11 +241,7 @@ export function createFesTools({
     const lookup = async (input: FesInput, callId: string): Promise<Answer> => {
       try {
         const output = await client.call(name, serverArgs(name, input));
-        const result = brandFirst({
-          tool: name,
-          input,
-          output: nearestFirst(name, input, output),
-        } as FesResult);
+        const result = brandFirst(nearestFirst({ tool: name, input, output } as FesResult));
         await onPhase({ kind, toolCallId: callId, result });
         return { callId, text: summarizeForModel(result), ok: true };
       } catch (error) {
@@ -324,36 +316,6 @@ function serverArgs(name: FesToolName, input: FesInput): Record<string, unknown>
   }
   /* check_coverage takes zip and place as they are (see its spec above). */
   return asked;
-}
-
-/** With a ZIP, brand results show nearest first, then those with no distance.
- *  A city gets no distances, so its own companies come first, then the rest of
- *  its state, and the list says so. */
-function nearestFirst<T extends FesToolName>(
-  name: T,
-  input: FesInput,
-  output: FesToolOutput<T>,
-): FesToolOutput<T> {
-  const { zip, place, state = "", limit = MAX_LIMIT } = input;
-  if (name !== "find_by_brand" || (!zip && !place)) return output;
-  const brand = output as FesToolOutput<"find_by_brand">;
-  const gap = (card: CompanyCard) =>
-    zip ? (card.miles ?? Infinity) : placeGap(place ?? "", card.place ?? "");
-  const sorted = [...brand.results].sort((a, b) => gap(a) - gap(b));
-  return {
-    ...brand,
-    results: sorted.slice(0, limit),
-    notes: zip ? brand.notes : [stateNote(state, brand), ...brand.notes],
-    hasMore: brand.hasMore || sorted.length > limit,
-  } as FesToolOutput<T>;
-}
-
-/** What a city lookup covered, and how to get distances. */
-function stateNote(state: string, { results, hasMore }: FesToolOutput<"find_by_brand">): string {
-  const where = `in ${stateName(state)}`;
-  if (results.length === 0) return `Only companies ${where} were searched. Share a ZIP to see the nearest.`;
-  const which = hasMore ? `the first ${results.length} companies` : "companies";
-  return `Only ${which} ${where}, not sorted by distance. Share a ZIP to see the nearest first.`;
 }
 
 /** Companies listed only by other brands go after the asked brand's (provenance.ts). */
