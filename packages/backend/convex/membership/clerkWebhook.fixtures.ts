@@ -50,6 +50,8 @@ export function userEvent(
     id: string;
     email: string;
     updatedAt: number;
+    /** When Clerk made the event, if not at updatedAt. */
+    sentAt?: number;
     verified?: boolean;
     firstName?: string | null;
     lastName?: string | null;
@@ -58,7 +60,7 @@ export function userEvent(
   return {
     object: "event",
     type,
-    timestamp: user.updatedAt,
+    timestamp: user.sentAt ?? user.updatedAt,
     data: {
       object: "user",
       id: user.id,

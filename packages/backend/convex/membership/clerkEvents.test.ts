@@ -221,6 +221,22 @@ describe("the signature", () => {
 });
 
 describe("order and repetition don't matter", () => {
+  /* Clerk doesn't bump updated_at on every change, and says to break a tie with
+     the event's own timestamp. */
+  test("of two changes with the same updated_at, the later event wins whichever lands first", async () => {
+    vi.stubEnv("FES_ACCESS_MODE", "invite_only");
+    const change = (email: string, sentAt: number) =>
+      userEvent("user.updated", { id: "user_1", email, updatedAt: 1000, sentAt });
+    const earlier = { event: change("old@acme.test", 1001), id: "msg_1" };
+    const later = { event: change("new@acme.test", 1002), id: "msg_2" };
+
+    for (const order of [[earlier, later], [later, earlier]]) {
+      const t = setup();
+      for (const { event, id } of order) expect((await deliver(t, event, { id })).status).toBe(200);
+      expect((await mirrorRow(t, "user_1"))?.primaryEmail).toBe("new@acme.test");
+    }
+  });
+
   /** Deterministic shuffle, so a failure can be replayed from its seed. */
   function shuffled<Item>(items: Item[], seed: number): Item[] {
     let state = seed + 1;
@@ -240,7 +256,8 @@ describe("order and repetition don't matter", () => {
       userEvent("user.created", { id: "user_1", email: "first@acme.test", updatedAt: 1000, verified: false }),
       userEvent("user.updated", { id: "user_1", email: "first@acme.test", updatedAt: 2000 }),
       userEvent("user.updated", { id: "user_1", email: "second@acme.test", updatedAt: 3000, lastName: "Lee-Ray" }),
-      userEvent("user.updated", { id: "user_1", email: "third@acme.test", updatedAt: 4000, firstName: null }),
+      userEvent("user.updated", { id: "user_1", email: "third@acme.test", updatedAt: 4000 }),
+      userEvent("user.updated", { id: "user_1", email: "third@acme.test", updatedAt: 4000, sentAt: 4001, firstName: null }),
       ...(deleted ? [userDeleted("user_1", 5000)] : []),
     ].map((event, index) => ({ event, id: `msg_${index}` }));
 
