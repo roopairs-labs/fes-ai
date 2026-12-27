@@ -2,7 +2,7 @@
 
 On December 26, 2026, we wrote 317 questions a restaurant operator could ask and ran the lookups each one needs through the app's own tools. 66 of them hit a weak spot in the app. Those can go wrong with any model, because the app loses something before the model writes a word.
 
-**By December 27, 12 were left, all with the same cause:** the directory sends a fact, but the text the model reads leaves it out.
+**By December 27, all 66 were fixed.** The backend tests fail if one comes back.
 
 No model has answered these questions yet. This report covers what the app gives the model, not what the model says.
 
@@ -10,12 +10,12 @@ The questions are in [packages/backend/tests/answer-quality/questions](../../../
 
 ## Weak spots
 
-For the current list, with every question, run the report (see [How to use it](#how-to-use-it)).
+To check for new ones, run the report (see [How to use it](#how-to-use-it)).
 
 | Weak spot | Questions on December 26 | Example | On December 27 |
 |---|---|---|---|
 | Nothing tells the model not to guess | 24 | "Rational is showing Service 25, what is it?" | Fixed in [#47](https://github.com/roopairs-labs/fes-ai/pull/47) |
-| The model can't read facts the directory sent | 12 | "Is United Service Technologies open Saturdays?" | Open. The fix is [#226](https://github.com/roopairs-labs/fes-ai/pull/226) |
+| The model can't read facts the directory sent | 12 | "Is United Service Technologies open Saturdays?" | Fixed in [#226](https://github.com/roopairs-labs/fes-ai/pull/226) |
 | Most of the companies shown are far away | 11 | "hobart repair 94539" | Fixed in [#139](https://github.com/roopairs-labs/fes-ai/pull/139) |
 | The next message forgets the companies on the cards | 10 | "Compare the first two" | Fixed in [#46](https://github.com/roopairs-labs/fes-ai/pull/46) |
 | A brand search with a city but no ZIP fails | 4 | "Who services Rational ovens in Houston?" | Fixed in [#57](https://github.com/roopairs-labs/fes-ai/pull/57) |
@@ -23,8 +23,6 @@ For the current list, with every question, run the report (see [How to use it](#
 | Dealer searches use a category the directory refuses | 3 | "Restaurant supply store near 94539" | Fixed in [#57](https://github.com/roopairs-labs/fes-ai/pull/57) |
 
 One question counts twice, so the column adds up to 67.
-
-**Still open.** The directory sends these facts, but the text we pass to the model leaves them out: branch addresses, hours, website, home city, what the company does, CFESA membership in search results, and how many companies service a brand.
 
 ## What the data can't answer yet
 
@@ -58,7 +56,7 @@ bun tests/answer-quality/report.ts            # every weak spot, with its questi
 bun tests/answer-quality/report.ts --save     # also updates known-weak.json
 ```
 
-- **A new weak spot fails the test.** `known-weak.json` lists the ones we already know. If your change adds one, fix the change. Use `--save` only when the new result is right.
+- **A new weak spot fails the test.** `known-weak.json` is for the ones we already know, and it's empty now. If your change adds one, fix the change. Use `--save` only when the new result is right.
 - **A search nobody has recorded can't be checked.** If your change sends one, the finding says `no saved answer in docs/fes/mcp-transcripts for …`. Record the answer the way [the transcripts README](../mcp-transcripts/README.md) shows. Don't use `--save` for it.
 - **Fixing one doesn't fail the test.** It prints what you fixed. Run `--save` to take it off the list, so it can't come back unnoticed.
 - **To add a question,** put it in the file for its topic under `questions/`. `questions.ts` explains each field. Only `id`, `ask`, `type` and `reply` are required.
