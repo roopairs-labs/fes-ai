@@ -143,8 +143,19 @@ function isMutationCtx(ctx: DbCtx): ctx is MutationCtx {
   return "scheduler" in ctx;
 }
 
-async function requireIdentity(ctx: AnyCtx): Promise<UserIdentity> {
+/**
+ * The person signed in here, or null. Clerk marks a session `sts: "pending"`
+ * while a sign-in step is still owed, and adds `act` when someone else opened
+ * it. The gate reads the caller through this, and so must a function outside it.
+ */
+export async function signedInIdentity(ctx: AnyCtx): Promise<UserIdentity | null> {
   const identity = await ctx.auth.getUserIdentity();
+  if (!identity || identity.sts === "pending" || identity.act != null) return null;
+  return identity;
+}
+
+async function requireIdentity(ctx: AnyCtx): Promise<UserIdentity> {
+  const identity = await signedInIdentity(ctx);
   if (!identity) throw membershipError("NOT_SIGNED_IN");
   return identity;
 }
@@ -409,7 +420,7 @@ async function bootstrapFromIdentity(
 export const resolveForAction = internalQuery({
   args: {},
   handler: async (ctx): Promise<Resolution | null> => {
-    const identity = await ctx.auth.getUserIdentity();
+    const identity = await signedInIdentity(ctx);
     if (!identity) return null;
     return await resolveIdentity(ctx, identity);
   },
@@ -419,7 +430,7 @@ export const resolveForAction = internalQuery({
 export const bootstrapSelfForAction = internalMutation({
   args: {},
   handler: async (ctx): Promise<Resolution | null> => {
-    const identity = await ctx.auth.getUserIdentity();
+    const identity = await signedInIdentity(ctx);
     if (!identity) return null;
     if (isPlatformAdmin(identity)) await bootstrapFromIdentity(ctx, identity);
     return await resolveIdentity(ctx, identity);

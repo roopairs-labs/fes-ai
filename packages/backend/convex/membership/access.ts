@@ -22,6 +22,7 @@ import {
   PLATFORM_WORKSPACE_NAME,
   requirePlatformAdmin,
   resolveIdentity,
+  signedInIdentity,
 } from "./guard";
 import { createInviteRow } from "./invites";
 import {
@@ -74,7 +75,7 @@ export const me = query({
   args: {},
   handler: async (ctx) => {
     const mode = accessMode();
-    const identity = await ctx.auth.getUserIdentity();
+    const identity = await signedInIdentity(ctx);
     if (!identity) {
       return {
         signedIn: false,
@@ -140,7 +141,7 @@ const requestFields = {
 export const requestAccess = mutation({
   args: requestFields,
   handler: async (ctx, args) => {
-    const identity = await ctx.auth.getUserIdentity();
+    const identity = await signedInIdentity(ctx);
     if (!identity) throw membershipError("NOT_SIGNED_IN");
     const email = await confirmedEmailFor(ctx, identity.subject, identity.email);
     return await recordRequest(ctx, { ...args, userId: identity.subject, email });
