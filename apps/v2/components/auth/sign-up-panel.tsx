@@ -23,7 +23,7 @@ import {
   SubtleAction,
   SwitchHint,
 } from "./bits";
-import { useGoogleEnabled } from "./auth-strategies";
+import { useGoogleEnabled, usePasswordMinLength } from "./auth-strategies";
 import { CodeField, IconField, PasswordField } from "./fields";
 import { rememberReturnTo } from "./return-to";
 
@@ -47,6 +47,7 @@ export function SignUpPanel({
   const { signUp } = useSignUp();
   /* Google only when the Clerk instance has it on (production has it off). */
   const google = useGoogleEnabled();
+  const minLength = usePasswordMinLength();
   /* `me` answers signed-out callers too; the shell's subscription to it is
      shared, so this costs nothing extra there. */
   const mode = useQuery(teamApi.me)?.mode;
@@ -177,6 +178,7 @@ export function SignUpPanel({
             <PasswordField
               autoComplete="new-password"
               label="Password"
+              minLength={minLength}
               value={password}
               onChange={setPassword}
               required
