@@ -1,11 +1,11 @@
-// The connectors Settings shows by default, in this order. Picked for food
-// equipment service businesses: mail and calendar for dispatch, sheets and
-// drive for price lists and manuals, accounting, CRM, and texting. Everything
-// else in Composio's catalog is reachable through the "More" search.
+import { INTEGRATIONS } from "../integrationRegistry/entries";
+
+// The connectors Settings shows by default: every live entry in the registry
+// that connects through Composio, in the registry's order. Everything else in
+// Composio's catalog is reachable through the "More" search.
 //
 // `tools` optionally pins the tools a connection exposes. Leave it out to
-// expose the whole toolkit (Whirl's gateway still reads at most 40 tools per
-// server, see MAX_MCP_TOOLS).
+// expose the whole toolkit.
 export type CuratedToolkit = {
   slug: string;
   /** Shown until the catalog sync has fetched Composio's own name and logo. */
@@ -13,20 +13,11 @@ export type CuratedToolkit = {
   tools?: string[];
 };
 
-export const CURATED_TOOLKITS: readonly CuratedToolkit[] = [
-  { slug: "gmail", name: "Gmail" },
-  { slug: "googlecalendar", name: "Google Calendar" },
-  { slug: "googlesheets", name: "Google Sheets" },
-  { slug: "googledrive", name: "Google Drive" },
-  { slug: "outlook", name: "Outlook" },
-  { slug: "slack", name: "Slack" },
-  { slug: "quickbooks", name: "QuickBooks" },
-  { slug: "hubspot", name: "HubSpot" },
-  { slug: "salesforce", name: "Salesforce" },
-  { slug: "notion", name: "Notion" },
-  { slug: "airtable", name: "Airtable" },
-  { slug: "twilio", name: "Twilio" },
-];
+export const CURATED_TOOLKITS: readonly CuratedToolkit[] = INTEGRATIONS.flatMap((entry) =>
+  entry.status === "live" && entry.connect.kind === "composio"
+    ? [{ slug: entry.connect.toolkit, name: entry.name, tools: entry.connect.tools }]
+    : [],
+);
 
 export function curatedToolkit(slug: string): CuratedToolkit | undefined {
   return CURATED_TOOLKITS.find((t) => t.slug === slug);
