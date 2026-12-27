@@ -27,31 +27,29 @@ const test = base.extend<{
     const dana = await signIn({ seat: "none", firstName: "Dana", lastName: "Ortiz" });
     await context.clearCookies();
     const cookie = `${PERSON_COOKIE}=${personCookie(dana)}; path=/`;
-    const answers = `(${answerForms})(${JSON.stringify(dana)}, ${JSON.stringify(cookie)})`;
     await page.route(`${OUTSIDE_URL}/clerk.js`, (route) =>
       route.fulfill({
         contentType: "text/javascript",
         headers: { "Access-Control-Allow-Origin": "*" },
-        /* The app loads this twice. */
-        body: `if (!("Clerk" in window)) { ${clerkScript()}; ${answers}; }`,
+        body: `${clerkScript()};(${answerForms})(${JSON.stringify(dana)}, ${JSON.stringify(cookie)})`,
       }),
     );
     await provide(dana);
   },
 });
 
-/** Runs in the page, right after the stand-in for Clerk. On its own that one
- *  answers no form and never tells the page that someone came in. */
+/** Runs in the page, right after the stand-in for Clerk, which answers no form
+ *  by itself. */
 function answerForms(person: Person, cookie: string) {
   const { Clerk } = window as unknown as {
     Clerk: {
-      load(): Promise<void>;
+      __internal_environment?: object;
       __internal_state: { signInSignal(): { signIn: object }; signUpSignal(): { signUp: { status?: string } } };
+      load(): Promise<void>;
     };
   };
   const { signIn } = Clerk.__internal_state.signInSignal();
   const { signUp } = Clerk.__internal_state.signUpSignal();
-  const listeners = new Set<() => void>();
   const accept = async () => ({ error: null });
   const checkAddress = async (address: string) => ({
     error: address === person.email ? null : new Error(`"${address}" is not ${person.email}.`),
@@ -59,18 +57,11 @@ function answerForms(person: Person, cookie: string) {
   const finalize = async () => {
     document.cookie = cookie;
     await Clerk.load();
-    for (const listener of listeners) listener();
     return accept();
   };
 
-  Object.assign(Clerk, {
-    /* The form asks for a name only when Clerk keeps names. */
-    __internal_environment: { userSettings: { attributes: { first_name: { enabled: true } } } },
-    addListener(listener: () => void) {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-  });
+  /* The form asks for a name only when Clerk keeps names. */
+  Clerk.__internal_environment = { userSettings: { attributes: { first_name: { enabled: true } } } };
   Object.assign(signIn, {
     status: "complete",
     password: ({ identifier }: { identifier: string }) => checkAddress(identifier),
