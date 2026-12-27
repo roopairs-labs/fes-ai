@@ -170,13 +170,13 @@ export function useExpiredIntegrations(): McpServer[] {
  */
 export async function openAuthPopup(getUrl: () => Promise<string>): Promise<boolean> {
   // A popup starts with a copy of this tab's storage.
-  takeWholeTabSignIn();
+  takeLeftFrom();
   const popup = window.open("", "mcp-oauth", "width=520,height=720");
   if (popup) showOpening(popup);
   try {
     const url = await getUrl();
     if (popup?.closed) return false;
-    if (!popup) rememberWholeTabSignIn();
+    if (!popup) rememberLeftFrom();
     (popup ?? window).location.href = url;
     return true;
   } catch (error) {
@@ -185,25 +185,26 @@ export async function openAuthPopup(getUrl: () => Promise<string>): Promise<bool
   }
 }
 
-const WHOLE_TAB_KEY = "fes:sign-in-whole-tab";
+const LEFT_FROM_KEY = "fes:sign-in-left-from";
 
-function rememberWholeTabSignIn() {
+function rememberLeftFrom() {
   try {
-    sessionStorage.setItem(WHOLE_TAB_KEY, "1");
+    const { pathname, search } = window.location;
+    sessionStorage.setItem(LEFT_FROM_KEY, pathname + search);
   } catch {
     // Storage off: /connectors/verify offers a link back instead.
   }
 }
 
-/** Whether this tab itself left to sign in, because its popup was blocked, and
- *  so has to come back. Asking forgets it. */
-export function takeWholeTabSignIn(): boolean {
+/** The page this tab was on when it left to sign in itself, because its popup
+ *  was blocked. Null in a popup. Asking forgets it. */
+export function takeLeftFrom(): string | null {
   try {
-    const left = sessionStorage.getItem(WHOLE_TAB_KEY) !== null;
-    sessionStorage.removeItem(WHOLE_TAB_KEY);
-    return left;
+    const path = sessionStorage.getItem(LEFT_FROM_KEY);
+    sessionStorage.removeItem(LEFT_FROM_KEY);
+    return path;
   } catch {
-    return false;
+    return null;
   }
 }
 

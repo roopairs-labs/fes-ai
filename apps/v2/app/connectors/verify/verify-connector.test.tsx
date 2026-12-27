@@ -46,8 +46,8 @@ function Page() {
 }
 
 /** Presses Connect in a browser that blocks popups, so this tab leaves. */
-async function leaveToSignIn() {
-  browser.window = { open: () => null, location: {} };
+async function leaveToSignIn(from = "/integrations") {
+  browser.window = { open: () => null, location: new URL(from, "https://fes.test") };
   await openAuthPopup(async () => "https://vendor.test/authorize");
 }
 
@@ -74,20 +74,28 @@ afterAll(() => {
   active = false;
 });
 
-test("a tab that left to sign in goes back to Integrations and says it worked", async () => {
-  await leaveToSignIn();
-  const view = await mountInTest(<Page />, RETURN);
-  expect(went).toEqual(["/integrations"]);
-  expect(view.text()).toContain("Gmail connected.");
-  await view.unmount();
-});
+for (const from of ["/integrations", "/chat/thread-1"]) {
+  test(`a tab that left ${from} to sign in goes back there and says it worked`, async () => {
+    await leaveToSignIn(from);
+    const view = await mountInTest(<Page />, RETURN);
+    expect(went).toEqual([from]);
+    expect(view.text()).toContain("Gmail connected.");
+    await view.unmount();
+  });
+}
 
 test("when that sign-in failed, it stays and says why", async () => {
   answer = async () => {
     throw new Error("Server Error");
   };
+  let closed = false;
+  browser.opener = { postMessage() {} };
+  browser.close = () => {
+    closed = true;
+  };
   await leaveToSignIn();
   const view = await mountInTest(<Page />, RETURN);
+  expect(closed).toBe(false);
   expect(went).toEqual([]);
   expect(view.text()).toContain("Couldn't finish connecting. Try again from Integrations.");
   expect(view.text()).toContain("Back to Integrations");

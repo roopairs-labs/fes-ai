@@ -2,7 +2,7 @@
 // intentionally does not include Bun's ambient types in its client tsconfig.
 import { afterAll, beforeEach, expect, test } from "bun:test";
 
-import { openAuthPopup, takeWholeTabSignIn } from "./integrations-data";
+import { openAuthPopup, takeLeftFrom } from "./integrations-data";
 
 /* The sign-in window, against the little of a browser it touches. */
 
@@ -31,12 +31,12 @@ const real = {
 
 let popup: ReturnType<typeof newPopup>;
 let blocked: boolean;
-let tab: { href: string };
+let tab: URL;
 
 beforeEach(() => {
   popup = newPopup();
   blocked = false;
-  tab = { href: APP };
+  tab = new URL(APP);
   page.window = { open: () => (blocked ? null : popup), location: tab, document: { body: {} } };
   page.getComputedStyle = () => ({ color: "black", backgroundColor: "white", fontFamily: "Inter" });
   const kept = new Map<string, string>();
@@ -79,20 +79,20 @@ test("when the browser blocks it, the whole tab goes instead", async () => {
   blocked = true;
   expect(await openAuthPopup(async () => VENDOR)).toBe(true);
   expect(tab.href).toBe(VENDOR);
-  expect(takeWholeTabSignIn()).toBe(true);
-  expect(takeWholeTabSignIn()).toBe(false);
+  expect(takeLeftFrom()).toBe("/integrations");
+  expect(takeLeftFrom()).toBeNull();
 });
 
 test("a window that opens after a blocked one isn't taken for the tab", async () => {
   blocked = true;
   await openAuthPopup(async () => VENDOR);
   blocked = false;
-  let copied = true;
+  let copied: string | null = "nothing yet";
   await openAuthPopup(async () => {
-    copied = takeWholeTabSignIn();
+    copied = takeLeftFrom();
     return VENDOR;
   });
-  expect(copied).toBe(false);
+  expect(copied).toBeNull();
 });
 
 test("a sign-in that can't start closes it", async () => {

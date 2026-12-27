@@ -7,9 +7,10 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
+import { safeReturnTo } from "@/components/auth/return-to";
 import { FesLogo } from "@/components/fes-logo";
 import { GREEN_TEXT } from "@/components/thread/fes/fes-ui";
-import { errorText, takeWholeTabSignIn } from "@/lib/integrations-data";
+import { errorText, takeLeftFrom } from "@/lib/integrations-data";
 import { readSignInReturn, type SignInReturn } from "@/lib/sign-in-return";
 import { showToast } from "@/lib/toasts";
 
@@ -19,7 +20,7 @@ type Result = { ok: true; name: string } | { ok: false; error: string };
    one (the same `mcp-oauth` message the other sign-in popups send), and
    closes. Without an opener it offers the way back instead, and a tab that
    went to sign in itself, because its popup was blocked, goes straight back to
-   Integrations. A tool scan comes from the console, a site of its own that
+   the page it left. A tool scan comes from the console, a site of its own that
    this message doesn't reach. It notices a finished sign-in by itself, but it
    may not know why one failed, so that window stays open and says so. */
 export function VerifyConnector() {
@@ -36,7 +37,7 @@ export function VerifyConnector() {
     if (isLoading || started.current) return;
     started.current = true;
 
-    const wholeTab = takeWholeTabSignIn();
+    const leftFrom = takeLeftFrom();
     const signIn = readSignInReturn(window.location);
     const flow = signIn?.flow;
     const isScan = flow === "scan";
@@ -46,13 +47,13 @@ export function VerifyConnector() {
     }
 
     const finish = (result: Result) => {
-      if (wholeTab && result.ok) {
+      if (leftFrom && result.ok) {
         showToast(`${result.name} connected.`);
-        router.replace("/integrations");
+        router.replace(safeReturnTo(leftFrom, window.location.origin));
         return;
       }
       setOutcome({ ...result, flow });
-      if (wholeTab || !window.opener || (isScan && !result.ok)) return;
+      if (leftFrom || !window.opener || (isScan && !result.ok)) return;
       window.opener.postMessage({ type: "mcp-oauth", ...result }, window.location.origin);
       window.close();
     };
