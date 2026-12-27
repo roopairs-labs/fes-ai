@@ -86,6 +86,7 @@ export function AuthConfigFields({
                       )
                     }
                     placeholder="Label, e.g. API Key"
+                    maxLength={60}
                     className={inputClass}
                   />
                   <input
@@ -98,6 +99,7 @@ export function AuthConfigFields({
                       )
                     }
                     placeholder="Header, e.g. Authorization"
+                    maxLength={120}
                     className={`${inputClass} font-mono text-[12px]`}
                   />
                   <input
