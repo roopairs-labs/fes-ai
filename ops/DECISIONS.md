@@ -761,3 +761,5 @@ One line each: when, who, what, why.
 - 2026-12-27 FESA-29 (fes-ai#402): The developer console isn't covered. It can still list the tools of a server whose address someone types. That uses nothing they've connected and adds nothing to their chats.
 - 2026-12-27 FESA-16 (fes-ai#398): A panel dragged wide gets narrower before it covers the chat. It covers only when even its narrowest, 320px, doesn't fit.
 - 2026-12-27 FESA-16 (fes-ai#398): Documents and pages still open by themselves while they're being written. In a narrow window that now covers the chat, as on a phone, even if you're typing your next message. What you typed is kept.
+- 2026-12-27 FESA-36 (fes-ai#458): The message waits, instead of the server sparing new chats. The server could leave every chat from the last minute alone. But then a chat you left in its first minute would stay there until a later visit. This way none is left behind.
+- 2026-12-27 FESA-36 (fes-ai#458): It waits for the whole cleanup, which is one short trip to the server, and only for a message sent right after "Go incognito". If the connection is down, the message couldn't go out either.
