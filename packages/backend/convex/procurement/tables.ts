@@ -27,6 +27,14 @@ export const receiptFields = {
   carrier: v.optional(v.string()),
   trackingNumber: v.optional(v.string()),
 };
+const correctedText = v.optional(v.object({ from: v.string(), to: v.string() }));
+/** What a correction changes, each value next to the one it replaces. */
+export const corrections = v.object({
+  orderNumber: correctedText,
+  totalCents: v.optional(v.object({ from: v.number(), to: v.number() })),
+  carrier: correctedText,
+  trackingNumber: correctedText,
+});
 export const transitionEvent = v.union(
   v.literal("approve"),
   v.literal("decline"),
@@ -52,6 +60,8 @@ export const procurementTables = {
       at: v.number(), by: v.string(), status: orderStatus,
       reconciled: v.optional(v.boolean()),
       reconciledBy: v.optional(v.string()),
+      corrected: v.optional(corrections),
+      correctedBy: v.optional(v.string()),
     })),
   })
     .index("by_workspaceId", ["workspaceId"])

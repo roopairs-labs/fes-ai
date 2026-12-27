@@ -423,8 +423,8 @@ export function formatWhen(at: number): string {
  *  active buyer paid more than the approved limit. */
 export type OrderRecovery = "abandoned" | "over_limit" | null;
 
-/** Any event, or the owner's reconcile, while it waits on the server. */
-export type BusyAction = OrderEvent | "reconcile";
+/** Any event, the owner's reconcile or a correction, while it waits on the server. */
+export type BusyAction = OrderEvent | "reconcile" | "correct";
 
 type Freshness = {
   _id: string;

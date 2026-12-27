@@ -4,6 +4,7 @@ import {
   IconCircleXFilled,
   IconClockFilled,
   IconPackage,
+  IconPencil,
   IconReceiptFilled,
   IconTruckDelivery,
   type Icon,
@@ -62,17 +63,19 @@ export function StatusPill({
   );
 }
 
-export function StatusDot({ status }: { status: OrderStatus }) {
-  const meta = STATUS_META[status];
-  const StatusIcon = meta.icon;
+/** A step in the history: the status it moved to, or a pencil for a fix. */
+export function StepDot({ status, corrected = false }: { status: OrderStatus; corrected?: boolean }) {
+  const { icon: StepIcon, tone } = corrected
+    ? { icon: IconPencil, tone: "quiet" as const }
+    : STATUS_META[status];
   return (
     <span
       className={cn(
         "relative flex size-6 shrink-0 items-center justify-center rounded-full",
-        TONE_CLASSES[meta.tone],
+        TONE_CLASSES[tone],
       )}
     >
-      <StatusIcon size={13} />
+      <StepIcon size={13} />
     </span>
   );
 }

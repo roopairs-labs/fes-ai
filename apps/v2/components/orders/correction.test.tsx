@@ -1,0 +1,175 @@
+// @ts-expect-error Bun provides this module to its test runner; the Next app
+// intentionally does not include Bun's ambient types in its client tsconfig.
+import { describe, expect, test } from "bun:test";
+import { renderToStaticMarkup } from "react-dom/server";
+
+import { recordedOn, validateCorrection } from "./correction";
+import { OrderDetail } from "./order-detail";
+import type { OrderStatus, Viewer } from "./order-model";
+import type { PurchaseOrder } from "./use-orders";
+
+/* What a correction promises: it sends only what was typed over, holds new
+   values to the rules they were recorded under, and leaves the old value in
+   the history for everyone to read. */
+
+const approver: Viewer = { userId: "user_boss", canApprove: true };
+const requester: Viewer = { userId: "user_sam", canApprove: false };
+
+const RECEIPT = { orderNumber: "WM-5582", totalCents: 4_125 };
+const TRACKING = { carrier: "UPS", trackingNumber: "1Z999" };
+
+function order(status: OrderStatus, extra: Partial<PurchaseOrder> = {}): PurchaseOrder {
+  return {
+    _id: "order_1",
+    _creationTime: 1_766_000_000_000,
+    workspaceId: "ws_1",
+    requestKey: "po_testkey1",
+    requestedBy: "user_sam",
+    requesterName: "Sam Rivera",
+    buyerId: "user_boss",
+    url: "https://www.homedepot.com/p/317191212",
+    title: "Hammer drill",
+    quantity: 1,
+    maxCents: 45_000,
+    shipTo: "Store 12",
+    status,
+    history: [
+      { at: 1_766_000_000_000, by: "Sam Rivera", status: "requested" },
+      { at: 1_766_000_100_000, by: "Dana Boss", status: "approved" },
+      { at: 1_766_000_200_000, by: "Dana Boss", status: "ordered" },
+    ],
+    ...extra,
+  } as unknown as PurchaseOrder;
+}
+
+function detail(shown: PurchaseOrder, viewer: Viewer): string {
+  return renderToStaticMarkup(
+    <OrderDetail
+      order={shown}
+      viewer={viewer}
+      busy={null}
+      onEvent={async () => true}
+      onCorrect={async () => true}
+    />,
+  );
+}
+
+function text(html: string): string {
+  return html.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ").trim();
+}
+
+describe("a correction", () => {
+  const seen = { ...RECEIPT, ...TRACKING };
+
+  test("sends only what was typed over, next to the value it replaces", () => {
+    expect(validateCorrection(seen, { orderNumber: " WM-55821 " })).toEqual({
+      ok: true,
+      changes: { orderNumber: { from: "WM-5582", to: "WM-55821" } },
+    });
+    expect(validateCorrection(seen, { totalCents: "$412.50", trackingNumber: "1Z999AA1" })).toEqual({
+      ok: true,
+      changes: {
+        totalCents: { from: 4_125, to: 41_250 },
+        trackingNumber: { from: "1Z999", to: "1Z999AA1" },
+      },
+    });
+  });
+
+  test("a receipt without tracking can be fixed on its own", () => {
+    expect(validateCorrection(RECEIPT, { totalCents: "0" })).toEqual({
+      ok: true,
+      changes: { totalCents: { from: 4_125, to: 0 } },
+    });
+  });
+
+  test("nothing typed, or the same value typed back, saves nothing", () => {
+    for (const typed of [{}, { orderNumber: "WM-5582" }, { totalCents: "$41.25", carrier: "UPS " }]) {
+      expect(validateCorrection(seen, typed)).toEqual({
+        ok: false,
+        error: "Nothing to save yet. Change what's wrong first.",
+      });
+    }
+  });
+
+  test("a new value follows the rules it was recorded under", () => {
+    for (const typed of [
+      { orderNumber: " " },
+      { orderNumber: "9".repeat(97) },
+      { totalCents: "" },
+      { totalCents: "1,25" },
+      { totalCents: "1000000.01" },
+      { carrier: "" },
+      { carrier: "x".repeat(61) },
+      { trackingNumber: " " },
+      { trackingNumber: "1".repeat(101) },
+    ]) {
+      expect(validateCorrection(seen, typed).ok).toBe(false);
+    }
+  });
+
+  test("a total over the approved limit goes to the server, which knows who may save it", () => {
+    expect(validateCorrection(seen, { totalCents: "450.01" }).ok).toBe(true);
+  });
+});
+
+describe("the correction form", () => {
+  test("approvers can open it on anything with a receipt, filled with what the order says", () => {
+    const ordered = detail(order("ordered", RECEIPT), approver);
+    expect(text(ordered)).toContain("Wrong order number or total?");
+    expect(ordered).toContain('value="WM-5582"');
+    expect(ordered).toContain('value="41.25"');
+    for (const status of ["shipped", "delivered"] as const) {
+      const html = detail(order(status, { ...RECEIPT, ...TRACKING }), approver);
+      expect(text(html)).toContain("Wrong order number, total or tracking?");
+      expect(html).toContain('value="UPS"');
+      expect(html).toContain('value="1Z999"');
+    }
+  });
+
+  test("nobody else sees it, and neither does an order with no receipt", () => {
+    expect(text(detail(order("shipped", { ...RECEIPT, ...TRACKING }), requester))).not.toContain("Wrong order");
+    for (const status of ["requested", "approved", "declined", "cancelled"] as const) {
+      expect(text(detail(order(status), approver))).not.toContain("Wrong order");
+    }
+  });
+
+  test("reads the four recorded fields and nothing else", () => {
+    expect(recordedOn(order("shipped", { ...RECEIPT, ...TRACKING }))).toEqual({ ...RECEIPT, ...TRACKING });
+  });
+});
+
+describe("a corrected order's history", () => {
+  const corrected = order("delivered", {
+    orderNumber: "WM-55821",
+    totalCents: 41_250,
+    history: [
+      ...order("ordered").history,
+      {
+        at: 1_766_000_300_000,
+        by: "Olive Owner",
+        status: "ordered",
+        corrected: {
+          orderNumber: { from: "WM-5582", to: "WM-55821" },
+          totalCents: { from: 4_125, to: 41_250 },
+        },
+        correctedBy: "user_olive",
+      },
+      { at: 1_766_000_400_000, by: "Dana Boss", status: "delivered" },
+    ],
+  });
+
+  test("everyone reads who changed what, from which value to which", () => {
+    for (const viewer of [approver, requester]) {
+      const shown = text(detail(corrected, viewer));
+      expect(shown).toContain("Corrected by Olive Owner");
+      expect(shown).toContain("Store order number changed from WM-5582 to WM-55821");
+      expect(shown).toContain("Total paid changed from $41.25 to $412.50");
+      expect(shown).not.toContain("Ordered by Olive Owner");
+      expect(shown).not.toContain("user_olive");
+    }
+  });
+
+  test("the copy has no em dashes", () => {
+    expect(detail(corrected, approver)).not.toContain("\u2014");
+  });
+});

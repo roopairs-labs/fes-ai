@@ -1,0 +1,80 @@
+/* Fixing a typo in what was recorded, as plain data like order-model.ts. A
+   correction carries only the fields that really change, each with the value
+   it replaces, so the server can refuse one that is out of date. */
+
+import { formatCents, ORDER_LIMITS, parseDollars, validateRecord, validateShip } from "./order-model";
+import type { PurchaseOrder } from "./use-orders";
+
+export type Corrections = NonNullable<PurchaseOrder["history"][number]["corrected"]>;
+export type CorrectionField = keyof Corrections;
+
+/** The receipt and tracking an order has on record. */
+export type Recorded = Pick<PurchaseOrder, CorrectionField>;
+
+/** Only the fields someone typed in, as typed. */
+export type TypedCorrection = Partial<Record<CorrectionField, string>>;
+
+export const CORRECTION_LABELS: Record<CorrectionField, string> = {
+  orderNumber: "Store order number",
+  totalCents: "Total paid",
+  carrier: "Carrier",
+  trackingNumber: "Tracking number",
+};
+
+export function recordedOn({ orderNumber, totalCents, carrier, trackingNumber }: Recorded): Recorded {
+  return { orderNumber, totalCents, carrier, trackingNumber };
+}
+
+/** A recorded value the way a person would type it. */
+export function asTyped(recorded: Recorded, field: CorrectionField): string {
+  const value = recorded[field];
+  if (value === undefined) return "";
+  return typeof value === "number" ? (value / 100).toFixed(2) : value;
+}
+
+function change<T>(from: T | undefined, to: T | undefined) {
+  return from === undefined || to === undefined || from === to ? undefined : { from, to };
+}
+
+/** What to send for the fields typed over `seen`, held to the rules they were
+ *  recorded under. A total over the approved limit goes through: only the
+ *  server knows whether this person may save one. */
+export function validateCorrection(
+  seen: Recorded,
+  typed: TypedCorrection,
+): { ok: true; changes: Corrections } | { ok: false; error: string } {
+  const field = (name: CorrectionField) => typed[name] ?? asTyped(seen, name);
+  const total = parseDollars(field("totalCents"));
+  if (total !== null && total > ORDER_LIMITS.maxCents)
+    return { ok: false, error: `That's over the ${formatCents(ORDER_LIMITS.maxCents)} most any order can record.` };
+  const receipt = validateRecord(
+    { orderNumber: field("orderNumber"), total: field("totalCents") },
+    ORDER_LIMITS.maxCents,
+  );
+  if (!receipt.ok) return receipt;
+  const shipment = seen.trackingNumber === undefined
+    ? null
+    : validateShip({ carrier: field("carrier"), trackingNumber: field("trackingNumber") });
+  if (shipment && !shipment.ok) return shipment;
+
+  const changes: Corrections = {
+    orderNumber: change(seen.orderNumber, receipt.orderNumber),
+    totalCents: change(seen.totalCents, receipt.totalCents),
+    carrier: change(seen.carrier, shipment?.carrier),
+    trackingNumber: change(seen.trackingNumber, shipment?.trackingNumber),
+  };
+  if (!Object.values(changes).some(Boolean))
+    return { ok: false, error: "Nothing to save yet. Change what's wrong first." };
+  return { ok: true, changes };
+}
+
+/** One line per corrected field, for the history. */
+export function describeCorrection(corrected: Corrections) {
+  const { orderNumber, totalCents, carrier, trackingNumber } = corrected;
+  const total = totalCents && { from: formatCents(totalCents.from), to: formatCents(totalCents.to) };
+  const lines = { orderNumber, totalCents: total, carrier, trackingNumber };
+  return (Object.keys(CORRECTION_LABELS) as CorrectionField[]).flatMap((field) => {
+    const line = lines[field];
+    return line ? [{ field, label: CORRECTION_LABELS[field], ...line }] : [];
+  });
+}

@@ -35,6 +35,34 @@ export function Field({
   );
 }
 
+/** An exception tucked under the usual controls until someone opens it. */
+export function Disclosure({
+  summary,
+  summaryRef,
+  open,
+  onOpenChange,
+  children,
+}: {
+  summary: string;
+  summaryRef?: React.Ref<HTMLElement>;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <details
+      open={open}
+      onToggle={(event) => onOpenChange?.(event.currentTarget.open)}
+      className="rounded-xl border border-border px-3.5 py-3 text-[13px]"
+    >
+      <summary ref={summaryRef} className="cursor-pointer font-medium tracking-tight">
+        {summary}
+      </summary>
+      <div className="mt-3 flex flex-col gap-3">{children}</div>
+    </details>
+  );
+}
+
 /** Small buttons grow to the app's touch size on phones and tablets. */
 export const TOUCH_BUTTON = "coarse:h-9 coarse:px-3";
 
