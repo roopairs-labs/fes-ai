@@ -9,20 +9,24 @@ import { useEffect, useRef, useState } from "react";
 import { FesLogo } from "@/components/fes-logo";
 import { GREEN_TEXT } from "@/components/thread/fes/fes-ui";
 import { errorText } from "@/lib/integrations-data";
-import { readSignInReturn } from "@/lib/sign-in-return";
+import { readSignInReturn, type SignInReturn } from "@/lib/sign-in-return";
 
 type Result = { ok: true; name: string } | { ok: false; error: string };
 
 /* Finishes the sign-in once auth is ready, tells the window that opened this
    one (the same `mcp-oauth` message the other sign-in popups send), and
-   closes. Without an opener it offers the way back instead. */
+   closes. Without an opener it offers the way back instead. A tool scan comes
+   from the console, a site of its own that this message doesn't reach. It
+   notices a finished sign-in by itself, but it may not know why one failed, so
+   that window stays open and says so. */
 export function VerifyConnector() {
   const { isAuthenticated, isLoading } = useConvexAuth();
   const finishConnector = useAction(api.connectors.flow.completeVerifiedAuth);
   const finishPastedKey = useAction(api.connectors.finish.finishConnection);
   const finishServer = useAction(api.mcpOAuthFlow.finishOAuth);
+  const finishScan = useAction(api.integrationScan.finishScanSignIn);
   /** Null while the sign-in is being finished. */
-  const [outcome, setOutcome] = useState<(Result & { settings: string }) | null>(null);
+  const [outcome, setOutcome] = useState<(Result & { flow?: SignInReturn["flow"] }) | null>(null);
   const started = useRef(false);
 
   useEffect(() => {
@@ -30,19 +34,17 @@ export function VerifyConnector() {
     started.current = true;
 
     const signIn = readSignInReturn(window.location);
-    const isServer = signIn?.flow === "server";
+    const flow = signIn?.flow;
+    const isScan = flow === "scan";
     // What our callbacks send works once, so it shouldn't stay in the address
     // or the history.
-    if (signIn && signIn.flow !== "composio") {
+    if (flow && flow !== "composio") {
       window.history.replaceState(null, "", window.location.pathname);
     }
 
     const finish = (result: Result) => {
-      setOutcome({
-        ...result,
-        settings: isServer ? "/settings/integrations" : "/settings/connectors",
-      });
-      if (!window.opener) return;
+      setOutcome({ ...result, flow });
+      if (!window.opener || (isScan && !result.ok)) return;
       window.opener.postMessage({ type: "mcp-oauth", ...result }, window.location.origin);
       window.close();
     };
@@ -58,27 +60,36 @@ export function VerifyConnector() {
       return;
     }
     const finishing =
-      signIn.flow === "server"
-        ? finishServer({ state: signIn.state, code: signIn.code, iss: signIn.iss })
+      signIn.flow === "composio"
+        ? finishConnector({ sessionUri: signIn.sessionUri })
         : signIn.flow === "connector"
           ? finishPastedKey({ serverId: signIn.server, attemptId: signIn.attempt })
-          : finishConnector({ sessionUri: signIn.sessionUri });
+          : (isScan ? finishScan : finishServer)({
+              state: signIn.state,
+              code: signIn.code,
+              iss: signIn.iss,
+            });
     finishing
       .then(({ name }) => finish({ ok: true, name }))
       .catch((error: unknown) =>
         finish({
           ok: false,
-          error: errorText(error, "Couldn't finish connecting. Try again from Settings."),
+          error: errorText(
+            error,
+            `Couldn't finish connecting. Try again from ${isScan ? "the console" : "Settings"}.`,
+          ),
         }),
       );
-  }, [finishConnector, finishPastedKey, finishServer, isAuthenticated, isLoading]);
+  }, [finishConnector, finishPastedKey, finishScan, finishServer, isAuthenticated, isLoading]);
+
+  const isScan = outcome?.flow === "scan";
 
   return (
     <div className="flex min-h-dvh items-center justify-center bg-background px-4 py-10">
       <div className="flex w-full max-w-sm flex-col items-center gap-5 rounded-xl bg-popover px-6 py-10 ring-1 ring-border">
         <FesLogo size={36} />
         <div role="status" className="flex flex-col items-center gap-1 text-center">
-          <h1 className="text-lg font-semibold tracking-tight">
+          <h1 className="text-lg font-semibold tracking-tight [overflow-wrap:anywhere]">
             {!outcome
               ? "Finishing your connection"
               : outcome.ok
@@ -89,7 +100,7 @@ export function VerifyConnector() {
             {!outcome
               ? "Checking it's really you…"
               : outcome.ok
-                ? "You can close this window and head back to FES AI."
+                ? `You can close this window and head back to ${isScan ? "the console" : "FES AI"}.`
                 : outcome.error}
           </p>
         </div>
@@ -98,12 +109,18 @@ export function VerifyConnector() {
         ) : (
           <>
             {outcome.ok && <IconCircleCheckFilled size={20} className={GREEN_TEXT} />}
-            <Link
-              href={outcome.settings}
-              className="text-sm font-medium underline-offset-4 hover:underline"
-            >
-              Back to Settings
-            </Link>
+            {!isScan && (
+              <Link
+                href={
+                  outcome.flow === "composio" || outcome.flow === "connector"
+                    ? "/settings/connectors"
+                    : "/settings/integrations"
+                }
+                className="text-sm font-medium underline-offset-4 hover:underline"
+              >
+                Back to Settings
+              </Link>
+            )}
           </>
         )}
       </div>

@@ -6,7 +6,7 @@
 export type SignInReturn =
   | { flow: "composio"; sessionUri: string }
   | { flow: "connector"; server: string; attempt: string }
-  | { flow: "server"; state: string; code: string; iss: string[] };
+  | { flow: "server" | "scan"; state: string; code: string; iss: string[] };
 
 /** The sign-in to finish, or null when the address doesn't carry a whole one. */
 export function readSignInReturn({
@@ -17,13 +17,14 @@ export function readSignInReturn({
   if (sessionUri) return { flow: "composio", sessionUri };
 
   const values = new URLSearchParams(hash.slice(1));
-  if (values.get("flow") === "connector") {
+  const flow = values.get("flow");
+  if (flow === "connector") {
     const server = values.get("server");
     const attempt = values.get("attempt");
-    return server && attempt ? { flow: "connector", server, attempt } : null;
+    return server && attempt ? { flow, server, attempt } : null;
   }
   const state = values.get("state");
   const code = values.get("code");
-  if (values.get("flow") !== "server" || !state || !code) return null;
-  return { flow: "server", state, code, iss: values.getAll("iss") };
+  if ((flow !== "server" && flow !== "scan") || !state || !code) return null;
+  return { flow, state, code, iss: values.getAll("iss") };
 }

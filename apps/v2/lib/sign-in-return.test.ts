@@ -18,6 +18,11 @@ describe("readSignInReturn", () => {
     }
   });
 
+  test("reads what the tool scan's callback sends", () => {
+    const sent = { flow: "scan" as const, state: "state-1", code: "code-1", iss: ["https://auth.example.com"] };
+    expect(read(finishInApp(sent).headers.get("Location")!)).toEqual(sent);
+  });
+
   test("reads what the callback for pasted keys sends", () => {
     expect(read("/connectors/verify#flow=connector&server=server-1&attempt=attempt-1")).toEqual({
       flow: "connector",
@@ -39,6 +44,8 @@ describe("readSignInReturn", () => {
       "/connectors/verify#",
       "/connectors/verify#flow=server&state=state-1",
       "/connectors/verify#flow=server&code=code-1",
+      "/connectors/verify#flow=scan&state=state-1",
+      "/connectors/verify#flow=scan&code=code-1",
       "/connectors/verify#flow=other&state=state-1&code=code-1",
       "/connectors/verify#flow=connector&server=server-1",
       "/connectors/verify#flow=connector&attempt=attempt-1",

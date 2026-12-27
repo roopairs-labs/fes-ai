@@ -80,7 +80,8 @@ const KNOWN: Readonly<Record<string, Counts & { tag: "ACCESS" | "MIGRATE" | "OWN
   "skills.ts": { tag: "RESOURCE", compare: 1 },
   "skillStore.ts": { tag: "RESOURCE", compare: 2 },
   "integrations.ts": { tag: "RESOURCE", compare: 2 },
-  "integrationScan.ts": { tag: "RESOURCE", compare: 1 },
+  // compare 2: getScanFlow and finishScanSignIn (the caller started this sign-in).
+  "integrationScan.ts": { tag: "RESOURCE", compare: 2 },
   "mcpServers.ts": { tag: "RESOURCE", compare: 4 },
   // compare 3: startOAuth and disconnectOAuth (the server is the caller's),
   // finishOAuth (the caller started this sign-in).
