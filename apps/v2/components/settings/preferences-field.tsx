@@ -39,7 +39,7 @@ export function PreferencesField() {
         onChange={(event) =>
           box.type(event.target.value.slice(0, MAX_PREFERENCES_LENGTH))
         }
-        onBlur={() => void box.leave()}
+        onBlur={box.blur}
         disabled={!box.ready}
         rows={5}
         maxLength={MAX_PREFERENCES_LENGTH}

@@ -59,13 +59,15 @@ export function SettingsView() {
   }, [settingsOpen, memoryOff]);
 
   /* Escape leaves the box you're typing in, and from anywhere else backs out
-     to chats — unless a dialog or menu is up, which owns the key. */
+     to chats — unless a dialog or menu is up, which owns the key, or a form
+     with its own Save button would lose what's in it. */
   useEffect(() => {
     if (!settingsOpen) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.isComposing) return;
       if (event.defaultPrevented || overlayOpen()) return;
-      if (!leaveTextBox(pane.current)) closeSettings();
+      if (leaveTextBox(pane.current)) return;
+      if (!pane.current?.querySelector("[data-unsaved]")) closeSettings();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);

@@ -45,6 +45,10 @@ export type SavedText = {
   problem: string | null;
   type: (text: string) => void;
   leave: () => Promise<void>;
+  /** For `onBlur`. The browser also sends it when you switch to another
+   *  window with the cursor still in the box. That saves too, but leaves the
+   *  text as it is, for when you come back to it. */
+  blur: (event: { target: Element }) => void;
 };
 
 /* One entry per box someone typed in, gone once they left it and it's saved. */
@@ -166,6 +170,11 @@ export function useSavedText({
     [id],
   );
   const leave = useCallback(() => run(leaveText), [run]);
+  const blur = useCallback(
+    ({ target }: { target: Element }) =>
+      void run(target === document.activeElement ? saveText : leaveText),
+    [run],
+  );
 
   const waiting = whileTyping && box?.status === "typing" ? box.text : null;
   useEffect(() => {
@@ -203,5 +212,6 @@ export function useSavedText({
     problem: box?.problem ?? null,
     type: (text: string) => typeText(id, text),
     leave,
+    blur,
   };
 }

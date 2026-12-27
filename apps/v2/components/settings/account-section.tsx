@@ -55,7 +55,7 @@ function NameRow({
               /* Autofill writes both names while the cursor is in one. */
               if (event.target !== document.activeElement) void box.leave();
             }}
-            onBlur={() => void box.leave()}
+            onBlur={box.blur}
             onKeyDown={(event) => {
               if (event.key === "Enter") event.currentTarget.blur();
             }}

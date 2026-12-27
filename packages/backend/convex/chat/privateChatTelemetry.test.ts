@@ -69,6 +69,7 @@ const FORECAST = {
 
 type ModelRequest = {
   stream?: boolean;
+  prompt?: string;
   messages?: { role: string; content?: unknown }[];
   tools?: { function: { name: string; parameters: Schema } }[];
 };
@@ -134,12 +135,12 @@ const toolCalls = (calls: [name: string, input: unknown][]) =>
 
 const answers: Answer = ({ stream }) => (stream ? streamed({ content: ANSWERED }, "stop") : written(ANSWERED));
 
-/** Calls these tools first, then answers. */
+/** Calls these tools first, then answers. A list can call the same tool twice. */
 const uses =
-  (calls: Record<string, unknown>): Answer =>
+  (calls: Record<string, unknown> | [name: string, input: unknown][]): Answer =>
   (request) =>
     request.stream && !request.messages?.some(({ role }) => role === "tool")
-      ? toolCalls(Object.entries(calls))
+      ? toolCalls(Array.isArray(calls) ? calls : Object.entries(calls))
       : answers(request);
 
 const usesTools = uses({
@@ -259,6 +260,27 @@ test("an ordinary chat is traced and measured, words included", async () => {
   expect(holdsWords(await jobs())).toBe(true);
 });
 
+test("an ordinary chat's pictures each land on their own card and are measured, and the log says why one failed", async () => {
+  const [poster, label] = [`A poster: ${ASKED}`, `A label: ${ASKED}`];
+  const asksForTwo = uses([
+    ["generateImage", { prompt: poster }],
+    ["generateImage", { prompt: label }],
+  ]);
+  // Only a picture request has no messages.
+  answer = (request) => {
+    if (request.messages) return asksForTwo(request);
+    return request.prompt === poster ? Response.json({ data: [{ b64_json: PIXEL }] }) : quotedBack();
+  };
+  const { reply } = await chat({ incognito: false });
+
+  const cards = reply?.phases?.filter(({ kind }) => kind === "image");
+  expect(cards).toHaveLength(2);
+  expect(cards).toContainEqual(expect.objectContaining({ prompt: poster, ok: true }));
+  expect(cards).toContainEqual(expect.objectContaining({ prompt: label, ok: false }));
+  expect(posthogEvents().filter(({ event }) => event === "image_generated")).toHaveLength(2);
+  expect(logged.filter((line) => line.startsWith("paintImage failed") && holdsWords(line))).toHaveLength(1);
+});
+
 describe("an incognito chat reports its tokens, cost and timings, and nothing it was about", () => {
   test.each([
     { name: "a reply that uses tools", answer: usesTools, status: "complete" },
@@ -307,6 +329,26 @@ describe("an incognito chat reports its tokens, cost and timings, and nothing it
     expect(generation).not.toHaveProperty("$ai_input");
     expect(generation).not.toHaveProperty("$ai_output_choices");
     if (status === "complete") expect(generation.$ai_total_cost_usd).toBeGreaterThan(0);
+  });
+
+  test.each([
+    {
+      name: "painted",
+      paint: () => Response.json({ data: [{ b64_json: PIXEL }], usage: { cost: 0.01 } }),
+      card: { count: 1 },
+    },
+    { name: "refused", paint: quotedBack, card: { error: expect.any(String) } },
+  ])("a picture asked for in the middle of a reply, $name", async ({ paint, card }) => {
+    const asksForOne = uses({ generateImage: { prompt: `A poster: ${ASKED}` } });
+    // Only a picture request has no messages.
+    answer = (request) => (request.messages ? asksForOne(request) : paint());
+    const { reply, jobs } = await chat({ incognito: true });
+
+    expect(reply?.phases).toContainEqual(expect.objectContaining({ kind: "image", ...card }));
+    expect(toldWords()).toEqual([]);
+    expect(holdsWords(await jobs())).toBe(false);
+    expect(logged.filter(holdsWords)).toEqual([]);
+    expect(posthogEvents().map(({ event }) => event)).not.toContain("image_generated");
   });
 
   test("editing its first message doesn't get it named", async () => {
