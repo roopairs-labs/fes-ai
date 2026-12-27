@@ -190,7 +190,8 @@ async function billTranscription({
   );
   await chargeUsage(ctx, {
     customerId: userId,
-    idempotencyKey: `transcription:${clip}`,
+    // One key per request: the same clip sent again is paid for again.
+    idempotencyKey: `transcription:${clip}:${crypto.randomUUID()}`,
     feature: AI_COST_FEATURE_ID,
     amount: cost * (multiplierEvent?.multiplier ?? 1),
     source: "transcription",
