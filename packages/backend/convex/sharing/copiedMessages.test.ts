@@ -263,11 +263,13 @@ describe("what the model is told", () => {
       await ctx.db.insert("messages", { ...row, role: "assistant", content: "That is a Model 5.", status: "complete", createdAt: now + 1 });
     });
     const threadId = await continueChat(t, "ann", shareId);
-    const reply = (await messagesIn(t, threadId)).at(-1)!;
+    const [, , photo, reply] = await messagesIn(t, threadId);
+    // Copies made before photos were named have no row for this question.
+    await t.run((ctx) => ctx.db.delete(photo!._id));
 
     const { streamId } = await t
       .withIdentity(as("ann"))
-      .mutation(api.messages.resetAssistantMessage, { threadId, messageId: reply._id });
+      .mutation(api.messages.resetAssistantMessage, { threadId, messageId: reply!._id });
     const [turn, ...rest] = await modelTurns(t, streamId);
 
     expect(rest).toEqual([]);
@@ -321,6 +323,41 @@ describe("searching past chats", () => {
     expect((await search(t, "ann", "cooler")).map(({ excerpt }) => excerpt)).toEqual(["Which cooler part do I clean first?"]);
     expect(await search(t, "ann", "condenser")).toEqual([]);
     expect((await search(t, "gus", "condenser")).length).toBeGreaterThan(0);
+  });
+
+  test("leaves out a new answer to the other person's question, and keeps the answers to the person's own", async () => {
+    const t = setup();
+    const answer = async (threadId: Id<"threads">, messageId: Id<"messages">, content: string) => {
+      await t.withIdentity(as("ann")).mutation(api.messages.resetAssistantMessage, { threadId, messageId });
+      await t.run((ctx) => ctx.db.patch(messageId, { content, status: "complete" }));
+    };
+    const threadId = await continueChat(t, "ann", await sharedChat(t));
+    const [question, copied] = await messagesIn(t, threadId);
+    await answer(threadId, copied!._id, "Check the door gasket.");
+    expect(await search(t, "ann", "gasket")).toEqual([]);
+    // Some copies have no row for a question that was only a photo.
+    await t.run((ctx) => ctx.db.delete(question!._id));
+    expect(await search(t, "ann", "gasket")).toEqual([]);
+
+    await send(t, threadId, "Which gasket fits?");
+    const own = (await messagesIn(t, threadId)).at(-1)!;
+    await answer(threadId, own._id, "The gasket on the parts list.");
+    expect((await search(t, "ann", "gasket")).map(({ excerpt }) => excerpt).sort()).toEqual([
+      "The gasket on the parts list.",
+      "Which gasket fits?",
+    ]);
+  });
+
+  test("finds the person's own answer when it was saved at the same time as the question", async () => {
+    const t = setup();
+    const threadId = await continueChat(t, "ann", await sharedChat(t));
+    await send(t, threadId, "Which seal fits?");
+    const [question, reply] = (await messagesIn(t, threadId)).slice(-2);
+    await t.run(async (ctx) => {
+      const { createdAt } = (await ctx.db.get(question!._id))!;
+      await ctx.db.patch(reply!._id, { content: "The gasket on the parts list.", status: "complete", createdAt });
+    });
+    expect((await search(t, "ann", "gasket")).map(({ excerpt }) => excerpt)).toEqual(["The gasket on the parts list."]);
   });
 
   test("a long copied chat doesn't push the person's own messages out", async () => {
