@@ -137,6 +137,8 @@ test("a search that comes in while the form is open leaves the form alone", asyn
   await setReply({ to: question, steps: [{ tool: "nearby", input: { zip: "94539" } }, { text: NEARBY.answer }] });
   const secondTab = await page.context().newPage();
   await secondTab.goto(page.url());
+  // Until the chat has loaded, Enter sends nothing.
+  await expect(secondTab.getByText(ONE_COMPANY.answer)).toBeVisible();
   await secondTab.getByPlaceholder("Ask anything").fill(question);
   await secondTab.getByPlaceholder("Ask anything").press("Enter");
   await expect(page.getByText(NEARBY.answer)).toBeVisible();
@@ -208,6 +210,7 @@ test.describe("when the connection drops", () => {
     await fillIn(card, "Warm since this morning");
     connection.hold("received");
     await dialog.getByRole("button", { name: "Submit request" }).click();
+    await expect(dialog.getByRole("form")).toBeFocused();
     await dialog.getByRole("button", { name: "Close" }).click();
     await page.getByRole("button", { name: "Close profile" }).click();
     connection.release();
@@ -217,6 +220,7 @@ test.describe("when the connection drops", () => {
     await company.click();
     await open.press("Enter");
     await expect(dialog.getByRole("button", { name: "Done" })).toBeVisible();
+    await expect(dialog.locator(":focus")).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(open).toBeFocused();
   });

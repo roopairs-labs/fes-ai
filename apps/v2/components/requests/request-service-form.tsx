@@ -93,10 +93,15 @@ export function CallCompany({ company }: { company: ServiceRequestCompany }) {
   );
 }
 
-/** Takes over the focus from the form it replaces. A dialog that opens with this
- *  leaves the focus on its button for now, to give it back there on closing. */
+/** Takes over the focus from the form it replaces, or from the edge of the dialog:
+ *  Tab rests there for a frame, and the field it would go to next is gone. A dialog
+ *  that opens with this leaves the focus on its button for now, to give it back
+ *  there on closing. */
 const takeOverFocus = (node: HTMLElement | null) => {
-  if (document.activeElement === document.body) node?.focus({ preventScroll: true });
+  const focused = document.activeElement;
+  if (focused === document.body || focused?.hasAttribute("data-base-ui-focus-guard")) {
+    node?.focus({ preventScroll: true });
+  }
 };
 
 export function RequestRecorded({ company, onDone, onAnother }: {
