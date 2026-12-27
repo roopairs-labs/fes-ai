@@ -447,6 +447,20 @@ test("a plain Clerk session uses the mirrored Clerk name for the requester", asy
   expect(order?.history.at(-1)?.by).toBe("Bob Builder");
 });
 
+test("someone without a name goes by the address they use now, not the one they joined with", async () => {
+  const { t, args } = await fixture();
+  await t.mutation(internal.membership.emailVerification.recordClerkUser, {
+    subject: "bob",
+    primaryEmail: "bob@new.test",
+    primaryEmailVerified: true,
+    deleted: false,
+    eventAt: Date.now(),
+  });
+  const id = await t.withIdentity({ subject: "bob" }).mutation(request, args);
+  const order = await t.run((ctx) => ctx.db.get(id));
+  expect(order?.requesterName).toBe("bob@new.test");
+  expect(order?.history.at(-1)?.by).toBe("bob@new.test");
+});
 
 describe("checkout changes queued on another device", () => {
   test("an old pending cancellation cannot close a checkout the same buyer has since approved", async () => {

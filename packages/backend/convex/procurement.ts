@@ -2,7 +2,14 @@ import { paginationOptsValidator } from "convex/server";
 import { ConvexError, v } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
-import { activeMembershipFor, appError, mutation, query, requireMember } from "./membership/guard";
+import {
+  activeMembershipFor,
+  appError,
+  displayEmailFor,
+  mutation,
+  query,
+  requireMember,
+} from "./membership/guard";
 import { PERMISSIONS, roleAtLeast } from "./membership/permissions";
 import {
   cents,
@@ -31,7 +38,7 @@ async function actorName(ctx: MutationCtx, userId: string) {
   // Native Clerk sessions often carry only a subject. The workspace roster
   // already exposes these same labels to the people who can see this order.
   const seat = await activeMembershipFor(ctx, userId);
-  return seat?.name?.trim().slice(0, 100) || seat?.email || "Team member";
+  return seat?.name?.trim().slice(0, 100) || (await displayEmailFor(ctx, userId, seat?.email)) || "Team member";
 }
 
 /** Orders pages hold 1 to 100 rows, whatever a caller asks for. */
