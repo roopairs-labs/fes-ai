@@ -112,6 +112,16 @@ describe("a brand lookup with a city and no ZIP", () => {
     expect(text).toContain(note);
   });
 
+  test.each([
+    ["Georgetown, Washington, DC", "DC"],
+    ["100 Main St, Wyoming, MI", "MI"],
+    ["Houston, TX, USA", "TX"],
+  ])("%s is searched in %s", async (place, state) => {
+    const { run, requests } = recordedDirectory();
+    await run("find_by_brand", { brand: "Hobart", place });
+    expect(requests).toEqual([{ tool: "find_by_brand", args: { brand: "Hobart", state, limit: 25 } }]);
+  });
+
   test("says so when the state alone has more than the directory returns", async () => {
     const { run, onScreen } = recordedDirectory({ listedInTexas: 30 });
     await run("find_by_brand", { brand: "Hobart", place: "Houston, Texas" });
