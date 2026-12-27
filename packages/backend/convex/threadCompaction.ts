@@ -76,6 +76,70 @@ export async function writeCompactionSummary(
   }
 }
 
+/** End a compaction that produced no summary. */
+export async function endCompaction(
+  ctx: MutationCtx,
+  thread: Doc<"threads">,
+): Promise<void> {
+  const summary = await readCompactionSummary(ctx, thread);
+  await ctx.db.patch(thread._id, {
+    compactionStatus: summary ? "ready" : "idle",
+    compactionUpdatedAt: Date.now(),
+  });
+}
+
+/** The prompt a message belongs to: itself, or the last one before a reply. */
+async function promptFor(ctx: MutationCtx, message: Doc<"messages">) {
+  if (message.role === "user") return message;
+  const earlier = ctx.db
+    .query("messages")
+    .withIndex("by_thread_created_at", (q) =>
+      q.eq("threadId", message.threadId).lt("createdAt", message.createdAt),
+    )
+    .order("desc");
+  for await (const row of earlier) {
+    if (row.role === "user") return row;
+  }
+  return message;
+}
+
+/**
+ * A retry or an edit rewrites a turn in place. Take that turn, and what
+ * follows it, back out of the summary: the model then gets the prompt now and
+ * the new reply in later turns. A summary still being written describes the
+ * old version, so the chat stops waiting for it.
+ */
+export async function reopenTurn(
+  ctx: MutationCtx,
+  thread: Doc<"threads">,
+  message: Doc<"messages">,
+): Promise<void> {
+  if (thread.compactionStatus === "compacting") await endCompaction(ctx, thread);
+  if (!thread.compactionBoundary) return;
+  const boundary = await ctx.db.get(thread.compactionBoundary);
+  const prompt = await promptFor(ctx, message);
+  if (!boundary || boundary.createdAt < prompt.createdAt) return;
+
+  const previous = await ctx.db
+    .query("messages")
+    .withIndex("by_thread_created_at", (q) =>
+      q.eq("threadId", thread._id).lt("createdAt", prompt.createdAt),
+    )
+    .order("desc")
+    .first();
+  if (previous) {
+    await ctx.db.patch(thread._id, { compactionBoundary: previous._id });
+    return;
+  }
+  // Nothing is left before this turn for a summary to cover.
+  await clearCompactionSummary(ctx, thread._id);
+  await ctx.db.patch(thread._id, {
+    compactionBoundary: undefined,
+    compactionSummary: undefined,
+    compactionStatus: "idle",
+  });
+}
+
 /**
  * Forget a thread's summary — used when a rollback deletes the boundary it
  * condensed up to, so inference goes back to reading the real messages.

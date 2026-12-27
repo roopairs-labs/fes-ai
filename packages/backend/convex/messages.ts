@@ -40,6 +40,7 @@ import {
   type ThreadCapability,
 } from "./sharing/threadAccess";
 import { formatMessageForViewer } from "./sharing/viewer";
+import { reopenTurn } from "./threadCompaction";
 import { claimUploads, clientAttachments, issueUploadUrl } from "./uploads/ownership";
 
 const TITLE_INPUT_MAX_CHARS = 250;
@@ -945,6 +946,7 @@ export const prepareAssistantRetryFromUser = mutationGeneric({
     }
 
     const now = Date.now();
+    await reopenTurn(ctx, thread, userMessage);
 
     // A retried continuation reply can't spend the approval its first run
     // didn't use: it is voided, and the new reply asks again.
@@ -1027,6 +1029,7 @@ export const resetAssistantMessage = mutationGeneric({
     if (message.status && LIVE_ASSISTANT_STATUSES.has(message.status)) {
       return { assistantId: messageId, streamId: message.streamId };
     }
+    await reopenTurn(ctx, thread, message);
     // Redoing a continuation reply voids the approval it didn't use yet.
     if (message.streamId) {
       await voidUnusedContinuation(ctx, threadId, { streamId: message.streamId });
