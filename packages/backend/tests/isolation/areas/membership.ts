@@ -9,7 +9,10 @@ const DAY = 24 * 60 * 60 * 1000;
 
 /** Seats, invites and access requests. */
 export const membership = defineArea({
-  files: ["membership/access", "membership/admin", "membership/guard", "membership/invites", "membership/members"],
+  files: [
+    "membership/access", "membership/admin", "membership/guard", "membership/invites", "membership/members",
+    "membership/workspaceSettings",
+  ],
 
   async seed(ctx, { company, tag, workspaceId, member, me }) {
     const add = async (link: string, fields: Partial<Doc<"invites">> = {}) =>
@@ -57,6 +60,9 @@ export const membership = defineArea({
       () => ({ paginationOpts: { numItems: 10, cursor: null } }),
       { as: "platformAdmin", platformAdminMay: CONSOLE },
     ),
+    on.mutation(api.membership.workspaceSettings.rename, (side) => ({
+      expectedWorkspaceId: side.workspaceId, name: "Night Shift Refrigeration",
+    })),
     on.query(api.membership.members.list, () => ({})),
     on.mutation(api.membership.members.setRole, (side) => ({ membershipId: side.memberSeat, role: "admin" })),
     on.mutation(
