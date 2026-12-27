@@ -2,6 +2,7 @@
 
 import { useLayoutEffect, useState, type ReactNode } from "react";
 import { useAuth, useClerk } from "@clerk/nextjs";
+import { useConvex } from "convex/react";
 
 import { getComposerDraft } from "@/lib/composer-draft";
 import { stashComposerPrefill } from "@/lib/composer-prefill";
@@ -17,6 +18,7 @@ import { SignOutContext, type Leaving } from "@/lib/team-context";
 export function OnePersonPerPage({ children }: { children: ReactNode }) {
   const { isLoaded, userId } = useAuth();
   const clerk = useClerk();
+  const convex = useConvex();
   const [leaving, setLeaving] = useState<Leaving>("no");
   /** Whose things are in memory. */
   const [person, setPerson] = useState<string | null>(null);
@@ -37,12 +39,12 @@ export function OnePersonPerPage({ children }: { children: ReactNode }) {
     /* They may have left in another tab. That one emptied the browser, and this
        one can have saved more since. */
     if (person) forgetSaved();
-    forgetLastPerson(null);
+    forgetLastPerson(null, person);
   }, [isLoaded, userId, someoneNew, leaving, person]);
 
   const signOut = (address: string) => {
     setLeaving("asking");
-    void logOut(clerk, address).catch(() => setLeaving("refused"));
+    void logOut(clerk, convex, address).catch(() => setLeaving("refused"));
   };
 
   const stay = () => {
