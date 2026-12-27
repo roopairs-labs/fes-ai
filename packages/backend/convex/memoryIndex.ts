@@ -2,7 +2,7 @@ import { Autumn } from "autumn-js";
 import { ConvexError, v } from "convex/values";
 
 import { internal } from "./_generated/api";
-import type { Id } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import {
   internalAction,
   internalMutation,
@@ -69,6 +69,10 @@ async function lastCompleteStartedAt(
   return lastComplete?.startedAt ?? 0;
 }
 
+// Memory never holds incognito or locked chats.
+const staysOutOfMemory = (thread: Doc<"threads">) =>
+  Boolean(thread.incognito || thread.lock);
+
 async function collectThreadIdsSince(
   ctx: QueryCtx | MutationCtx,
   userId: string,
@@ -81,7 +85,9 @@ async function collectThreadIdsSince(
     )
     .order("desc")
     .take(MAX_THREADS_PER_RUN);
-  return threads.map((thread) => thread._id);
+  return threads
+    .filter((thread) => !staysOutOfMemory(thread))
+    .map((thread) => thread._id);
 }
 
 /**
@@ -214,6 +220,8 @@ export const getThreadTranscript = internalQuery({
   ): Promise<{ role: "user" | "assistant"; content: string }[]> => {
     const thread = await ctx.db.get(threadId);
     if (!thread || thread.userId !== userId) return [];
+    // Asked again here: a chat can be locked while a long sync runs.
+    if (staysOutOfMemory(thread)) return [];
 
     const messages = await ctx.db
       .query("messages")

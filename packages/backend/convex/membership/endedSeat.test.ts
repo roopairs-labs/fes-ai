@@ -40,24 +40,36 @@ async function company(t: T, name: string, owner: string): Promise<Id<"workspace
   return workspaceId;
 }
 
-/** Ends Sam's seat from the Team page. Returns when it ended. */
-async function endSamsSeat(t: T, by: string): Promise<number> {
+/** Ends someone's seat from the Team page. Returns when it ended. */
+async function endSeat(t: T, by: string, userId: string): Promise<number> {
   const endedAt = minuteLater();
   const team = await as(t, by).query(api.membership.members.list, {});
-  const { membershipId } = team.find((row) => row.userId === "sam")!;
+  const { membershipId } = team.find((row) => row.userId === userId)!;
   await as(t, by).mutation(api.membership.members.remove, { membershipId });
   return endedAt;
 }
+const endSamsSeat = (t: T, by: string) => endSeat(t, by, "sam");
+
+/** Sam's confirmed address, as Clerk tells us. */
+async function samUses(t: T, primaryEmail: string) {
+  await t.mutation(internal.membership.emailVerification.recordClerkUser, {
+    subject: "sam",
+    primaryEmail,
+    primaryEmailVerified: true,
+    deleted: false,
+    eventAt: minuteLater(),
+  });
+}
+
+/** A request from Sam that nobody has answered, or one with the answer it got. */
+const oldRequest = (t: T, email: string, status: "pending" | "approved") =>
+  t.run((ctx) =>
+    ctx.db.insert("accessRequests", { userId: "sam", name: "Sam", email, status, createdAt: Date.now() }),
+  );
 
 async function start() {
   const t = setup();
-  await t.mutation(internal.membership.emailVerification.recordClerkUser, {
-    subject: "sam",
-    primaryEmail: "sam@team.test",
-    primaryEmailVerified: true,
-    deleted: false,
-    eventAt: Date.now(),
-  });
+  await samUses(t, "sam@team.test");
   const acme = await company(t, "Acme HVAC", "ann");
   return { t, acme, sam: as(t, "sam"), staff: as(t, "staff") };
 }
@@ -139,6 +151,75 @@ test("a request left open from before they joined counts once they ask again", a
   expect(await staff.query(listRequests, { status: "pending" })).toMatchObject([
     { requestId, company: "Acme", createdAt: askedAt },
   ]);
+});
+
+test("asking again counts when an older request, from another address, is the one still waiting", async () => {
+  const { t, acme, sam } = await start();
+  await oldRequest(t, "sam@old.test", "pending");
+  await oldRequest(t, "sam@team.test", "approved");
+  await join(t, acme, "sam");
+  await endSamsSeat(t, "ann");
+  await samUses(t, "sam@old.test");
+  expect((await sam.query(me, {})).endedSeat).toMatchObject({ workspaceName: "Acme HVAC" });
+
+  const askedAt = minuteLater();
+  await sam.mutation(requestAccess, { name: "Sam" });
+  minuteLater();
+  await sam.mutation(requestAccess, { name: "Sam", company: "Acme" });
+  expect(await sam.query(me, {})).toMatchObject({
+    endedSeat: null,
+    pendingRequest: { status: "pending", createdAt: askedAt },
+  });
+});
+
+test("let in through a request, removed, asks again: waiting like anyone else", async () => {
+  const { t, acme, sam, staff } = await start();
+  const { requestId } = await sam.mutation(requestAccess, { name: "Sam" });
+  minuteLater();
+  await staff.mutation(decideRequest, {
+    requestId,
+    decision: "approve",
+    placement: { kind: "existing_workspace", workspaceId: acme, role: "member" },
+  });
+  await endSamsSeat(t, "ann");
+  expect((await sam.query(me, {})).endedSeat).toMatchObject({ workspaceName: "Acme HVAC" });
+
+  minuteLater();
+  await sam.mutation(requestAccess, { name: "Sam" });
+  expect(await sam.query(me, {})).toMatchObject({ endedSeat: null, pendingRequest: { status: "pending" } });
+});
+
+test("an old request refused before the seat ended changes nothing, and one refused after it is the answer they see", async () => {
+  const { t, acme, sam, staff } = await start();
+  await join(t, acme, "sam");
+  const first = await oldRequest(t, "sam@team.test", "pending");
+  minuteLater();
+  await staff.mutation(decideRequest, { requestId: first, decision: "deny" });
+  const second = await oldRequest(t, "sam@team.test", "pending");
+  await endSamsSeat(t, "ann");
+  expect((await sam.query(me, {})).endedSeat).toMatchObject({ workspaceName: "Acme HVAC" });
+
+  minuteLater();
+  await staff.mutation(decideRequest, { requestId: second, decision: "deny" });
+  expect(await sam.query(me, {})).toMatchObject({ endedSeat: null, pendingRequest: { status: "denied" } });
+});
+
+test("our own staff are never told, even after their seat was removed", async () => {
+  const { t, staff } = await start();
+  vi.stubEnv("FES_PLATFORM_ADMIN_USER_IDS", "staff,boss");
+  for (const userId of ["staff", "boss"]) {
+    await t.mutation(internal.membership.members.bootstrapOwner, { userId, email: `${userId}@roopairs.test` });
+  }
+  await endSeat(t, "boss", "staff");
+  expect(await staff.query(me, {})).toMatchObject({ member: { role: "owner" }, endedSeat: null });
+});
+
+test("a workspace that is gone has no name to give", async () => {
+  const { t, acme, sam } = await start();
+  await join(t, acme, "sam");
+  await endSamsSeat(t, "ann");
+  await t.run((ctx) => ctx.db.delete(acme));
+  expect(await sam.query(me, {})).toMatchObject({ signedIn: true, member: null, endedSeat: null });
 });
 
 test("asking twice while waiting keeps the date of the first ask", async () => {

@@ -1,74 +1,19 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 
-import { visitSignedOut } from "../support/signed-out";
+import { listenTo, OFFLINE, openDialog, REFUSED } from "./auth-dialog";
 
-const WRONG_PASSWORD = "Password is incorrect. Try again, or use another method.";
-const WRONG_CODE = "Incorrect code.";
-const EMAIL_TAKEN = "That email address is taken. Please try another.";
-const MIN_PASSWORD = 15;
 const RULE = "Use at least 15 characters.";
 
-/** Opens the dialog from the home page with the keyboard. Clerk refuses every
- *  attempt, except the password "right", which moves on to an emailed code. */
-async function openDialog(page: Page, opener: "Sign in" | "Request beta access") {
-  await visitSignedOut(page);
-  await page.goto("/");
-  const button = page.getByRole("button", { name: opener, exact: true });
-  await button.waitFor();
-  await page.evaluate(
-    ({ wrongPassword, wrongCode, emailTaken, minPassword }) => {
-      const { Clerk } = window as unknown as {
-        Clerk: {
-          __internal_environment?: unknown;
-          __internal_state: {
-            signInSignal: () => { signIn: Record<string, unknown> };
-            signUpSignal: () => { signUp: Record<string, unknown> };
-          };
-        };
-      };
-      Clerk.__internal_environment = {
-        userSettings: { passwordSettings: { min_length: minPassword } },
-      };
-      const { signInSignal, signUpSignal } = Clerk.__internal_state;
-      const answer = (longMessage?: string) =>
-        new Promise((resolve) =>
-          setTimeout(resolve, 300, { error: longMessage ? { longMessage } : null }),
-        );
-      const { signIn } = signInSignal();
-      Object.assign(signIn, {
-        supportedSecondFactors: [{ strategy: "email_code" }],
-        password({ password }: { password: string }) {
-          if (password !== "right") return answer(wrongPassword);
-          signIn.status = "needs_second_factor";
-          return answer();
-        },
-        mfa: { sendEmailCode: () => answer(), verifyEmailCode: () => answer(wrongCode) },
-        create: () => answer(),
-        resetPasswordEmailCode: { sendCode: () => answer(), verifyCode: () => answer(wrongCode) },
-      });
-      Object.assign(signUpSignal().signUp, { create: () => answer(emailTaken) });
-    },
-    {
-      wrongPassword: WRONG_PASSWORD,
-      wrongCode: WRONG_CODE,
-      emailTaken: EMAIL_TAKEN,
-      minPassword: MIN_PASSWORD,
-    },
-  );
-  await button.press("Enter");
-  return { button, dialog: page.getByRole("dialog") };
-}
-
 for (const { opener, submit, error } of [
-  { opener: "Sign in", submit: "Continue", error: WRONG_PASSWORD },
-  { opener: "Request beta access", submit: "Create account", error: EMAIL_TAKEN },
+  { opener: "Sign in", submit: "Continue", error: REFUSED.password },
+  { opener: "Request beta access", submit: "Create account", error: REFUSED.email },
 ] as const) {
   test(`"${opener}" keeps its fields named and announces a refusal`, async ({ page }) => {
     const { dialog } = await openDialog(page, opener);
     const email = dialog.getByLabel("Email", { exact: true });
     const password = dialog.getByLabel("Password", { exact: true });
     await expect(email).toBeFocused();
-    await email.fill("jo@example.com");
+    await email.fill("taken@example.com");
     await password.fill("long enough, but wrong");
     await expect(dialog.getByText("Email", { exact: true })).toBeVisible();
     await expect(dialog.getByText("Password", { exact: true })).toBeVisible();
@@ -92,6 +37,8 @@ for (const { opener, submit, error } of [
 test("the code step says which code it wants, and follows a switch to a backup code", async ({ page }) => {
   const { dialog } = await openDialog(page, "Sign in");
   await dialog.getByLabel("Email", { exact: true }).fill("jo@example.com");
+  /* Five letters: the rule for choosing a password must not stop someone
+     signing in with an old, shorter one. */
   await dialog.getByLabel("Password", { exact: true }).fill("right");
   await page.keyboard.press("Enter");
 
@@ -100,17 +47,18 @@ test("the code step says which code it wants, and follows a switch to a backup c
   await expect(code).toHaveAccessibleDescription("Enter the code we just emailed you.");
   await code.fill("000000");
   await page.keyboard.press("Enter");
-  await expect(dialog.getByRole("alert")).toHaveText(WRONG_CODE);
+  await expect(dialog.getByRole("alert")).toHaveText(REFUSED.code);
 
   await dialog.getByRole("button", { name: "Use a backup code instead" }).press("Enter");
   const backup = dialog.getByRole("textbox", { name: "Backup code", exact: true });
   await expect(backup).toBeFocused();
   await expect(backup).toHaveAccessibleDescription("Enter one of your backup codes.");
+  await expect(backup).toHaveAttribute("inputmode", "text");
 });
 
 for (const { screen, opener, field, refusal } of [
-  { screen: "sign-up", opener: "Request beta access", field: "Password", refusal: EMAIL_TAKEN },
-  { screen: "password reset", opener: "Sign in", field: "New password", refusal: WRONG_CODE },
+  { screen: "sign-up", opener: "Request beta access", field: "Password", refusal: REFUSED.email },
+  { screen: "password reset", opener: "Sign in", field: "New password", refusal: REFUSED.code },
 ] as const) {
   test(`${screen} gives the password rule first and explains a short one at the field`, async ({ page }) => {
     const { dialog } = await openDialog(page, opener);
@@ -118,7 +66,7 @@ for (const { screen, opener, field, refusal } of [
       await dialog.getByRole("button", { name: "Forgot password?" }).click();
       await expect(dialog.getByRole("heading")).toHaveText("Reset your password");
     }
-    await dialog.getByLabel("Email", { exact: true }).fill("jo@example.com");
+    await dialog.getByLabel("Email", { exact: true }).fill("taken@example.com");
     if (screen === "password reset") {
       await page.keyboard.press("Enter");
       await dialog.getByLabel("Code", { exact: true }).fill("000000");
@@ -134,6 +82,10 @@ for (const { screen, opener, field, refusal } of [
     await expect(atField).toHaveText(`Too short. ${RULE}`);
     await expect(password).toHaveAccessibleDescription(`Too short. ${RULE}`);
     await expect(password).toBeFocused();
+
+    const heard = await listenTo(atField);
+    await page.keyboard.press("Enter");
+    await expect.poll(heard).toEqual([`Too short. ${RULE}`]);
 
     await page.keyboard.type("!");
     await expect(atField).toBeEmpty();
@@ -155,6 +107,20 @@ test("a short password filled in by a password manager gets the same message", a
   await expect(dialog.getByRole("alert").first()).toHaveText(`Too short. ${RULE}`);
   await expect(password).toBeFocused();
 });
+
+for (const { opener, name } of [
+  { opener: "Sign in", name: "Continue with Google" },
+  { opener: "Request beta access", name: "Sign up with Google" },
+] as const) {
+  test(`"${name}" with no connection says so, and can be tried again`, async ({ page, context }) => {
+    const { dialog } = await openDialog(page, opener, { google: true });
+    const google = dialog.getByRole("button", { name });
+    await context.setOffline(true);
+    await google.click();
+    await expect(dialog.getByRole("alert").last()).toHaveText(OFFLINE);
+    await expect(google).toBeEnabled();
+  });
+}
 
 test("closing the dialog puts focus back on the button that opened it", async ({ page }) => {
   const { button, dialog } = await openDialog(page, "Sign in");

@@ -52,6 +52,7 @@ type SelectionAnchor = { top: number; left: number; text: string };
  */
 export function MarkdownEditor({
   value,
+  revision = 0,
   onChange,
   editable = true,
   onEditorReady,
@@ -60,6 +61,8 @@ export function MarkdownEditor({
   onAddSelectionToChat,
 }: {
   value: string;
+  /** Goes up to show `value` again after typing, even if it's the same text. */
+  revision?: number;
   onChange?: (markdown: string) => void;
   editable?: boolean;
   /** Surfaces the editor instance (e.g. so a parent toolbar can export it). */
@@ -197,7 +200,7 @@ export function MarkdownEditor({
       cancelAnimationFrame(flashFrame);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [normalized, editor]);
+  }, [normalized, revision, editor]);
 
   useEffect(
     () => () => {
@@ -207,7 +210,9 @@ export function MarkdownEditor({
   );
 
   useEffect(() => {
-    editor?.setEditable(editable);
+    /* Quietly (`false`): TipTap reports this switch as an edit otherwise, and
+       the panel would save text nobody typed over the finished document. */
+    editor?.setEditable(editable, false);
   }, [editable, editor]);
 
   useEffect(() => {
