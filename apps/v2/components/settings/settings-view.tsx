@@ -1,62 +1,73 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { AnimatePresence, motion } from "motion/react";
 
 import { useDeploymentFeatures } from "@/lib/deployment-features";
 import { paneFlip } from "@/lib/motion";
+import { overlayOpen } from "@/lib/open-overlay";
 import { settingsPath } from "@/lib/settings-sections";
 import { useView } from "@/lib/view";
 import { AccountSection } from "./account-section";
 import { BillingSection } from "./billing-section";
 import { ExtraUsageSection } from "./extra-usage/extra-usage-section";
-import { GeneralSection } from "./general-section";
 import { MemorySection } from "./memory/memory-section";
 import { ModelsSection } from "./models-section";
-import { PersonalizationSection } from "./personalization-section";
+import { PreferencesSection } from "./preferences-section";
 import { SectionStrip } from "./section-strip";
 import { SkillsSection } from "./skills/skills-section";
 import { UsageSection } from "./usage/usage-section";
 import { SectionErrorBoundary } from "../errors/section-error-boundary";
 
 const SECTION_VIEWS = {
-  general: GeneralSection,
-  personalization: PersonalizationSection,
+  preferences: PreferencesSection,
+  account: AccountSection,
   skills: SkillsSection,
   memory: MemorySection,
   models: ModelsSection,
-  account: AccountSection,
-  billing: BillingSection,
   usage: UsageSection,
+  billing: BillingSection,
   "extra-usage": ExtraUsageSection,
 } as const;
+
+/** Moves the cursor out of a box in `pane`, if it's in one. */
+function leaveTextBox(pane: HTMLElement | null): boolean {
+  const active = document.activeElement;
+  if (
+    !pane?.contains(active) ||
+    !(active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement)
+  )
+    return false;
+  active.blur();
+  return true;
+}
 
 /* The settings face of the content pane. Section swaps ride the shared
    pane flip, so hopping between sidebar rows feels like the rest of the app
    rather than a hard cut. */
 export function SettingsView() {
   const { settingsOpen, section, closeSettings } = useView();
+  const pane = useRef<HTMLDivElement>(null);
 
   /* Memory still has an address where this deployment has it switched off.
-     Opening it lands on General, where the menu starts. */
+     Opening it lands on Preferences, where the menu starts. */
   const memoryOff = !useDeploymentFeatures().memory && section === "memory";
-  const shown = memoryOff ? "general" : section;
+  const shown = memoryOff ? "preferences" : section;
   useEffect(() => {
     if (settingsOpen && memoryOff)
-      window.history.replaceState(null, "", settingsPath("general"));
+      window.history.replaceState(null, "", settingsPath("preferences"));
   }, [settingsOpen, memoryOff]);
 
-  /* Escape backs out to chats — unless a dialog or menu is up, which owns
-     the key. */
+  /* Escape leaves the box you're typing in, and from anywhere else backs out
+     to chats — unless a dialog or menu is up, which owns the key, or a form
+     with its own Save button would lose what's in it. */
   useEffect(() => {
     if (!settingsOpen) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented) return;
-      if (
-        document.querySelector("[data-popup-open], [role='dialog'], [role='menu']")
-      )
-        return;
-      closeSettings();
+      if (event.key !== "Escape" || event.isComposing) return;
+      if (event.defaultPrevented || overlayOpen()) return;
+      if (leaveTextBox(pane.current)) return;
+      if (!pane.current?.querySelector("[data-unsaved]")) closeSettings();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
@@ -65,7 +76,10 @@ export function SettingsView() {
   const Section = SECTION_VIEWS[shown];
 
   return (
-    <div className="flex min-h-0 flex-1 overflow-y-auto px-4 [scrollbar-gutter:stable_both-edges] md:px-6">
+    <div
+      ref={pane}
+      className="flex min-h-0 flex-1 overflow-y-auto px-4 [scrollbar-gutter:stable_both-edges] md:px-6"
+    >
       {/* h-fit, or the flex stretch pins this box at pane height and the
           pb-16 lands mid-content — clipping the last card's bottom edge. */}
       <div className="mx-auto h-fit w-full max-w-2xl pt-[max(1rem,env(safe-area-inset-top))] pb-10 md:pt-10 md:pb-16">

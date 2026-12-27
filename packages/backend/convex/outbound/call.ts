@@ -35,9 +35,10 @@ export type OutboundLimits = {
 
 /**
  * Runs `exchange` and returns what it returns. `exchange` reads the bodies it
- * needs itself, so the limit covers them too. Throws an OutboundTimeoutError
- * at the limit; every other error comes through as `exchange` threw it, also
- * after a stop. A call stopped before it starts sends nothing.
+ * needs itself, so the limit covers them too. Once the call is over, nothing
+ * it left unread is downloaded any more. Throws an OutboundTimeoutError at the
+ * limit; every other error comes through as `exchange` threw it, also after a
+ * stop. A call stopped before it starts sends nothing.
  */
 export async function callOutbound<T>(
   service: string,
@@ -49,9 +50,9 @@ export async function callOutbound<T>(
   const endsAt = Date.now() + timeoutMs;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let end = () => {};
-  /* The one place this aborts, and only once. In Convex's runtime a second
-     abort() on the same controller throws outside any try block and ends the
-     whole action. */
+  /* The one place this aborts, and only once: at the limit, at a stop, or when
+     the call is over. In Convex's runtime a second abort() on the same
+     controller throws outside any try block and ends the whole action. */
   const ended = new Promise<never>((_, reject) => {
     end = () => {
       if (controller.signal.aborted) return;
@@ -78,7 +79,8 @@ export async function callOutbound<T>(
     const timedOut = controller.signal.aborted && !caller?.aborted;
     throw timedOut ? new OutboundTimeoutError(service, timeoutMs) : error;
   } finally {
-    clearTimeout(timer);
     caller?.removeEventListener("abort", end);
+    end();
+    clearTimeout(timer);
   }
 }

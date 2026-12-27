@@ -27,6 +27,7 @@ const signedIn = {
 
 const SEARCHING_MODES: Record<string, string> = {
   "signed in": buildSystemPrompt(signedIn),
+  "no web search on this deployment": buildSystemPrompt({ ...signedIn, search: false }),
   "paid with every tool": buildSystemPrompt({
     ...signedIn,
     htmlEnabled: true,
@@ -158,6 +159,24 @@ for (const [mode, prompt] of Object.entries(SEARCHING_MODES)) {
     expect(prompt).toMatch(/if the result doesn't have it, tell them to click the card[^.]*full profile\. Never give one from memory/i);
   });
 }
+
+test("without web search on this deployment, nothing points to a switch or a page reader", () => {
+  const prompt = SEARCHING_MODES["no web search on this deployment"];
+  expect(prompt).toMatch(/can't search the web or open links/i);
+  expect(prompt).not.toMatch(/fetchUrl|answerQuestion|enabling search/);
+});
+
+test("without it, a link into a connected app is opened there before anyone is asked to paste", () => {
+  const prompt = buildSystemPrompt({ ...signedIn, search: false, mcpIntegrations: [{ name: "Notion" }] });
+  expect(prompt).toMatch(/share a link, open it with a connected integration when one can, and otherwise ask them to paste/);
+});
+
+test("with it, someone who turned search off can turn it back on, and links still open", () => {
+  const prompt = buildSystemPrompt({ ...signedIn, search: false, webEnabled: true });
+  expect(prompt).toContain("suggest enabling search");
+  expect(prompt).toContain("`fetchUrl`");
+  expect(prompt).not.toMatch(/can't search the web/i);
+});
 
 test("a timezone is never used as the place for a company search", () => {
   expect(SEARCHING_MODES["signed in"]).toMatch(/timezone[\s\S]*never use it as the place for a company search/i);

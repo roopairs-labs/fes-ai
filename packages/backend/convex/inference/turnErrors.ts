@@ -30,6 +30,15 @@ export class ProviderStreamError extends Error {
   }
 }
 
+/** The model quit partway through its answer: it went silent, its connection
+ *  closed, or the provider gave up on it without saying why. */
+export class ReplyCutShortError extends Error {
+  constructor() {
+    super("The model quit partway through its reply.");
+    this.name = "ReplyCutShortError";
+  }
+}
+
 /** What an `error` stream part throws: an Error as it came (judged by its
  *  name below), the provider's own data as a ProviderStreamError. */
 export function providerStreamError(raw: unknown): Error {
@@ -96,6 +105,13 @@ function isStallTimeout(error: unknown): boolean {
   );
 }
 
+/** Why something failed and where. On Convex an error's stack has only the where. */
+function wordsAndFrames(error: unknown): string {
+  const words = String(error);
+  const stack = (error instanceof Error && error.stack) || "";
+  return stack.includes(words) ? stack : `${words}\n${stack}`.trim();
+}
+
 /** A failure as the server log keeps it: why, where it came from and the
  *  provider's status, never the request. The words of an error can quote the
  *  chat (a provider repeating the message it refused, a tool its input), so an
@@ -107,9 +123,8 @@ export function errorForLog(error: unknown, { isPrivate }: { isPrivate: boolean 
     status?: number;
     statusCode?: number;
   };
-  const words = error instanceof Error ? (error.stack ?? String(error)) : String(error);
   return {
-    error: isPrivate ? (name ?? typeof error) : words,
+    error: isPrivate ? (name ?? typeof error) : wordsAndFrames(error),
     ...(statusCode !== undefined ? { statusCode } : {}),
   };
 }
@@ -125,7 +140,7 @@ export function turnFailure(error: unknown, { isPrivate }: { isPrivate: boolean 
 
 export function turnErrorMessage(error: unknown, { isPrivate } = { isPrivate: false }): string {
   if (isTransientConvexError(error)) return BUSY_TURN_MESSAGE;
-  if (isStallTimeout(error)) return STALLED_TURN_MESSAGE;
+  if (isStallTimeout(error) || error instanceof ReplyCutShortError) return STALLED_TURN_MESSAGE;
   // The reason goes to the log; the user reads the provider's own words, or a
   // plain sentence when the failure isn't the provider's.
   console.error("assistant_turn_failed", errorForLog(error, { isPrivate }));

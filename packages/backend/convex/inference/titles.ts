@@ -15,6 +15,7 @@ import {
   tracedGeneration,
   tracedGenerateText,
 } from "../braintrust";
+import { wholeText } from "./wholeText";
 
 export const TITLE_MODEL_ID = "google/gemini-2.5-flash-lite";
 const TITLE_TIMEOUT_MS = 30 * 1000;
@@ -32,7 +33,7 @@ export function sanitizeTitle(raw: string) {
   cleaned = cleaned.replace(/[\r\n]+/g, " ").replace(/\s+/g, " ");
   cleaned = cleaned.replace(/[.!?…]+$/g, "").trim();
   if (cleaned.length > TITLE_MAX_CHARS) {
-    cleaned = `${cleaned.slice(0, TITLE_MAX_CHARS - 1).trimEnd()}…`;
+    cleaned = `${wholeText(cleaned.slice(0, TITLE_MAX_CHARS - 1)).trimEnd()}…`;
   }
   return cleaned;
 }
@@ -123,7 +124,7 @@ export async function requestTitleFromModel({
     if (!allowed) return null;
   }
 
-  const trimmedPrompt = prompt.trim();
+  const trimmedPrompt = wholeText(prompt.trim());
   if (!trimmedPrompt) return null;
   if (!(await access.allowed())) return null;
 
@@ -161,6 +162,7 @@ export async function requestTitleFromModel({
           timeout: TITLE_TIMEOUT_MS,
         }),
     );
+    if (!(await ctx.runQuery(internal.inference.canNameThread, { threadId }))) return null;
 
     await captureAiGeneration({
       distinctId: titleUserId,
@@ -181,12 +183,7 @@ export async function requestTitleFromModel({
     });
 
     const cleaned = sanitizeTitle(text);
-    console.log("Thread title generation finished.", {
-      threadId,
-      eventName,
-      rawTitle: text,
-      title: cleaned,
-    });
+    console.log("Thread title generation finished.", { threadId, eventName });
     // The model sometimes hands back the very placeholder we're replacing.
     if (cleaned.toLocaleLowerCase() === TITLE_FALLBACK.toLocaleLowerCase()) {
       return null;

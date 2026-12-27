@@ -4,6 +4,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { isValidElement } from "react";
 import type { FesResultFor } from "@whirl/backend/convex/fes/schemas";
+import { CompanyProfileView } from "../thread/fes/company-panel";
 import { CompanySummaryCard } from "../thread/fes/company-summary-card";
 import { FES_RENDERERS } from "../thread/fes/renderers";
 import { FES_FIXTURES } from "@/test/fixtures/fes";
@@ -52,7 +53,7 @@ describe("request service button", () => {
   test("membership alone does not grant access to Requests", () => {
     const html = renderToStaticMarkup(
       <TeamAccessContext.Provider value={member}>
-        <WorkspaceModulesContext.Provider value={{ kind: "ready", userId: "a", workspaceId: "w", role: "member", orders: true, requests: false }}>
+        <WorkspaceModulesContext.Provider value={{ kind: "ready", userId: "a", workspaceId: "w", role: "member", agents: true, orders: true, requests: false }}>
           <RequestServiceButton company={company} />
         </WorkspaceModulesContext.Provider>
       </TeamAccessContext.Provider>,
@@ -63,7 +64,7 @@ describe("request service button", () => {
   test("visible with a Requests grant, and opening it is a click, not a render", () => {
     const markup = renderToStaticMarkup(
       <TeamAccessContext.Provider value={member}>
-        <WorkspaceModulesContext.Provider value={{ kind: "ready", userId: "a", workspaceId: "w", role: "member", orders: false, requests: true }}>
+        <WorkspaceModulesContext.Provider value={{ kind: "ready", userId: "a", workspaceId: "w", role: "member", agents: true, orders: false, requests: true }}>
           <RequestServiceButton company={company} />
         </WorkspaceModulesContext.Provider>
       </TeamAccessContext.Provider>,
@@ -132,7 +133,7 @@ describe("the card for one company", () => {
   const card = (types: string[]) =>
     renderToStaticMarkup(
       <TeamAccessContext.Provider value={member}>
-        <WorkspaceModulesContext.Provider value={{ kind: "ready", userId: "a", workspaceId: "w", role: "member", orders: false, requests: true }}>
+        <WorkspaceModulesContext.Provider value={{ kind: "ready", userId: "a", workspaceId: "w", role: "member", agents: true, orders: false, requests: true }}>
           <CompanySummaryCard result={{ ...result, output: listedAs(types) }} animate={false} savedPhase="saved" />
         </WorkspaceModulesContext.Provider>
       </TeamAccessContext.Provider>,
@@ -143,6 +144,19 @@ describe("the card for one company", () => {
     for (const types of [["Service Companies"], ["Parts Suppliers", "Service Companies"], []])
       expect(card(types)).toContain(button);
     expect(card(["Manufacturer Reps"])).not.toContain(button);
+  });
+
+  test("its profile offers the form too, with the name written out", () => {
+    const profile = (types: string[]) =>
+      renderToStaticMarkup(
+        <TeamAccessContext.Provider value={member}>
+          <WorkspaceModulesContext.Provider value={{ kind: "ready", userId: "a", workspaceId: "w", role: "member", agents: true, orders: false, requests: true }}>
+            <CompanyProfileView profile={listedAs(types)} />
+          </WorkspaceModulesContext.Provider>
+        </TeamAccessContext.Provider>,
+      );
+    expect(text(profile(["Service Companies"]))).toContain("Request service");
+    expect(text(profile(["Manufacturer Reps"]))).not.toContain("Request service");
   });
 
   test("keeps that button outside the one that opens the profile", () => {

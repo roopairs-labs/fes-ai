@@ -50,9 +50,11 @@ export type FesClientConfig = {
 };
 
 export type FesClient = {
+  /** `stop` ends the lookup early: the signal of the reply waiting for it. */
   call<T extends FesToolName>(
     tool: T,
     args: Record<string, unknown>,
+    stop?: AbortSignal,
   ): Promise<FesToolOutput<T>>;
 };
 
@@ -105,10 +107,8 @@ export function createFesClient(config: FesClientConfig): FesClient {
   const exchange = async <T extends FesToolName>(
     tool: T,
     args: Record<string, unknown>,
-    limit: AbortSignal,
+    signal: AbortSignal,
   ): Promise<FesToolOutput<T>> => {
-    const done = new AbortController();
-    const signal = AbortSignal.any([limit, done.signal]);
     try {
       const init = await post(
         {
@@ -164,15 +164,11 @@ export function createFesClient(config: FesClientConfig): FesClient {
         );
       }
       throw transportError(error, signal);
-    } finally {
-      /* Convex downloads even a cancelled or unread body to its end. Only an
-         abort stops it. */
-      done.abort();
     }
   };
 
   return {
-    async call(tool, args) {
+    async call(tool, args, stop) {
       try {
         return await callOutbound(
           "FES Directory",
@@ -180,6 +176,7 @@ export function createFesClient(config: FesClientConfig): FesClient {
           {
             timeoutMs,
             retryIf: (error) => error instanceof FesDirectoryError && error.transient,
+            signal: stop,
           },
         );
       } catch (error) {

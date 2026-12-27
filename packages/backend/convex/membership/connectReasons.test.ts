@@ -27,7 +27,7 @@ const MCP_DOWN =
   "Couldn't reach mcp.example.com. Check the server URL, or try again in a moment.";
 const AUTH_DOWN = "Couldn't reach auth.example.com. Try again in a moment.";
 const NO_OAUTH =
-  "This server doesn't offer OAuth. Add it again with Headers, plus an API key if it needs one.";
+  "This server doesn't offer OAuth. Set it up again without OAuth, and add an API key if it needs one.";
 const NOT_APPROVED =
   "This service only lets approved apps sign in, and FES AI isn't approved there yet. If it offers an API key, use that instead.";
 const NO_CLIENT = "OAuth won't work with this server. It didn't give FES AI a client ID.";

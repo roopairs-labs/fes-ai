@@ -84,7 +84,7 @@ describe("while an email is on its way", () => {
     await seedAcme(t);
     const release = holdAnswer();
     const { inviteId } = await invite(t, "bob");
-    await start();
+    await start(t);
     await revoke(t, "bob", inviteId);
     release();
     await pass(t, 2 * 60 * 1000);
@@ -97,11 +97,11 @@ describe("while an email is on its way", () => {
     await seedAcme(t);
     const release = holdAnswer();
     const { inviteId } = await invite(t, "bob");
-    await start();
+    await start(t);
     vi.advanceTimersByTime(RESEND_WAIT_MS);
     mail.answer = () => Response.json({ message: "no" }, { status: 422 });
     await resend(t, "ann", inviteId);
-    await start();
+    await start(t);
     release();
     await pass(t);
     expect(await deliveryOf(t, inviteId)).toMatchObject({ state: "failed", reason: "refused" });
@@ -113,7 +113,7 @@ describe("while an email is on its way", () => {
     await mirror(t, "dee", "dee@acme.test");
     const release = holdAnswer();
     const { inviteId } = await invite(t, "bob");
-    await start();
+    await start(t);
     await accept(t, "dee", { token: linkIn(mail.outbox[0]) });
     release();
     await pass(t, 2 * 60 * 1000);
@@ -129,9 +129,9 @@ describe("what the row says about its email", () => {
     await seedAcme(t);
     holdAnswer();
     const { inviteId } = await invite(t, "bob");
-    await start(110 * 1000);
+    await start(t, 110 * 1000);
     expect(await deliveryOf(t, inviteId)).toEqual({ state: "sending" });
-    await start(10 * 1000);
+    await start(t, 10 * 1000);
     expect(await deliveryOf(t, inviteId)).toMatchObject({ state: "failed", reason: "unconfirmed" });
   });
 
@@ -140,10 +140,10 @@ describe("what the row says about its email", () => {
     await seedAcme(t);
     holdAnswer();
     const { inviteId } = await invite(t, "bob");
-    await start();
+    await start(t);
     vi.advanceTimersByTime(90 * 1000);
     await resend(t, "bob", inviteId);
-    await start(60 * 1000);
+    await start(t, 60 * 1000);
     expect(await deliveryOf(t, inviteId)).toEqual({ state: "sending" });
   });
 
@@ -155,11 +155,11 @@ describe("what the row says about its email", () => {
     await revoke(t, "bob", cancelled);
     holdAnswer();
     const { inviteId } = await invite(t, "bob");
-    await start(RESEND_WAIT_MS);
+    await start(t, RESEND_WAIT_MS);
     expect(mail.outbox).toHaveLength(2);
-    await start(90_000);
+    await start(t, 90_000);
     expect(await deliveryOf(t, inviteId)).toEqual({ state: "sending" });
-    await start(30_000);
+    await start(t, 30_000);
     expect(await deliveryOf(t, inviteId)).toMatchObject({ state: "failed", reason: "unconfirmed" });
   });
 

@@ -1,0 +1,69 @@
+import { api } from "../../../convex/_generated/api";
+import type { Doc } from "../../../convex/_generated/dataModel";
+import { defineArea } from "../lib/cases";
+import { fillChat } from "../lib/chat";
+import { NOW } from "../lib/world";
+
+const FIRST_PAGE = { numItems: 10, cursor: null };
+const SHARE_LINK = "Made for people outside the company: whoever holds the link may open it. shareLinks.test.ts shows what that gives them.";
+
+/** Chats, and the folders they are kept in. */
+export const chats = defineArea({
+  files: ["threads", "folders", "threadCleanup"],
+
+  async seed(ctx, side) {
+    const { tag, workspaceId, me, thread } = side;
+    const { userId } = me;
+    const times = { createdAt: NOW, updatedAt: NOW };
+    const addFolder = (name: string, order: number) => ctx.db.insert("folders", { userId, name: `${tag} ${name}`, order, ...times });
+    const folder = await addFolder("quotes", 0);
+    const otherFolder = await addFolder("repairs", 1);
+
+    const addChat = (title: string, fields: Partial<Doc<"threads">>) =>
+      ctx.db.insert("threads", { userId, title: `Walk-in ${title}, ${me.name}`, workspaceId, ...times, ...fields });
+    const quiet = await addChat("compressor", { folderId: folder });
+    const incognito = await addChat("lease", { incognito: true });
+    await ctx.db.patch(thread, { folderId: folder, pinnedAt: NOW, shareId: `${tag}-link` });
+
+    await fillChat(ctx, side, incognito);
+    return { folder, otherFolder, quiet, incognito, ...(await fillChat(ctx, side, thread)) };
+  },
+
+  cases: (on) => [
+    on.query(api.threads.listForCurrentUser, () => ({})),
+    on.query(api.threads.listPage, () => ({ paginationOpts: FIRST_PAGE })),
+    on.query(api.threads.listPinnedForCurrentUser, () => ({})),
+    on.query(api.threads.listFolderPage, (side) => ({ folderId: side.folder, paginationOpts: FIRST_PAGE })),
+    on.query(api.threads.getForCurrentUser, (side) => ({ threadId: side.thread })),
+    on.query(api.threads.existsForCurrentUser, (side) => ({ threadId: side.thread }), { acmeGets: (answer) => answer === true }),
+    on.query(api.threads.getManyForCurrentUser, (side) => ({ threadIds: [side.thread, side.quiet] })),
+    on.query(api.threads.searchTitles, () => ({ query: "walk-in" })),
+    on.query(api.threads.runningThreadIds, () => ({})),
+    on.query(api.threads.getThreadArtifacts, (side) => ({ threadId: side.thread, sandboxedPreview: true })),
+    on.query(api.threads.getThreadArtifacts, (side) => ({ threadId: side.thread }), { when: "from an old tab" }),
+    on.mutation(api.threads.updateThread, (side) => ({ threadId: side.thread, title: "Renamed" })),
+    on.mutation(api.threads.regenerateTitle, (side) => ({ threadId: side.thread })),
+    on.mutation(api.threads.setPinned, (side) => ({ threadId: side.quiet, pinned: true })),
+    on.mutation(api.threads.setFolder, (side) => ({ threadId: side.thread, folderId: side.otherFolder })),
+    on.mutation(api.threads.setModel, (side) => ({ threadId: side.thread, model: "Fast" })),
+    on.mutation(api.threads.deleteThread, (side) => ({ threadId: side.thread })),
+    on.mutation(api.threads.purgeIncognito, (side) => ({ threadId: side.incognito }), { when: "one chat" }),
+    on.mutation(api.threads.purgeIncognito, (side) => ({ keep: [side.thread] }), { when: "all but the open ones" }),
+    on.mutation(api.threads.shareThread, (side) => ({ threadId: side.quiet })),
+    on.mutation(api.threads.unshareThread, (side) => ({ threadId: side.thread })),
+    on.mutation(api.threads.branchThread, (side) => ({ threadId: side.thread, messageId: side.reply })),
+    on.mutation(api.threads.rollbackToMessage, (side) => ({ threadId: side.thread, messageId: side.question })),
+
+    on.query(api.folders.listForCurrentUser, () => ({})),
+    on.mutation(api.folders.createFolder, () => ({ name: "Warranty" })),
+    on.mutation(api.folders.renameFolder, (side) => ({ folderId: side.folder, name: "Warranty" })),
+    on.mutation(api.folders.deleteFolder, (side) => ({ folderId: side.folder })),
+    on.mutation(api.folders.reorderFolders, (side) => ({ folderIds: [side.otherFolder, side.folder] })),
+  ],
+
+  exempt: {
+    "threads:getSharedThread": SHARE_LINK,
+    "threads:forkSharedThread": SHARE_LINK,
+    "threadCleanup:removeRest": "Internal. Deleting a chat passes that chat, once deleteThread or purgeIncognito has removed it.",
+  },
+});

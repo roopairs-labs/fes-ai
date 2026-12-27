@@ -6,6 +6,7 @@ import { FesLogo } from "@/components/fes-logo";
 import { Button } from "@/components/ui/button";
 import { inviteLine, type OpenInvite } from "@/lib/team-access";
 import { cn } from "@/lib/utils";
+import { OfflineNote } from "./offline-note";
 
 /* Keeps the focus while it waits, so whoever pressed it is still there if the
    join fails. */
@@ -24,11 +25,14 @@ function JoinButton({ className, ...props }: ComponentProps<typeof Button>) {
 export function InviteOffer({
   invites,
   joining,
+  offline = false,
   onJoin,
 }: {
   invites: OpenInvite[];
   /** The invite being accepted, by id. */
   joining: string | null;
+  /** The connection is down. A join waits, and goes through when it's back. */
+  offline?: boolean;
   onJoin: (invite: OpenInvite) => void;
 }) {
   const [first] = invites;
@@ -79,6 +83,7 @@ export function InviteOffer({
           </ul>
         </>
       )}
+      <OfflineNote shown={busy && offline}>You&apos;re offline. You&apos;ll join as soon as you&apos;re back online.</OfflineNote>
     </div>
   );
 }

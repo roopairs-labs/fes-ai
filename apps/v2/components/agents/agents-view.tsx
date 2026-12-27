@@ -22,9 +22,11 @@ import {
   type Agent,
   type AgentInput,
 } from "@/lib/agents";
+import { useDeploymentFeatures } from "@/lib/deployment-features";
 import { errorText } from "@/lib/integrations-data";
 import { showToast } from "@/lib/toasts";
 import { useView } from "@/lib/view";
+import { WorkspaceModulePage } from "../workspace-module-page";
 import { AgentCard } from "./agent-card";
 import { AgentForm, EMPTY_AGENT } from "./agent-form";
 
@@ -61,9 +63,18 @@ function Shelf({
 }
 
 export function AgentsView() {
+  return (
+    <WorkspaceModulePage module="agents">
+      <AgentsPage />
+    </WorkspaceModulePage>
+  );
+}
+
+function AgentsPage() {
   const { isAuthenticated } = useConvexAuth();
   const { openHome } = useView();
   const { starters, mine, createAgent, updateAgent, removeAgent } = useAgents();
+  const { search: searchOn } = useDeploymentFeatures();
   const [editing, setEditing] = useState<Editing | null>(null);
   const [deleting, setDeleting] = useState<Agent | null>(null);
 
@@ -98,7 +109,7 @@ export function AgentsView() {
             <h1 className="text-xl font-semibold tracking-tight">Agents</h1>
             <p className="mt-1 text-sm text-muted-foreground">
               Saved helpers with their own goal, sources and permissions. Pick
-              one in the composer and the chat runs as it.
+              one in the message box to use it in a chat.
             </p>
           </div>
           {isAuthenticated && (
@@ -123,6 +134,7 @@ export function AgentsView() {
                   <AgentCard
                     key={agent.key}
                     agent={agent}
+                    searchOn={searchOn}
                     onStart={() => start(agent)}
                     onCopy={
                       isAuthenticated
@@ -162,6 +174,7 @@ export function AgentsView() {
                   <AgentCard
                     key={agent.key}
                     agent={agent}
+                    searchOn={searchOn}
                     onStart={() => start(agent)}
                     onEdit={() => setEditing({ kind: "edit", agent })}
                     onDelete={() => setDeleting(agent)}

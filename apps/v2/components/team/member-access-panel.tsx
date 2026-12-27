@@ -8,7 +8,7 @@ import { Spinner } from "../ui/spinner";
 import { CHANGED_TEXT, isSaving, shownAccess, type MemberAccessView, type ModuleSaves } from "./member-access-model";
 
 /* The Access dialog's body, presentational so tests render it directly.
-   Each switch saves on its own; the other one stays usable meanwhile. */
+   Each switch saves on its own; the others stay usable meanwhile. */
 
 export function MemberAccessPanel({
   name,
@@ -69,7 +69,7 @@ export function MemberAccessPanel({
       </SettingsCard>
       <p className="text-[12px]/[17px] text-muted-foreground [overflow-wrap:anywhere]">
         This sets what {name} may use. What shows in their own menu is still their choice. Making them an
-        admin allows both, and switching back to Member brings these settings back.
+        admin allows all of these, and switching back to Member brings these settings back.
       </p>
     </div>
   );

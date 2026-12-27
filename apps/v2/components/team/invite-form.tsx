@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
-import { IconCheck, IconCopy } from "@tabler/icons-react";
+import { useState, type FormEvent } from "react";
 import type { Id } from "@whirl/backend/convex/_generated/dataModel";
 
+import { CopyField } from "@/components/copy-field";
 import { SettingsCard, SettingsGroupHeader } from "@/components/settings/settings-rows";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -22,20 +22,24 @@ type Outcome =
   | { kind: "refused"; text: string }
   /** The address has an open invite. The id is there for people who may manage it. */
   | { kind: "open"; email: string; inviteId: InviteId | null }
-  | { kind: "invited"; email: string }
+  | { kind: "invited"; email: string; inviteId: InviteId }
   | { kind: "link"; inviteId: InviteId; url: string };
+
+/** Whether the outcome is about an invite that was cancelled, used or ran out since. */
+const isOver = (outcome: Outcome, openInvites: readonly InviteId[] | undefined) =>
+  "inviteId" in outcome && outcome.inviteId !== null && openInvites?.includes(outcome.inviteId) === false;
 
 export function InviteForm({
   emailOn,
-  cancelled = null,
+  openInvites,
   onCreate,
   onResend,
   getLink,
 }: {
   /** Whether invites are emailed. If not, the form hands over a link. */
   emailOn: boolean;
-  /** The invite last cancelled in the list. Its link no longer works, so it goes. */
-  cancelled?: InviteId | null;
+  /** The invites that still work, once that is known. */
+  openInvites?: readonly InviteId[];
   onCreate: (args: { email: string; role: InviteRole }) => Promise<{ inviteId: InviteId; inviteUrl: string }>;
   onResend: (inviteId: InviteId) => Promise<unknown>;
   /** Rejects when the server refused, after the caller showed why. */
@@ -44,7 +48,8 @@ export function InviteForm({
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<InviteRole>("member");
   const [busy, setBusy] = useState(false);
-  const [outcome, setOutcome] = useState<Outcome | null>(null);
+  const [latest, setOutcome] = useState<Outcome | null>(null);
+  const outcome = latest && isOver(latest, openInvites) ? null : latest;
 
   /* A message is about the address it answered, so it goes once that changes.
      A link stays: it still has to be copied. */
@@ -72,7 +77,7 @@ export function InviteForm({
     setOutcome(null);
     try {
       const { inviteId, inviteUrl } = await onCreate({ email: address, role });
-      finish(address, emailOn ? { kind: "invited", email: address } : { kind: "link", inviteId, url: inviteUrl });
+      finish(address, emailOn ? { kind: "invited", email: address, inviteId } : { kind: "link", inviteId, url: inviteUrl });
     } catch (error) {
       const open = openInviteFrom(error);
       if (open) setOutcome({ kind: "open", email: address, ...open });
@@ -119,7 +124,7 @@ export function InviteForm({
               emailOn={emailOn}
               onResend={(inviteId) =>
                 void onResend(inviteId).then(
-                  () => finish(outcome.email, { kind: "invited", email: outcome.email }),
+                  () => finish(outcome.email, { kind: "invited", email: outcome.email, inviteId }),
                   (error) => refuse(error, "Couldn't send that invite again. Try again."),
                 )
               }
@@ -133,7 +138,7 @@ export function InviteForm({
             </p>
           )}
         </form>
-        {outcome?.kind === "link" && outcome.inviteId !== cancelled && <InviteLinkResult url={outcome.url} />}
+        {outcome?.kind === "link" && <InviteLinkResult url={outcome.url} />}
       </SettingsCard>
     </section>
   );
@@ -187,28 +192,9 @@ function OpenInviteNotice({
 }
 
 export function InviteLinkResult({ url, className }: { url: string; className?: string }) {
-  const [copied, setCopied] = useState(false);
-  useEffect(() => {
-    if (!copied) return;
-    const timer = setTimeout(() => setCopied(false), 1500);
-    return () => clearTimeout(timer);
-  }, [copied]);
   return (
     <div className={cn("flex flex-wrap items-center gap-2 p-4", className)}>
-      <Input readOnly value={url} aria-label="Invite link" className="min-w-48 flex-1 font-mono text-[12px]" />
-      <Button
-        type="button"
-        variant="outline"
-        onClick={() => {
-          void navigator.clipboard?.writeText(url).then(
-            () => setCopied(true),
-            () => {},
-          );
-        }}
-      >
-        {copied ? <IconCheck /> : <IconCopy />}
-        {copied ? "Copied" : "Copy link"}
-      </Button>
+      <CopyField value={url} label="Invite link" action="Copy link" />
       <p className="basis-full text-[12.5px] text-muted-foreground">
         Anyone with this link can join as the invited email after signing in with it.
       </p>
