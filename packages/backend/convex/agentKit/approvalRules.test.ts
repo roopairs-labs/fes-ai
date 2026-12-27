@@ -130,7 +130,7 @@ function ask({ t, request }: AskingChat, changed: Partial<AskingChat["request"]>
 /** The same chat with its card up. */
 async function cardUp() {
   const chat = await askingChat();
-  return { ...chat, approvalId: await ask(chat) };
+  return { ...chat, approvalId: (await ask(chat)) as Id<"agentApprovals"> };
 }
 type Chat = Awaited<ReturnType<typeof cardUp>>;
 

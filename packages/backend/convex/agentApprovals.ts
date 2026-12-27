@@ -93,10 +93,9 @@ const ON_NEWER_CARD = "There is a newer card for this further down.";
 const signInAgain = (integration: string) =>
   `${integration} needs you to sign in again. Reconnect it on the Integrations page, then ask again.`;
 
-/** Whether a reply could use this app at all (inference/mcpResolve.ts). */
+/** Whether the person is signed in to this app. If not, no reply gets it. */
 function isSignedIn(server: Doc<"mcpServers">) {
-  if (server.authMode !== "oauth") return isComposioReady(server);
-  return Boolean(server.oauth?.accessTokenCipher || server.oauth?.refreshTokenCipher);
+  return server.authMode === "oauth" ? server.oauth?.connected === true : isComposioReady(server);
 }
 
 /** Why an approval no longer applies and what to do about it, for its card,

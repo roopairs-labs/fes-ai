@@ -425,14 +425,34 @@ describe("an email that already went out", () => {
     expect(chat.sent).toEqual([WARM, ICE]);
   });
 
-  test("its answer never came back: the card for a second try warns", async () => {
+  test.each([
+    ["after the app was reconnected", (chat: Chat) => chat.reconnect()],
+    ["a day later", aDayLater],
+  ] as const)("its answer never came back: the card for a second try %s warns", async (_, change) => {
     const chat = await gmailChat();
     const card = await asked(chat);
     chat.trouble = "no answer";
     await chat.approve(card);
     expect((await chat.cards()).map(shown)).toEqual(["unknown"]);
-    await chat.reconnect();
+    await change(chat);
     await chat.say("Try again.");
+    expect((await chat.openCards()).map((open) => open.repeat)).toEqual([true]);
+  });
+
+  test("how it went was never saved: the card for a second try a day later warns", async () => {
+    const chat = await gmailChat();
+    await sentOnce(chat);
+    // The reply broke off between sending it and saving that it went out.
+    await changeApproval(chat, { outcome: undefined });
+    await chat.t.run(async (ctx) => {
+      const { assistantId } = (await ctx.db.query("agentApprovals").first())!;
+      const phases = (await ctx.db.get(assistantId))!.phases!.map((phase) =>
+        phase.kind === "approval" ? { ...phase, outcome: undefined, expiresAt: Date.now() - MINUTE } : phase,
+      );
+      await ctx.db.patch(assistantId, { phases });
+    });
+    await aDayLater(chat);
+    await chat.say("Send it once more.");
     expect((await chat.openCards()).map((open) => open.repeat)).toEqual([true]);
   });
 
