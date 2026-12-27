@@ -1,9 +1,8 @@
 import { IconPlugConnected } from "@tabler/icons-react";
 
-/* The store's "nothing here" face — shared by empty tabs, empty searches,
-   and the signed-out Installed tab (which passes a sign-in action). An
-   empty well tray in the composer's recessed language, with the icon
-   raised back onto the surface tone. */
+/* "Nothing here" on the Integrations page: a search with no match, or no
+   connections yet. An empty well tray in the composer's recessed language,
+   with the icon raised back onto the surface tone. */
 export function EmptyState({
   title,
   body,

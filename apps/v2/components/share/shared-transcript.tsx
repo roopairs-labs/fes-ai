@@ -19,7 +19,7 @@ import {
   buildThreadTranscript,
   type SharedThreadPayload,
 } from "@/lib/thread-transcript";
-import { NotAvailable } from "./shared-thread";
+import { NotAvailable } from "./not-available";
 
 /* The raw face of a shared conversation: the whole thread serialized to
    one markdown document, ready to select, copy, or download. Same public

@@ -129,7 +129,8 @@ describe("team role rules", () => {
   });
 
   test("owners manage everyone but themself", () => {
-    expect(assignableRoles(owner, row("o2", "owner"))).toEqual(["admin", "member"]);
+    expect(assignableRoles(owner, row("o2", "owner"))).toEqual(["owner", "admin", "member"]);
+    expect(assignableRoles(owner, row("x", "member"))).toEqual(["owner", "admin", "member"]);
     expect(canRemoveMember(owner, row("o2", "owner"))).toBe(true);
     expect(assignableRoles(owner, row("o", "owner"))).toEqual([]);
     expect(canRemoveMember(owner, row("o", "owner"))).toBe(false);
