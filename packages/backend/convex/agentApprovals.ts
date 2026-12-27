@@ -86,7 +86,7 @@ const AGENT_SWITCHED = `This chat's agent was changed. ${ASK_AGAIN}`;
 const REPLY_STOPPED = `The reply was stopped or started over before it ran. ${ASK_AGAIN}`;
 const REPLY_ENDED = `The reply ended before it ran. ${ASK_AGAIN}`;
 const signInAgain = (integration: string) =>
-  `${integration} needs you to sign in again. Reconnect it in Settings, then ask again.`;
+  `${integration} needs you to sign in again. Reconnect it on the Integrations page, then ask again.`;
 
 /** Why an approval no longer applies and what to do about it, for its card,
  *  or null when it still does. Checks the live thread, agent and server
@@ -129,10 +129,10 @@ export async function approvalBindingProblem(
   }
   const server = await ctx.db.get(row.serverId);
   if (!server || server.userId !== row.userId) {
-    return `${row.integration} was removed. Add it again in Settings, then ask again.`;
+    return `${row.integration} was removed. Add it again on the Integrations page, then ask again.`;
   }
   if (!server.enabled) {
-    return `${row.integration} is switched off. Turn it on in Settings, then ask again.`;
+    return `${row.integration} is paused. Resume it on the Integrations page, then ask again.`;
   }
   if ((await mcpServerRevision(server)) !== row.serverRevision) {
     return `${row.integration} was reconnected or its settings changed. ${ASK_AGAIN}`;

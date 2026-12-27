@@ -139,7 +139,7 @@ describe("a card that can't run says why, and what to do", () => {
         ctx.db.patch(chat.serverId, { composio: { toolkit: "gmail", status: "needs_reconnect" } }),
       ),
     );
-    expect(reason).toBe("Gmail needs you to sign in again. Reconnect it in Settings, then ask again.");
+    expect(reason).toBe("Gmail needs you to sign in again. Reconnect it on the Integrations page, then ask again.");
   });
 
   test("the app was renamed, so the agent can't find it", async () => {
@@ -150,12 +150,12 @@ describe("a card that can't run says why, and what to do", () => {
     expect(reason).toBe('Gmail is now called "Ops mail", so this agent can\'t find it. Add it to the agent, then ask again.');
   });
 
-  test("the app was switched off", async () => {
+  test("the app was paused", async () => {
     const chat = await gmailChat();
     const reason = await refused(chat, () =>
       chat.as.mutation(api.mcpServers.setServerEnabled, { id: chat.serverId, enabled: false }),
     );
-    expect(reason).toBe("Gmail is switched off. Turn it on in Settings, then ask again.");
+    expect(reason).toBe("Gmail is paused. Resume it on the Integrations page, then ask again.");
   });
 
   test("the reply that would run it was stopped", async () => {
@@ -201,7 +201,7 @@ describe("a card that can't run says why, and what to do", () => {
     await chat.approve(card);
     expect((await chat.cards())[0]).toMatchObject({
       outcome: "cancelled",
-      reason: "Gmail needs you to sign in again. Reconnect it in Settings, then ask again.",
+      reason: "Gmail needs you to sign in again. Reconnect it on the Integrations page, then ask again.",
     });
   });
 });

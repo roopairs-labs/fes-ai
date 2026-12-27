@@ -29,7 +29,7 @@ const REPEAT = "You already approved this same action in this chat. Approving it
 
 describe("an action that didn't run", () => {
   test("says why, and what to do", () => {
-    const reason = "Gmail needs you to sign in again. Reconnect it in Settings, then ask again.";
+    const reason = "Gmail needs you to sign in again. Reconnect it on the Integrations page, then ask again.";
     for (const decision of [undefined, "approved"] as const) {
       const card = shown({ decision, outcome: "cancelled", reason });
       expect(card).toContain(`Cancelled. Nothing was sent. ${reason}`);
