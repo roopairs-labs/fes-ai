@@ -9,6 +9,7 @@ import {
   registerServerFiles,
   storeServerFile,
 } from "./uploads/ownership";
+import { hasFileOver } from "./uploads/storedSize";
 import type { Doc, Id } from "./_generated/dataModel";
 import { readDocumentBody, readHtmlBody } from "./artifactContent";
 import { readCompactionSummary } from "./threadCompaction";
@@ -473,10 +474,10 @@ export const getRequestForStream = internalQuery({
     const lastUserMessage = [...hydratedHistory]
       .reverse()
       .find((message) => message.role === "user");
-    const hasOversizedAttachment = Boolean(
-      lastUserMessage?.attachments?.some(
-        (a) => a.size > FREE_MAX_FILE_BYTES && !a.type?.startsWith("image/"),
-      ),
+    const hasOversizedAttachment = await hasFileOver(
+      ctx,
+      lastUserMessage?.attachments,
+      FREE_MAX_FILE_BYTES,
     );
     const latestUserText = lastUserMessage
       ? messageTextForSupermemory(lastUserMessage)
