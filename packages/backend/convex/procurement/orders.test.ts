@@ -103,6 +103,34 @@ describe("team procurement", () => {
     expect(one.page.length).toBeLessThanOrEqual(1);
   });
 
+  test("asking for one status finds an old request behind any number of newer orders", async () => {
+    const { alice, bob, chris, elsewhere, args, workspaceId } = await fixture();
+    const old = await bob.mutation(request, { ...args, requestKey: "old-waiting" });
+    for (let i = 0; i < 30; i++) {
+      const id = await bob.mutation(request, { ...args, requestKey: `newer-order-${i}` });
+      await alice.mutation(transition, { workspaceId, id, event: i % 2 ? "approve" : "decline" });
+    }
+    const recent = await bob.mutation(request, { ...args, requestKey: "new-waiting" });
+    const paginationOpts = { numItems: 25, cursor: null };
+    const newest = await alice.query(listOrders, { workspaceId, paginationOpts });
+    expect(newest.page.map((order) => order._id)).not.toContain(old);
+    const waiting = async () => await alice.query(listOrders, { workspaceId, status: "requested", paginationOpts });
+    const first = await waiting();
+    expect(first.page.map((order) => order._id)).toEqual([recent, old]);
+    expect(first.isDone).toBe(true);
+
+    // A decision takes it off the list right away.
+    await alice.mutation(transition, { workspaceId, id: old, event: "approve" });
+    expect((await waiting()).page.map((order) => order._id)).toEqual([recent]);
+
+    // Another company sees neither, and a page stays capped whatever is asked for.
+    expect((await chris.query(listOrders, { workspaceId: elsewhere, status: "requested", paginationOpts })).page).toEqual([]);
+    await expect(chris.query(listOrders, { workspaceId, status: "requested", paginationOpts })).rejects.toThrow();
+    for (let i = 0; i < 100; i++) await bob.mutation(request, { ...args, requestKey: `bulk-waiting-${i}` });
+    const bulk = await alice.query(listOrders, { workspaceId, status: "requested", paginationOpts: { numItems: 1000, cursor: null } });
+    expect([bulk.page.length, bulk.isDone]).toEqual([100, false]);
+  });
+
   test("receipt links resolve only for current team members, even off the first page", async () => {
     const { t, seat, workspaceId, elsewhere, alice, bob, chris, args } = await fixture();
     const id = await bob.mutation(request, args);

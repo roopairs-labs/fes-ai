@@ -31,11 +31,19 @@ export function useProcurement() {
     overview ? { workspaceId: overview.workspaceId } : "skip",
     { initialNumItems: ORDERS_PAGE_SIZE },
   );
+  /* Asked of the server on its own, so a request waiting behind newer orders
+     is never missed. */
+  const waiting = usePaginatedQuery(
+    api.procurement.listOrders,
+    overview ? { workspaceId: overview.workspaceId, status: "requested" } : "skip",
+    { initialNumItems: ORDERS_PAGE_SIZE },
+  );
   return {
     authLoading: isLoading,
     isAuthenticated,
     overview,
     list,
+    waiting,
     request: useMutation(api.procurement.request),
     transition: useMutation(api.procurement.transition),
     reconcile: useMutation(api.procurement.reconcile),

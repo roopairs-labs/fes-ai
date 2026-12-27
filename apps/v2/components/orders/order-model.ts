@@ -120,6 +120,23 @@ export function matchesFilter(status: OrderStatus, filter: OrderFilter): boolean
   }
 }
 
+/** The number on each filter. Needs approval is its own list on the server,
+ *  so it covers every order: "25+" when more are waiting than have loaded.
+ *  The others count the orders loaded so far. */
+export function filterCounts(
+  loaded: readonly { status: OrderStatus }[],
+  waiting: { results: readonly unknown[]; status: string },
+): Record<OrderFilter, string> {
+  const count = (filter: OrderFilter) =>
+    String(loaded.filter((order) => matchesFilter(order.status, filter)).length);
+  return {
+    attention: `${waiting.results.length}${waiting.status === "Exhausted" ? "" : "+"}`,
+    open: count("open"),
+    closed: count("closed"),
+    all: count("all"),
+  };
+}
+
 /* ---------- money ---------- */
 
 const USD = new Intl.NumberFormat("en-US", {

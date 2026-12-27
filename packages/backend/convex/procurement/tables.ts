@@ -65,6 +65,7 @@ export const procurementTables = {
     })),
   })
     .index("by_workspaceId", ["workspaceId"])
+    .index("by_workspaceId_and_status", ["workspaceId", "status"])
     .index("by_workspaceId_and_requestedBy_and_requestKey", [
       "workspaceId",
       "requestedBy",
