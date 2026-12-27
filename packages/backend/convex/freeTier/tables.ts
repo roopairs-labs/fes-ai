@@ -4,12 +4,13 @@ import { v } from "convex/values";
 export const freeTierTables = {
   /* Free-tier message counters, one row per (UTC day, counter). `counter`
      is "user:<userId>" for one user's count, "global" for the whole
-     deployment's, "returned:<userId>" for how many messages that user got
-     back from failed replies, or "voice:<userId>" and "summary:<userId>"
-     for that user's recordings and chat summaries (freeTier/jobs.ts). Old
-     days are pruned daily (freeTier/usage.ts). */
+     deployment's, or "returned:<userId>" for how many messages that user
+     got back from failed replies. Old days are pruned daily
+     (freeTier/usage.ts). */
   freeUsageDaily: defineTable({
     day: v.string(),
+    /* Also "voice:<userId>" and "summary:<userId>": that user's recordings
+       and chat summaries (freeTier/jobs.ts). */
     counter: v.string(),
     count: v.number(),
   }).index("by_day_and_counter", ["day", "counter"]),
