@@ -3,6 +3,7 @@ import { internal } from "./_generated/api";
 import { type MutationCtx, type QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { isAdminIdentity, requireAdmin } from "./admin";
+import { shownLine, shownText } from "./listingText";
 import { appError, mutation, profileFor, query } from "./membership/guard";
 import { claimUploads } from "./uploads/ownership";
 
@@ -119,19 +120,19 @@ async function requireReviewPlace(ctx: MutationCtx, userId: string) {
 }
 
 function normalizeName(raw: string): string {
-  const name = raw.trim().slice(0, MAX_NAME_LENGTH);
+  const name = shownLine(raw).slice(0, MAX_NAME_LENGTH);
   if (!name) throw new Error("Give the skill a name.");
   return name;
 }
 
 function normalizeAuthor(raw: string): string {
-  const author = raw.trim().slice(0, MAX_AUTHOR_LENGTH);
+  const author = shownLine(raw).slice(0, MAX_AUTHOR_LENGTH);
   if (!author) throw new Error("Who made this skill?");
   return author;
 }
 
 function normalizeDescription(raw: string | undefined): string | undefined {
-  const description = raw?.trim().slice(0, MAX_DESCRIPTION_LENGTH);
+  const description = shownLine(raw ?? "").slice(0, MAX_DESCRIPTION_LENGTH);
   return description ? description : undefined;
 }
 
@@ -148,7 +149,7 @@ function normalizeIconSvg(raw: string | undefined): string | undefined {
 }
 
 function normalizeInstructions(raw: string): string {
-  const instructions = raw.trim();
+  const instructions = shownText(raw);
   if (!instructions) throw new Error("Paste the skill's instructions.");
   if (instructions.length > MAX_SKILL_INSTRUCTIONS_LENGTH) {
     throw new Error(

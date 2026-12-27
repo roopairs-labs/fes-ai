@@ -11,6 +11,7 @@ import {
 } from "./_generated/server";
 import { findRuntimeCustomSkill } from "./customSkills";
 import { isPaidCustomer } from "./inference/billing";
+import { isApproved } from "./integrationListing";
 import { action, assertStillAllowed, mutation, query } from "./membership/guard";
 
 // The user-facing side of the store's Skills tab: browsing approved skills,
@@ -25,11 +26,6 @@ import { action, assertStillAllowed, mutation, query } from "./membership/guard"
 const MAX_STORE_ENTRIES = 200;
 // Installs are uncapped, so list queries need their own explicit bound.
 const MAX_LISTED_INSTALLS = 500;
-
-/** Rows written before the approval workflow existed count as approved. */
-function isApproved(row: Doc<"skills">): boolean {
-  return (row.status ?? "approved") === "approved";
-}
 
 /** Listable = approved by an admin and switched on by its developer. */
 function isListable(row: Doc<"skills">): boolean {

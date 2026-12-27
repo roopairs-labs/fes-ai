@@ -253,6 +253,80 @@ describe("reviewing skills (invite_only)", () => {
   });
 });
 
+describe("an installed skill in a chat (invite_only)", () => {
+  // Billing off, as in production.
+  useAuthzEnv("invite_only", { AUTUMN_SECRET_KEY: undefined });
+
+  test("is tagged and drawn the way an admin approved it", async () => {
+    const t = newBackend();
+    await seedWorld(t);
+    const id = await addSkill(t, "outsider", "approved", { iconSvg: "<svg>first</svg>" });
+    const { installId } = await as(t, "member").action(api.skillStore.install, { id });
+
+    /** Sends a message that tags the skill, and reads back every tag in the chat. */
+    let threadId: Id<"threads"> | undefined;
+    const tag = async () => {
+      const sent = await as(t, "member").mutation(api.messages.sendUserMessage, {
+        threadId,
+        content: "What is the superheat?",
+        skills: [{ installId, name: "Anything" }],
+      });
+      threadId = sent.threadId;
+      await cancelScheduled(t);
+      await t.run((ctx) => ctx.db.patch(sent.assistantId, { status: "complete" }));
+    };
+    const tags = async () => {
+      const messages = await as(t, "member").query(api.messages.listForThread, { threadId: threadId! });
+      return messages
+        .filter((message) => message.role === "user")
+        .map((message) => message.skills?.map(({ name, iconSvg }) => ({ name, iconSvg })));
+    };
+
+    await tag();
+    expect(await tags()).toEqual([[{ name: FORM.name, iconSvg: "<svg>first</svg>" }]]);
+
+    const next = { ...FORM, name: "Next name", iconSvg: "<svg>next</svg>" };
+    await as(t, "outsider").mutation(api.skills.update, { ...next, id });
+    await tag();
+    expect(await tags()).toEqual([[{ name: FORM.name, iconSvg: undefined }], undefined]);
+
+    await review(t, id, "approve");
+    await tag();
+    expect(await tags()).toEqual([
+      [{ name: FORM.name, iconSvg: next.iconSvg }],
+      undefined,
+      [{ name: next.name, iconSvg: next.iconSvg }],
+    ]);
+  });
+});
+
+describe("the text of a skill (invite_only)", () => {
+  useAuthzEnv("invite_only");
+
+  test("is saved the way the review page shows it", async () => {
+    const t = newBackend();
+    await seedWorld(t);
+    const typed = {
+      name: " Refrigerant\u200b\n math ",
+      author: "Acme\u2060",
+      description: "Superheat\u202e and\nsubcooling",
+      instructions: "\ufeff1. Read the gauge.\n2. Show your work.\u200d\n",
+    };
+    const saved = {
+      name: "Refrigerant math",
+      author: "Acme",
+      description: "Superheat and subcooling",
+      instructions: "1. Read the gauge.\n2. Show your work.",
+    };
+    const logoId = await uploadLogo(t, "member");
+    const { id } = await as(t, "member").mutation(api.skills.create, { ...typed, logoId });
+    expect(await skillRow(t, id)).toMatchObject(saved);
+    await t.run((ctx) => ctx.db.patch(id, FORM));
+    await as(t, "member").mutation(api.skills.update, { ...typed, id });
+    expect(await skillRow(t, id)).toMatchObject(saved);
+  });
+});
+
 describe("a queue of the largest skills (public)", () => {
   useAuthzEnv("public");
 
