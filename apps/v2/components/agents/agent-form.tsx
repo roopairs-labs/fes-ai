@@ -74,9 +74,10 @@ function withSaved(
   available: string[],
   saved: readonly string[],
 ): ToggleChipOption[] {
-  const seen = new Set(available.map((name) => name.toLowerCase()));
+  /* Agents pick by name, so two things with one name are one choice. */
+  const seen = new Map(available.map((name) => [name.toLowerCase(), name]));
   return [
-    ...available.map((name) => ({ value: name, label: name })),
+    ...[...seen.values()].map((name) => ({ value: name, label: name })),
     ...saved
       .filter((name) => !seen.has(name.toLowerCase()))
       .map((name) => ({
