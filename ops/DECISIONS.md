@@ -697,3 +697,12 @@ One line each: when, who, what, why.
 - 2026-12-27 FESA-56 (fes-ai#312): The files that no longer fit aren't summarized yet. That comes next, in its own PR.
 - 2026-12-27 FESA-17 (fes-ai#428): What you were typing in the other tab is lost when the lock changes. Locking a chat always clears the message box, so nothing readable stays on the screen.
 - 2026-12-27 FESA-17 (fes-ai#428): A tab that doesn't say which lock its key is for is let through. Refusing it would stop every locked chat that's open during the release. Those tabs get the new behavior once they're reloaded.
+- 2026-12-27 FESA-35 (fes-ai#442): The sentence names the tool that edits, because no tool only reads a document. A missed edit changes nothing and returns the whole text.
+- 2026-12-27 FESA-35 (fes-ai#442): The first item on this list needed no change. `fes/summary.ts` told the model that one company's card has phones and hours and that its profile is open. fes-ai#226 already fixed that, and it is on main.
+- 2026-12-27 FESA-58 (fes-ai#413): Two tests, not one for each message: what the form says about each kind of failure is already covered by faster tests. These two check that the whole path works in a browser.
+- 2026-12-27 FESA-33 (fes-ai#399): "(attached)" stays, so the answer still says that a file came with it.
+- 2026-12-27 FESA-33 (fes-ai#399): A picture's name picked from the @ menu stays. It's part of the sentence the person wrote, and they saw it before they sent it.
+- 2026-12-27 FESA-33 (fes-ai#399): Links people have already shared are covered, because the share page reads the chat live.
+- 2026-12-27 FESA-33 (fes-ai#399): Chats people already continued stay as they are. Only new copies leave the names out.
+- 2026-12-27 FESA-33 (fes-ai#399): Hiding a little too much is fine. The names end at the last bracket on the line, so words between two brackets can go with them.
+- 2026-12-27 FESA-33 (fes-ai#399): If someone deletes the closing bracket while editing their answer, that line still shows the names. That's left for a later change.
