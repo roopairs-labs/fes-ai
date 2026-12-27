@@ -14,6 +14,7 @@ import { answerModel, setReply } from "./model";
 import { createPerson } from "./people";
 import { CLERK_HOST, OUTSIDE_URL } from "./server";
 import { answerStores } from "./stores";
+import { answerTracker, TRACKER_HOST } from "./tracker";
 import { answerWeather } from "./weather";
 
 /* Everything outside this machine, as far as the app can tell. The backend
@@ -31,6 +32,7 @@ const SITES: Record<string, Answer> = {
   "mcp.limblecmms.com": answerLimble,
   "openrouter.ai": answerModel,
   "mcp.zinc.com": answerStores,
+  [TRACKER_HOST]: answerTracker,
 };
 
 /** Starts the stand-ins. The backend has to trust `certificate`, which names
