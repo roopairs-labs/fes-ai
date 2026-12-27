@@ -15,6 +15,7 @@ import {
 import { cachedCompanyProfile, retryCompanyLocation } from "@/lib/fes-locations";
 import { selectedSlugFor, selectMapCompany, useMapSelection } from "@/lib/fes-map-selection";
 import { rise } from "@/lib/motion";
+import { useChatIsOpen } from "@/lib/open-chat";
 import { panelCoversChat } from "@/lib/panel-room";
 import { listingRequestPrefill } from "@/components/requests/request-prefill";
 import { EMPTY_LISTINGS, MORE_COMPANIES } from "./empty-copy";
@@ -61,9 +62,10 @@ export function ListingResults({
   const brand = askedBrand(result);
   const requestPrefill = useMemo(() => listingRequestPrefill(result), [result]);
 
+  const chatIsOpen = useChatIsOpen();
   useEffect(() => {
-    if (live && view.companies.length > 0 && !panelCoversChat()) autoOpenMapPanel(view);
-  }, [live, view]);
+    if (live && view.companies.length > 0 && !panelCoversChat() && chatIsOpen()) autoOpenMapPanel(view);
+  }, [live, view, chatIsOpen]);
 
   return (
     <motion.section
