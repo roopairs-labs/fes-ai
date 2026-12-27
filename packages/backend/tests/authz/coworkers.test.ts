@@ -34,7 +34,11 @@ const SHARED: Readonly<Record<string, Shared>> = {
   "serviceRequests/requests:get": { by: COWORKERS, sees: "serviceRequests" },
   "serviceRequests/requests:list": { by: COWORKERS, sees: "serviceRequests" },
   // What owners and admins do to other people's rows (roles.test.ts).
+  "membership/invites:copyLink": { by: ADMINS, changes: "inviteLinks: added (names the victim)" },
+  "membership/invites:list": { by: ADMINS, sees: "invites" },
+  "membership/invites:resend": { by: ADMINS, changes: "invites: changed" },
   "membership/invites:revoke": { by: ADMINS, changes: "invites: changed" },
+  "membership/invites:setRole": { by: ["owner"], changes: "invites: changed" },
   "membership/members:remove": { by: ADMINS, changes: "memberships: changed" },
   "membership/members:setRole": { by: ["owner"], changes: "memberships: changed" },
   "procurement:transition": { by: ADMINS, changes: "purchaseOrders: changed" },

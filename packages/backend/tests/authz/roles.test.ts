@@ -35,6 +35,11 @@ const invite = (role: "owner" | "admin" | "member") => ({
   name: `invite someone as ${role}`,
   args: () => ({ email: "new.hire@authz.test", role }),
 });
+const setInviteRole = (role: "owner" | "admin") => ({
+  key: "membership/invites:setRole",
+  name: `make an invite one for an ${role}`,
+  args: (world: World) => ({ inviteId: world.invite, role }),
+});
 const setRole = (whose: "member" | "admin" | "owner", role: "owner" | "admin" | "member") => ({
   key: "membership/members:setRole",
   name: `make the ${whose} ${role === "member" ? "a member" : `an ${role}`}`,
@@ -98,8 +103,11 @@ const RULES: readonly Rule[] = [
     functions: [
       invite("member"),
       invite("admin"),
+      "membership/invites:copyLink",
       "membership/invites:list",
+      "membership/invites:resend",
       "membership/invites:revoke",
+      setInviteRole("admin"),
       setRole("member", "admin"),
       removeSeat("victim"),
       "serviceRequests/requests:cancel",
@@ -120,6 +128,7 @@ const RULES: readonly Rule[] = [
     refusal: "denied FORBIDDEN",
     functions: [
       invite("owner"),
+      setInviteRole("owner"),
       setRole("admin", "owner"),
       setRole("owner", "member"),
       removeSeat("owner"),
