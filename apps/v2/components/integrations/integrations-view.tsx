@@ -104,7 +104,9 @@ export function IntegrationsView() {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented) return;
       if (
-        document.querySelector("[data-popup-open], [role='dialog'], [role='menu']")
+        document.querySelector(
+          "[data-popup-open], [role='dialog']:not([hidden]), [role='menu']:not([hidden])",
+        )
       )
         return;
       openHome();
