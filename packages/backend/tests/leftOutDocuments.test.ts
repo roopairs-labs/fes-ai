@@ -71,10 +71,21 @@ describe("documents", () => {
     expect(sentence).toMatch(/an edit whose `find` text isn't there changes nothing and returns the current text/);
   });
 
+  test("one that is cut off says so, and how to get the rest", () => {
+    const prompt = promptWith([document("a", 30_000), document("b", 30_000)]);
+
+    expect(prompt).toContain(
+      "\n…(truncated)…\n\nOnly the start of \"Plan b\" (id: b) is shown here. To read or change the rest, call `editDocument` with its id: an edit whose `find` text isn't there changes nothing and returns the current text.",
+    );
+    expect(prompt).not.toContain('Only the start of "Plan a"');
+    expect(prompt).not.toContain(HEADING);
+  });
+
   test("when everything fits, nothing is added", () => {
     const prompt = promptWith([document("a", 30_000), document("b", 18_000)], [page("c", 60_000)]);
 
     expect(prompt).not.toContain(HEADING);
+    expect(prompt).not.toContain("Only the start of");
   });
 });
 
@@ -95,6 +106,14 @@ describe("pages", () => {
     ]);
     expect(leftOut(prompt).sentence).toMatch(/call `editHtml` with its id/);
     expect(prompt).toContain(`### "Page a" (HTML full, id: a)\n\n\`\`\`html\n${"a".repeat(60_000)}\n\`\`\`\n\n${HEADING}`);
+  });
+
+  test("one that is cut off says so, after its code", () => {
+    const prompt = promptWith([], [page("a", 70_000)]);
+
+    expect(prompt).toContain(
+      "\n…(truncated)…\n```\n\nOnly the start of \"Page a\" (HTML full, id: a) is shown here. To read or change the rest, call `editHtml` with its id:",
+    );
   });
 
   test("one with live data still says it can't be shared", () => {
