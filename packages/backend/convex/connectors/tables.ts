@@ -1,7 +1,7 @@
 import { defineTable } from "convex/server";
 import { v } from "convex/values";
 
-import { composioToolkitFields } from "./validators";
+import { composioToolkitFields, connectorRequestValidator } from "./validators";
 
 export const connectorTables = {
   // Cached Composio catalog metadata (name, logo, categories) for the
@@ -10,6 +10,14 @@ export const connectorTables = {
   composioToolkits: defineTable(composioToolkitFields).index("by_slug", [
     "slug",
   ]),
+  // How many requests each person has sent Composio in their current minute
+  // (connectors/quota.ts). One row for each kind of request, used again.
+  connectorQuota: defineTable({
+    userId: v.string(),
+    kind: connectorRequestValidator,
+    start: v.number(),
+    count: v.number(),
+  }).index("by_userId_and_kind", ["userId", "kind"]),
   // Webhook ids already applied, so a redelivery is acknowledged and
   // ignored. Swept after a day by connectors/webhooks.ts; signatures older
   // than five minutes are rejected anyway.
