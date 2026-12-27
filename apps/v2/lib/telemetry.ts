@@ -75,13 +75,16 @@ export function loggedHeaders(headers: NodeJS.Dict<string | string[]>) {
  * PostHog `before_send`. Runs on every event the SDK sends, explicit and
  * automatic alike. Replay is off for the beta (lib/posthog.ts); any
  * `$snapshot` that still appears is dropped, because replay ships page
- * content compressed, out of reach of any scrubber.
+ * content compressed, out of reach of any scrubber. A page view goes without
+ * the tab's title: in a chat that is the chat's own name.
  */
 export function redactCaptureResult(event: CaptureResult | null): CaptureResult | null {
   if (!event || event.event === "$snapshot") return null;
+  const properties = redactTelemetry(event.properties);
+  if (event.event === "$pageview") delete properties.title;
   return {
     ...event,
-    properties: redactTelemetry(event.properties),
+    properties,
     $set: redactTelemetry(event.$set),
     $set_once: redactTelemetry(event.$set_once),
   };

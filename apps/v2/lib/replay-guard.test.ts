@@ -8,19 +8,26 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
    resume at all — and none of that needs a real recorder. */
 
 let running = false;
+let allowed = true;
 let loaded = true;
 let waiting: (() => void)[] = [];
 const calls: string[] = [];
 
+/* Like the real one: stopping and starting switch whether it may record. */
 const recorder = {
+  config: {
+    get disable_session_recording() {
+      return !allowed;
+    },
+  },
   sessionRecordingStarted: () => running,
   stopSessionRecording: () => {
     calls.push("stop");
-    running = false;
+    allowed = running = false;
   },
   startSessionRecording: () => {
     calls.push("start");
-    running = true;
+    allowed = running = true;
   },
 };
 const posthog = { ...(await import("./posthog")) };
@@ -32,11 +39,12 @@ mock.module("./posthog", () => ({
   },
 }));
 
-/** PostHog arrives, and starts recording as it does when replay is on. */
+/** PostHog arrives. It fetches its recorder first, so it hears what waited
+ *  for it before it starts recording. */
 function arrive() {
   loaded = true;
-  running = true;
   for (const report of waiting.splice(0)) report();
+  running = allowed;
 }
 
 const { suppressReplay, MASK_TEXT, NO_CAPTURE } = await import(
@@ -45,6 +53,7 @@ const { suppressReplay, MASK_TEXT, NO_CAPTURE } = await import(
 
 beforeEach(() => {
   running = true;
+  allowed = true;
   loaded = true;
   waiting = [];
   calls.length = 0;
@@ -86,7 +95,7 @@ describe("suppressReplay", () => {
   });
 
   test("never turns recording on for someone who had it off", () => {
-    running = false;
+    allowed = running = false;
     const release = suppressReplay();
     release();
     expect(calls).toEqual([]);
@@ -101,19 +110,20 @@ describe("suppressReplay", () => {
   });
 
   test("PostHog arriving while something is held doesn't get to record it", () => {
-    loaded = false;
+    loaded = running = false;
     const gone = suppressReplay();
     gone();
     const release = suppressReplay();
     arrive();
     expect(calls).toEqual(["stop"]);
+    expect(running).toBe(false);
 
     release();
     expect(running).toBe(true);
   });
 
   test("PostHog arriving after the last hold has left records as usual", () => {
-    loaded = false;
+    loaded = running = false;
     suppressReplay()();
     arrive();
     expect(calls).toEqual([]);

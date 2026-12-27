@@ -242,6 +242,11 @@ describe("automatic capture never carries an invitation token or order hash", ()
     expect(out).toContain("%2Fjoin%3F__clerk_ticket%3D[token]&x=1");
   });
 
+  test("a page view goes without the tab's title", () => {
+    const out = send("$pageview", { $current_url: "https://fes.ai/thread/t1", title: "Walk-in at Elm Street" });
+    expect(out?.properties).toEqual({ $current_url: "https://fes.ai/thread/t1" });
+  });
+
   test("replay never leaves, whatever started it", () => {
     expect(send("$snapshot", { $snapshot_data: [{ type: 2, cv: "2024-10", data: "\u001f\u008b" }] })).toBeNull();
   });
