@@ -5,7 +5,6 @@ import { SITE_URL } from "@/lib/seo";
 const pages = [
   { path: "/", changeFrequency: "weekly", priority: 1 },
   { path: "/pricing", changeFrequency: "monthly", priority: 0.9 },
-  { path: "/platinum", changeFrequency: "monthly", priority: 0.7 },
   { path: "/about", changeFrequency: "monthly", priority: 0.9 },
   { path: "/about/features", changeFrequency: "monthly", priority: 0.8 },
   { path: "/about/developers", changeFrequency: "monthly", priority: 0.7 },
