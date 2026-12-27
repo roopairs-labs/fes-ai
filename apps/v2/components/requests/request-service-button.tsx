@@ -104,8 +104,8 @@ function RequestServiceDialog(props: DialogProps) {
 
 type Attempt = { receipt: boolean; key: string; refused?: Save };
 
-/** Where a save that has ended leaves its card: on the receipt, or back on the
- *  form with what was typed. */
+/** Where a save leaves its card: on the receipt once it is recorded, and until
+ *  then on the form with what was typed. */
 export function attemptAfter(save: Save): Attempt {
   return save.state === "recorded"
     ? { receipt: true, key: save.key }
@@ -148,8 +148,7 @@ function CardDialog(props: DialogProps & { creator: string }) {
   const slow = useSlow(saving);
   const card = JSON.stringify([workspaceId, creator, path, savedPhase, company.source, companyId ?? company.name]);
   const save = useSyncExternalStore(subscribeToSaves, () => saveFor(card), () => undefined);
-  const waiting = save?.state === "waiting";
-  const attempt = save && !waiting ? attemptAfter(save) : savedCard ? recovered : ephemeral;
+  const attempt = save ? attemptAfter(save) : savedCard ? recovered : ephemeral;
   useEffect(() => showingCard(card), [card]);
   const close = () => {
     forgetSave(card);
@@ -167,7 +166,7 @@ function CardDialog(props: DialogProps & { creator: string }) {
           <DialogTitle>Request service</DialogTitle>
           <DialogDescription>Record a service request for your team.</DialogDescription>
         </DialogHeader>
-        {waiting && !saving ? (
+        {save?.state === "waiting" && !saving ? (
           <StillSaving onClose={close} />
         ) : attempt instanceof Error ? (
           <div className="flex flex-col gap-3">
