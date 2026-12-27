@@ -100,21 +100,21 @@ export function phaseAction(
          spot and morphs into the real status the moment it lands. */
       return phase.server ? `Using ${phase.server}` : "Working…";
     case "skill":
-      return phase.name ? `Learning ${phase.name}` : "Learning a skill";
+      return phase.name ? `Using ${phase.name}` : "Using a skill";
     case "history":
       return "Searching your chats";
     case "integrationSuggestion":
       return "Browsing integrations";
     case "question":
-      return "Putting a question together";
+      return "Writing a question for you";
     case "approval":
       return "Asking for your approval";
     case "weather":
       return "Checking the weather";
     case "chart":
-      return "Plotting the numbers";
+      return "Drawing a chart";
     case "image":
-      return "Painting an image";
+      return "Making an image";
     default:
       return isFesPhaseKind(phase.kind) ? fesPhaseAction(phase.kind) : null;
   }
@@ -174,8 +174,8 @@ export function completedLabel(phase: MessagePhase): string {
       return phase.ok === false
         ? `Couldn't load ${phase.name ?? "that skill"}`
         : phase.name
-          ? `Learned ${phase.name}`
-          : "Learned a skill";
+          ? `Used ${phase.name}`
+          : "Used a skill";
     case "history": {
       const count = phase.matches ?? 0;
       return count
@@ -185,7 +185,7 @@ export function completedLabel(phase: MessagePhase): string {
     case "chart":
       return phase.chart ? `Charted ${phase.chart.title}` : "Drew a chart";
     case "image":
-      return phase.ok === false ? "Couldn't paint that" : "Painted an image";
+      return phase.ok === false ? "Couldn't make that image" : "Made an image";
     case "question":
       return "Asked you a question";
     case "approval":

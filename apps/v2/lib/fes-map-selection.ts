@@ -18,15 +18,20 @@ let selection: MapSelection = null;
 const listeners = new Set<() => void>();
 
 export function selectMapCompany(next: MapSelection) {
-  if (
+  const same =
     selection?.viewId === next?.viewId &&
     selection?.slug === next?.slug &&
-    selection?.from === next?.from
-  ) {
-    return;
-  }
+    selection?.from === next?.from;
+  /* Picking the highlighted row again still counts: the map may have been
+     moved since, and should go back to the pin. */
+  if (same && next?.from !== "list") return;
   selection = next;
   for (const listener of listeners) listener();
+}
+
+/** The current pick. Each pick is its own object, so a new one means "picked again". */
+export function mapSelection(): MapSelection {
+  return selection;
 }
 
 export function useMapSelection(): MapSelection {
@@ -35,7 +40,7 @@ export function useMapSelection(): MapSelection {
       listeners.add(onChange);
       return () => listeners.delete(onChange);
     },
-    () => selection,
+    mapSelection,
     () => null,
   );
 }

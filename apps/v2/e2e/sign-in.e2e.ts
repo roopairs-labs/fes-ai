@@ -1,9 +1,6 @@
-import { expect, test } from "@playwright/test";
-
-import { visitSignedOut } from "./support/signed-out";
+import { expect, test } from "./support/fixtures";
 
 test("a signed-out visitor opens sign-in from the home page", async ({ page }) => {
-  await visitSignedOut(page);
   await page.goto("/");
 
   await page.getByRole("button", { name: "Sign in", exact: true }).click();

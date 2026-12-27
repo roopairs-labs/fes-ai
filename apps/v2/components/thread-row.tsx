@@ -156,7 +156,7 @@ export const ThreadRow = memo(function ThreadRow({
           ) : thread.branchedFromThreadId ? (
             <IconGitBranch
               size={13}
-              aria-label="Branched thread"
+              aria-label="Copied from another chat"
               className="shrink-0"
             />
           ) : null}
@@ -381,8 +381,8 @@ export const ThreadRow = memo(function ThreadRow({
       <RenameDialog
         open={renameOpen}
         onOpenChange={setRenameOpen}
-        title="Rename thread"
-        placeholder="Thread title"
+        title="Rename chat"
+        placeholder="Chat name"
         initialValue={title}
         /* A locked thread's name is sealed like its messages, so it takes
            the lock path — the plain rename would write it in the clear. */

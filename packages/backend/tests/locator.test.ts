@@ -409,6 +409,68 @@ describe("the tool", () => {
   });
 });
 
+describe("a source that could not be reached", () => {
+  const LOOKUP_HOSTS = ["api.zippopotam.us", "cfesa.com"];
+  /** Every maker's host turns us away, as Bullseye did for Pitco and Southbend on 2026-12-27. */
+  const makersRefuse: Route = (u) =>
+    LOOKUP_HOSTS.includes(u.host) ? null : new Response("Forbidden", { status: 403 });
+  const cfesaDown: Route = (u) => (u.host === "cfesa.com" ? new Response("", { status: 500 }) : null);
+  const cfesaEmpty: Route = (u) => (u.host === "cfesa.com" ? new Response("[]") : null);
+  const makers = CONNECTORS.flatMap((c) => c.brands);
+
+  test("the person reads which maker is missing and what to do instead; CFESA rows stay", async () => {
+    expect(makers).toHaveLength(7);
+    for (const maker of makers) {
+      const out = await runLocator({ brand: maker, zip: "94122" }, harness({ routes: [makersRefuse] }).deps);
+      expect(out.results.map((r) => r.name)).toEqual(["Golden Gate Kitchen Service"]);
+      expect(out.notes[0]).toBe(
+        `${maker}'s own locator could not be reached, so the companies it lists are not shown here. To find them, check ${maker}'s website or call ${maker}.`,
+      );
+    }
+  });
+
+  test("the model gets the missing locator's page to link", async () => {
+    const out = await runLocator({ brand: "Pitco", zip: "94122" }, harness({ routes: [makersRefuse] }).deps);
+    const text = summarizeLocatorForModel(out);
+    expect(text).toContain(
+      "Pitco ASAP service locator page: https://southbendnc.bullseyelocations.com/local/PitcoServiceLocator",
+    );
+    expect(text.split("</manufacturer_locator_data>")[1]).toContain("Say which one in one line and link its page");
+    const answered = summarizeLocatorForModel(await runLocator(TRUE_94122, harness().deps));
+    expect(answered).not.toContain("could not be reached");
+    expect(answered).not.toContain(" page: ");
+  });
+
+  test("nothing found while a source is missing is not reported as no matches anywhere", async () => {
+    const out = await runLocator(
+      { brand: "Pitco", zip: "94122" },
+      harness({ routes: [makersRefuse, cfesaEmpty] }).deps,
+    );
+    expect(out.results).toEqual([]);
+    const text = summarizeLocatorForModel(out);
+    expect(text).toContain("No matches in the sources that answered.");
+    expect(text).not.toContain("No matches.");
+  });
+
+  test("a refused ZIP lookup is tried again by the next ask, since nothing can be answered without it", async () => {
+    let refuse = true;
+    const lookupRefuses: Route = (u) =>
+      refuse && u.host === "api.zippopotam.us" ? new Response("Forbidden", { status: 403 }) : null;
+    const { deps } = harness({ routes: [lookupRefuses] });
+    await expect(runLocator(TRUE_94122, deps)).rejects.toThrow("The location lookup could not be reached.");
+    refuse = false;
+    expect((await runLocator(TRUE_94122, deps)).results.length).toBeGreaterThan(0);
+  });
+
+  test("a missing CFESA directory says so instead of explaining CFESA rows", async () => {
+    const out = await runLocator(TRUE_94122, harness({ routes: [cfesaDown] }).deps);
+    expect(out.results.length).toBeGreaterThan(0);
+    expect(out.notes).toEqual([
+      "CFESA member directory could not be reached, so its members are not shown here. Try again later, or look on cfesa.com.",
+    ]);
+  });
+});
+
 describe("system prompt", () => {
   test("directory first, connectors second, and say the source", () => {
     expect(LOCATOR_SYSTEM_INSTRUCTION).toContain("FES Directory first");
