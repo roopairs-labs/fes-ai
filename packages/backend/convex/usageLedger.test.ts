@@ -258,15 +258,34 @@ describe("a charge that is sent again", () => {
     expect(left.extra_usage).toBeCloseTo(4.99, 9);
   });
 
-  test("stays on the plan when Autumn couldn't say what was left on it", async () => {
-    left.usage = 0.02;
+  test.each([
+    { plan: 0, fromPlan: 0 },
+    { plan: 0.005, fromPlan: 0.005 },
+    { plan: 5, fromPlan: 0.02 },
+  ])("isn't sent until Autumn can say what is left, with $plan left on the plan", async ({ plan, fromPlan }) => {
+    left.usage = plan;
     refuses = "reads";
     const t = setup();
-    await loseTheAnswer(t);
+    await t.action((ctx) => chargeUsage(ctx, CHARGE));
+    expect(sent).toEqual([]);
+    expect(await ledger(t)).toMatchObject([{ status: "pending", attempts: 1 }]);
+
     refuses = undefined;
     await sweepIn(t, 60);
+    expect(await ledger(t)).toMatchObject([{ status: "settled", attempts: 2 }]);
+    expect(plan - left.usage).toBeCloseTo(fromPlan, 9);
+    expect(5 - left.extra_usage).toBeCloseTo(CHARGE.amount - fromPlan, 9);
+  });
+
+  test("isn't sent until its split is saved", async () => {
+    left.usage = 0.01;
+    const t = setup();
+    await t.action((ctx) => chargeUsage(timingOutOnce(ctx, "usageLedger:saveExtraPortion"), CHARGE));
+    expect(sent).toEqual([]);
+    await sweepIn(t, 60);
     expect(await ledger(t)).toMatchObject([{ status: "settled" }]);
-    expect(left).toMatchObject({ usage: 0, extra_usage: 5 });
+    expect(left.usage).toBeCloseTo(0, 9);
+    expect(left.extra_usage).toBeCloseTo(4.99, 9);
   });
 
   test("asks for the same split when two sends of it overlap", async () => {
@@ -305,6 +324,54 @@ describe("a charge that is sent again", () => {
     await sweepIn(t, 60);
     expect(await ledger(t)).toMatchObject([{ status: "settled" }]);
     expect(left).toEqual({ usage: 5, extra_usage: 5, messages: 29 });
+  });
+});
+
+describe("a charge that nobody could send for a day", () => {
+  const HOUR = 60 * 60;
+
+  /** Autumn takes the charge, bob never hears about it, and the key is gone until `hours` later. */
+  async function takenThenNoKeyFor(t: T, hours: number) {
+    autumn = "takes it, but the answer is lost";
+    await t.action(async (ctx) => {
+      void chargeUsage(ctx, CHARGE);
+      await vi.waitFor(() => expect(sent).toHaveLength(1));
+    });
+    autumn = "answers";
+    vi.stubEnv("AUTUMN_SECRET_KEY", "");
+    await sweepIn(t, hours * HOUR);
+    vi.stubEnv("AUTUMN_SECRET_KEY", "test-placeholder");
+    if (hours >= 24) taken.clear();
+  }
+
+  test("is given up on, because Autumn no longer knows its key", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    const t = setup();
+    await takenThenNoKeyFor(t, 24);
+    await sweepIn(t, 60);
+    await sweepIn(t, 24 * HOUR);
+    expect(sent).toHaveLength(1);
+    expect(5 - left.usage).toBeCloseTo(CHARGE.amount, 9);
+    expect(await ledger(t)).toMatchObject([{ status: "failed", lastError: expect.stringContaining("Too old to send") }]);
+    expect(logged).toHaveBeenCalledWith("usage_charge_abandoned", expect.objectContaining({ amount: CHARGE.amount }));
+    logged.mockRestore();
+  });
+
+  test("isn't sent by a caller that charges for it again either", async () => {
+    const t = setup();
+    await takenThenNoKeyFor(t, 24);
+    await t.action((ctx) => chargeUsage(ctx, CHARGE));
+    expect(sent).toHaveLength(1);
+    expect(await ledger(t)).toHaveLength(1);
+  });
+
+  test("still goes out while Autumn knows its key", async () => {
+    const t = setup();
+    await takenThenNoKeyFor(t, 22);
+    await sweepIn(t, 60);
+    expect(sent).toEqual([`${KEY}:usage`, `${KEY}:usage`]);
+    expect(await ledger(t)).toMatchObject([{ status: "settled" }]);
+    expect(5 - left.usage).toBeCloseTo(CHARGE.amount, 9);
   });
 });
 

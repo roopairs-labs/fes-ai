@@ -521,10 +521,12 @@ export const runCompaction = internalAction({
         );
         const usageFactor = multiplierEvent?.multiplier ?? 1;
         // Compaction is AI token spend, so it bills plan-first via `ai_cost`
-        // and overflows into the extra-usage bucket — same as inference.
+        // and overflows into the extra-usage bucket — same as inference. A retry
+        // can lead to a second summary up to the same message, which is paid for
+        // again, so the run's start is part of the key.
         extraCost = await chargeUsage(ctx, {
           customerId,
-          idempotencyKey: `${threadId}:compact:${boundary}`,
+          idempotencyKey: `${threadId}:compact:${boundary}:${startedAt ?? 0}`,
           feature: AI_COST_FEATURE_ID,
           amount: cost * usageFactor,
           source: "compaction",

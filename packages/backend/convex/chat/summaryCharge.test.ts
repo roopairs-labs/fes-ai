@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import schema from "../schema";
+import { reopenTurn } from "../threadCompaction";
 
 /* The model is paid for every chat summary it writes. The person is charged for
    it once, from the plan first and from extra usage for the rest. */
@@ -89,7 +90,6 @@ async function summarize(t: T): Promise<Id<"threads">> {
       userId: "bob",
       title: "Walk-in cooler",
       titleStatus: "ready",
-      compactionStatus: "compacting",
       createdAt: now,
       updatedAt: now,
     });
@@ -103,8 +103,27 @@ async function summarize(t: T): Promise<Id<"threads">> {
     });
     return id;
   });
-  await t.action(internal.compaction.runCompaction, { threadId, customerId: "bob" });
+  await writeSummary(t, threadId);
   return threadId;
+}
+
+async function writeSummary(t: T, threadId: Id<"threads">) {
+  const startedAt = Date.now();
+  await t.run((ctx) => ctx.db.patch(threadId, { compactionStatus: "compacting", compactionUpdatedAt: startedAt }));
+  await t.action(internal.compaction.runCompaction, { threadId, customerId: "bob", startedAt });
+}
+
+/** Asks again for the reply to the chat's last message, which its summary no longer covers then. */
+async function askAgain(t: T, threadId: Id<"threads">) {
+  await t.run(async (ctx) => {
+    const thread = await ctx.db.get(threadId);
+    const last = await ctx.db
+      .query("messages")
+      .withIndex("by_thread_created_at", (q) => q.eq("threadId", threadId))
+      .order("desc")
+      .first();
+    await reopenTurn(ctx, thread!, last!);
+  });
 }
 
 describe("a chat summary", () => {
@@ -117,6 +136,19 @@ describe("a chat summary", () => {
     expect(await ledger(t)).toMatchObject([{ status: "settled", source: "compaction", amount: SUMMARY_COST }]);
     expect(5 - left.usage).toBeCloseTo(SUMMARY_COST, 9);
     expect(await t.run((ctx) => ctx.db.get(threadId))).toMatchObject({ compactionStatus: "ready" });
+  });
+
+  test("is charged again when a retry leads to a second one up to the same message", async () => {
+    const t = setup();
+    const threadId = await summarize(t);
+    vi.setSystemTime(Date.now() + 60_000);
+    await askAgain(t, threadId);
+    await writeSummary(t, threadId);
+    const { compactionMarkers, compactionUsage } = (await t.run((ctx) => ctx.db.get(threadId)))!;
+    expect(new Set(compactionMarkers?.map((marker) => marker.messageId)).size).toBe(1);
+    expect(compactionUsage).toHaveLength(2);
+    expect(await ledger(t)).toMatchObject([{ status: "settled" }, { status: "settled" }]);
+    expect(5 - left.usage).toBeCloseTo(2 * SUMMARY_COST, 9);
   });
 
   test("shows how much of it came out of extra usage", async () => {

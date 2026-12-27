@@ -46,12 +46,17 @@ export type UsageChargeFeature =
 
 // Roughly 30s, 2m, 8m, 30m, 2h, then hourly — an Autumn outage is ridden out
 // without hammering it, and a transient blip clears on the first retry. Keep the
-// total well under the 24 hours Autumn remembers a key: after that, a charge it
-// already took would be taken again.
+// total well under KEY_LIFETIME_MS, or charges are given up on before their last
+// try.
 const RETRY_BACKOFF_MS = [
   30_000, 120_000, 480_000, 1_800_000, 7_200_000, 3_600_000,
 ];
 const MAX_ATTEMPTS = 8;
+
+// Autumn remembers a key for 24 hours. After that it would take a charge it
+// already has a second time, so an older one is given up on instead of sent. The
+// hour to spare is for a send that starts just in time and takes long.
+const KEY_LIFETIME_MS = 23 * 60 * 60 * 1000;
 
 // Per sweep. Pending rows are a near-empty set in steady state; the cap only
 // matters when draining a backlog after an outage. Charges go out one by one, so
@@ -75,6 +80,10 @@ function autumnClient(): Autumn | null {
     return null;
   }
   return new Autumn({ secretKey });
+}
+
+function outlivedItsKey({ createdAt }: { createdAt: number }): boolean {
+  return Date.now() - createdAt >= KEY_LIFETIME_MS;
 }
 
 // --- Ledger rows -------------------------------------------------------------
@@ -111,8 +120,11 @@ export const openCharge = internalMutation({
       .first();
     if (existing) {
       // Already recorded. A pending row is handed back so the caller's attempt
-      // counts as this row's retry rather than opening a duplicate.
-      return existing.status === "pending" ? existing._id : null;
+      // counts as this row's retry rather than opening a duplicate. One that is
+      // too old to send is left for the sweeper to give up on.
+      return existing.status === "pending" && !outlivedItsKey(existing)
+        ? existing._id
+        : null;
     }
 
     if (args.assistantId && args.messageCost && args.messageCost > 0) {
@@ -193,8 +205,9 @@ export const markChargeSettled = internalMutation({
 
 /**
  * Autumn didn't take it. Back off and let the sweeper try again — until the
- * attempts run out, at which point the row is parked as `failed` and shouted
- * about, because that's revenue nobody is going to collect by accident.
+ * attempts run out or the charge outlives its key, at which point the row is
+ * parked as `failed` and shouted about, because that's revenue nobody is going
+ * to collect by accident.
  */
 export const markChargeAttemptFailed = internalMutation({
   args: { chargeId: v.id("usageCharges"), error: v.string() },
@@ -203,7 +216,7 @@ export const markChargeAttemptFailed = internalMutation({
     if (!charge || charge.status === "settled") return;
 
     const attempts = charge.attempts + 1;
-    const exhausted = attempts >= MAX_ATTEMPTS;
+    const exhausted = attempts >= MAX_ATTEMPTS || outlivedItsKey(charge);
     const backoff =
       RETRY_BACKOFF_MS[Math.min(attempts - 1, RETRY_BACKOFF_MS.length - 1)];
 
@@ -480,6 +493,13 @@ export const sweepPendingCharges = internalAction({
 
     let settled = 0;
     for (const charge of due) {
+      if (outlivedItsKey(charge)) {
+        await ctx.runMutation(internal.usageLedger.markChargeAttemptFailed, {
+          chargeId: charge._id,
+          error: "Too old to send: Autumn may have it and no longer know its key.",
+        });
+        continue;
+      }
       if ((await settleCharge(ctx, autumn, charge)) !== null) settled += 1;
     }
 

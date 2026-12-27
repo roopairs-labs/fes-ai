@@ -644,9 +644,13 @@ export async function readExtraPortion({
   // a credit-system feature it can come back null/undefined, which would make
   // us treat the pool as "unknown" and never bill the extra-usage overflow.
   const { data: customer, error } = await autumn.customers.get(customerId);
-  // On a transient read error the plan pays the whole charge, rather than risk
-  // draining purchased credit.
-  if (error || !customer) return 0;
+  // Nothing has been sent yet, so the charge waits for its next try. A guess
+  // would be saved with it, and an empty plan would be asked for all of it.
+  if (error || !customer) {
+    throw new Error(
+      `Autumn couldn't say what is left on the plan: ${error ?? "no customer"}`,
+    );
+  }
   const usage = customer.features?.[USAGE_FEATURE_ID];
   if (usage?.unlimited) return 0;
   // A plan pool with no numeric balance (e.g. fully drained) covers nothing.
