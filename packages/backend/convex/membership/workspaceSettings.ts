@@ -2,6 +2,7 @@ import { v } from "convex/values";
 
 import { cleanText, LIMITS } from "./access";
 import { appError, existingSeatMutation, requireMember } from "./guard";
+import { PERMISSIONS } from "./permissions";
 
 /* What owners and admins can change about their own workspace. */
 
@@ -13,7 +14,7 @@ export const rename = existingSeatMutation({
   args: { expectedWorkspaceId: v.id("workspaces"), name: v.string() },
   returns: v.null(),
   handler: async (ctx, { expectedWorkspaceId, name }) => {
-    const { workspaceId } = await requireMember(ctx, { minRole: "admin" });
+    const { workspaceId } = await requireMember(ctx, { minRole: PERMISSIONS.team.renameWorkspace });
     if (workspaceId !== expectedWorkspaceId) {
       throw appError("WORKSPACE_CHANGED", "Your workspace changed. Reload and try again.");
     }
