@@ -13,9 +13,9 @@ const NO_ANSWER = "None of the stores answered. Try again in a minute.";
 const noneAnswered = (stores: StoreAnswer[]) => stores.every(({ status }) => status === "failed");
 
 export const takeSearch = internalMutation({
-  args: { userId: v.string(), stores: v.optional(v.number()) },
-  handler: async (ctx, { userId, stores = 1 }) => {
-    if (!(await takeSearches(ctx, userId, stores)))
+  args: { userId: v.string(), count: v.number() },
+  handler: async (ctx, { userId, count }) => {
+    if (!(await takeSearches(ctx, userId, count)))
       throw new ConvexError(TOO_MANY_SEARCHES);
   },
 });
@@ -28,14 +28,15 @@ export const everyStore = action({
     const { userId } = await requireMember(ctx);
     const check = checkTerm(args.term);
     if (!check.ok) throw new ConvexError(check.message);
-    await ctx.runMutation(internal.storeSearch.takeSearch, { userId, stores: STORES.length });
+    await ctx.runMutation(internal.storeSearch.takeSearch, { userId, count: STORES.length });
     const stores = await askStores(check.term);
     if (noneAnswered(stores)) throw new ConvexError(NO_ANSWER);
     return stores;
   },
 });
 
-/** One store at a time, for tabs opened before `everyStore`. */
+/** One store at a time. Only tabs opened before `everyStore` call it, so it can
+ *  go a few releases after that one. */
 export const products = action({
   args: {
     term: v.string(),
@@ -49,7 +50,7 @@ export const products = action({
     const { userId } = await requireMember(ctx);
     const check = checkTerm(args.term);
     if (!check.ok) throw new ConvexError(check.message);
-    await ctx.runMutation(internal.storeSearch.takeSearch, { userId });
+    await ctx.runMutation(internal.storeSearch.takeSearch, { userId, count: 1 });
     try {
       return await searchCatalog(check.term, args.store);
     } catch {

@@ -15,8 +15,8 @@ import { ProductList, ROW_BUTTON } from "@/components/thread/store-search-list";
 import { cn } from "@/lib/utils";
 import { orderErrorText } from "./order-errors";
 
-/** The store search from chat, on top of a purchase request. Choosing a
- *  product hands it to the form. */
+/** The store search from chat, above the fields of a purchase request.
+ *  Choosing a product hands it to the form. */
 export function FindProduct({
   link,
   locked,
