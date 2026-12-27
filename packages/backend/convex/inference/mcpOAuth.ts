@@ -65,6 +65,15 @@ export async function codeChallengeS256(verifier: string): Promise<string> {
   return bytesToBase64Url(new Uint8Array(digest));
 }
 
+/**
+ * A request that shares its time limit with others. Null means no answer came.
+ * Convex's fetch ignores a stop signal that was set before the call, so past
+ * the limit this sends nothing. Such a request would wait until its connection
+ * gives up.
+ */
+const fetchInTime = async (address: URL, init: RequestInit & { signal: AbortSignal }) =>
+  init.signal.aborted ? null : await fetch(address.toString(), init).catch(() => null);
+
 // --- why a sign-in can't start ----------------------------------------------
 
 const isBusyOrDown = (status: number) => status === 408 || status === 429 || status >= 500;
@@ -106,11 +115,11 @@ async function fetchJson(
   try {
     let target = assertSafeFetchUrl(url);
     for (let hop = 0; ; hop += 1) {
-      const res = await fetch(target.toString(), {
+      const res = await fetchInTime(target, {
         headers: { Accept: "application/json" },
         redirect: "manual",
         signal: lookups.signal,
-      }).catch(() => null);
+      });
       if (!res || isBusyOrDown(res.status)) {
         lookups.down = target.host;
         return null;
@@ -331,13 +340,13 @@ export async function registerClient({
       });
       let target = assertSafeFetchUrl(registrationEndpoint);
       for (let hop = 0; ; hop += 1) {
-        const res = await fetch(target.toString(), {
+        const res = await fetchInTime(target, {
           method: "POST",
           headers: { "Content-Type": "application/json", Accept: "application/json" },
           signal: controller.signal,
           body,
           redirect: "manual",
-        }).catch(() => null);
+        });
         if (!res || isBusyOrDown(res.status)) throw unreachable(host);
         if (res.type !== "opaqueredirect" && (res.status < 300 || res.status >= 400)) {
           return res;

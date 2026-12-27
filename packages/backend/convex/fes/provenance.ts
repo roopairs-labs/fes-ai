@@ -29,6 +29,12 @@ export function otherBrandListings(card: Pick<CompanyCard, "listedBy">, brand: s
   return card.listedBy.some((listed) => sameBrand(listed, brand)) ? [] : card.listedBy;
 }
 
+/** A directory note that counts the list it sent, such as "Hours on file for
+ *  1 of 16 results". Every card says its own part of it. */
+export function countsTheList(note: string): boolean {
+  return /\d of /.test(note);
+}
+
 /** Stable: cards listed only for other brands move after the rest. */
 export function rankForBrand<T extends Pick<CompanyCard, "listedBy">>(cards: T[], brand: string | null): T[] {
   if (!brand) return cards;
