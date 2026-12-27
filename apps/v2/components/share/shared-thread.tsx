@@ -41,10 +41,6 @@ import { NotAvailable } from "./not-available";
 
 const COPY_FLASH_MS = 1600;
 
-/* The access check in front of this page takes a moment: fetch what draws
-   the messages during it. */
-if (typeof window !== "undefined") messageRows.warm();
-
 export function SharedThread({ shareId }: { shareId: string }) {
   const thread = useQuery(api.threads.getSharedThread, { shareId, sandboxedPreview: true }) as
     | SharedThreadPayload

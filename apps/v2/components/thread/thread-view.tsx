@@ -54,9 +54,16 @@ const OLDER_ARM_DELAY_MS = 600;
 
 /* A row brings everything a reply can hold: markdown, math, highlighted
    code, every result card. That is over a third of the app's JavaScript and
-   home shows none of it, so it loads on its own: as the page starts when
-   the URL is a chat, and in an idle moment on home (app-shell.tsx). */
+   home shows none of it, so it loads on its own: in an idle moment on home
+   (app-shell.tsx), at once on a page that opens on a chat (WarmMessages). */
 export const messageRows = onDemand(() => import("./message-row"));
+
+/** Loads the rows' code while an access check still hides the chat. Goes
+ *  outside the gate: nothing inside it runs until the check is through. */
+export function WarmMessages() {
+  useEffect(() => messageRows.warm(), []);
+  return null;
+}
 
 /** Save an edited prompt; may return a promise (see ThreadView). */
 export type EditHandler = (

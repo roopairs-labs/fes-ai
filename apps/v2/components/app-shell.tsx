@@ -25,7 +25,7 @@ import { Sidebar } from "./sidebar";
 import { LockDialogs } from "./locked/lock-dialogs";
 import { Toaster } from "./toaster";
 import { ShellGate } from "./shell-gate";
-import { messageRows } from "./thread/thread-view";
+import { messageRows, WarmMessages } from "./thread/thread-view";
 import {
   DeploymentWatcher,
   ResetNoticeDialog,
@@ -201,16 +201,14 @@ export function AppShell({ children }: { children?: React.ReactNode }) {
      the shell (and none of its queries, the shared thread listing
      included) mounts until `me` says member. */
   const pathname = usePathname() ?? "/";
-  /* Opened on a chat: fetch what draws it during the access check, so the
-     two waits overlap. */
   const { threadId } = useView();
-  useEffect(() => {
-    if (threadId) messageRows.warm();
-  }, [threadId]);
   return (
-    <ShellGate pathname={pathname}>
-      <ShellFrame>{children}</ShellFrame>
-    </ShellGate>
+    <>
+      {threadId && <WarmMessages />}
+      <ShellGate pathname={pathname}>
+        <ShellFrame>{children}</ShellFrame>
+      </ShellGate>
+    </>
   );
 }
 
