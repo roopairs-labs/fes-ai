@@ -16,12 +16,13 @@ export function AuthPanels({
   onModeChange,
   onDone,
   invitedEmail,
-  ...signUp
+  makeAccount,
+  onCreated,
 }: {
   mode: AuthMode;
   onModeChange: (mode: AuthMode) => void;
   onDone: () => void;
-} & Pick<ComponentProps<typeof SignUpPanel>, "invitedEmail" | "getTicket" | "onCreated">) {
+} & Pick<ComponentProps<typeof SignUpPanel>, "invitedEmail" | "makeAccount" | "onCreated">) {
   return (
     <AnimatePresence mode="wait" initial={false}>
       {mode === "sign-in" ? (
@@ -34,7 +35,8 @@ export function AuthPanels({
             onSwitch={() => onModeChange("sign-in")}
             onDone={onDone}
             invitedEmail={invitedEmail}
-            {...signUp}
+            makeAccount={makeAccount}
+            onCreated={onCreated}
           />
         </motion.div>
       )}
