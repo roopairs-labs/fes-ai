@@ -63,7 +63,7 @@ export function AgentPicker({
     <DropdownMenu>
       <DropdownMenuTrigger
         aria-label={current ? `Agent: ${current.name}. Change agent` : "Choose an agent"}
-        className={`flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-full text-[13.5px]/4 font-medium transition-colors duration-150 hover:bg-black/[0.05] hover:text-foreground data-popup-open:bg-black/[0.05] data-popup-open:text-foreground dark:hover:bg-white/[0.06] dark:data-popup-open:bg-white/[0.06] ${
+        className={`flex h-9 min-w-9 cursor-pointer items-center gap-1.5 rounded-full text-[13.5px]/4 font-medium transition-colors duration-150 hover:bg-black/[0.05] hover:text-foreground data-popup-open:bg-black/[0.05] data-popup-open:text-foreground dark:hover:bg-white/[0.06] dark:data-popup-open:bg-white/[0.06] ${
           current ? "px-3 text-foreground" : "w-9 justify-center text-muted-foreground"
         }`}
       >

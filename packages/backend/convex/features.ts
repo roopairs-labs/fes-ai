@@ -1,5 +1,6 @@
 import { query as publicQuery } from "./_generated/server";
 import { readFreeTierConfig } from "./freeTier/policy";
+import { inviteEmailReady } from "./membership/invites";
 import { isSupermemoryConfigured } from "./supermemory";
 
 /* The optional services this deployment has configured, so the web app can
@@ -16,6 +17,7 @@ export const get = publicQuery({
     billing: Boolean(process.env.AUTUMN_SECRET_KEY),
     search: Boolean(process.env.EXA_API_KEY),
     memory: isSupermemoryConfigured(),
+    inviteEmail: inviteEmailReady(),
     /* What the pricing pages may promise: free messages per person per day,
        or null when there are none (no shared model key, or a limit of 0). */
     freeMessagesPerDay:
