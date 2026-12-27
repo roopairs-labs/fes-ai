@@ -14,7 +14,7 @@ import {
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { telHref } from "@/components/thread/fes/fes-format";
+import { formatPhone, telHref } from "@/components/thread/fes/fes-format";
 import { teamErrorText } from "@/lib/team-access";
 import { NOT_SAVED_LINE, NOT_SENT_LINE, RECORDED_LINE, STILL_SAVING_LINE } from "./request-copy";
 
@@ -79,8 +79,12 @@ export function buildRequest(
 }
 
 export function CallCompany({ company }: { company: ServiceRequestCompany }) {
-  const tel = telHref(company.phone ?? null);
-  if (!tel) return <span className="text-[13px] text-muted-foreground">No phone on file for {company.name}.</span>;
+  const tel = telHref(company.phone);
+  if (!tel) {
+    // A number spelled with letters can be read out but not dialed from a link.
+    const text = company.phone ? formatPhone(company.phone) : `No phone on file for ${company.name}.`;
+    return <span className="text-[13px] text-muted-foreground">{text}</span>;
+  }
   return (
     <a href={tel} className="inline-flex items-center gap-1.5 text-[13px] font-medium underline underline-offset-2">
       <IconPhoneFilled size={14} />
