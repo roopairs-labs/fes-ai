@@ -201,6 +201,7 @@ import type * as slots_tables from "../slots/tables.js";
 import type * as storeCategories from "../storeCategories.js";
 import type * as storeCategorize from "../storeCategorize.js";
 import type * as storeSearch from "../storeSearch.js";
+import type * as streamCleanup from "../streamCleanup.js";
 import type * as streamFlush from "../streamFlush.js";
 import type * as streamWatchdog from "../streamWatchdog.js";
 import type * as suggestions_context from "../suggestions/context.js";
@@ -431,6 +432,7 @@ declare const fullApi: ApiFromModules<{
   storeCategories: typeof storeCategories;
   storeCategorize: typeof storeCategorize;
   storeSearch: typeof storeSearch;
+  streamCleanup: typeof streamCleanup;
   streamFlush: typeof streamFlush;
   streamWatchdog: typeof streamWatchdog;
   "suggestions/context": typeof suggestions_context;
