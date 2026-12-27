@@ -1122,7 +1122,7 @@ export const branchThread = mutationGeneric({
         ...(message.integrations ? { integrations: message.integrations } : {}),
         ...(message.skills ? { skills: message.skills } : {}),
         ...(message.fromSharedChat ? { fromSharedChat: true } : {}),
-        ...(message.typed ? { typed: true } : {}),
+        ...(message.typed === undefined ? {} : { typed: message.typed }),
         ...(message.role === "assistant"
           ? {
               // A stopped reply stays visibly cut short; everything else copied
