@@ -16,7 +16,7 @@ let active = false;
 let uploadUrl: () => Promise<string>;
 let readDocument: () => Promise<unknown>;
 let openImage: () => Promise<unknown>;
-const convex = await import("convex/react");
+const convex = { ...(await import("convex/react")) };
 const standIn = (ref: unknown) =>
   getFunctionName(ref as never) === "messages:generateAttachmentUploadUrl"
     ? () => uploadUrl()

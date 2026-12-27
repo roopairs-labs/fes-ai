@@ -27,7 +27,7 @@ export function AuthPanels({
     <AnimatePresence mode="wait" initial={false}>
       {mode === "sign-in" ? (
         <motion.div key="sign-in" {...stepMotion}>
-          <SignInPanel onSwitch={() => onModeChange("sign-up")} onDone={onDone} />
+          <SignInPanel onSwitch={() => onModeChange("sign-up")} onDone={onDone} invitedEmail={invitedEmail} />
         </motion.div>
       ) : (
         <motion.div key="sign-up" {...stepMotion}>

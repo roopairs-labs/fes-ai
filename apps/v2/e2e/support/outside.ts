@@ -99,6 +99,7 @@ async function answerPageOrTest(request: Request): Promise<Response> {
       await deleteAccount(url.searchParams.get("id") ?? "");
       return new Response(null, { status: 204 });
     case "POST /names":
+    case "POST /sign-out":
       return new Response(null, { status: 204 });
     case "GET /emails":
       return Response.json(emailsTo(url.searchParams.get("to")));

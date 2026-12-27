@@ -7,7 +7,7 @@ import {
   internalQuery,
   type DatabaseReader,
 } from "./_generated/server";
-import { isAdminIdentity, requireAdmin } from "./admin";
+import { isAdminIdentity, requireAdmin } from "./adminIdentity";
 import { modelCapabilitiesValidator } from "./validators";
 import { action, mutation, query } from "./membership/guard";
 
