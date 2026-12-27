@@ -9,6 +9,7 @@ const TRANSIENT_PATTERNS = [
   /Function execution timed out/i,
   /Function execution took too long/i,
   /Too many concurrent (requests|operations)/i,
+  /changed while (this mutation|it) was being run/i,
 ];
 
 export function isTransientConvexError(error: unknown): boolean {
