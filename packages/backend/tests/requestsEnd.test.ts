@@ -45,34 +45,41 @@ function serve(answers: Record<string, () => Response>) {
   return signals;
 }
 
-const session = { initialize: ok({ jsonrpc: "2.0", id: 1, result: {} }), "notifications/initialized": () => new Response(null, { status: 202 }) };
-const register = () => registerClient({ registrationEndpoint: `${SIGN_IN}/register`, redirectUri: "https://app.example.com/callback" });
-const trade = () =>
-  exchangeCode({
-    tokenEndpoint: `${SIGN_IN}/token`,
-    clientId: "client",
-    code: "code",
-    codeVerifier: "verifier",
-    redirectUri: "https://app.example.com/callback",
-  } as Parameters<typeof exchangeCode>[0]);
-const discover = () => discoverAuthServer(SERVER);
+/** An MCP server that opens a session and gives `answer` to one method. */
+const mcp = (method: string, answer: () => Response) => ({
+  initialize: ok({ jsonrpc: "2.0", id: 1, result: {} }),
+  "notifications/initialized": () => new Response(null, { status: 202 }),
+  [method]: answer,
+});
+const noTools = ok({ jsonrpc: "2.0", id: 2, result: { tools: [] } });
+const noContent = ok({ jsonrpc: "2.0", id: 3, result: { content: [] } });
+const noBrands = ok({ jsonrpc: "2.0", id: 2, result: { structuredContent: { brands: [], hasMore: false } } });
+const METADATA = "https://records.example.com/.well-known/oauth-protected-resource/mcp";
+const REGISTER = `${SIGN_IN}/register`;
+const TOKEN = `${SIGN_IN}/token`;
+const redirectUri = "https://app.example.com/callback";
+
 const list = () => mcpListTools(SERVER, []);
 const callTool = () => mcpCallTool(SERVER, [], "list_records", {});
+const discover = () => discoverAuthServer(SERVER);
+const register = () => registerClient({ registrationEndpoint: REGISTER, redirectUri });
+const trade = () =>
+  exchangeCode({ tokenEndpoint: TOKEN, clientId: "client", code: "code", codeVerifier: "verifier", redirectUri });
 const directory = () => createFesClient({ url: SERVER }).call("list_brands", {});
 
 const CASES: [string, () => Promise<unknown>, Record<string, () => Response>][] = [
-  ["a tool list", list, { ...session, "tools/list": ok({ jsonrpc: "2.0", id: 2, result: { tools: [] } }) }],
-  ["a tool list that's too long", list, { ...session, "tools/list": tooLong }],
-  ["a tool call", callTool, { ...session, "tools/call": ok({ jsonrpc: "2.0", id: 3, result: { content: [] } }) }],
-  ["a tool call with a too long answer", callTool, { ...session, "tools/call": tooLong }],
-  ["a tool call the server fails", callTool, { ...session, "tools/call": broken }],
-  ["looking up a sign-in", discover, { [`https://records.example.com/.well-known/oauth-protected-resource/mcp`]: tooLong }],
-  ["registering", register, { [`${SIGN_IN}/register`]: ok({ client_id: "client" }) }],
-  ["registering with a too long answer", register, { [`${SIGN_IN}/register`]: tooLong }],
-  ["a token request", trade, { [`${SIGN_IN}/token`]: ok({ access_token: "token", token_type: "Bearer" }) }],
-  ["a token request the server fails", trade, { [`${SIGN_IN}/token`]: broken }],
-  ["a directory lookup", directory, { ...session, "tools/call": ok({ jsonrpc: "2.0", id: 2, result: { structuredContent: { brands: [], hasMore: false } } }) }],
-  ["a directory lookup with a too long answer", directory, { ...session, "tools/call": tooLong }],
+  ["a tool list", list, mcp("tools/list", noTools)],
+  ["a tool list that's too long", list, mcp("tools/list", tooLong)],
+  ["a tool call", callTool, mcp("tools/call", noContent)],
+  ["a tool call with a too long answer", callTool, mcp("tools/call", tooLong)],
+  ["a tool call the server fails", callTool, mcp("tools/call", broken)],
+  ["looking up a sign-in", discover, { [METADATA]: tooLong }],
+  ["registering", register, { [REGISTER]: ok({ client_id: "client" }) }],
+  ["registering with a too long answer", register, { [REGISTER]: tooLong }],
+  ["a token request", trade, { [TOKEN]: ok({ access_token: "token", token_type: "Bearer" }) }],
+  ["a token request the server fails", trade, { [TOKEN]: broken }],
+  ["a directory lookup", directory, mcp("tools/call", noBrands)],
+  ["a directory lookup with a too long answer", directory, mcp("tools/call", tooLong)],
 ];
 
 describe("when the call is over, so are its requests", () => {
