@@ -10,7 +10,7 @@ import { SearchModal } from "@/components/search-modal";
 import { ThreadList } from "@/components/thread-list";
 import { UserButton } from "@/components/user-button";
 import { useFolders } from "@/lib/folders";
-import { useThreads } from "@/lib/threads";
+import { useThreadPaging, useThreads } from "@/lib/threads";
 import { useView } from "@/lib/view";
 
 /* The rail, as a page.
@@ -31,8 +31,9 @@ export function HistoryView() {
   const signedOut = !isLoading && !isAuthenticated;
   const [searchOpen, setSearchOpen] = useState(false);
   const threads = useThreads(isAuthenticated);
+  const { exhausted } = useThreadPaging(isAuthenticated);
   const folders = useFolders(isAuthenticated);
-  const empty = threads?.length === 0 && folders?.length === 0;
+  const empty = exhausted && threads?.length === 0 && folders?.length === 0;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col px-3 pt-[max(1rem,env(safe-area-inset-top))]">

@@ -52,7 +52,7 @@ export function CheckpointMenu({
           </TooltipTrigger>
           <TooltipContent>Start from here</TooltipContent>
         </Tooltip>
-        <DropdownMenuContent align="start" sideOffset={4} className="w-56 p-1">
+        <DropdownMenuContent align="start" sideOffset={4} className="w-60 p-1">
           <DropdownMenuItem
             className={ITEM}
             onClick={() => setConfirming("branch")}
