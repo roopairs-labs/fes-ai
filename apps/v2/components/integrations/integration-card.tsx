@@ -134,6 +134,7 @@ export function IntegrationCard({
 }) {
   const { connection, logo, reminders, name } = item;
   const { connect, reconnect } = actions;
+  const account = connection?.account ?? "";
   const line = connectorStatusLine({
     name,
     fallback: item.description,
@@ -155,6 +156,9 @@ export function IntegrationCard({
         </h3>
         <Fade show={!idle} text={line.text} className={wide ? "hidden sm:block" : undefined}>
           <StatusText {...line} />
+        </Fade>
+        <Fade show={account !== ""} text={account}>
+          <p className="text-[12px]/4 text-muted-foreground [overflow-wrap:anywhere]">{account}</p>
         </Fade>
       </div>
 

@@ -11,24 +11,22 @@ import { useView } from "@/lib/view";
 import { AccountSection } from "./account-section";
 import { BillingSection } from "./billing-section";
 import { ExtraUsageSection } from "./extra-usage/extra-usage-section";
-import { GeneralSection } from "./general-section";
 import { MemorySection } from "./memory/memory-section";
 import { ModelsSection } from "./models-section";
-import { PersonalizationSection } from "./personalization-section";
+import { PreferencesSection } from "./preferences-section";
 import { SectionStrip } from "./section-strip";
 import { SkillsSection } from "./skills/skills-section";
 import { UsageSection } from "./usage/usage-section";
 import { SectionErrorBoundary } from "../errors/section-error-boundary";
 
 const SECTION_VIEWS = {
-  general: GeneralSection,
-  personalization: PersonalizationSection,
+  preferences: PreferencesSection,
+  account: AccountSection,
   skills: SkillsSection,
   memory: MemorySection,
   models: ModelsSection,
-  account: AccountSection,
-  billing: BillingSection,
   usage: UsageSection,
+  billing: BillingSection,
   "extra-usage": ExtraUsageSection,
 } as const;
 
@@ -52,12 +50,12 @@ export function SettingsView() {
   const pane = useRef<HTMLDivElement>(null);
 
   /* Memory still has an address where this deployment has it switched off.
-     Opening it lands on General, where the menu starts. */
+     Opening it lands on Preferences, where the menu starts. */
   const memoryOff = !useDeploymentFeatures().memory && section === "memory";
-  const shown = memoryOff ? "general" : section;
+  const shown = memoryOff ? "preferences" : section;
   useEffect(() => {
     if (settingsOpen && memoryOff)
-      window.history.replaceState(null, "", settingsPath("general"));
+      window.history.replaceState(null, "", settingsPath("preferences"));
   }, [settingsOpen, memoryOff]);
 
   /* Escape leaves the box you're typing in, and from anywhere else backs out

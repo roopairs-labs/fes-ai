@@ -3,15 +3,43 @@
 import { useMemo, useState } from "react";
 import { IconExternalLink } from "@tabler/icons-react";
 import { PRODUCT_VENDOR_LABELS } from "@whirl/backend/convex/procurement/productUrl";
-import type { StoreAnswer } from "@whirl/backend/convex/storeSearch/types";
+import {
+  listingsInOrder,
+  priceText,
+  storeNames,
+  storeNotes,
+  type Listing,
+} from "@whirl/backend/convex/storeSearch/listings";
+import { STORES, type StoreAnswer } from "@whirl/backend/convex/storeSearch/types";
 
 import { cn } from "@/lib/utils";
 import { plural, safeHref } from "./fes/fes-format";
 import { WELL } from "./fes/fes-ui";
 import { PurchaseReview, usePurchaseRequestsAllowed } from "./purchase-request-review";
-import { listingsInOrder, priceText, storeNames, storeNotes, type Listing } from "./store-search-listings";
 
 const COLLAPSED_COUNT = 6;
+
+/** What was searched, where, and how it went. */
+export function SearchLine({ term, outcome }: { term?: string; outcome: string }) {
+  return (
+    <p className="text-[12.5px]/4 [overflow-wrap:anywhere] text-muted-foreground">
+      {term && (
+        <>
+          <span className="text-foreground">“{term}”</span> at{" "}
+        </>
+      )}
+      {storeNames(STORES)} · {outcome}
+    </p>
+  );
+}
+
+export function SentNote() {
+  return (
+    <p className="text-[12px]/4 text-muted-foreground">
+      Only the words above were sent, through Zinc, which searches the stores.
+    </p>
+  );
+}
 
 /** The products a store search returned, and what it couldn't say: a store
  *  that didn't answer, a price that wasn't listed, fit and stock. */
@@ -38,9 +66,7 @@ export function StoreProducts({
 
   return (
     <>
-      <p className="text-[12.5px]/4 [overflow-wrap:anywhere] text-muted-foreground">
-        <span className="text-foreground">“{term}”</span> at {storeNames(stores.map(({ store }) => store))} · {outcome}
-      </p>
+      <SearchLine term={term} outcome={outcome} />
 
       {listings.length > 0 ? (
         <ul className={cn(WELL, "flex flex-col gap-0.5 p-1")}>
@@ -66,16 +92,16 @@ export function StoreProducts({
         </button>
       )}
 
-      <ul className="flex flex-col gap-0.5 text-[12px]/4 text-muted-foreground">
-        {!unanswered && storeNotes(stores).map((note) => <li key={note}>{note}</li>)}
-        <li>Only the words above were sent, through Zinc, which searches the stores.</li>
+      <div className="flex flex-col gap-0.5 text-[12px]/4 text-muted-foreground">
+        {!unanswered && storeNotes(stores).map((note) => <p key={note}>{note}</p>)}
+        <SentNote />
         {listings.length > 0 && (
-          <li>
+          <p>
             Prices can change. Fit and stock aren&apos;t checked, so match the model and part number before you
             request one.
-          </li>
+          </p>
         )}
-      </ul>
+      </div>
     </>
   );
 }

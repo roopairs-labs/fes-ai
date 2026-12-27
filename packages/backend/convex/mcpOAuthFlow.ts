@@ -321,6 +321,17 @@ export const startOAuth = action({
     const { meta, client } = await discoverAndRegister({
       mcpUrl: server.url,
       redirectUri,
+      ownUrl: server.integrationId === undefined,
+    }).catch(async (error: unknown) => {
+      // The pop-up with the reason is gone in seconds. The row keeps it.
+      await ctx.runMutation(internal.mcpServers.recordConnectionResult, {
+        id,
+        ok: false,
+        error: error instanceof ConvexError ? String(error.data) : undefined,
+        at: Date.now(),
+        expectedServerRevision: await mcpServerRevision(server),
+      });
+      throw error;
     });
     // Ask for what registration actually granted, not what discovery advertised.
     const scope = client.scope;

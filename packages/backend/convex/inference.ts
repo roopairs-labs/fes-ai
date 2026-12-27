@@ -395,6 +395,7 @@ export const getRequestForStream = internalQuery({
           ...(doc.fileName ? { fileName: doc.fileName } : {}),
           ...(doc.language ? { language: doc.language } : {}),
           ...(doc.shortId ? { link: documentShareLink(doc.shortId) } : {}),
+          ...(doc.fromSharedChat ? { fromSharedChat: true } : {}),
         })),
     );
 
@@ -420,6 +421,7 @@ export const getRequestForStream = internalQuery({
           ...(row.shortId && (row.bindings?.length ?? 0) === 0
             ? { link: visualShareLink(row.shortId) }
             : {}),
+          ...(row.fromSharedChat ? { fromSharedChat: true } : {}),
         })),
     );
 
@@ -1491,16 +1493,12 @@ export const beginImageGeneration = internalMutation({
     if (!isOpenAttempt(assistant, streamId)) return;
 
     const phases = [...(assistant.phases ?? [])];
-    let stamped = false;
-    for (let i = phases.length - 1; i >= 0; i -= 1) {
-      const phase = phases[i];
-      if (phase.kind === "image" && phase.pending && !phase.prompt) {
-        phases[i] = { ...phase, prompt, callIdx };
-        stamped = true;
-        break;
-      }
-    }
-    if (!stamped) {
+    // The first open card, so that pictures asked for together keep their order.
+    const index = phases.findIndex((phase) => isWaitingCard(phase, {}));
+    const card = phases[index];
+    if (card?.kind === "image") {
+      phases[index] = { ...card, prompt, callIdx };
+    } else {
       phases.push({ kind: "image", prompt, callIdx, contentOffset, pending: true });
     }
     await ctx.db.patch(assistantId, { phases, updatedAt: Date.now() });
@@ -1587,7 +1585,7 @@ export const finalizeLastPendingImage = internalMutation({
       if (storageIds) await recordFileThreads(ctx, assistant.threadId, storageIds);
     };
 
-    const index = phases.findLastIndex((phase) => isWaitingCard(phase, { callIdx, prompt }));
+    const index = phases.findIndex((phase) => isWaitingCard(phase, { callIdx, prompt }));
     const card = phases[index];
     if (card?.kind === "image") {
       phases[index] = buildPhase(card);

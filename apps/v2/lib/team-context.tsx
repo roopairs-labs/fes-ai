@@ -18,3 +18,15 @@ export function useTeamAccess(): AccessMe | undefined {
 export function useTeamMember(): AccessMe["member"] {
   return useContext(TeamAccessContext)?.member ?? null;
 }
+
+/* Clerk takes the person off the page before its server has said yes to a
+   sign-out, and the button they pressed goes with them. So the access gate does
+   the asking for everything under it: it is still there for the answer. */
+export const SignOutContext = createContext<() => void>(() => {
+  throw new Error("Signing out needs the access gate above it.");
+});
+
+/** Signs out. The access gate says so when that didn't work. */
+export function useSignOut(): () => void {
+  return useContext(SignOutContext);
+}
