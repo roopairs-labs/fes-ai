@@ -143,6 +143,7 @@ import { createFesTools } from "../fes/tools";
 import { withToolDeadline, withToolDeadlines } from "./toolDeadline";
 import { retryTransient } from "./transient";
 import {
+  endedCutShort,
   errorForLog,
   providerStreamError,
   ReplyCutShortError,
@@ -3021,10 +3022,7 @@ export async function runAssistantTurn(
               // Each step is its own priced request to OpenRouter — this is
               // the only place the per-step cost is ever visible.
               meter.recordStep(part);
-              // OpenRouter gives every finished answer a reason of its own.
-              cutShort =
-                part.finishReason === "other" &&
-                (part.rawFinishReason ?? "error") === "error";
+              cutShort = endedCutShort(part);
               if (!protectStepText) break;
               await appendVisibleText(stepOutput.finish(part.finishReason));
               break;
