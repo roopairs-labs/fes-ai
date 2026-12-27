@@ -35,7 +35,7 @@ export function ExtraUsageActivity({ rows }: { rows: UsageRow[] | undefined }) {
     <SettingsCard>
       <div className="flex items-baseline justify-between gap-4 px-4 py-2.5">
         <span className="text-[13px] font-medium text-muted-foreground">
-          Drawn from extra usage
+          Paid from extra usage
         </span>
         {extraRows && extraRows.length > 0 && (
           <span className="text-xs tabular-nums text-muted-foreground">
@@ -57,8 +57,7 @@ export function ExtraUsageActivity({ rows }: { rows: UsageRow[] | undefined }) {
         </ul>
       ) : extraRows.length === 0 ? (
         <div className="px-4 py-8 text-center text-[13px]/[18px] text-muted-foreground">
-          Nothing drawn from extra usage yet. Your plan&apos;s covered
-          everything so far.
+          Nothing yet. Your plan has covered everything so far.
         </div>
       ) : (
         <ul className="divide-y divide-border">

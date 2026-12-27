@@ -15,7 +15,7 @@ export const PUBLIC_ALLOWLIST: Readonly<Record<string, string>> = {
   "integrationStore:listStore": "Public integration store listing; installs only shown to the signed-in caller.",
   "skillStore:listStore": "Public skill store listing; installs only shown to the signed-in caller.",
   "deployment:current": "App version for stale-tab reloads; must work on every page, including request access.",
-  "features:get": "Booleans for which features are configured; no data.",
+  "features:get": "Which features are configured, and how many free messages a day; no user data.",
 
   // HTTP endpoints that cannot carry a Convex session.
   "inference:streamAssistantOptions": "CORS preflight; browsers send no credentials.",
