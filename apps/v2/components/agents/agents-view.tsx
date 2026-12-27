@@ -236,7 +236,8 @@ function AgentsPage() {
                 submitLabel={form.kind === "edit" ? "Save" : "Create agent"}
                 onChanged={() => setChanged(editing)}
                 onSave={save}
-                onCancel={() => setEditing(null)}
+                /* A slow save can finish once another form is open. */
+                onCancel={() => setEditing((now) => (now === editing ? null : now))}
               />
             </div>
           )}
