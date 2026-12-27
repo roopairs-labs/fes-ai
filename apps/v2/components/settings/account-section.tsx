@@ -177,7 +177,7 @@ export function AccountSection() {
                 ref={photoInputRef}
                 type="file"
                 accept="image/*"
-                className="sr-only"
+                hidden
                 onChange={(event) => {
                   const file = event.target.files?.[0];
                   event.target.value = "";
@@ -187,6 +187,7 @@ export function AccountSection() {
               <Button
                 variant="secondary"
                 disabled={uploadingPhoto}
+                aria-label={uploadingPhoto ? "Uploading photo" : "Change photo"}
                 onClick={() => photoInputRef.current?.click()}
               >
                 {uploadingPhoto ? "Uploading…" : "Change"}
