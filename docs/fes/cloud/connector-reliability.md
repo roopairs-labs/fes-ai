@@ -9,7 +9,7 @@ Every request the backend sends to someone else's server: how long it may take, 
 **Still open, in the order they will be closed:**
 
 1. **What the model hears about a skipped integration.** When a sign-in can't be renewed in time, the integration sits that reply out. The model is then told it isn't connected, which is wrong.
-2. **Composio.** No request has a time limit, so a silent answer leaves the connect window waiting. fes-ai#74 gives the connection requests 20 seconds. The admin console's requests still need one.
+2. **Composio in the admin console.** Its requests have no time limit yet. The requests for connecting an app stop after 20 seconds.
 3. **Dictation, and pictures from the Image model.** No time limit. A dropped connection during dictation reads as a general server error, and a picture can keep loading until Convex ends the action.
 4. **Calls that are off until a key is set.** Web search, the page reader, memory, email and analytics. The chat tools among them come first, because a tool that hangs holds the whole reply. The chat's own two-minute limit doesn't end it: the AI SDK (7.0.22) only acts on that limit when the next piece of the reply arrives, and none does while a tool hangs. Before weather had a time limit, a silent weather server kept a reply in the browser waiting for more than 135 seconds.
 
@@ -59,8 +59,8 @@ FES Directory needs `FES_DIRECTORY_MCP_URL`, and anything that runs a model need
 | Calling an integration's tool (`inference/mcp.ts`) | 8 s with the handshake | Never. It may already have acted | Answers over 4 MiB are not read | Says whether the call failed, or was sent and can't be confirmed |
 | Finding and registering with a sign-in server (`inference/mcpOAuth.ts`) | 8 s each | No | Answers over 1 MiB are not read | The connect window closes, and a sentence says why |
 | Sign-in token, first and renewed (`inference/mcpOAuth.ts`) | 15 s | Never. A code works once, and a renewal may already have replaced the token | Answers over 1 MiB are not read | A renewal sits this use out and is tried on the next one. Someone connecting reads "Try connecting again. The server didn't finish this sign-in." |
-| Composio connections (`connectors/composioApi.ts`) | **None**, or 20 s once fes-ai#74 merges | Setup after 10 s, 1 min and 5 min. Cleanup after 30 s, 2 min and 10 min | A 429 counts as worth trying again in both | "Couldn't reach Composio. Try again in a moment." |
-| Daily refresh of the app list (`connectors/sync.ts`) | **None**, or 20 s a request once fes-ai#74 merges | The next day, or when someone opens Settings > Connectors and the list is over a day old | None | The last good list stays |
+| Composio connections (`connectors/composioApi.ts`) | 20 s | Setup after 10 s, 1 min and 5 min. Cleanup after 30 s, 2 min and 10 min | A 429 counts as worth trying again in both | "Couldn't reach Composio. Try again in a moment." |
+| Daily refresh of the app list (`connectors/sync.ts`) | 20 s a request | The next day, or when someone opens Settings > Connectors and the list is over a day old | None | The last good list stays |
 | Composio extensions in the admin console (`composio.ts`) | **None** | No | None | An error in the console. A failed add is undone |
 
 ### Off until a key is set
