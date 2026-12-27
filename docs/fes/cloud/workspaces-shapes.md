@@ -1,6 +1,6 @@
 # Workspaces, modules and sharing: shared shapes
 
-Status: the shapes below are in the schema as of the first schema PR (section 9). Nothing reads or writes the new ones yet, so the app behaves as before. Checked against main at `23d5fce` on Dec 27, 2026 (UTC). Owner: workspace-shapes (FESA-19).
+Status: the shapes below are in the schema as of the first schema PR (section 9). Nothing reads or writes the new ones yet, so the app behaves as before. Checked against main at `93ac2ae` (Release 2) on Dec 27, 2026 (UTC). Owner: workspace-shapes (FESA-19).
 
 Scope: backlog items 4 to 9 (workspaces, onboarding chat, modules, chat sharing, email guests, admin read). The design they follow is `docs/fes/workspaces-sharing-onboarding.md` (Dec 24). Open questions in that doc stay open: each becomes an options doc under `docs/fes/cloud/decisions/`, and nothing is built on a guess.
 
@@ -8,8 +8,8 @@ Scope: backlog items 4 to 9 (workspaces, onboarding chat, modules, chat sharing,
 
 1. **One lookup for the caller's workspace.** Use `requireMember` or `activeMembershipFor` in `packages/backend/convex/membership/guard.ts`. A person holds one active seat today. Nothing stores a "current workspace". Every workspace-scoped row stores `workspaceId` itself, so allowing several seats later changes one lookup.
 2. **Schema changes are additive.** New tables, new optional fields, wider lists of allowed values. No required field without a default, no removed field or index, no destructive migration.
-3. **A wider list of values ships before anything writes the new value.** Once a row holds it, Convex refuses to go back to a schema without it.
-4. **Schema files have one owner.** `schema.ts`, `validators.ts`, and every `tables.ts` and table `validators.ts` in the item folders change only through workspace-shapes. An item thread sends the exact field or a patch. One exception: the workspaces thread edits the `invites` table itself while it builds the email invite, and says what it adds.
+3. **A new field or value ships before anything writes it.** Once a row holds one, Convex refuses to go back to a schema without it, so a rollback has to land on a version that already has it. Rows in a new table don't block a rollback. Both were tried on a local backend.
+4. **Schema files have one owner.** `schema.ts`, `validators.ts`, and every `tables.ts` and table `validators.ts` in the item folders change only through workspace-shapes. An item thread sends the exact field or a patch. One exception: the workspaces thread edits the invite tables (`invites` and the new `inviteLinks`) itself while it builds the email invite, and says what it adds.
 5. **New index names list every field:** `by_<field>_and_<field>` (Convex guideline). Existing names stay as they are.
 6. **An index on a table that can be large ships staged,** one release before anything reads it. A staged index can't be queried, in production or in convex-test.
 7. **Flags default off** and are on only when exactly `on`: `FES_THREAD_AUDIENCES`, `FES_THREAD_GUESTS`, `FES_GUEST_INVITE_EMAIL`. Admin read stays behind the code constant `ADMIN_READ_SHIPPED = false`.
