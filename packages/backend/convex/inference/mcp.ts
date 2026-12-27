@@ -1157,7 +1157,7 @@ export function createMcpGatewayTools({
       if (defs.length === 0) return null;
       return {
         server: server.name,
-        toolLines: listingLines(defs, Infinity),
+        toolLines: listingLines(defs),
       };
     } catch (error) {
       if (isAccessDenial(error) || error instanceof McpAbortedError) return null;

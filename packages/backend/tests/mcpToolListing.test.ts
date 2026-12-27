@@ -199,12 +199,10 @@ describe("a server with more tools than a listing can name", () => {
     expect(server.listRequests()).toBe(1);
   });
 
-  test("tagged, it stays within the same size after its first tools", async () => {
-    const lines = await connect(offered).preload();
-    expect(shownInFull(lines.join("\n"))).toHaveLength(MAX_MCP_TOOLS);
-    const rest = lines.slice(MAX_MCP_TOOLS).join("\n");
-    expect(rest.length).toBeLessThanOrEqual(MAX_LISTING_CHARS + 300);
-    expect(rest).toEndWith(countNote(missing(lines.join("\n"), offered).length));
+  test("tagged, it counts the ones it leaves out too", async () => {
+    const lines = (await connect(offered).preload()).join("\n");
+    expect(lines).toEndWith(countNote(missing(lines, offered).length));
+    expect(lines.length).toBeLessThanOrEqual(MAX_LISTING_CHARS);
   });
 });
 
@@ -285,17 +283,31 @@ describe("searching a server's tools", () => {
 });
 
 describe("a server the person tagged", () => {
-  test("its first tools ride along in full, and the rest by name", async () => {
-    const offered = makeTools(MAX_MCP_TOOLS + 5, 600);
-    const lines = (await connect(offered).preload()).join("\n");
-    expect(shownInFull(lines)).toEqual(offered.slice(0, MAX_MCP_TOOLS).map((tool) => tool.name));
-    expect(missing(lines, offered)).toEqual([]);
-  });
-
-  test("a list within the cap is exactly the full lines", async () => {
-    const offered = makeTools(MAX_MCP_TOOLS, 600);
+  test("a list within the size limit is exactly the full lines", async () => {
+    const offered = makeTools(MAX_MCP_TOOLS, 100);
     const lines = await connect(offered).preload();
     expect(lines).toHaveLength(MAX_MCP_TOOLS);
     expect(shownInFull(lines.join("\n"))).toHaveLength(MAX_MCP_TOOLS);
+  });
+
+  for (const [label, offered] of [
+    ["more tools than the full-list cap", makeTools(MAX_MCP_TOOLS + 5, 600)],
+    ["a few tools with very long inputs", makeTools(12, 5_000)],
+  ] as const) {
+    test(`${label}: as many as fit ride along in full, and the rest by name`, async () => {
+      const lines = (await connect(offered).preload()).join("\n");
+      expect(lines.length).toBeLessThanOrEqual(MAX_LISTING_CHARS);
+      expect(missing(lines, offered)).toEqual([]);
+      const shown = shownInFull(lines);
+      expect(shown.length).toBeGreaterThan(0);
+      expect(shown).toEqual(offered.slice(0, shown.length).map((tool) => tool.name));
+    });
+  }
+
+  test("a tool too long for the limit comes by name, and the model can ask for its inputs", async () => {
+    expect(await connect(makeTools(1, 40_000)).preload()).toEqual([
+      "1 by name only. Before running one, call mcp_list_tools with its name in `tools` to see its inputs:",
+      expect.stringContaining('{"name":"tool_1"'),
+    ]);
   });
 });
