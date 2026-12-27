@@ -5,7 +5,7 @@ import { IconLockFilled, IconRefresh } from "@tabler/icons-react";
 
 import { reportClientError } from "@/components/errors/client-errors";
 import { Button } from "@/components/ui/button";
-import { orderErrorText } from "./order-errors";
+import { loadErrorText } from "./order-errors";
 
 /* The overview query throws when purchasing isn't open to this account
    (it's invite-only) or when the deployment hiccups. The server's own words
@@ -27,7 +27,7 @@ export class OrdersBoundary extends Component<{ children: ReactNode }, State> {
 
   render() {
     if (this.state.error === null) return this.props.children;
-    const message = orderErrorText(this.state.error, "Orders couldn't load right now.");
+    const message = loadErrorText(this.state.error);
     return (
       <div className="flex min-h-0 flex-1 items-center justify-center px-6">
         <div className="flex max-w-sm flex-col items-center gap-3 text-center">
