@@ -4,7 +4,7 @@ import { createContext, createElement, useContext, useMemo, type ReactNode } fro
 import { useAuth } from "@clerk/nextjs";
 import { useConvexAuth, useQueries, type RequestForQueries } from "convex/react";
 import { api } from "@whirl/backend/convex/_generated/api";
-import { parseModuleFlags, type ModuleFlags } from "./module-preferences";
+import { parseModuleFlags, type ModuleFlags, type ModuleKey } from "./module-preferences";
 import type { AccessMe, TeamRole } from "./team-access";
 import { useTeamAccess } from "./team-context";
 
@@ -17,6 +17,13 @@ export const WorkspaceModulesContext = createContext<WorkspaceModules>({ kind: "
 
 export function useWorkspaceModules(): WorkspaceModules {
   return useContext(WorkspaceModulesContext);
+}
+
+/** Whether a workspace admin turned this module off for them. False until
+ *  that's known, and for anyone without a seat. */
+export function useTurnedOff(module: ModuleKey): boolean {
+  const access = useWorkspaceModules();
+  return access.kind === "ready" && !access[module];
 }
 
 /** Only a workspace id starts the subscription. Null is a known nonmember;

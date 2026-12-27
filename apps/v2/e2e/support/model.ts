@@ -59,11 +59,18 @@ export async function answerModel(request: Request): Promise<Response> {
   return play(model, step);
 }
 
+const checkedKeys = new Set<string>();
+
 /** A made-up key says how it fares: one with "refused" in it is turned down,
- *  one with "outage" gets no real answer, and any other works. */
+ *  one with "outage" gets no real answer, and any other works. One with both
+ *  gets no real answer the first time and is turned down after that, so no two
+ *  tests can use the same one. */
 function checkKey(key: string): Response {
-  if (key.includes("refused")) return refusal(401, "User not found.");
-  if (key.includes("outage")) return refusal(503, "OpenRouter is down.");
+  const first = !checkedKeys.has(key);
+  checkedKeys.add(key);
+  const refused = key.includes("refused");
+  if (key.includes("outage") && (first || !refused)) return refusal(503, "OpenRouter is down.");
+  if (refused) return refusal(401, "User not found.");
   return Response.json({ data: { label: "e2e" } });
 }
 

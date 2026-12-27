@@ -253,6 +253,17 @@ describe("someone alone in their workspace", () => {
     expect(await code(leave())).toBeUndefined();
   });
 
+  test("an owner whose account is gone can't remove the last one who can still run it", async () => {
+    const t = setup();
+    const { seats } = await seedWorkspace(t, "Sam's Kitchen", [["ann", "owner"], ["eve", "owner"]]);
+    // Deleted before we ended the seats of deleted accounts, so ann's is still there.
+    await t.run((ctx) =>
+      ctx.db.insert("clerkUsers", { subject: "ann", primaryEmailVerified: false, deleted: true, eventAt: 1, updatedAt: 1 }),
+    );
+    const asAnn = t.withIdentity(person("ann"));
+    expect(await code(asAnn.mutation(api.membership.members.remove, { membershipId: seats.eve! }))).toBe("LAST_OWNER");
+  });
+
   test("gets it back, as its owner, when our staff let them in again", async () => {
     vi.stubEnv("FES_PLATFORM_ADMIN_USER_IDS", "ops");
     const t = setup();
@@ -267,6 +278,8 @@ describe("someone alone in their workspace", () => {
       decision: "approve",
       placement: { kind: "existing_workspace", workspaceId, role: "admin" },
     });
+    const [invite] = (await asSam.query(api.membership.access.me, {})).invites;
+    await asSam.mutation(api.membership.invites.accept, { inviteId: invite!.inviteId });
     await t.mutation(internal.membership.accountEvents.appointOwner, { membershipId: seats.sam! });
     expect((await asSam.query(api.membership.access.me, {})).member).toMatchObject({
       workspaceName: "Sam's Kitchen",

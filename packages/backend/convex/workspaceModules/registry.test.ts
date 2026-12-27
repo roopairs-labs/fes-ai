@@ -14,6 +14,7 @@ const modules = import.meta.glob("/convex/**/*.ts");
 const offText = (label: string) =>
   `Your access to ${label} is turned off in this workspace. Ask a workspace admin to turn it on.`;
 const REFUSAL: Record<ModuleKey, unknown> = {
+  integrations: offText("Integrations"),
   agents: offText("Agents"),
   orders: { code: "MODULE_DISABLED", module: "orders", message: offText("Orders") },
   requests: { code: "MODULE_DISABLED", module: "requests", message: offText("Service requests") },
@@ -46,7 +47,9 @@ test.each(MODULE_KEYS)("an admin can turn off %s alone for a member, and turn it
     name: "Walk-in Watch", instructions: "Help with walk-in coolers.", tools: { builtin: [], integrations: [] },
     skills: [], permissions: { mode: "read_only" as const }, trigger: { kind: "chat" as const },
   };
+  const server = { name: "Work Orders", url: "https://orders.example.com/mcp" };
   const open: Record<ModuleKey, () => Promise<unknown>> = {
+    integrations: () => as("alice").mutation(api.mcpServers.addServer, server),
     agents: () => as("alice").mutation(api.agents.createAgent, agent),
     orders: () => as("alice").query(api.procurement.overview, {}),
     requests: () => as("alice").query(api.serviceRequests.requests.listPage, page),

@@ -4,6 +4,7 @@ import {
   IconCircleCheckFilled,
   IconClipboardListFilled,
   IconPackage,
+  IconPuzzleFilled,
   IconRobotFace,
   type Icon,
 } from "@tabler/icons-react";
@@ -13,6 +14,7 @@ import { cn } from "@/lib/utils";
 
 export const MODULE_ICONS: Record<ModuleKey, Icon> = {
   /* Same glyphs the sidebar rows wear, so the choice and the row match. */
+  integrations: IconPuzzleFilled,
   agents: IconRobotFace,
   orders: IconPackage,
   requests: IconClipboardListFilled,

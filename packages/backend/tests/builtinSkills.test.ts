@@ -135,6 +135,12 @@ test("the brand table covers the top brands, each on its own domain", () => {
   for (const url of brandResourceUrls()) expect(parts).toContain(url);
 });
 
+test("a brand's service link opens a page to find someone on, not a request form", () => {
+  for (const { brand, serviceLocator } of BRAND_RESOURCES) {
+    expect({ brand, isForm: /request/i.test(serviceLocator ?? "") }).toEqual({ brand, isForm: false });
+  }
+});
+
 test("the allowlist rejects other hosts and plain http", () => {
   expect(isAllowedManufacturerUrl("https://www.truemfg.com/support/parts/")).toBe(true);
   expect(isAllowedManufacturerUrl("http://www.truemfg.com/")).toBe(false);
@@ -172,6 +178,7 @@ test("finding a part takes one question at a time, and none when the part is alr
 test("asked for a part by name, the stores come first and the one question goes under them", () => {
   const [before, steps] = findBuiltinSkill("Finding parts")!.instructions.split("Steps:\n");
   expect(before).toMatch(/ask to find, price or buy a part they name[^.]*start with step 6 and the words they typed\. Then ask your one question[^.]*under the results\./);
+  expect(before).toContain("If this chat has no store search, say so and go through the steps below.");
   expect(steps).toMatch(/^6\. When they want to find, price or buy the part, search the stores\./m);
 });
 
@@ -285,10 +292,10 @@ test("every playbook keeps the breaker out of its smoke and fire step, and offer
   const playbooks = BUILTIN_SKILLS.filter(({ instructions }) => instructions.includes("Safety stop (always first):"));
   expect(playbooks.length).toBeGreaterThan(0);
   for (const { instructions } of playbooks) {
-    const fire = instructions.match(/^- Smoke or fire: .*$/m)?.[0];
-    expect(fire).toMatch(/get everyone out now, then call 911 from outside\. Do not go back in for anything until the fire department says it is safe\. Nobody touches the equipment, unplugs it or shuts it off\.$/);
+    const fire = instructions.match(/^- Smoke or fire, except oil that smokes but is not burning: .*$/m)?.[0];
+    expect(fire).toMatch(/get everyone out now, then call 911 from outside\. Do not go back in for anything until the fire department says it is safe\. Do not touch the equipment, unplug it or turn it off\.$/);
     const smell = instructions.match(/^- Burning smell or sparks from equipment, with no smoke or fire: .*$/m)?.[0];
-    expect(smell).toMatch(/do not touch it, keep everyone away and call a qualified technician\. For a burning smell without sparks, shut it off at the breaker if it can be reached safely\.$/);
+    expect(smell).toMatch(/do not touch it, keep everyone away and call a qualified technician\. For a burning smell without sparks, shut it off at the breaker if it can be reached safely, never at the plug or at a switch or disconnect on or near the equipment\.$/);
   }
 });
 
@@ -296,7 +303,7 @@ test("every playbook keeps the breaker out of its smoke and fire step, and offer
    the one time smoke doesn't mean getting everyone out first. */
 test("the fryer playbook turns smoking oil off first and never uses water", () => {
   const line = findBuiltinSkill("Fryer not heating")!.instructions.match(/^- Oil is smoking.*$/m)?.[0];
-  expect(line).toMatch(/not burning: this is the exception to the smoke step above\. Turn the fryer off first if you can do it safely, keep people back, and never put water on hot oil\. If it catches fire, get everyone out and call 911\./i);
+  expect(line).toMatch(/not burning: turn the fryer off first if you can do it safely, keep people back, and never put water on hot oil\. If it catches fire, get everyone out and call 911\./i);
 });
 
 test("every playbook keeps the pilot and gas limits, and the slicer is unplugged first", () => {

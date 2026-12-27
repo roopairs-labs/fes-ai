@@ -5,6 +5,7 @@ import { useAuth } from "@clerk/nextjs";
 import { ConvexReactClient } from "convex/react";
 import { ConvexProviderWithClerk } from "convex/react-clerk";
 
+import { answered } from "@/lib/convex-answers";
 import { useAuthForConvex } from "@/lib/convex-auth";
 
 function newClient(): ConvexReactClient {
@@ -19,13 +20,7 @@ function newClient(): ConvexReactClient {
  *  has an answer. */
 function retire(client: ConvexReactClient) {
   client.setAuth(async () => null);
-  const closeWhenDone = () => {
-    if (client.connectionState().hasInflightRequests) return;
-    stopWatching();
-    void client.close();
-  };
-  const stopWatching = client.subscribeToConnectionState(closeWhenDone);
-  closeWhenDone();
+  void answered(client).then(() => client.close());
 }
 
 /** The app's connection to Convex. Each sign-in has its own, so one that is
@@ -45,14 +40,17 @@ export function ConvexConnection({ children }: { children: ReactNode }) {
     last.current = client;
   }, [client]);
 
-  /* Asks before the page goes away with something unsent. */
+  /* Asks before the page goes away with something unsent. A log-out opens a new
+     page too, but by then there is nothing left to stay for. */
+  const signingOut = sessionId === undefined && Boolean(held.sessionId);
   useEffect(() => {
+    if (signingOut) return;
     const warn = (event: BeforeUnloadEvent) => {
       if (client.connectionState().hasInflightRequests) event.preventDefault();
     };
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
-  }, [client]);
+  }, [client, signingOut]);
 
   return (
     <ConvexProviderWithClerk client={client} useAuth={useAuthForConvex}>

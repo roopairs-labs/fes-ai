@@ -12,7 +12,6 @@ import { AuthModal } from "@/components/auth/auth-modal";
 import { matchCount, SearchStatus } from "@/components/search-status";
 import { SettingsCard, SettingsRow } from "@/components/settings/settings-rows";
 import { Button } from "@/components/ui/button";
-import { hiddenRemindersText } from "@/lib/connector-status";
 import { useCatalogRefresh, useConnectorsOverview } from "@/lib/connectors-data";
 import { preloadImage } from "@/lib/image-cache";
 import {
@@ -34,10 +33,13 @@ import { useModelAccess } from "@/lib/model-access";
 import { paneFlip } from "@/lib/motion";
 import { showToast } from "@/lib/toasts";
 import { useView } from "@/lib/view";
+import { WorkspaceModulePage } from "../workspace-module-page";
 import { AdvancedServers } from "./advanced-servers";
 import { CardGroup } from "./card-group";
 import { ComingSoon } from "./coming-soon";
 import { EmptyState } from "./empty-state";
+import { HiddenReminders } from "./hidden-reminders";
+import { KeptConnections } from "./kept-connections";
 import { MoreApps } from "./more-apps";
 import { PageDialogs } from "./page-dialogs";
 import { StoreTabs } from "./store-tabs";
@@ -57,6 +59,14 @@ const SIGNED_OUT: Omit<IntegrationSources, "store"> = {
 };
 
 export function IntegrationsView() {
+  return (
+    <WorkspaceModulePage module="integrations" blockedContent={<KeptConnections />}>
+      <IntegrationsPage />
+    </WorkspaceModulePage>
+  );
+}
+
+function IntegrationsPage() {
   const { user, isLoaded } = useUser();
   const { isPaid } = useModelAccess();
   const { integrationsOpen, openHome, openPricing } = useView();
@@ -243,13 +253,9 @@ export function IntegrationsView() {
                 />
               ))}
               {soon.length > 0 && <ComingSoon items={soon} />}
-              {filter === "connected" &&
-                overview &&
-                hiddenRemindersText(overview.hiddenRevocations).map((line) => (
-                  <p key={line} className="mb-7 px-1 text-[12px] text-muted-foreground">
-                    {line}
-                  </p>
-                ))}
+              {filter === "connected" && overview && (
+                <HiddenReminders hidden={overview.hiddenRevocations} />
+              )}
               {nothing && !(more && filter === "all") && (
                 <NothingFound query={q} filter={filter} onShowAll={showAll} />
               )}

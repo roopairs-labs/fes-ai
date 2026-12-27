@@ -18,9 +18,14 @@ export type ModuleKey = Infer<typeof moduleNameValidator>;
 export type ModuleFlags = Record<ModuleKey, boolean>;
 
 /* needsSeat: Orders and Service requests belong to a workspace, so only its
-   people have them. Agents works for everyone, and an admin can turn it off
-   for a member. */
+   people have them. Integrations and Agents work for everyone, and an admin
+   can turn them off for a member. */
 export const MODULES: Record<ModuleKey, { label: string; description: string; needsSeat: boolean }> = {
+  integrations: {
+    label: "Integrations",
+    description: "Connect apps like Gmail and QuickBooks, so chats can work with them.",
+    needsSeat: false,
+  },
   agents: {
     label: "Agents",
     description: "Chat with saved helpers that have their own goal, sources and permissions.",

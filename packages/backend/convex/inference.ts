@@ -61,7 +61,7 @@ import {
 } from "./customSkills";
 import { listRuntimeSkills } from "./runtimeSkills";
 import { resolveAgentForUser } from "./agents";
-import { approvalBindingProblem } from "./agentApprovals";
+import { approvalBindingProblem, openApprovals, ranActions } from "./agentApprovals";
 import { mcpServerRevision } from "./agentKit/binding";
 import {
   filterServersForAgent,
@@ -81,6 +81,7 @@ import {
   weatherHourValidator,
 } from "./validators";
 import { httpAction, isStillAllowed } from "./membership/guard";
+import { isTurnedOff } from "./workspaceModules";
 
 const SUPERMEMORY_ATTACHMENT_TEXT_BUDGET = 12_000;
 
@@ -171,6 +172,7 @@ export const getRequestForStream = internalQuery({
       customSkills,
       threadDocumentRows,
       threadHtmlArtifactRows,
+      integrationsOff,
     ] = await Promise.all([
       ctx.db
         .query("userPreferences")
@@ -202,6 +204,7 @@ export const getRequestForStream = internalQuery({
         .withIndex("by_thread", (q) => q.eq("threadId", assistant.threadId))
         .order("desc")
         .take(50),
+      isTurnedOff(ctx, userId, "integrations"),
     ]);
 
     // MCP servers (paid-only): the user's enabled remote servers, with their
@@ -277,7 +280,7 @@ export const getRequestForStream = internalQuery({
         ),
     );
     const mcpServers = await Promise.all(
-      filterServersForAgent(integrationsAllowed ? mcpServerRows : [], agent)
+      filterServersForAgent(integrationsAllowed && !integrationsOff ? mcpServerRows : [], agent)
         // Enabled only — and a Composio connector must also be connected
         // before the model may see it, mirroring how unconnected OAuth
         // servers drop out in the stream's config resolution.
@@ -485,11 +488,13 @@ export const getRequestForStream = internalQuery({
 
     if (startLeftOut) pushUserContent(START_LEFT_OUT);
     const lookups = recentLookups(hydratedHistory);
-    let pendingEvents: string[] = [];
+    const open = await openApprovals(ctx, thread._id, (messages[0] ?? assistant).createdAt);
+    const cards = { runNow: approvalContinuation ?? null, deadCards: open.dead };
+    let pendingEvents = assistantHistoryEvents({ phases: open.leftOut }, cards);
     for (const message of quoteCopiedMessages(hydratedHistory, { shareLinks, answering: true })) {
       if (message.role === "assistant") {
         pendingEvents.push(
-          ...assistantHistoryEvents(message, { shareLinks, lookups, runNow: approvalContinuation ?? null }),
+          ...assistantHistoryEvents(message, { shareLinks, lookups, ...cards }),
         );
         const prose = message.content.trim();
         // A failed reply's text is our error, not something the model said.
@@ -619,6 +624,7 @@ export const getRequestForStream = internalQuery({
       incognito: thread.incognito ?? false,
       // The approval this turn continues, when it may still run (above).
       approvalContinuation,
+      ranActions: ranActions(messages),
       hasOversizedAttachment,
       hasOversizedHistory,
       room,
@@ -642,6 +648,7 @@ export const getRequestForStream = internalQuery({
       memoryEnabled: (memorySettings?.enabled ?? true) && !lastUserMessage?.fromSharedChat,
       agent,
       mcpServers,
+      integrationsOff,
       installedSkills,
       threadDocuments,
       threadHtmlArtifacts,

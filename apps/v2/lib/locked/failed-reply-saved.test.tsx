@@ -46,7 +46,7 @@ let key: CryptoKey;
 beforeAll(async () => {
   active = true;
   key = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
-  holdKey(threadId, key);
+  holdKey(threadId, key, "lock-1");
 });
 afterAll(() => {
   active = false;

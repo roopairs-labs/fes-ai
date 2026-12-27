@@ -389,6 +389,30 @@ export function ownServers(
   return (servers ?? []).filter((server) => !server.fromStore && !onCards.has(server.id));
 }
 
+/** One of the person's own servers as a card, for when its list isn't there. */
+export function ownServerItem(server: McpServer): IntegrationItem {
+  const { id, name, authMode, headers } = server;
+  return {
+    id: `server:${id}`,
+    name,
+    description: "",
+    category: FALLBACK_CATEGORY,
+    logo: { url: null },
+    verified: false,
+    connect: null,
+    connection: {
+      serverId: id,
+      status: serverStatus(server, authMode !== "oauth" || server.oauthConnected),
+      error: server.lastError ?? null,
+      connectedAt: server.lastConnectedAt ?? null,
+      account: null,
+      signIn: authMode === "oauth" ? "oauth" : headers.length > 0 ? "keys" : null,
+      canRevoke: false,
+    },
+    reminders: [],
+  };
+}
+
 /** Connections that worked once and don't now. */
 export function needsAttention({ connection }: Pick<IntegrationItem, "connection">): boolean {
   return connection?.status === "needs_reconnect" || connection?.status === "error";
