@@ -99,6 +99,21 @@ export const matchVerifiedAttempt = internalMutation({
   },
 });
 
+/** Whether any sign-in this person started is still waiting to be finished. */
+export const signInUnderWay = internalQuery({
+  args: { userId: v.string() },
+  handler: async (ctx, { userId }): Promise<boolean> => {
+    const rows = await ctx.db
+      .query("mcpServers")
+      .withIndex("by_user", (q) => q.eq("userId", userId))
+      .collect();
+    return rows.some((row) => {
+      const attempt = currentInstall(row)?.attempt;
+      return attempt !== undefined && attempt.usedAt === undefined;
+    });
+  },
+});
+
 export const getRow = internalQuery({
   args: { serverId: v.id("mcpServers") },
   handler: async (ctx, { serverId }) => ctx.db.get(serverId),

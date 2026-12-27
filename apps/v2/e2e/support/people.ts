@@ -46,13 +46,8 @@ export async function createPerson({
     await announce(pat);
     return { ...pat, workspaceId: null };
   }
-  const key = randomUUID().slice(0, 8);
-  const person = {
-    id: `user_e2e_${key}`,
-    firstName,
-    lastName,
-    email: `${firstName}.${lastName}.${key}@example.com`.toLowerCase(),
-  };
+  const email = `${firstName}.${lastName}.${randomUUID().slice(0, 8)}@example.com`.toLowerCase();
+  const person = { id: idOf(email), firstName, lastName, email };
   await announce(person);
   if (seat === "none") return { ...person, workspaceId: null };
 
@@ -70,6 +65,9 @@ export async function createPerson({
   });
   return { ...person, workspaceId: decided.workspaceId };
 }
+
+/** The account an address belongs to, read off the key they share. */
+export const idOf = (email: string) => `user_e2e_${email.split("@")[0].split(".").at(-1)}`;
 
 function convexAs(userId: string): ConvexHttpClient {
   const client = new ConvexHttpClient(CONVEX_URL);
