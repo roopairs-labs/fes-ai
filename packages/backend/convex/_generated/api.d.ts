@@ -210,6 +210,7 @@ import type * as serviceRequests_requests from "../serviceRequests/requests.js";
 import type * as serviceRequests_tables from "../serviceRequests/tables.js";
 import type * as serviceRequests_validators from "../serviceRequests/validators.js";
 import type * as shareLinks from "../shareLinks.js";
+import type * as sharing_hiddenFiles from "../sharing/hiddenFiles.js";
 import type * as sharing_sharedHistory from "../sharing/sharedHistory.js";
 import type * as sharing_tables from "../sharing/tables.js";
 import type * as sharing_teams from "../sharing/teams.js";
@@ -481,6 +482,7 @@ declare const fullApi: ApiFromModules<{
   "serviceRequests/tables": typeof serviceRequests_tables;
   "serviceRequests/validators": typeof serviceRequests_validators;
   shareLinks: typeof shareLinks;
+  "sharing/hiddenFiles": typeof sharing_hiddenFiles;
   "sharing/sharedHistory": typeof sharing_sharedHistory;
   "sharing/tables": typeof sharing_tables;
   "sharing/teams": typeof sharing_teams;
