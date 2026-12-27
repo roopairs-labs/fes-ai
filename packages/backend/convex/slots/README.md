@@ -1,8 +1,8 @@
 # Token Arcade
 
-The page is `/about/slots`, linked from the marketing Resources navigation.
-Account settings (`/settings/account`) contains the code redemption form and
-controls to activate saved rewards.
+The screens are gone: `/about/slots` redirects to `/about`, and Account settings
+no longer has the code form. The functions and tables stay because a tab opened
+before that change can still call them. The rest of this file is how they work.
 
 ## Economy
 
