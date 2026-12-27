@@ -43,7 +43,7 @@ export function ReadyMadeSkills({ onRequireAuth }: { onRequireAuth?: () => void 
               logoUrl: skill.logoUrl,
               iconSvg: skill.iconSvg,
               verified: skill.verified,
-              state: skill.installed ? "installed" : "none",
+              installed: skill.installed,
             }))}
             onOpen={setOpenId}
           />

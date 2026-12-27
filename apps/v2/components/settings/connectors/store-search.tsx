@@ -157,7 +157,7 @@ export function StoreSearch() {
       </SettingsCard>
       {canOrder && (
         <p className="mt-2 px-1 text-xs text-muted-foreground">
-          Buying from Grainger? Paste a product link in Orders.
+          Buying from Grainger? Paste the product link in a new request.
         </p>
       )}
     </section>

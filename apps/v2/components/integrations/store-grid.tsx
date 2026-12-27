@@ -8,8 +8,8 @@ import { listExit, listItem, listStagger } from "@/lib/list-motion";
 import { VerifiedBadge } from "./verified-badge";
 
 /* Ready-made skills in Settings > Skills: plain directory rows, two columns
-   when there's room, just a soft tint on hover. The trailing glyph tells the
-   row's install story. */
+   when there's room, just a soft tint on hover. A check marks the ones already
+   added. */
 
 const trailingPop = {
   initial: { opacity: 0, scale: 0.5 },
@@ -25,8 +25,7 @@ export type StoreListing = {
   logoUrl: string | null;
   iconSvg?: string;
   verified: boolean;
-  /** "installed" shows the check, "pending" the finish-setup pill. */
-  state: "none" | "pending" | "installed";
+  installed: boolean;
 };
 
 export function StoreGrid({
@@ -81,22 +80,14 @@ export function StoreGrid({
                 </span>
               </span>
               <AnimatePresence mode="wait" initial={false}>
-                {item.state === "installed" ? (
+                {item.installed ? (
                   <motion.span
                     key="installed"
                     {...trailingPop}
-                    title="Installed"
+                    title="Added"
                     className="shrink-0 text-emerald-500"
                   >
-                    <IconCircleCheckFilled size={18} aria-label="Installed" />
-                  </motion.span>
-                ) : item.state === "pending" ? (
-                  <motion.span
-                    key="pending"
-                    {...trailingPop}
-                    className="shrink-0 rounded-full bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-600 dark:bg-amber-400/15 dark:text-amber-400"
-                  >
-                    Finish setup
+                    <IconCircleCheckFilled size={18} aria-label="Added" />
                   </motion.span>
                 ) : (
                   <motion.span key="open" {...trailingPop} className="shrink-0">

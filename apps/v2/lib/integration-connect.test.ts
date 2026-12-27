@@ -59,13 +59,14 @@ describe("pasted keys", () => {
     headers: [{ key: "Limble-Client-ID", value: "abc" }],
   };
 
-  function fake(answer: { ok: boolean; error?: string }) {
+  function fake(answer: { ok: boolean; error?: string }, { dropsAfterSaving = false } = {}) {
     const calls: string[] = [];
     return {
       calls,
       deps: {
         testConnection: async ({ id }: { id?: string }) => {
           calls.push(`test ${id ?? "unsaved"}`);
+          if (id && dropsAfterSaving) throw new Error("Connection lost.");
           return { toolCount: 0, tools: [], ...answer };
         },
         addServer: async () => (calls.push("add"), NEW),
@@ -92,6 +93,12 @@ describe("pasted keys", () => {
     const { calls, deps } = fake({ ok: false, error: "401 Unauthorized" });
     expect(await saveKeys({ ...keys, serverId: SAVED }, deps)).toBe("401 Unauthorized");
     expect(calls).toEqual(["test unsaved"]);
+  });
+
+  test("count as saved even if the line drops right after", async () => {
+    const { calls, deps } = fake({ ok: true }, { dropsAfterSaving: true });
+    expect(await saveKeys(keys, deps)).toBeNull();
+    expect(calls).toEqual(["test unsaved", "add", "test new"]);
   });
 
   test("still say something when the app gave no reason", async () => {

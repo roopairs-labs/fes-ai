@@ -159,13 +159,15 @@ export function IntegrationCard({
       <ItemLogoTile name={name} logo={item.logo} size={40} />
       <div className="flex min-w-0 flex-1 flex-col gap-0.5 self-center">
         <h3 className="flex min-w-0 items-center gap-1.5">
-          <span className="truncate text-[13.5px]/5 font-medium">{name}</span>
+          <span className="min-w-0 text-[13.5px]/5 font-medium [overflow-wrap:anywhere]">{name}</span>
           {item.verified && <VerifiedBadge size={13} />}
         </h3>
         {wide ? <div className="hidden sm:block">{status}</div> : status}
       </div>
 
-      <div className="flex shrink-0 items-center gap-1 self-center">
+      {/* As tall as the logo, so buttons line up across a row of cards however
+          long each description runs. */}
+      <div className="flex h-10 shrink-0 items-center gap-1">
         {connection === undefined && <Skeleton className="h-7 w-[84px] rounded-full" />}
         {connection === null && (
           <Button

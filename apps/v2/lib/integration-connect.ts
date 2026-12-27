@@ -66,7 +66,8 @@ export async function saveKeys(
   if (id) await deps.updateServer({ id, headers });
   else id = await deps.addServer({ name, url, authMode: "headers", headers });
   // Testing the saved connection records that it works, which also clears an
-  // earlier "keys stopped working".
-  await deps.testConnection({ id, url, headers });
+  // earlier "keys stopped working". The keys are in by now: calling a dropped
+  // line a failure would have the person add the same app twice.
+  await deps.testConnection({ id, url, headers }).catch(() => {});
   return null;
 }

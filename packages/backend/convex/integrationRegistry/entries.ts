@@ -179,7 +179,7 @@ export const INTEGRATIONS: readonly IntegrationEntry[] = [
     source: { from: "vendor", why: "FMX runs its own MCP server, open to any app." },
     status: "live",
     connect: { kind: "oauth", url: "https://mcp.iris.gofmx.com/mcp/tools/mcp" },
-    note: "Early access. Ask your FMX account owner if it is on for you.",
+    note: "Early access. Check with your FMX account owner first.",
   },
   {
     id: "limble",

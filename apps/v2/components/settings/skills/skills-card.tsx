@@ -219,8 +219,8 @@ export function SkillsCard() {
         title={`Remove ${confirming?.item.name ?? "this skill"}?`}
         message={
           confirming?.kind === "custom"
-            ? "FES AI forgets how to do this, and the instructions are gone for good."
-            : "FES AI forgets how to do this. You can always add it again."
+            ? "Chats stop using it, and its instructions are deleted for good."
+            : "Chats stop using it. You can add it again any time."
         }
         confirmLabel="Remove"
         destructive
