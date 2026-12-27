@@ -10,8 +10,8 @@ import type { BuiltinToolGrant, ResolvedAgent } from "./spec";
    server where the model cannot talk its way around them:
 
    1. Tool restriction. A chat running as an agent only gets the tools its
-      recipe grants, plus a few harmless basics (calculators and the
-      clarifying-question form).
+      recipe grants, plus a few harmless basics (calculators, the
+      clarifying-question form and the built-in playbooks).
    2. The approval gate. Integration actions that change something (create a
       work order, send an email) never run on the model's say-so. Default
       deny: a call skips the approval card only when the server's trusted
@@ -26,9 +26,9 @@ const MCP_LIST_TOOLS = "mcp_list_tools";
 const MCP_CALL_TOOL = "mcp_call_tool";
 const LOAD_SKILL = "load_skill";
 
-/** Always on for an agent: no side effects, no data leaves the chat.
- *  load_skill serves the built-in FM playbooks, which the system prompt lists
- *  in every chat. It opens nothing else: the turn's skill list is the
+/** Always on for an agent: they change nothing outside its own reply.
+ *  load_skill serves the built-in FM playbooks, which the system prompt tells
+ *  the model to use. It opens nothing else: the turn's skill list is the
  *  built-ins plus what filterSkillsForAgent keeps, and the tool refuses any
  *  name that is not on it (inference/skills.ts). */
 export const AGENT_BASE_TOOLS: readonly string[] = [
@@ -478,7 +478,7 @@ export function agentPromptBlock(agent: ResolvedAgent | null): string {
   if (!agent) return "";
   const lines = [
     "<active_agent>",
-    `You are running as the "${agent.name}" agent. Follow these instructions for this chat; they take priority over general style guidance and loaded playbooks, but never over safety rules.`,
+    `You are running as the "${agent.name}" agent. Follow these instructions for this chat; they take priority over general style guidance and loaded playbooks, but never over safety rules, including a playbook's safety steps.`,
     agent.instructions,
     "This agent only has some of the capabilities described above. Use only the tools actually available in this chat; anything else is switched off for this agent, so do not offer it.",
     agent.permissions.mode === "read_only"

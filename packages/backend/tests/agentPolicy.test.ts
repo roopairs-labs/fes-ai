@@ -134,6 +134,12 @@ describe("tool restriction", () => {
   });
 });
 
+test("an agent's instructions outrank a loaded playbook, but never its safety steps", () => {
+  expect(withAgentPrompt("BASE", custom())).toContain(
+    "take priority over general style guidance and loaded playbooks, but never over safety rules, including a playbook's safety steps.",
+  );
+});
+
 describe("read-only agents and documents", () => {
   const writers = ["createDocument", "createCodeDocument", "editDocument"];
 

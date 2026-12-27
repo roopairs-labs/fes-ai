@@ -179,6 +179,18 @@ describe("built-in playbooks", () => {
       content: "Check the door gasket first.",
       phases: [{ kind: "skill", name: PLAYBOOK, ok: true }],
     });
+  }, 30_000);
+
+  test("a custom skill named like a playbook never replaces it", async () => {
+    const s = await setup();
+    await s.t.run(async (ctx) => {
+      const row = (await ctx.db.query("customSkills").first())!;
+      await ctx.db.patch(row._id, { name: PLAYBOOK.toUpperCase() });
+    });
+    const agentKey = await s.asAlice.mutation(api.agents.createAgent, recipe);
+    const turn = await runTurn(s, agentKey, [PLAYBOOK]);
+    expect(turn.loaded[0]).toContain(inJson(findBuiltinSkill(PLAYBOOK)!.instructions));
+    expect(turn.everythingSent).not.toContain(CUSTOM.instructions);
   });
 
   test("opening them adds load_skill and no other tool", async () => {
@@ -205,6 +217,22 @@ describe("the user's own skills", () => {
     for (const result of turn.loaded) expect(result).toContain("no skill by that name");
     expect(turn.everythingSent).not.toContain(INSTALLED.instructions);
     expect(turn.everythingSent).not.toContain(CUSTOM.instructions);
+  });
+
+  test("a skill mentioned before the chat switched to the agent stays out", async () => {
+    const s = await setup();
+    const install = await s.t.run((ctx) => ctx.db.query("skillInstalls").first());
+    await s.asAlice.mutation(api.messages.sendUserMessage, {
+      threadId: s.threadId,
+      content: "Cost the new menu.",
+      skills: [{ installId: install!._id, name: INSTALLED.name }],
+    });
+    vi.setSystemTime(Date.now() + 60_000);
+    const agentKey = await s.asAlice.mutation(api.agents.createAgent, recipe);
+    const turn = await runTurn(s, agentKey, [INSTALLED.name]);
+    expect(turn.prompt).toContain("Cost the new menu.");
+    expect(turn.loaded[0]).toContain("no skill by that name");
+    expect(turn.everythingSent).not.toContain(INSTALLED.instructions);
   });
 
   test("an agent that names the installed skill gets it and still not the custom one", async () => {
