@@ -2,6 +2,7 @@ import { useState } from "react";
 
 import { Modal } from "~/components/modal";
 import { Spinner } from "~/components/spinner";
+import { userErrorMessage } from "~/lib/errors";
 
 /**
  * A yes/no confirmation with an async confirm action. The destructive variant
@@ -66,7 +67,7 @@ export function ConfirmModal({
                 await onConfirm();
                 onClose();
               } catch (e) {
-                setError(e instanceof Error ? e.message : "Something went wrong.");
+                setError(userErrorMessage(e, "Something went wrong."));
               } finally {
                 setBusy(false);
               }
