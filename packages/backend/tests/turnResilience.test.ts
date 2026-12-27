@@ -24,6 +24,17 @@ const TIMEOUT = new Error(
   "Uncaught Error: Function execution timed out (maximum duration: 1s)",
 );
 
+/* Convex's own words when it stops retrying a write that kept colliding, for
+   the app's tables and for its own. */
+const COLLISIONS = [
+  'Documents read from or written to the "freeUsageDaily" table changed while this mutation was being run and on every subsequent retry.',
+  "Data read or written in this mutation changed while it was being run. Consider reducing the amount of data read",
+];
+
+test("writes that kept colliding are transient", () => {
+  for (const words of COLLISIONS) expect(isTransientConvexError(new Error(words))).toBe(true);
+});
+
 test("Convex 1s timeouts are transient; real failures are not", () => {
   expect(isTransientConvexError(TIMEOUT)).toBe(true);
   expect(isTransientConvexError(new Error("Assistant message not found"))).toBe(false);

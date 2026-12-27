@@ -79,23 +79,28 @@ follow that rule. Store categorization (a global sweep) only ever uses
 
 A user on `OPENROUTER_API_KEY` (no key of their own) is on the free tier.
 Every chat turn runs on one fast model whatever the picker says, thinking
-and image painting stay off, locked chats ask for their own key, and each
-user gets a fixed number of messages per UTC day. A global daily ceiling
-across all free users sits under the OpenRouter key's own budget. Users with
-their own key skip all of this. On a billed deployment, paid plans skip it
-too. The picker shows the free model, what's left, and when the count resets
-on the reader's own clock. Past the cap the reply says the same, or to add a
-key in Settings > Models. Once the count has reset, it offers a retry.
+and image painting stay off, locked chats ask for their own key, and there is
+a fixed number of messages per UTC day. A workspace's members share theirs:
+each active member adds `FES_FREE_DAILY_LIMIT`, and anyone can use any of
+them. Someone without a workspace has their own. A message comes out of the
+sender's own first, and then out of the teammate's with the most left. The
+count follows people when they join or leave, so what a team used stays used.
+A global daily ceiling across all free users sits under the OpenRouter key's
+own budget. Users with their own key skip all of this. On a billed
+deployment, paid plans skip it too. The picker shows the free model, what's
+left, and when the count resets on the reader's own clock. Past the cap the
+reply says the same, or to add a key in Settings > Models. Once the count has
+reset, it offers a retry.
 
 A reply that fails gives its message back: the provider refused it, it broke
-off partway, it came back empty, or the server died. Each user gets back at
-most `FES_FREE_DAILY_LIMIT` messages a day. A reply the user stops still
-counts.
+off or went silent partway, it came back empty, or the server died. Each user
+gets back at most `FES_FREE_DAILY_LIMIT` messages a day. A reply the user
+stops still counts, unless the model hadn't been asked yet.
 
 | Variable                      | Default | Meaning                                                    |
 | ----------------------------- | ------- | ---------------------------------------------------------- |
 | `FES_FREE_MODEL`              | `Fast`  | Chat tier for free turns: `Fast`, `Basic` or `Max`, or that tier's slug. `Fast` is `openai/gpt-5.4-nano`. Anything else falls back to `Fast` |
-| `FES_FREE_DAILY_LIMIT`        | `30`    | Messages per user per UTC day. `0` closes the free tier    |
+| `FES_FREE_DAILY_LIMIT`        | `30`    | Messages each user adds per UTC day: 3 members share 90. `0` closes the free tier |
 | `FES_FREE_GLOBAL_DAILY_LIMIT` | `2000`  | Messages per UTC day across all free users                 |
 
 Counts live in the `freeUsageDaily` table, and `freeMessageClaims` records

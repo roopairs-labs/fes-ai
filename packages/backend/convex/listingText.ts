@@ -13,3 +13,13 @@ export function shownText(raw: string): string {
 export function shownLine(raw: string): string {
   return shownText(raw).replace(/\s+/g, " ");
 }
+
+/** Marks that set which way the text after them runs. */
+export const DIRECTION_MARKS = /[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/g;
+
+/** For names of people and workspaces: one line that leaves the words next to
+ *  it alone. It keeps the other unseen characters, unlike shownLine, because
+ *  Persian and Sinhala names and many emoji are spelled with them. */
+export function plainLine(raw: string): string {
+  return raw.replace(DIRECTION_MARKS, "").replace(/\s+/g, " ").trim();
+}

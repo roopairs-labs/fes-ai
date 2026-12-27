@@ -3,11 +3,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { EditorContent, useEditor, type Editor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
-import { TableKit } from "@tiptap/extension-table";
 import { Markdown } from "tiptap-markdown";
 import { AnimatePresence, motion } from "motion/react";
 import { IconMessagePlus } from "@tabler/icons-react";
 
+import { DocumentTables } from "@/components/editor/document-table";
 import {
   EditHighlight,
   clearEditHighlight,
@@ -51,6 +51,7 @@ type SelectionAnchor = { top: number; left: number; text: string };
  */
 export function MarkdownEditor({
   value,
+  revision = 0,
   onChange,
   editable = true,
   onEditorReady,
@@ -59,6 +60,8 @@ export function MarkdownEditor({
   onAddSelectionToChat,
 }: {
   value: string;
+  /** Goes up to show `value` again after typing, even if it's the same text. */
+  revision?: number;
   onChange?: (markdown: string) => void;
   editable?: boolean;
   /** Surfaces the editor instance (e.g. so a parent toolbar can export it). */
@@ -124,7 +127,7 @@ export function MarkdownEditor({
       /* Markdown `![alt](url)` images round-trip through tiptap-markdown
          once the node is registered. */
       GatedImage,
-      TableKit.configure({ table: { resizable: true } }),
+      DocumentTables,
       InlineMath,
       BlockMath,
       Markdown.configure({
@@ -195,7 +198,7 @@ export function MarkdownEditor({
       cancelAnimationFrame(flashFrame);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [normalized, editor]);
+  }, [normalized, revision, editor]);
 
   useEffect(
     () => () => {
@@ -205,7 +208,9 @@ export function MarkdownEditor({
   );
 
   useEffect(() => {
-    editor?.setEditable(editable);
+    /* Quietly (`false`): TipTap reports this switch as an edit otherwise, and
+       the panel would save text nobody typed over the finished document. */
+    editor?.setEditable(editable, false);
   }, [editable, editor]);
 
   useEffect(() => {

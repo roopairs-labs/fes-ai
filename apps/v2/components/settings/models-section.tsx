@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import { IconArchive, IconChevronDown } from "@tabler/icons-react";
 
+import { SectionErrorFallback } from "@/components/errors/section-error-boundary";
 import { filterModels, ModelFilterMenu } from "@/components/model-filter-menu";
 import { ModelGlyph } from "@/components/model-glyph";
 import { Disclosure } from "@/components/ui/disclosure";
@@ -44,7 +45,8 @@ function capabilityBlurb(model: ComposerModel): string {
 export function ModelsSection() {
   const { isPaid } = useModelAccess();
   const freeTier = useFreeTier(isPaid);
-  const { key, open, goToKey, setOpen, openAtKey } = useKeySection();
+  const { key, failed, retry, open, goToKey, setOpen, openAtKey } =
+    useKeySection();
   const keyCard = useRef<HTMLDivElement>(null);
   const keyInput = useRef<HTMLInputElement>(null);
   /* Focusing a field on a phone throws the keyboard over the page, and most
@@ -63,7 +65,7 @@ export function ModelsSection() {
         description="Choose which models show in the chat's model menu. Search there to find the rest."
       />
       <FreeModelNote
-        show={freeTier !== null}
+        show={freeTier !== null && !failed}
         status={key?.status}
         onGoToKey={open ? showKey : openAtKey}
       />
@@ -80,9 +82,17 @@ export function ModelsSection() {
           onOpenChange={setOpen}
           onOpened={goToKey ? showKey : undefined}
         >
-          <div ref={keyCard}>
-            <ModelKeyCard inputRef={keyInput} />
-          </div>
+          {failed ? (
+            <SectionErrorFallback
+              label="Your OpenRouter key"
+              variant="inline"
+              onRetry={retry}
+            />
+          ) : (
+            <div ref={keyCard}>
+              <ModelKeyCard inputRef={keyInput} />
+            </div>
+          )}
         </Disclosure>
       </div>
     </>

@@ -9,9 +9,11 @@ import {
   isAccountDeleted,
   isPlatformAdminUserId,
   membershipError,
+  mirroredName,
   requireMember,
   roleAtLeast,
   type MemberContext,
+  type Role,
 } from "./guard";
 import { deactivateTeamMembershipsFor } from "../sharing/teams";
 import { recordWorkspaceEvent } from "../workspaceEvents/record";
@@ -19,27 +21,31 @@ import { PERMISSIONS } from "./permissions";
 import { roleValidator } from "./validators";
 
 /* Workspace roster. Owners can change anything; admins manage members and
-   admins but never touch owners; a workspace always keeps one owner. The one
-   exception is an only owner whose Clerk account is deleted (accountEvents.ts). */
+   admins but never touch owners; a workspace keeps an owner for as long as
+   anyone is in it. The one exception is an only owner whose Clerk account is
+   deleted (accountEvents.ts). */
 
-/** Whether the workspace has an owner who can run it, not counting `except`.
- *  Someone whose Clerk account was deleted can't. Reads active owner seats
- *  directly, so removed rows can't hide an owner behind a read limit. */
-export async function hasOwner(
+/** Whether anyone has a seat there, not counting `except`, and an account to
+ *  use it with. With a role, only people who hold it count. Reads active seats
+ *  directly, so removed rows can't hide anyone behind a read limit. */
+async function hasPeople(
   ctx: MutationCtx,
   workspaceId: Id<"workspaces">,
-  except?: Id<"memberships">,
+  { role, except }: { role?: Role; except?: Id<"memberships"> },
 ): Promise<boolean> {
-  const owners = ctx.db
-    .query("memberships")
-    .withIndex("by_workspace_status_role", (q) =>
-      q.eq("workspaceId", workspaceId).eq("status", "active").eq("role", "owner"),
-    );
-  for await (const seat of owners) {
+  const seats = ctx.db.query("memberships").withIndex("by_workspace_status_role", (q) => {
+    const active = q.eq("workspaceId", workspaceId).eq("status", "active");
+    return role ? active.eq("role", role) : active;
+  });
+  for await (const seat of seats) {
     if (seat._id !== except && !(await isAccountDeleted(ctx, seat.userId))) return true;
   }
   return false;
 }
+
+/** Whether the workspace has an owner who can run it, not counting `except`. */
+export const hasOwner = (ctx: MutationCtx, workspaceId: Id<"workspaces">, except?: Id<"memberships">) =>
+  hasPeople(ctx, workspaceId, { role: "owner", except });
 
 // A link issued before removal or a downgrade must not restore the old role.
 async function revokeOutstanding(ctx: MutationCtx, target: Doc<"memberships">) {
@@ -130,9 +136,9 @@ export const list = query({
       rows.map(async (row) => ({
         membershipId: row._id,
         userId: row.userId,
-        // Their address today, not the one the seat was created with.
+        // Their address and name today, not the ones the seat was created with.
         email: (await displayEmailFor(ctx, row.userId, row.email)) ?? "",
-        name: row.name ?? null,
+        name: (await mirroredName(ctx, row.userId)) ?? row.name ?? null,
         role: row.role,
         createdAt: row.createdAt,
         isYou: row.userId === member.userId,
@@ -174,7 +180,9 @@ export const remove = mutation({
     const action = self ? "leave" : target.role === "owner" ? "manageOwners" : "remove";
     if (!roleAtLeast(actor.role, PERMISSIONS.team[action])) throw membershipError("FORBIDDEN");
     if (target.role === "owner" && !(await hasOwner(ctx, target.workspaceId, target._id))) {
-      throw appError("LAST_OWNER", "A workspace needs at least one owner.");
+      // Someone alone there has nobody to hand it to, so they may leave.
+      const alone = self && !(await hasPeople(ctx, target.workspaceId, { except: target._id }));
+      if (!alone) throw appError("LAST_OWNER", "A workspace needs at least one owner.");
     }
     await endSeat(ctx, target, actor.userId);
     await recordWorkspaceEvent(ctx, actor, {

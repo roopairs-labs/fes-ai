@@ -1,5 +1,7 @@
 import { IconPhoneFilled, IconMail } from "@tabler/icons-react";
 
+import { profileCompany } from "@/components/requests/request-prefill";
+import { RequestServiceButton } from "@/components/requests/request-service-button";
 import { cn } from "@/lib/utils";
 import { EvidenceIcon, EvidenceMeta, LocationRow, Row, Rows, SourcesLine } from "./company-rows";
 import type { CompanyTabId, CompanyTabProps } from "./company-tabs";
@@ -30,6 +32,7 @@ function MoreLink({ to, label, onNavigate }: { to: CompanyTabId; label: string; 
 
 export function OverviewTab({ profile, onNavigate }: CompanyTabProps) {
   const { company, brands, locations, memberships, serviceAreas, sources } = profile;
+  const serviceCompany = profileCompany(profile);
   const listedBy = brands.filter(isManufacturerListing);
   const glance: [CompanyTabId, string, string][] = [
     ["brands", "Brands", brands.length ? brands.slice(0, 3).map((b) => b.brand).join(", ") + (brands.length > 3 ? ` +${brands.length - 3}` : "") : "No brands on file"],
@@ -46,6 +49,9 @@ export function OverviewTab({ profile, onNavigate }: CompanyTabProps) {
       <p className="text-[15px]/6">
         {company.description ?? <span className="text-muted-foreground">No description on file.</span>}
       </p>
+      {serviceCompany && (
+        <RequestServiceButton labelled company={serviceCompany} savedPhase="profile" companyId={company.slug} />
+      )}
       <div className="grid grid-cols-1 gap-2 @lg:grid-cols-3">
         {glance.map(([to, label, value]) => (
           <button

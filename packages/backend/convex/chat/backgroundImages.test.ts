@@ -6,6 +6,23 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, internal } from "../_generated/api";
 import schema from "../schema";
 
+/** How many more saves of a finished picture fail the way Convex fails one that
+ *  kept colliding with other changes to the same message. */
+const collisions = vi.hoisted(() => ({ left: 0 }));
+vi.mock("/convex/uploads/ownership.ts", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../uploads/ownership")>();
+  const markAttached: typeof original.markAttached = async (...args) => {
+    if (collisions.left > 0) {
+      collisions.left -= 1;
+      throw new Error(
+        'Documents read from or written to the "messages" table changed while this mutation was being run and on every subsequent retry.',
+      );
+    }
+    await original.markAttached(...args);
+  };
+  return { ...original, markAttached };
+});
+
 /* An image is painted by a background action, which Convex runs at most once
    and never retries. Its card loads until the action reports back, so an
    action that dies must not leave the card loading for good. */
@@ -59,10 +76,10 @@ const paint = (t: T, { threadId, assistantId }: Reply, prompt = "a cooler", call
   });
 
 /** Ends a paint that hasn't started, as if its action died: nothing reports back. */
-const kill = (t: T, prompt: string) =>
+const kill = (t: T, callIdx: number) =>
   t.run(async (ctx) => {
     const jobs = await ctx.db.system.query("_scheduled_functions").collect();
-    const job = jobs.find(({ name, args }) => name.includes("paintImage") && args[0].prompt === prompt);
+    const job = jobs.find(({ name, args }) => name.includes("paintImage") && args[0].callIdx === callIdx);
     await ctx.scheduler.cancel(job!._id);
   });
 
@@ -111,7 +128,7 @@ describe("an image card never loads for good", () => {
     const chat = await reply(t);
     stubImages(async () => picture());
     await paint(t, chat);
-    await kill(t, "a cooler");
+    await kill(t, 0);
     expect(await cards(t, chat)).toMatchObject([{ pending: true }]);
 
     await vi.advanceTimersByTimeAsync(2 * MINUTE);
@@ -145,7 +162,7 @@ describe("an image card never loads for good", () => {
     const fetch = stubImages(() => slow);
     await paint(t, chat, "a cooler", 0);
     await paint(t, chat, "a freezer", 1);
-    await kill(t, "a cooler");
+    await kill(t, 0);
     await eventually(() => expect(fetch).toHaveBeenCalledTimes(1));
 
     await vi.advanceTimersByTimeAsync(2 * MINUTE);
@@ -178,6 +195,161 @@ describe("an image card never loads for good", () => {
     expect(signal).toBeInstanceOf(AbortSignal);
     expect(limits.mock.calls.flat().some((ms) => ms >= 2 * MINUTE && ms <= 10 * MINUTE)).toBe(true);
   });
+});
+
+describe("a picture finds its own card", () => {
+  const { paintImage, checkPaint } = internal.imageWorker;
+
+  test("when the reply asked for the same thing twice", async () => {
+    const t = setup();
+    const chat = await reply(t);
+    stubImages(async () => picture());
+    await paint(t, chat, "a cooler", 0);
+    await paint(t, chat, "a cooler", 1);
+    await kill(t, 0);
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(await cards(t, chat)).toEqual([
+      { kind: "image", prompt: "a cooler", contentOffset: 0, ok: false, error: expect.any(String) },
+      expect.objectContaining({ prompt: "a cooler", ok: true, images: [expect.any(String)] }),
+    ]);
+  });
+
+  test("and is made from what the card says", async () => {
+    const t = setup();
+    const chat = await reply(t);
+    const asked: string[] = [];
+    stubImages(async (init) => {
+      asked.push((JSON.parse(String(init?.body)) as { prompt: string }).prompt);
+      return picture();
+    });
+    await paint(t, chat, "a cooler", 0);
+    await paint(t, chat, "a freezer", 1);
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(asked.sort()).toEqual(["a cooler", "a freezer"]);
+  });
+
+  test("and the card's number goes once it settles", async () => {
+    const t = setup();
+    const chat = await reply(t);
+    const answers = [picture(), new Response("Busy", { status: 503 })];
+    stubImages(async () => answers.shift()!);
+    await paint(t, chat, "a cooler", 0);
+    await paint(t, chat, "a freezer", 1);
+    expect(await cards(t, chat)).toMatchObject([{ callIdx: 0 }, { callIdx: 1 }]);
+
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    const settled = await cards(t, chat);
+    expect(settled.map(({ ok }) => ok).sort()).toEqual([false, true]);
+    for (const card of settled) expect(card).not.toHaveProperty("callIdx");
+  });
+
+  test("in the order the reply asked", async () => {
+    const t = setup();
+    const chat = await reply(t);
+    stubImages(async () => picture());
+    // Both cards are open before either request is read.
+    const open = { kind: "image" as const, contentOffset: 0, pending: true };
+    await t.run((ctx) => ctx.db.patch(chat.assistantId, { phases: [open, open] }));
+    await paint(t, chat, "a cooler", 0);
+    await paint(t, chat, "a freezer", 1);
+
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(await cards(t, chat)).toMatchObject([{ prompt: "a cooler", ok: true }, { prompt: "a freezer", ok: true }]);
+  });
+
+  test.each(["before", "after"])("when the request right %s it was refused", async (place) => {
+    const t = setup();
+    const chat = await reply(t);
+    stubImages(async () => picture());
+    // Both cards are open before either request is read.
+    const open = { kind: "image" as const, contentOffset: 0, pending: true };
+    await t.run((ctx) => ctx.db.patch(chat.assistantId, { phases: [open, open] }));
+    const refusal = { ok: false, error: "prompt must be a string" };
+    const refuse = () =>
+      t.mutation(internal.inference.finalizeLastPendingImage, { assistantId: chat.assistantId, ...refusal });
+    if (place === "before") await refuse();
+    await paint(t, chat);
+    if (place === "after") await refuse();
+
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    const made = expect.objectContaining({ prompt: "a cooler", ok: true });
+    const refused = { kind: "image", contentOffset: 0, ...refusal };
+    expect(await cards(t, chat)).toEqual(place === "before" ? [refused, made] : [made, refused]);
+  });
+
+  /* A job that is waiting when a version ships runs on the new code with its
+     old arguments. Until cards had numbers, a paint carried its prompt. */
+  test.each([
+    { name: "lands", dies: false, card: { prompt: "a cooler", ok: true, images: [expect.any(String)] } },
+    { name: "dies", dies: true, card: { prompt: "a cooler", ok: false } },
+  ])("when it was queued before cards had numbers, and $name", async ({ dies, card }) => {
+    const t = setup();
+    const chat = await reply(t);
+    stubImages(async () => picture());
+    await t.run(async (ctx) => {
+      const waiting = { kind: "image" as const, contentOffset: 0, pending: true };
+      const cooler = { ...waiting, prompt: "a cooler" };
+      const phases = [cooler, { ...waiting, prompt: "a freezer" }, { ...cooler, callIdx: 1 }];
+      await ctx.db.patch(chat.assistantId, { phases });
+      const job = await ctx.scheduler.runAfter(0, paintImage, {
+        ...chat,
+        userId: "bob",
+        prompt: "a cooler",
+        callIdx: 0,
+        streamId: "stream_1",
+        billingKey: "bill_0",
+      });
+      await ctx.scheduler.runAfter(MINUTE, checkPaint, { job });
+      if (dies) await ctx.scheduler.cancel(job);
+    });
+
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(await cards(t, chat)).toMatchObject([card, { prompt: "a freezer", pending: true }, { callIdx: 1, pending: true }]);
+  });
+
+  test("and isn't painted once its reply was started over", async () => {
+    const t = setup();
+    const chat = await reply(t);
+    const fetch = stubImages(async () => picture());
+    await paint(t, chat);
+    const again = { kind: "image" as const, prompt: "a cooler", callIdx: 0, contentOffset: 0, pending: true };
+    await t.run((ctx) => ctx.db.patch(chat.assistantId, { streamId: "stream_2", phases: [again] }));
+
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(await cards(t, chat)).toEqual([again]);
+  });
+
+  test("and isn't painted once its reply was stopped", async () => {
+    const t = setup();
+    const chat = await reply(t);
+    const fetch = stubImages(async () => picture());
+    await paint(t, chat);
+    await t.withIdentity(BOB).mutation(api.messages.updateAssistantMessage, {
+      threadId: chat.threadId,
+      messageId: chat.assistantId,
+      streamId: "stream_1",
+      content: "Here it is.",
+      status: "stopped",
+    });
+
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(await cards(t, chat)).toEqual([]);
+  });
+});
+
+test("a picture whose save keeps colliding is saved a few tries later", async () => {
+  const t = setup();
+  const chat = await reply(t);
+  const fetch = stubImages(async () => picture());
+  collisions.left = 4;
+  await paint(t, chat);
+
+  await t.finishAllScheduledFunctions(vi.runAllTimers);
+  expect(collisions.left).toBe(0);
+  expect(await cards(t, chat)).toMatchObject([{ ok: true, images: [expect.any(String)] }]);
+  expect(fetch).toHaveBeenCalledTimes(1);
 });
 
 describe("a locked chat keeps nothing readable", () => {

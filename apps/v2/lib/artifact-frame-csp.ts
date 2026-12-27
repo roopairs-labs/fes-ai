@@ -1,11 +1,11 @@
 /* The CSP of /artifact-frame (app/artifact-frame/route.ts).
 
-   An artifact with data bindings has real integration data in the frame,
-   and `connect-src 'none'` plus a closed `img-src` means there is no way to
-   send it anywhere: no fetch, no websocket, no beacon, no pixel to an
-   attacker's host. `origin` is the app's own origin (lib/frame-origin.ts),
-   named next to `'self'` because WebKit resolves `'self'` against the
-   sandbox's opaque origin. */
+   An artifact with data bindings has real integration data in the frame, so
+   the document loads nothing from another host and makes no requests: no
+   fetch, no websocket, no beacon, no outside pixel. Where the frame itself
+   may go is up to the page around it (lib/frame-policy.ts). `origin` is the
+   app's own origin (lib/frame-origin.ts), named next to `'self'` because
+   WebKit resolves `'self'` against the sandbox's opaque origin. */
 
 /** Convex storage serves conversation images; nothing else may be loaded. */
 function imageSources(origin: string, convexUrl: string | undefined): string {
@@ -32,5 +32,9 @@ export function artifactFrameCsp(origin: string, convexUrl: string | undefined):
     "base-uri 'none'",
     "form-action 'none'",
     "frame-src 'none'",
+    // Only the app embeds it, and opened on its own it is still sandboxed, with
+    // what the iframe allows (ARTIFACT_IFRAME_SANDBOX in lib/html-frame.ts).
+    "frame-ancestors 'self'",
+    "sandbox allow-scripts allow-pointer-lock",
   ].join("; ");
 }

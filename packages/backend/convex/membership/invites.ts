@@ -30,6 +30,7 @@ import {
   type MemberContext,
   type Role,
 } from "./guard";
+import { PERMISSIONS } from "./permissions";
 import {
   inviteDeliveryValidator,
   inviteStatusValidator,
@@ -120,9 +121,11 @@ export function roundOf(invite: Doc<"invites">): number {
   return invite.round ?? 0;
 }
 
-/** Owners may invite at any role, admins at any but owner. */
+/** Whether someone with the first role may send, change or cancel an invite
+ *  at the second. */
 function mayInvite(sender: Role, role: Role): boolean {
-  return roleAtLeast(sender, role === "owner" ? "owner" : "admin");
+  const { invite, manageOwners } = PERMISSIONS.team;
+  return roleAtLeast(sender, role === "owner" ? manageOwners : invite);
 }
 
 /**
@@ -308,7 +311,7 @@ async function requireRoom(
   if (!madeRoom) {
     throw appError(
       "TOO_MANY_INVITES",
-      `This workspace already has ${MAX_OPEN_INVITES} open invites. Revoke some you no longer need, then try again.`,
+      `This workspace already has ${MAX_OPEN_INVITES} open invites. Cancel some you no longer need, then try again.`,
     );
   }
 }
@@ -355,7 +358,7 @@ export async function emailsSpent(ctx: MutationCtx, invite: Doc<"invites">): Pro
 async function requireResendAllowed(ctx: MutationCtx, invite: Doc<"invites">): Promise<void> {
   const [latest] = await emailsTo(ctx, invite);
   if (latest !== undefined && latest > Date.now() - RESEND_WAIT_MS) {
-    throw appError("RATE_LIMITED", "That invite was just sent. Wait a minute, then try again.");
+    throw appError("RATE_LIMITED", "Wait a minute before sending that again.");
   }
   if (await emailsSpent(ctx, invite)) {
     throw appError(
@@ -582,7 +585,7 @@ export const create = mutation({
     expiresAt: v.number(),
   }),
   handler: async (ctx, { email, role }) => {
-    const member = await requireMember(ctx, { minRole: "admin" });
+    const member = await requireMember(ctx, { minRole: PERMISSIONS.team.invite });
     if (!mayInvite(member.role, role)) throw membershipError("FORBIDDEN");
     const open = await openInviteTo(ctx, member.workspaceId, normalizeEmail(email));
     if (open) {
@@ -623,7 +626,7 @@ export const list = query({
     }),
   ),
   handler: async (ctx) => {
-    const member = await requireMember(ctx, { minRole: "admin" });
+    const member = await requireMember(ctx, { minRole: PERMISSIONS.team.invite });
     const rows = await ctx.db
       .query("invites")
       .withIndex("by_workspaceId_and_acceptedAt_and_revokedAt_and_expiresAt", (q) =>
@@ -656,7 +659,7 @@ export const resend = mutation({
   args: { inviteId: v.id("invites") },
   returns: v.null(),
   handler: async (ctx, { inviteId }) => {
-    const member = await requireMember(ctx, { minRole: "admin" });
+    const member = await requireMember(ctx, { minRole: PERMISSIONS.team.invite });
     const invite = await loadWaiting(ctx, member, inviteId);
     await requireNotAMember(ctx, invite.workspaceId, invite.email);
     if (inviteEmailReady() && (await currentStatus(ctx, invite)) === "valid") {
@@ -673,7 +676,7 @@ export const setRole = mutation({
   args: { inviteId: v.id("invites"), role: roleValidator },
   returns: v.null(),
   handler: async (ctx, { inviteId, role }) => {
-    const member = await requireMember(ctx, { minRole: "admin" });
+    const member = await requireMember(ctx, { minRole: PERMISSIONS.team.invite });
     const invite = await loadWorking(ctx, member, inviteId);
     if (!mayInvite(member.role, role)) throw membershipError("FORBIDDEN");
     if (role !== invite.role) {
@@ -691,7 +694,7 @@ export const copyLink = mutation({
   args: { inviteId: v.id("invites") },
   returns: v.object({ inviteUrl: v.string() }),
   handler: async (ctx, { inviteId }) => {
-    const member = await requireMember(ctx, { minRole: "admin" });
+    const member = await requireMember(ctx, { minRole: PERMISSIONS.team.invite });
     const invite = await loadWorking(ctx, member, inviteId);
     return { inviteUrl: await takeCopy(ctx, invite) };
   },
@@ -701,7 +704,7 @@ export const revoke = mutation({
   args: { inviteId: v.id("invites") },
   returns: v.null(),
   handler: async (ctx, { inviteId }) => {
-    const member = await requireMember(ctx, { minRole: "admin" });
+    const member = await requireMember(ctx, { minRole: PERMISSIONS.team.invite });
     const invite = await loadInvite(ctx, member, inviteId);
     if (!invite.acceptedAt && !invite.revokedAt) {
       await ctx.db.patch(inviteId, { revokedAt: Date.now() });
