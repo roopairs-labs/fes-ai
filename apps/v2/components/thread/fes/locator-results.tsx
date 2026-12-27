@@ -25,8 +25,6 @@ import { mapViewFromLocator, plainDashes, uniqueLocatorRows } from "./map/map-vi
 import { ResultNotes, whatToConfirm } from "./result-notes";
 import { useShortList } from "./use-short-list";
 
-const WIDE_SCREEN = "(min-width: 1024px)";
-
 /* Service Companies from public manufacturer locators and CFESA, in the same
    numbered rows as FES Directory listings, with the same map in the side
    panel when the source gave coordinates. They are not directory records,
@@ -64,8 +62,7 @@ export function LocatorResults({
   const requestPrefill = useMemo(() => locatorRequestPrefill(result), [result]);
 
   useEffect(() => {
-    if (!live || !mappable) return;
-    if (window.matchMedia(WIDE_SCREEN).matches) autoOpenMapPanel(view);
+    if (live && mappable) autoOpenMapPanel(view);
   }, [live, mappable, view]);
 
   return (

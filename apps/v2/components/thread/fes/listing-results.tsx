@@ -26,13 +26,11 @@ import { useCompanyPoints } from "./map/use-company-points";
 import { ResultNotes, whatToConfirm } from "./result-notes";
 import { useShortList } from "./use-short-list";
 
-const WIDE_SCREEN = "(min-width: 1024px)";
-
 /* The short results list for search_companies, nearby and find_by_brand,
    with a map of everybody in the side panel. A fresh search opens the map
-   where the list stays readable beside it; on a smaller screen the Map button
-   opens it. Server notes (filters the data couldn't answer) sit under the
-   list instead of silently dropping results. */
+   where it fits beside the list; elsewhere the Map button opens it. Server
+   notes (filters the data couldn't answer) sit under the list instead of
+   silently dropping results. */
 export function ListingResults({
   result,
   animate,
@@ -61,8 +59,7 @@ export function ListingResults({
   const requestPrefill = useMemo(() => listingRequestPrefill(result), [result]);
 
   useEffect(() => {
-    if (!live || view.companies.length === 0) return;
-    if (window.matchMedia(WIDE_SCREEN).matches) autoOpenMapPanel(view);
+    if (live && view.companies.length > 0) autoOpenMapPanel(view);
   }, [live, view]);
 
   return (

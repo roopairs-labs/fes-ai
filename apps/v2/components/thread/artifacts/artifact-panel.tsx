@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { AnimatePresence } from "motion/react";
 import { useMutation } from "convex/react";
@@ -50,6 +50,7 @@ import {
   useLiveDocument,
   useLiveHtmlArtifact,
 } from "@/lib/live-artifacts";
+import { panelCoversChat, usePanelCoversChat, watchPanelRow } from "@/lib/panel-room";
 import { documentUrl } from "@/lib/share";
 import { showToast } from "@/lib/toasts";
 import { useDocumentText } from "@/lib/use-document-text";
@@ -76,6 +77,55 @@ import { MapPanelBody } from "../fes/map/map-panel";
    artifact-shell.tsx; which artifact is open lives in lib/artifact-panel. */
 
 export function ArtifactPanel() {
+  return (
+    <>
+      <PanelRow />
+      <OpenArtifact />
+    </>
+  );
+}
+
+/** Measures the row the chat and the panel share (lib/panel-room.ts). While
+ *  the panel covers the chat, nothing in the chat can be reached. Whatever had
+ *  the focus there gets it back when the panel closes. */
+function PanelRow() {
+  const isOpen = useArtifactPanel().target !== null;
+  /* Below that width the phone's overlay looks after itself. */
+  const minMd = useMinMd();
+  const isChatCovered = usePanelCoversChat() && isOpen && minMd;
+  const markRef = useRef<HTMLSpanElement>(null);
+  const focusedRef = useRef<Element | null>(null);
+
+  useLayoutEffect(() => {
+    const row = markRef.current?.parentElement;
+    return row ? watchPanelRow(row) : undefined;
+  }, []);
+
+  useLayoutEffect(() => {
+    const chat = markRef.current?.previousElementSibling;
+    if (!chat || !isChatCovered) return;
+    focusedRef.current = document.activeElement;
+    chat.toggleAttribute("inert", true);
+    return () => {
+      chat.toggleAttribute("inert", false);
+    };
+  }, [isChatCovered]);
+
+  /* Not in the cleanup above: React would move the focus back into the
+     closing panel. Someone who went on to the sidebar keeps their place. */
+  useLayoutEffect(() => {
+    if (isOpen) return;
+    const focused = focusedRef.current;
+    focusedRef.current = null;
+    const now = document.activeElement;
+    const isElsewhere = now !== document.body && !markRef.current?.parentElement?.contains(now);
+    if (focused instanceof HTMLElement && !isElsewhere) focused.focus({ preventScroll: true });
+  }, [isOpen]);
+
+  return <span ref={markRef} hidden />;
+}
+
+function OpenArtifact() {
   const { target, fullscreen } = useArtifactPanel();
   const minMd = useMinMd();
   const Shell = useArtifactShell();
@@ -88,6 +138,7 @@ export function ArtifactPanel() {
       {target?.kind === "document" ? (
         <Shell
           key={`doc:${target.documentId}`}
+          label="Document"
           onClose={closeArtifactPanel}
           fullscreen={isFullscreen}
         >
@@ -99,6 +150,7 @@ export function ArtifactPanel() {
       ) : target?.kind === "html" ? (
         <Shell
           key={`html:${target.htmlId}`}
+          label="Page"
           onClose={closeArtifactPanel}
           fullscreen={isFullscreen}
         >
@@ -107,6 +159,7 @@ export function ArtifactPanel() {
       ) : target?.kind === "company" ? (
         <Shell
           key={`company:${target.slug}:${target.profile ? "loaded" : "fetch"}`}
+          label="Company profile"
           onClose={closeArtifactPanel}
           fullscreen={isFullscreen}
         >
@@ -126,6 +179,7 @@ export function ArtifactPanel() {
            remount the map. */
         <Shell
           key={`map:${target.view.id}`}
+          label="Map"
           onClose={closeArtifactPanel}
           fullscreen={isFullscreen}
         >
@@ -233,6 +287,8 @@ function DocumentPanelBody({
 
   const handleAddSelection = (selectedText: string) => {
     addDocumentSelection({ documentId, title, selectedText });
+    // It lands in the message box, which nobody can see under the panel.
+    if (panelCoversChat()) closeArtifactPanel();
   };
 
   return (

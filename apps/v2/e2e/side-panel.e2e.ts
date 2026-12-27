@@ -1,0 +1,92 @@
+import type { Page } from "@playwright/test";
+
+import { expect, test } from "./support/fixtures";
+
+const messageBox = (page: Page) => page.getByPlaceholder("Ask anything");
+const chatWidth = async (page: Page) => (await page.locator(".chat-transcript").boundingBox())!.width;
+
+async function ask(page: Page, question: string, answer: string) {
+  await page.goto("/");
+  await messageBox(page).fill(question);
+  await messageBox(page).press("Enter");
+  await expect(page.getByText(answer)).toBeVisible();
+}
+
+test("in a narrow window the map covers the chat, and closing it brings the chat back", async ({
+  page,
+  setReply,
+  signIn,
+}) => {
+  const question = "Which companies fix ice machines near 94539?";
+  const answer = "Start with the closest one.";
+  await setReply({ to: question, steps: [{ tool: "nearby", input: { zip: "94539" } }, { text: answer }] });
+  await signIn();
+  await page.setViewportSize({ width: 820, height: 800 });
+  await ask(page, question, answer);
+
+  const map = page.getByRole("complementary", { name: "Map" });
+  const openMap = page.getByRole("button", { name: "Map", exact: true });
+  await expect(openMap).toBeVisible();
+  await expect(map).toHaveCount(0);
+  const width = await chatWidth(page);
+
+  await openMap.focus();
+  await page.keyboard.press("Enter");
+  await expect(map).toBeFocused();
+  await expect.poll(async () => (await map.boundingBox())!.width).toBe(width);
+  await page.keyboard.type("Hello");
+  await expect(messageBox(page)).toHaveValue("");
+
+  await page.keyboard.press("Escape");
+  await expect(map).toHaveCount(0);
+  await expect(openMap).toBeFocused();
+  expect(await chatWidth(page)).toBe(width);
+});
+
+test("beside a panel dragged as wide as it goes, the chat keeps 360px", async ({ page, setReply, signIn }) => {
+  const question = "Which companies fix walk-in coolers near 94539?";
+  const answer = "Call the first one.";
+  await setReply({ to: question, steps: [{ tool: "nearby", input: { zip: "94539" } }, { text: answer }] });
+  await signIn();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await ask(page, question, answer);
+
+  const edge = page.getByRole("button", { name: "Resize panel" });
+  const { x, y } = (await edge.boundingBox())!;
+  await page.mouse.move(x + 4, y + 300);
+  await page.mouse.down();
+  await page.mouse.move(100, y + 300, { steps: 5 });
+  await page.mouse.up();
+  for (const width of [1280, 1100, 1024]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect.poll(() => chatWidth(page), `the chat in a ${width}px window`).toBe(360);
+  }
+
+  await page.setViewportSize({ width: 900, height: 800 });
+  await expect(edge).toHaveCount(0);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(edge).toBeVisible();
+  await expect.poll(() => chatWidth(page)).toBe(360);
+});
+
+test("text added from a document that covers the chat shows in the message box", async ({ page, setReply, signIn }) => {
+  const question = "Write an opening checklist for the fryer.";
+  const answer = "Here it is.";
+  const line = "Check the oil before the doors open.";
+  const checklist = { title: "Opening checklist", content: `# Fryer\n\n${line}` };
+  await setReply({ to: question, steps: [{ tool: "createDocument", input: checklist }, { text: answer }] });
+  await signIn();
+  await page.setViewportSize({ width: 820, height: 800 });
+  await ask(page, question, answer);
+
+  /* It opens by itself while it is being written, unless the reply was done
+     before the page heard of it. */
+  const sheet = page.getByRole("complementary", { name: "Document" });
+  if (!(await sheet.isVisible())) await page.getByRole("button", { name: /Opening checklist/ }).click();
+  await sheet.getByText(line).click({ clickCount: 3 });
+  await page.getByRole("button", { name: "Add to chat" }).click();
+
+  await expect(sheet).toHaveCount(0);
+  await expect(messageBox(page)).toHaveValue(new RegExp(`> ${line}`));
+  await expect(messageBox(page)).toBeFocused();
+});
