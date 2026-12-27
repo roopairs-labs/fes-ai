@@ -884,6 +884,21 @@ function forkArtifactPhases(phases: any[] | undefined, copies: Map<string, any>)
 }
 
 /**
+ * Ties copied files to the copied reply that made them, or else the first one
+ * with a card for them. Rolling back past that reply then removes them, as it
+ * does in the chat they came from.
+ */
+async function linkCopiedFiles(ctx: any, messageId: string, phases: any[]) {
+  for (const { documentId, htmlId } of phases) {
+    const fileId = documentId ?? htmlId;
+    const file = fileId ? await ctx.db.get(fileId) : null;
+    if (file && !file.createdByMessageId) {
+      await ctx.db.patch(fileId, { createdByMessageId: messageId });
+    }
+  }
+}
+
+/**
  * Copy a public shared thread into a fresh thread the current user owns, so a
  * visitor can keep the conversation going ("fork this chat"). Mirrors what the
  * share page shows: message text + the documents and visualizations a message
@@ -996,7 +1011,7 @@ export const forkSharedThread = mutationGeneric({
       const phases = forkArtifactPhases(message.phases, copies);
       const hasText = Boolean(message.content && message.content.trim());
       if (!hasText && phases.length === 0) continue;
-      await ctx.db.insert("messages", {
+      const messageId = await ctx.db.insert("messages", {
         threadId: newThreadId,
         userId,
         role: message.role,
@@ -1011,6 +1026,7 @@ export const forkSharedThread = mutationGeneric({
           ? { status: "complete" as const, phases }
           : {}),
       });
+      await linkCopiedFiles(ctx, messageId, phases);
       copied += 1;
     }
 
@@ -1230,7 +1246,8 @@ export const branchThread = mutationGeneric({
       // Only a copy Convex would refuse outright is refused, and then no
       // branch at all (this mutation writes nothing).
       if (!copiedRowFits(copy)) throw new ConvexError(BRANCH_TOO_LARGE_ERROR);
-      await ctx.db.insert("messages", copy);
+      const copiedId = await ctx.db.insert("messages", copy);
+      await linkCopiedFiles(ctx, copiedId, phases);
       copied += 1;
       // Attachments and copied image phases now show here too.
       await recordFileThreads(
@@ -1376,6 +1393,12 @@ export const rollbackToMessage = mutationGeneric({
 /** Documents and visualizations each listed per thread in the Files pill. */
 const ARTIFACT_LIST_LIMIT = 200;
 
+/** Files copied with a chat all changed at the same moment, so those go by when
+ *  they were made. */
+function oldestFirst(a: any, b: any) {
+  return a.updatedAt - b.updatedAt || a._creationTime - b._creationTime;
+}
+
 export const getThreadArtifacts = queryGeneric({
   args: {
     threadId: v.id("threads"),
@@ -1415,7 +1438,7 @@ export const getThreadArtifacts = queryGeneric({
        invalidates this query at all. */
     const documents = docs
       .filter((d: any) => hasArtifactBody(d))
-      .sort((a: any, b: any) => a.updatedAt - b.updatedAt)
+      .sort(oldestFirst)
       .map((d: any) => ({
         id: d._id as string,
         title: d.title?.trim() || "Untitled document",
@@ -1427,7 +1450,7 @@ export const getThreadArtifacts = queryGeneric({
 
     const visualizations = html
       .filter((h: any) => h.status === "complete" && hasArtifactBody(h))
-      .sort((a: any, b: any) => a.updatedAt - b.updatedAt)
+      .sort(oldestFirst)
       .map((h: any) => ({
         id: h._id as string,
         title: h.title?.trim() || "Visualization",
