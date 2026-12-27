@@ -71,10 +71,36 @@ test("a card says its request was declined, and Ask again sends a new one", asyn
   await review.getByLabel("Quantity").fill("1");
   await send.click();
   await expect(sent).toBeVisible();
+  await expect(review.getByText("1 × Hammer Drill")).toBeVisible();
   expect((await ordersOf(owner)).map(({ status, quantity }) => ({ status, quantity }))).toEqual([
     { status: "requested", quantity: 1 },
     { status: "declined", quantity: 2 },
   ]);
+});
+
+test("a card closed and opened again on a slow connection still says it was sent", async ({ page, chat: { owner } }) => {
+  const { open, review, limit, address, send, sent } = cardOn(page);
+  const late: (() => void)[] = [];
+  let slow = false;
+  await page.routeWebSocket(/\/sync$/, (browser) => {
+    browser.connectToServer().onMessage((message) => {
+      if (slow) late.push(() => browser.send(message));
+      else browser.send(message);
+    });
+  });
+  await page.reload();
+  await open.click();
+  await limit.fill("450");
+  await address.fill(ADDRESS);
+  slow = true;
+  await send.click();
+  await expect.poll(async () => (await ordersOf(owner)).length).toBe(1);
+  await review.getByRole("button", { name: "Close review" }).click();
+  await open.click();
+  await expect(review.getByText("Sending your request for approval…")).toBeVisible();
+  slow = false;
+  for (const deliver of late) deliver();
+  await expect(sent).toBeVisible();
 });
 
 test("a form open in another tab keeps its text, and says its details weren't the ones sent", async ({

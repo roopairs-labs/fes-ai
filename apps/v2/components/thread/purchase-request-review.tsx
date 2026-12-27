@@ -4,6 +4,7 @@ import {
   createContext,
   useContext,
   useEffect,
+  useId,
   useRef,
   useState,
   useSyncExternalStore,
@@ -101,7 +102,7 @@ export function reviewDraft(item: { url: string; title?: string; qty: number }):
 }
 
 /** What this message already asked for, as the server has it now. */
-type Asked = NonNullable<FunctionReturnType<typeof api.procurement.chatReceipt>>;
+export type Asked = NonNullable<FunctionReturnType<typeof api.procurement.chatReceipt>>;
 
 /** The form for asking again, filled in like last time. */
 export function draftFrom({ url, title, quantity, maxCents, shipTo, po }: Asked): RequestDraft {
@@ -250,6 +251,7 @@ function LiveReview({ item, typed, onType, onClose }: ReviewProps) {
    *  another tab sends meanwhile never swaps it out from under someone typing. */
   const [form, setForm] = useState<{ again?: Asked } | null>(null);
   const formRef = useRef<HTMLDivElement>(null);
+  const formId = useId();
 
   const member: Member | null = overview ? { workspaceId: overview.workspaceId, userId: overview.userId } : null;
   if (member && !bound) setBound(member);
@@ -262,9 +264,10 @@ function LiveReview({ item, typed, onType, onClose }: ReviewProps) {
       : "skip",
   );
 
-  /* A send this panel didn't make: it was closed and opened again meanwhile. */
-  const stillSending = !form && submission !== undefined && !submission.id;
-  if (asked === null && !form && !stillSending) setForm({});
+  /* On a slow connection the answer from before a send can still be here once
+     the send is done. That one still offers the key the send has used. */
+  const latest = asked && asked.askAgainKey !== submission?.againKey ? asked : null;
+  if (asked === null && !form && !submission) setForm({});
 
   useEffect(() => {
     if (stale) onClose();
@@ -276,28 +279,31 @@ function LiveReview({ item, typed, onType, onClose }: ReviewProps) {
   }, [again]);
 
   if (stale || !turn) return null;
-  if (stillSending) return <p role="status">Sending your request for approval…</p>;
-  if (!overview || !bound || (!form && !asked)) {
+  if (!form && !latest && submission) return <p role="status">Sending your request for approval…</p>;
+  if (!overview || !bound || (!form && !latest)) {
     return (
       <div className="flex justify-center py-6 text-muted-foreground">
         <Spinner />
       </div>
     );
   }
-  if (!form && asked) {
+  if (!form && latest) {
     const done = () => {
       dismissReceipt(scope);
       onClose();
     };
-    if (asked.status === "requested" && asked.id === submission?.id)
-      return <SentReceipt orderId={asked.id} onDone={done} />;
+    if (latest.status === "requested" && latest.id === submission?.id)
+      return (
+        <SentReceipt orderId={latest.id} onDone={done}>
+          <AskedFor quantity={latest.quantity} title={latest.title} />
+        </SentReceipt>
+      );
     return (
       <AskedBefore
-        orderId={asked.id}
-        status={asked.status}
+        asked={latest}
         onAgain={() => {
           dismissReceipt(scope);
-          setForm({ again: asked });
+          setForm({ again: latest });
         }}
         onDone={done}
       />
@@ -308,13 +314,11 @@ function LiveReview({ item, typed, onType, onClose }: ReviewProps) {
     if (!sameMember(bound, { workspaceId: overview.workspaceId, userId: overview.userId })) {
       throw new Error("Your workspace changed. Close this and start again.");
     }
-    await sendOnce(scope, (firstKey) =>
-      request({
-        workspaceId: overview.workspaceId,
-        expectedActorUserId: overview.userId,
-        requestKey: again?.askAgainKey ?? firstKey,
-        ...input,
-      }),
+    await sendOnce(
+      scope,
+      (requestKey) =>
+        request({ workspaceId: overview.workspaceId, expectedActorUserId: overview.userId, requestKey, ...input }),
+      { form: formId, againKey: again?.askAgainKey },
     );
     onType(null);
     setForm(null);
@@ -353,25 +357,36 @@ const ASKED_BEFORE: Record<OrderStatus, string> = {
   refunded: "You already asked for this, and the store refunded it.",
 };
 
+/** What the request was really for. The form can change that before it's sent,
+ *  and the message above it can be edited after. */
+function AskedFor({ quantity, title }: Pick<Asked, "quantity" | "title">) {
+  return (
+    <span className="mt-0.5 block break-words text-muted-foreground">
+      {quantity} × {title}
+    </span>
+  );
+}
+
 /** What became of the request this message already made. Only a closed one can
  *  be asked for again here, so nobody buys the same thing twice by accident. */
 export function AskedBefore({
-  orderId,
-  status,
+  asked: { id, status, quantity, title },
   onAgain,
   onDone,
 }: {
-  orderId: string;
-  status: OrderStatus;
+  asked: Pick<Asked, "id" | "status" | "quantity" | "title">;
   onAgain: () => void;
   onDone: () => void;
 }) {
   const closed = isClosed(status);
   return (
     <div role="status" className="flex flex-col gap-3">
-      <p className="flex items-center gap-2 text-[13px]/5">
+      <p className="flex items-start gap-2 text-[13px]/5">
         <StepDot status={status} />
-        <span>{ASKED_BEFORE[status]}</span>
+        <span className="min-w-0 pt-0.5">
+          {ASKED_BEFORE[status]}
+          <AskedFor quantity={quantity} title={title} />
+        </span>
       </p>
       <div className="flex items-center justify-end gap-2">
         {!closed && (
@@ -380,7 +395,7 @@ export function AskedBefore({
           </Button>
         )}
         <Link
-          href={orderHref(orderId)}
+          href={orderHref(id)}
           prefetch={false}
           className={buttonVariants({ size: "sm", variant: closed ? "ghost" : "default" })}
         >
@@ -397,12 +412,15 @@ export function AskedBefore({
 }
 
 /** What's left after Send: the server's own id, and the way to it. */
-export function SentReceipt({ orderId, onDone }: { orderId: string; onDone: () => void }) {
+export function SentReceipt({ orderId, onDone, children }: { orderId: string; onDone: () => void; children?: ReactNode }) {
   return (
     <div role="status" className="flex flex-col gap-3">
       <p className="flex items-start gap-2 text-[13px]/5">
         <IconCircleCheckFilled size={16} className="mt-0.5 shrink-0 text-fes-green-text dark:text-emerald-300" />
-        <span>Sent for approval. Check Orders for the current status or start a new request there.</span>
+        <span className="min-w-0">
+          Sent for approval. Check Orders for the current status or start a new request there.
+          {children}
+        </span>
       </p>
       <div className="flex items-center justify-end gap-2">
         <Button type="button" variant="ghost" size="sm" onClick={onDone}>

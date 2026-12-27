@@ -190,6 +190,27 @@ describe("team procurement", () => {
     expect(requestKey).toBe(`${CHAT_KEY}_12`);
   });
 
+  test("a chat card shows the request that's still open, and can't ask for more until it closes", async () => {
+    const { t, alice, bob, workspaceId, args } = await fixture();
+    const find = () => bob.query(chatReceipt, { workspaceId, expectedActorUserId: "bob", requestKey: CHAT_KEY });
+    const ask = (requestKey: string) => bob.mutation(request, { ...args, requestKey });
+    const stillOpen = { data: { code: "STILL_OPEN" } };
+    const first = await ask(CHAT_KEY);
+    await expect(ask(`${CHAT_KEY}_02`)).rejects.toMatchObject(stillOpen);
+    await alice.mutation(transition, { workspaceId, id: first, event: "decline" });
+    const second = await ask(`${CHAT_KEY}_02`);
+    await alice.mutation(transition, { workspaceId, id: second, event: "decline" });
+
+    // An order closed too early opens again: a lost package turns up.
+    await t.run((ctx) => ctx.db.patch(first, { status: "shipped" }));
+    expect(await find()).toMatchObject({ id: first, status: "shipped" });
+    await expect(ask(`${CHAT_KEY}_03`)).rejects.toMatchObject(stillOpen);
+    expect((await orders(bob)).map((order) => order._id)).toEqual([second, first]);
+    await t.run((ctx) => ctx.db.patch(first, { status: "delivered" }));
+    expect(await find()).toMatchObject({ id: second, status: "declined", askAgainKey: `${CHAT_KEY}_03` });
+    expect(await ask(`${CHAT_KEY}_03`)).toBeTruthy();
+  });
+
   test("a chat card never finds someone else's request, or another message's", async () => {
     const { t, seat, workspaceId, elsewhere, alice, bob, chris, args } = await fixture();
     await bob.mutation(request, { ...args, requestKey: CHAT_KEY });
