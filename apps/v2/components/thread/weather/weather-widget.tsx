@@ -110,7 +110,7 @@ export function WeatherWidget({
       className="mb-2 w-full max-w-md rounded-2xl bg-well p-4 shadow-[inset_0_0_0_1px_var(--well-outline),inset_0_1px_0_0_var(--well-highlight)]"
     >
       <div className="mb-3 flex items-center justify-between gap-2">
-        <span className="truncate text-[13.5px]/4 font-medium">
+        <span className="text-[13.5px]/4 font-medium wrap-anywhere">
           {phase.place ?? "Your saved location"}
         </span>
         {phase.approximate ? (
