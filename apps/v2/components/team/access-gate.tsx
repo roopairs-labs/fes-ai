@@ -7,6 +7,7 @@ import { FesLogo } from "@/components/fes-logo";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { teamErrorText, type AccessMe, type GateState } from "@/lib/team-access";
+import { cn } from "@/lib/utils";
 import { InviteEnded } from "./invite-ended";
 import { OfflineNote } from "./offline-note";
 
@@ -119,13 +120,36 @@ export function accessRequestArgs(fields: AccessRequestFields): {
   return out;
 }
 
+/** A screen's title. It takes the focus when the button that led here is gone. */
+function Title({
+  takesFocus = false,
+  className,
+  children,
+}: {
+  takesFocus?: boolean;
+  className?: string;
+  children: ReactNode;
+}) {
+  const ref = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (takesFocus) ref.current?.focus();
+  }, [takesFocus]);
+  return (
+    <h1 ref={ref} tabIndex={-1} className={cn("text-xl font-semibold tracking-tight outline-none", className)}>
+      {children}
+    </h1>
+  );
+}
+
 export const PENDING_COPY = "Thanks. Check back here for a decision on your beta request.";
 
-export function RequestAccessPending() {
+export function RequestAccessPending({ takesFocus }: { takesFocus: boolean }) {
   return (
     <div className="flex flex-col items-center text-center">
       <IconCircleCheckFilled size={32} className="text-foreground" />
-      <h1 className="mt-3 text-xl font-semibold tracking-tight">Request received</h1>
+      <Title takesFocus={takesFocus} className="mt-3">
+        Request received
+      </Title>
       <p className="mt-2 text-sm text-muted-foreground">{PENDING_COPY}</p>
     </div>
   );
@@ -158,10 +182,6 @@ export function RequestAccessForm({
   /** Opened by a button that is now gone, so the focus moves here. */
   takesFocus?: boolean;
 }) {
-  const titleRef = useRef<HTMLHeadingElement>(null);
-  useEffect(() => {
-    if (takesFocus) titleRef.current?.focus();
-  }, [takesFocus]);
   const [fields, setFields] = useState<AccessRequestFields>({ name: defaultName, company: "", role: "", note: "" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -189,9 +209,7 @@ export function RequestAccessForm({
   return (
     <form onSubmit={submit} className="flex flex-col gap-3" aria-label="Request access">
       <div className="mb-2 text-center">
-        <h1 ref={titleRef} tabIndex={-1} className="text-xl font-semibold tracking-tight outline-none">
-          Request access
-        </h1>
+        <Title takesFocus={takesFocus}>Request access</Title>
         <p className="mt-1 text-sm text-muted-foreground">
           FES AI is in private beta. Tell us a little about your team.
         </p>
@@ -231,7 +249,12 @@ export function RequestAccessForm({
         </p>
       )}
       <div>
-        <Button type="submit" disabled={busy} className="h-10 w-full">
+        <Button
+          type="submit"
+          disabled={busy}
+          focusableWhenDisabled
+          className="h-10 w-full data-disabled:pointer-events-none data-disabled:opacity-50"
+        >
           {busy ? "Sending" : "Request access"}
         </Button>
         <OfflineNote shown={busy && offline}>
@@ -262,14 +285,29 @@ export function RequestAccessScreen({
   /* Which refusal they're asking again about, so that the next answer shows
      even when it is another refusal. */
   const [askingAgain, setAskingAgain] = useState<number | null>(null);
+  /* The form goes once its request is in, and the focus with it. */
+  const [sent, setSent] = useState(false);
   if (request?.status === "denied" && request.createdAt !== askingAgain) {
     return <RequestRefused onAskAgain={() => setAskingAgain(request.createdAt)} />;
   }
-  if (request?.status === "pending") return <RequestAccessPending />;
-  if (request?.status === "invite_ended") return <InviteEnded onAskAgain={onAskAgain} offline={offline} />;
+  if (request?.status === "pending") return <RequestAccessPending takesFocus={sent} />;
+  if (request?.status === "invite_ended") {
+    return (
+      <InviteEnded
+        offline={offline}
+        onAskAgain={() => {
+          setSent(true);
+          return onAskAgain();
+        }}
+      />
+    );
+  }
   return (
     <RequestAccessForm
-      onSubmit={onSubmit}
+      onSubmit={(args) => {
+        setSent(true);
+        return onSubmit(args);
+      }}
       offline={offline}
       takesFocus={askingAgain !== null}
       {...(defaultName ? { defaultName } : {})}
