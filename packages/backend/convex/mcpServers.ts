@@ -9,12 +9,20 @@ import { decryptSecret, encryptSecret } from "./inference/crypto";
 import { isPaidCustomer } from "./inference/billing";
 import { mcpListTools, type McpHeader } from "./inference/mcp";
 import {
+  describeMcpFailure,
+  diagnosticFromThrownError,
+  isAuthFailure,
+  type McpFailureDiagnostic,
+} from "./inference/mcpDiagnostics";
+import {
   GrantChangedError,
   resolveBearer,
   sameStoredRefreshToken,
+  TokenRequestRejectedError,
   TokenRequestUnknownError,
 } from "./inference/mcpOAuth";
 import { assertSafeFetchUrl } from "./inference/urlSafety";
+import { isTransientStatus } from "./outbound/call";
 import { closeOAuthFlows } from "./mcpOAuthFlow";
 import { accessGateFor, gatedFetch, isAccessDenial } from "./membership/accessGate";
 import { action, isStillAllowed, mutation, query } from "./membership/guard";
@@ -40,6 +48,7 @@ const HEADER_VALUE = /^[\t\x20-\x7e\x80-\xff]+$/;
 const REQUEST_HEADERS = new Set(["host", "content-length"]);
 
 const SERVER_GONE_MESSAGE = "That server doesn't exist anymore.";
+const SIGN_IN_EXPIRED = "The sign-in to this server expired. Connect it again.";
 const missingValueMessage = (key: string) => `Enter a value for "${key}".`;
 // A saved header value or sign-in belongs to the exact address it was saved
 // for. Testing or saving another address asks for it again.
@@ -81,6 +90,41 @@ type ServerView = {
   updatedAt: number;
 };
 
+/** Whether a row came from the store or Connectors, not typed in by hand. */
+const isFromStore = (row: Doc<"mcpServers">) =>
+  row.integrationId !== undefined || row.composio !== undefined;
+
+/** The failure a chat reports, as the JSON it also shows the model. Everything
+ *  else reports a sentence. */
+function chatFailure(error: string): McpFailureDiagnostic | undefined {
+  try {
+    const failure = (JSON.parse(error) as { error?: McpFailureDiagnostic }).error;
+    return failure?.reason ? failure : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Whether a server only said no to one tool call. The connection works then:
+ *  a chat lists the tools before it calls one. */
+const refusedOneCall = (failure: McpFailureDiagnostic) =>
+  failure.operation !== "tools/list" &&
+  !failure.stage &&
+  failure.code !== "TIMEOUT" &&
+  failure.code !== "CONNECTION_ERROR" &&
+  !isTransientStatus(failure.status ?? 0) &&
+  !isAuthFailure(failure);
+
+/** A failure as a sentence for the person whose row it is. */
+function describeForRow(row: Doc<"mcpServers">, failure: McpFailureDiagnostic): string {
+  const ownUrl = !isFromStore(row);
+  return describeMcpFailure(failure, {
+    credential:
+      !ownUrl || row.authMode === "oauth" ? "sign-in" : row.headers?.length ? "key" : "none",
+    ownUrl,
+  });
+}
+
 function toView(row: Doc<"mcpServers">): ServerView {
   return {
     id: row._id,
@@ -89,7 +133,7 @@ function toView(row: Doc<"mcpServers">): ServerView {
     enabled: row.enabled,
     // Composio connectors have their own list, apart from the hand-added
     // servers.
-    fromStore: row.integrationId !== undefined || row.composio !== undefined,
+    fromStore: isFromStore(row),
     authMode: row.authMode ?? "headers",
     headers: (row.headers ?? []).map((h) => ({
       key: h.key,
@@ -175,6 +219,14 @@ function normalizeHeaders(input: HeaderInput[]): HeaderInput[] {
     seen.add(name);
   }
   return headers;
+}
+
+/** Whether these are the headers a row has: the same names, and no new value. */
+function sameHeaders(row: Doc<"mcpServers">, headers: HeaderInput[]): boolean {
+  const saved = new Set((row.headers ?? []).map(({ key }) => key));
+  return (
+    headers.length === saved.size && headers.every(({ key, value }) => !value && saved.has(key))
+  );
 }
 
 /**
@@ -291,6 +343,11 @@ export const updateServer = mutation({
     // An address edit that leaves the headers out still has to settle them.
     const headerInput =
       headers ?? (urlChanged ? row.headers?.map(({ key }) => ({ key })) : undefined);
+    const connectionChanged =
+      urlChanged ||
+      (row.authMode !== "oauth" &&
+        headers !== undefined &&
+        !sameHeaders(row, normalizeHeaders(headers)));
 
     await ctx.db.patch(id, {
       ...(name !== undefined ? { name: normalizeName(name) } : {}),
@@ -307,9 +364,11 @@ export const updateServer = mutation({
               expiresAt: undefined,
               connected: false,
             },
-            lastConnectedAt: undefined,
-            lastError: undefined,
           }
+        : {}),
+      // How the old address or key did says nothing about the new one.
+      ...(connectionChanged
+        ? { lastConnectedAt: undefined, lastError: undefined, authExpiredAt: undefined }
         : {}),
       updatedAt: Date.now(),
     });
@@ -402,13 +461,25 @@ export const recordConnectionResult = internalMutation({
     at: v.number(),
     /** The failure was a rejected credential, not a passing glitch. */
     authExpired: v.optional(v.boolean()),
+    /** What was tried. The outcome is dropped if the server was edited since. */
+    expectedServerRevision: v.optional(v.string()),
   },
-  handler: async (ctx, { id, ok, error, at, authExpired }) => {
+  handler: async (ctx, { id, ok, error, at, authExpired, expectedServerRevision }) => {
     const row = await ctx.db.get(id);
-    if (!row) return null;
+    if (!row || !(await isStillAllowed(ctx, row.userId))) return null;
+    if (expectedServerRevision && (await mcpServerRevision(row)) !== expectedServerRevision) {
+      return null;
+    }
+    const failure = ok ? undefined : chatFailure(error ?? "");
+    // The chat itself shows a call that didn't work.
+    if (failure && refusedOneCall(failure)) return null;
     await ctx.db.patch(id, {
       ...(ok ? { lastConnectedAt: at } : {}),
-      lastError: ok ? undefined : (error ?? "Connection failed"),
+      lastError: ok
+        ? undefined
+        : failure
+          ? describeForRow(row, failure)
+          : (error ?? "Couldn't connect."),
       ...(ok
         ? { authExpiredAt: undefined }
         : authExpired
@@ -517,6 +588,7 @@ export const testConnection = action({
 
     const normalizedUrl = url.trim() === row?.url ? row.url : normalizeUrl(url);
     const addressChanged = row !== null && normalizedUrl !== row.url;
+    const typed = normalizeHeaders(headers ?? []);
 
     // Every outbound request below (the OAuth refresh POST and each MCP
     // request) asks the caller's access gate first. A member removed mid-test
@@ -600,14 +672,22 @@ export const testConnection = action({
             error: "This connection changed while it was being tested. Try again.",
           };
         }
+        // Only the server's own no says the sign-in is over.
+        const expired = error instanceof TokenRequestRejectedError;
+        if (expired) {
+          await ctx.runMutation(internal.mcpServers.markAuthExpired, {
+            id: row._id,
+            reason: SIGN_IN_EXPIRED,
+            at: Date.now(),
+            expectedRefreshTokenCipher: o.refreshTokenCipher,
+            expectedServerRevision: startRevision,
+          });
+        }
         return {
           ok: false,
           toolCount: 0,
           tools: [],
-          error:
-            error instanceof Error
-              ? `Sign-in expired: ${error.message}`
-              : "Sign-in expired. Reconnect.",
+          error: expired ? SIGN_IN_EXPIRED : "Couldn't use the saved sign-in. Try again.",
         };
       }
     } else {
@@ -616,7 +696,7 @@ export const testConnection = action({
       const savedByKey = new Map(
         (row?.headers ?? []).map((h) => [h.key, h.valueCipher]),
       );
-      for (const { key, value } of normalizeHeaders(headers ?? [])) {
+      for (const { key, value } of typed) {
         if (value) {
           resolved.push({ key, value });
           continue;
@@ -635,17 +715,22 @@ export const testConnection = action({
     }
 
     const at = Date.now();
+    /** Keeps the outcome on the row, if this tested what is saved there. */
+    const keep = async (outcome: { ok: boolean; error?: string; authExpired?: boolean }) => {
+      if (!row || addressChanged) return;
+      if (row.authMode !== "oauth" && !sameHeaders(row, typed)) return;
+      await ctx.runMutation(internal.mcpServers.recordConnectionResult, {
+        id: row._id,
+        at,
+        expectedServerRevision: await mcpServerRevision(row),
+        ...outcome,
+      });
+    };
     try {
       const tools = await mcpListTools(normalizedUrl, resolved, {
         beforeRequest: () => access.allowed(),
       });
-      if (id) {
-        await ctx.runMutation(internal.mcpServers.recordConnectionResult, {
-          id,
-          ok: true,
-          at,
-        });
-      }
+      await keep({ ok: true });
       return {
         ok: true,
         toolCount: tools.length,
@@ -656,16 +741,13 @@ export const testConnection = action({
       };
     } catch (error) {
       if (isAccessDenial(error)) return accessEnded;
-      const message =
-        error instanceof Error ? error.message : "Connection failed";
-      if (id) {
-        await ctx.runMutation(internal.mcpServers.recordConnectionResult, {
-          id,
-          ok: false,
-          error: message,
-          at,
-        });
-      }
+      const failure = diagnosticFromThrownError("tools/list", error);
+      const message = describeMcpFailure(failure, {
+        credential:
+          row?.authMode === "oauth" ? "sign-in" : resolved.length > 0 ? "key" : "none",
+        ownUrl: row === null || !isFromStore(row),
+      });
+      await keep({ ok: false, error: message, authExpired: isAuthFailure(failure) });
       return { ok: false, toolCount: 0, tools: [], error: message };
     }
   },
