@@ -224,22 +224,40 @@ const NOT_THE_TOPIC =
 
 /** Worries, habits, ventilation and names: smoke or fire as a subject. */
 const ONLY_A_TOPIC =
-  /\b(?:prevent\w*|worr(?:y|ied)|afraid|avoid|make sure|complain\w*|could (?:this|it|that|lint|an?|the)|don'?t want|what should (?:my|our|the|we|i)\b.*\bin a|ventilat\w*|ventless|makeup air|(?:hood|filter|purifier|fan) (?:for|that)|exhaust|remove smoke|smell out|no more smoke|during (?:rush|service)|called|named|instagram|article|tickets|e-?mail|cooked over|patio|looks like smoke|dry ice)\b/;
+  /\b(?:prevent\w*|worr(?:y|ied)|afraid|avoid|make sure|complain\w*|could (?:this|it|that|lint|an?|the)|don'?t want|what should (?:my|our|the|we|i)\b.*\bin a|ventilat\w*|ventless|makeup air|(?:hood|filter|purifier|fan) (?:for|that)|exhaust|remove smoke|smell out|no more smoke|during (?:rush|service)|(?:is|are|place|restaurant|bar) (?:called|named)|instagram|article|tickets|e-?mail|cooked over|patio|looks like smoke|dry ice)\b/;
+
+/** "Burning" about dinner, a smell, a burner or a tired team. */
+const BURNS_SOMETHING_ELSE = new RegExp(
+  "\\bburn\\w* (?:smell|odou?r|plastic smell|out|through|calories|question|wood|(?:the |my |our |all |its |every ?\\w* )*(?:food|toast|bread|pizzas?|buns?|bagels?|everything|sauces?|cookies|rice|meat|patties))\\b|" +
+    "\\b(?:smell\\w*|odou?r|stink\\w*|huele\\w*|olor)\\b[^.?!]{0,25}\\b(?:burn\\w*|quem\\w*)|\\b(?:wood|slow|clean)[- ]burn\\w*|" +
+    "\\b(?:pilots?|burners?|flames?|candles?|bulbs?|elements?)(?: light)? (?:(?:is|are|was|keeps?|not|isn'?t|still) )*burn\\w*|" +
+    "\\b(?:food|breads?|pizzas?|cookies|toast|buns?|bagels?|fries|rice|meat|chicken|steaks?|burgers?|patt(?:y|ies)|pancakes?|eggs?|cakes?|crusts?|pies?|sauces?|soup|beans|cheese|sugar|caramel|butter|garlic|onions?|coffee|milk|edges|bottoms?|tops?)\\b[^.?!]{0,15}\\bburn\\w*",
+  "g",
+);
+const BURNS = /\bburnin(?:g|'|\b)|\bquemando\b|\bardiendo\b|\bfl(?:maes|aems|ams|amse)\b|\bfalmes\b|\bignited\b|\bfueguito\b/;
+const CAUGHT_ES = new RegExp("\\b" + CATCHES_FIRE + "\\b.{0,60}\\bprend(?:id[oa]s?|io|ieron)\\b|\\bse (?:nos |me )?prendi(?:o|eron)\\b.*\\bapag\\w+");
+/** A sign that it is going on as they write. */
+const HAPPENING =
+  /\b(?:right now|rn|just now|happening|as we speak|ahorita|ahora mismo|911|evacuat\w*|spreading|hurry|ayuda|rapido|bomberos|billow\w*|pouring|shooting|growing|creciendo|fill(?:ing|s) up|everywhere|getting (?:bigger|darker|worse|thicker)|still (?:[\w'-]+ ){0,2}(?:smok\w*|going|hot|there|coming|on fire|glowing)|(?:everyone|we|we'?re|i'?m|all|guests) (?:[\w'-]+ ){0,3}outside|(?:is|are|its|it'?s|'s|esta|estan) (?:still |now |already |actually |literally )?(?:on f(?:ire+|ier|yre)|in flames|en llamas|smoking)|blowing|coming (?:out|from|through|up)|comin|into the|se ve|ya (?:llega|agarr\w*|va)|i see|glowing)\b/;
 
 /** What a message says about smoke or fire: "now" may be happening, "cooking"
- *  is a pan or oil that smokes, "other" is over, planned or only a topic. */
+ *  is a pan or oil that smokes, "other" is over, planned or only a topic. It
+ *  leans to "now": a careful sentence too many hurts nobody. */
 export function fireTopic(text: string): "now" | "cooking" | "other" | null {
   if (reportsFire(text)) return "now";
   const left = threats(text.replace(/\u{1f525}/gu, " ")).replace(NOT_THE_TOPIC, " ");
   const whole = plain(text);
+  const smokes = SMOKE.test(left);
+  const burns = CAUGHT_ES.test(left) || (!NOT_BURNING.test(whole) && !NOT_BURNING_ES.test(whole) && BURNS.test(left.replace(BURNS_SOMETHING_ELSE, " ")));
   const sparks = SPARKS.test(left) && !IGNITER.test(whole) && !SHOCK.test(whole);
+  if (!smokes && !FIRE.test(left) && !burns && !sparks) return null;
+  if (smokes && !FIRE.test(left) && !burns && !sparks && COOKING.test(whole) && !HIDDEN.test(whole)) return "cooking";
+  if (burns || HAPPENING.test(whole)) return "now";
   if (COOKS_WITH_SMOKE.test(whole) && !WIRED.test(whole) && !ABLAZE.test(left)) return null;
-  if (!SMOKE.test(left) && !FIRE.test(left) && !sparks) return null;
-  if (COOKING.test(whole) && !HIDDEN.test(whole) && !ABLAZE.test(left) && !sparks) return "cooking";
   const isOver = left
     .split(/[.?!]+/)
     .filter((sentence) => SMOKE.test(sentence) || FIRE.test(sentence) || SPARKS.test(sentence))
-    .every((sentence) => SUPPOSED.test(sentence) || HABIT.test(sentence) || NOT_HERE.test(sentence.replace(/\bthink i saw\b/g, "saw")));
+    .every((sentence) => SUPPOSED.test(sentence) || HABIT.test(sentence) || NOT_HERE.test(sentence.replace(/\bthink i saw\b|\bthere was (?:smoke|fire|flames)\b/g, "saw")));
   return isOver || ONLY_A_TOPIC.test(whole) ? "other" : "now";
 }
 

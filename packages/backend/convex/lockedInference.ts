@@ -639,6 +639,8 @@ export const streamLockedTurn = httpAction(async (ctx, request) => {
 
       log("stream_opened", { thinking });
       const plainDashes = createPlainDashes();
+      // Whether the model quit before saying its answer was done.
+      let cutShort = false;
       const said = messages.flatMap(({ role, content }) => (role === "user" ? [content] : []));
       const replyGuard = createFireGuard(said);
       const thoughtGuard = createFireGuard(said, { silent: true });
@@ -687,6 +689,8 @@ export const streamLockedTurn = httpAction(async (ctx, request) => {
       if (accessEnded || access.denied) throw new AccessEndedError();
       await emitWaiting("reasoning", thoughtGuard.end());
       await emitWaiting("delta", replyGuard.end());
+      // Half an answer isn't a finished one, and neither is an empty one.
+      if (cutShort || !produced) throw new ReplyCutShortError();
       log("stream_finished", {
         produced,
         durationMs: Date.now() - startedAt,
