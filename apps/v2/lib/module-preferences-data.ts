@@ -26,7 +26,7 @@ import { useOptionalQuery } from "./use-optional-query";
    isn't an eligible member, the state says so and navigation keeps the
    modules it always had. */
 
-export const SAVE_ERROR = "Couldn't save your sidebar. Check your connection and try again.";
+export const SAVE_ERROR = "Couldn't save your menu. Check your connection and try again.";
 
 export function useModulePrefsState(): ModulePrefsState {
   const access = useTeamAccess();
@@ -57,8 +57,8 @@ export function useSaveModulePrefs() {
   };
 }
 
-/** What the sidebar and the tab bar draw: Orders and Requests per the
- *  member's choice, and Team exactly as before. */
+/** What the sidebar and the tab bar draw: each module per the member's
+ *  choice, and Team exactly as before. */
 export function useNavModules(): ModulePrefs & { team: boolean } {
   const access = useTeamAccess();
   const state = useModulePrefsState();

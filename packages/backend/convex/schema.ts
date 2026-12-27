@@ -328,6 +328,8 @@ export default defineSchema({
     fileName: v.optional(v.string()),
     language: v.optional(v.string()),
     createdByMessageId: v.optional(v.id("messages")),
+    // Copied from a chat another person shared, like messages.fromSharedChat.
+    fromSharedChat: v.optional(v.boolean()),
     // "streaming" while whirl is still writing the body (the panel renders it
     // live + read-only); "complete" once the tool call finishes. Optional so
     // any row written before this field existed still validates.
@@ -358,6 +360,8 @@ export default defineSchema({
     threadId: v.id("threads"),
     userId: v.string(),
     createdByMessageId: v.optional(v.id("messages")),
+    // Copied from a chat another person shared, like messages.fromSharedChat.
+    fromSharedChat: v.optional(v.boolean()),
     kind: v.union(v.literal("inline"), v.literal("full")),
     // How the body is rendered. Absent means "html" — the original runtime,
     // where the body IS the markup. "react" bodies are a JSX module compiled
@@ -1001,6 +1005,8 @@ export default defineSchema({
     updatedAt: v.number(),
   })
     .index("by_user", ["userId"])
+    // Counts one person's skills waiting for review.
+    .index("by_userId_and_status", ["userId", "status"])
     // Lets the admin approvals queue list pending requests across all users.
     .index("by_status", ["status"]),
 
