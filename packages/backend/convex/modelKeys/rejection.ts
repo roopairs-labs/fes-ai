@@ -1,0 +1,68 @@
+import { APICallError } from "ai";
+
+import { internal } from "../_generated/api";
+import type { ActionCtx } from "../_generated/server";
+import { bestEffort } from "../inference/bestEffort";
+import { decryptSecret } from "../inference/crypto";
+import { ImageGenerationHttpError } from "../inference/image";
+import { checkOpenRouterKey } from "./openrouter";
+import type { ModelKeyProblem, ResolvedModelKey } from "./resolve";
+import type { ModelKeyStatus } from "./tables";
+
+type Ctx = Pick<ActionCtx, "runQuery" | "runMutation">;
+
+/* OpenRouter answers 401 for a key it won't take: revoked, disabled or
+   expired. No credits is a 402, and a budget, guardrail, moderation or region
+   block is a 403. The key still works then, so those are left alone.
+   https://openrouter.ai/docs/api_reference/errors-and-debugging */
+function isUnauthorized(error: unknown): boolean {
+  if (error instanceof ImageGenerationHttpError) return error.status === 401;
+  return APICallError.isInstance(error) && error.statusCode === 401;
+}
+
+/** Marks the saved key, unless it was replaced or removed since. */
+async function markSavedKey(
+  ctx: Ctx,
+  { userId, apiKey, status }: { userId: string; apiKey: string; status: ModelKeyStatus },
+): Promise<void> {
+  const row = await ctx.runQuery(internal.modelKeys.manage.keyForResolver, {
+    userId,
+    provider: "openrouter",
+  });
+  if (!row || (await decryptSecret(row.keyCipher, "modelKeys")) !== apiKey) return;
+  await ctx.runMutation(internal.modelKeys.manage.recordCheck, {
+    id: row._id,
+    keyCipher: row.keyCipher,
+    status,
+  });
+}
+
+/** Whether a request failed because OpenRouter refused the user's own key,
+ *  and what to tell them. Null means it failed for another reason. A provider
+ *  key the user linked inside OpenRouter can be refused with a 401 too, so
+ *  the key info endpoint settles which key it was. The saved key is marked
+ *  before this returns, so nothing the caller starts next picks it again. */
+export async function rejectedKeyProblem(
+  ctx: Ctx,
+  {
+    error,
+    userId,
+    key,
+  }: {
+    error: unknown;
+    userId: string;
+    key: Extract<ResolvedModelKey, { ok: true }>;
+  },
+): Promise<ModelKeyProblem | null> {
+  if (key.source !== "user" || !isUnauthorized(error)) return null;
+  const check = await checkOpenRouterKey(key.apiKey);
+  if (check === "valid") return null;
+
+  const status = check === "invalid" ? "invalid" : "unverified";
+  console.warn("model_key_rejected", { userId, provider: "openrouter", status });
+  await bestEffort(
+    "model key status",
+    markSavedKey(ctx, { userId, apiKey: key.apiKey, status }),
+  );
+  return `key_${status}`;
+}
