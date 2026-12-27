@@ -3,7 +3,7 @@
 import { describe, expect, test } from "bun:test";
 
 import type { TeamMemberRow, TeamRole } from "./team-access";
-import { leaveBlock, ownerCandidates } from "./workspace-seat";
+import { leaveBlock, leaveWarning, ownerCandidates } from "./workspace-seat";
 
 const row = (userId: string, role: TeamRole): TeamMemberRow => ({
   membershipId: `seat-${userId}`,
@@ -43,5 +43,19 @@ describe("leaveBlock", () => {
 
   test("someone alone in their workspace has nobody to hand it to", () => {
     expect(leaveBlock({ userId: "ann", role: "owner" }, [row("ann", "owner")])).toBe("only_person");
+  });
+});
+
+describe("leaveWarning", () => {
+  test("invite only: leaving closes the whole app, your own chats too", () => {
+    expect(leaveWarning("invite_only")).toBe(
+      "You lose access to this workspace right away, including your own chats. To come back, you need a new invite.",
+    );
+  });
+
+  test("open product: your own chats stay, so it doesn't say you lose them", () => {
+    expect(leaveWarning("public")).toBe(
+      "You lose access to this workspace right away. To come back, you need a new invite.",
+    );
   });
 });

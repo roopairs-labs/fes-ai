@@ -3,7 +3,7 @@
    this only picks what the Team screen draws. No React and no Convex imports,
    so bun tests run it directly. */
 
-import type { TeamMemberRow, TeamRole } from "./team-access";
+import type { AccessMode, TeamMemberRow, TeamRole } from "./team-access";
 
 export type SeatActor = { userId: string; role: TeamRole };
 
@@ -27,3 +27,10 @@ export const LEAVE_BLOCK_COPY: Record<LeaveBlock, string> = {
   only_owner: "You're the only owner. Make someone else an owner first.",
   only_person: "You're the only person here, so there's nobody to hand this workspace to.",
 };
+
+/** What leaving costs. While the app is invite only, a person without a seat
+ *  can't open any of it, their own chats included. */
+export function leaveWarning(mode: AccessMode): string {
+  const lost = mode === "public" ? "" : ", including your own chats";
+  return `You lose access to this workspace right away${lost}. To come back, you need a new invite.`;
+}

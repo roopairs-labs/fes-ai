@@ -97,6 +97,7 @@ export function TeamView() {
       {member && self && !platformAdmin && (
         <YourSeat
           workspaceName={member.workspaceName}
+          mode={access?.mode ?? "invite_only"}
           members={rows}
           actor={actor}
           onMakeOwner={(row) =>

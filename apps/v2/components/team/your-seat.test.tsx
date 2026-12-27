@@ -16,6 +16,7 @@ function seat(actor: SeatActor, members: TeamMemberRow[]) {
   const markup = renderToStaticMarkup(
     <YourSeat
       workspaceName="Acme HVAC"
+      mode="invite_only"
       members={members}
       actor={actor}
       onMakeOwner={async () => {}}
@@ -63,7 +64,7 @@ describe("your place in the workspace", () => {
       expect(out.offersOwnership).toBe(false);
       expect(out.leaveShown).toBe(true);
       expect(out.leaveDisabled).toBe(false);
-      expect(out.text).toContain("you need a new invite");
+      expect(out.text).toContain("including your own chats. To come back, you need a new invite.");
     }
   });
 });
