@@ -80,7 +80,7 @@ export function MobileTabBar() {
 
   /* The same names and glyphs the sidebar rows wear. */
   const moreRows: Record<MoreItem, { label: string; icon: Icon; onClick: () => void }> = {
-    agents: { label: "Agents", icon: IconRobotFace, onClick: openAgents },
+    agents: { label: MODULES.agents.label, icon: IconRobotFace, onClick: openAgents },
     requests: { label: MODULES.requests.label, icon: IconClipboardList, onClick: openRequests },
     team: { label: "Team", icon: IconUsersGroup, onClick: openTeam },
     settings: { label: "Settings", icon: IconSettingsFilled, onClick: () => openSettings() },

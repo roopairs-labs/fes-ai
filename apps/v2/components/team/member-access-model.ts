@@ -101,7 +101,7 @@ export function isSaving(saves: ModuleSaves, module: ModuleKey): boolean {
   return saves[module]?.status === "saving";
 }
 
-/** Starts one module's save; the other module is untouched. */
+/** Starts one module's save; the others are untouched. */
 export function beginSave(saves: ModuleSaves, module: ModuleKey, enabled: boolean): ModuleSaves {
   return { ...saves, [module]: { status: "saving", enabled } };
 }

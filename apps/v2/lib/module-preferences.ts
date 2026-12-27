@@ -13,8 +13,8 @@ import {
   ALL_MODULES,
   MODULE_KEYS,
   moduleLabels,
-  NO_MODULES,
   perModule,
+  SEATLESS_MODULES,
   type ModuleFlags,
 } from "@whirl/backend/convex/workspaceModules/registry";
 import type { AccessMe } from "./team-access";
@@ -26,6 +26,7 @@ export {
   MODULES,
   NO_MODULES,
   perModule,
+  SEATLESS_MODULES,
   type ModuleFlags,
   type ModuleKey,
 } from "@whirl/backend/convex/workspaceModules/registry";
@@ -79,18 +80,20 @@ export function isOnTeam(access: AccessMe | undefined): boolean {
   return access?.member != null || access?.platformAdmin === true;
 }
 
-/** The modules navigation shows. Off the team: none, as before. On the
- *  team: everything until the member makes an explicit choice. */
+/** The modules navigation shows. Off the team: the ones that don't need a
+ *  seat. On the team: everything until the member makes an explicit choice. */
 export function visibleModules(onTeam: boolean, state: ModulePrefsState, allowed: ModulePrefs = ALL_MODULES): ModulePrefs {
-  if (!onTeam) return NO_MODULES;
+  if (!onTeam) return SEATLESS_MODULES;
   const chosen = state.kind === "configured" ? state.prefs : ALL_MODULES;
   return perModule((module) => chosen[module] && allowed[module]);
 }
 
-/** The save button says exactly what it will do. */
+/** The save button says exactly what it will do. Three names don't fit it on
+ *  a small phone, so from there it counts them. */
 export function saveLabel(choice: ModulePrefs): string {
   const chosen = MODULE_KEYS.filter((module) => choice[module]);
-  return chosen.length > 0 ? `Show ${moduleLabels(chosen)}` : "Keep it chat only";
+  if (chosen.length === 0) return "Keep it chat only";
+  return `Show ${chosen.length > 2 ? `these ${chosen.length}` : moduleLabels(chosen)}`;
 }
 
 /** The toast after a save, in the same words. */

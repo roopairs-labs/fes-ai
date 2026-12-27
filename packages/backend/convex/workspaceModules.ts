@@ -20,6 +20,7 @@ import {
   moduleLabels,
   MODULES,
   perModule,
+  savedModules,
   type ModuleFlags,
   type ModuleKey,
 } from "./workspaceModules/registry";
@@ -48,13 +49,18 @@ async function findRow(ctx: QueryCtx, workspaceId: Id<"workspaces">, userId: str
 
 function effective(role: Role, row: Doc<"workspaceModules"> | null): ModuleFlags {
   if (roleAtLeast(role, "admin") || !row) return ALL_MODULES;
-  return perModule((module) => row[module]);
+  return savedModules(row);
 }
 
 /** The modules this seat may use right now. */
 export async function rightsFor(ctx: QueryCtx | MutationCtx, seat: Seat): Promise<ModuleFlags> {
   if (roleAtLeast(seat.role, "admin")) return ALL_MODULES;
   return effective(seat.role, await findRow(ctx, seat.workspaceId, seat.userId));
+}
+
+/** What a member reads when they reach for a module that's off for them. */
+export function turnedOffText(module: ModuleKey): string {
+  return `Your access to ${MODULES[module].label} is turned off in this workspace. Ask a workspace admin to turn it on.`;
 }
 
 /**
@@ -72,11 +78,7 @@ export async function requireModule(
     throw appError("ACCOUNT_CHANGED", "Your account changed. Reload and try again.");
   }
   if ((await rightsFor(ctx, seat))[module]) return;
-  throw new ConvexError({
-    code: "MODULE_DISABLED",
-    module,
-    message: `Your access to ${MODULES[module].label} is turned off in this workspace. Ask a workspace admin to turn it on.`,
-  });
+  throw new ConvexError({ code: "MODULE_DISABLED", module, message: turnedOffText(module) });
 }
 
 async function callerSeat(ctx: QueryCtx) {
@@ -150,7 +152,7 @@ export const member = query({
 
 /**
  * Turns one module on or off for one ordinary member. Desired state, so a
- * repeated click writes nothing, and the other module is never touched.
+ * repeated click writes nothing, and the other modules are never touched.
  * existingSeatMutation refuses callers without a seat, so this never seats
  * a platform admin as a side effect.
  */

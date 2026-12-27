@@ -13,10 +13,12 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { useAgents, type Agent } from "@/lib/agents";
 import { useView } from "@/lib/view";
+import { useWorkspaceModules } from "@/lib/workspace-modules";
 
 /* The composer's agent chip. Empty, it is a quiet icon; with an agent picked
    it wears the agent's name, so you always know who is answering. On home
-   the pick applies to the next new chat; in a chat it switches that chat. */
+   the pick applies to the next new chat; in a chat it switches that chat.
+   Not there when a workspace admin turned Agents off for this person. */
 
 function Row({
   label,
@@ -56,6 +58,8 @@ export function AgentPicker({
 }) {
   const { starters, mine } = useAgents();
   const { openAgents } = useView();
+  const access = useWorkspaceModules();
+  if (access.kind === "ready" && !access.agents) return null;
   const all: Agent[] = [...(starters ?? []), ...(mine ?? [])];
   const current = value ? all.find((agent) => agent.key === value) : undefined;
 
