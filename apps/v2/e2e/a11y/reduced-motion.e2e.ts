@@ -1,0 +1,115 @@
+import type { Page } from "@playwright/test";
+
+import { expect, test } from "../support/fixtures";
+
+const PHONE = { width: 390, height: 844 };
+/** Longer than anything in the app takes to move. */
+const SETTLE_MS = 900;
+
+/** The most frames in a row in which something moved while `act` ran. A jump
+ *  is one, or two when it takes React two steps. A slide is nearly every frame
+ *  until it lands. */
+async function framesSliding(page: Page, selector: string, act: () => Promise<unknown>) {
+  const watch = await page.evaluateHandle((selector) => {
+    let last = "";
+    let run = 0;
+    let longest = 0;
+    let frame = 0;
+    const look = () => {
+      const box = document.querySelector(selector)?.getBoundingClientRect();
+      const place = box?.width ? [box.x, box.y, box.width].map(Math.round).join(" ") : "";
+      run = last && place !== last ? run + 1 : 0;
+      longest = Math.max(longest, run);
+      last = place;
+      frame = requestAnimationFrame(look);
+    };
+    look();
+    return () => {
+      cancelAnimationFrame(frame);
+      return longest;
+    };
+  }, selector);
+  await act();
+  await page.waitForTimeout(SETTLE_MS);
+  return watch.evaluate((stop) => stop());
+}
+
+test.beforeEach(({ page }) => page.emulateMedia({ reducedMotion: "reduce" }));
+
+test("a menu, the sidebar and the message box change without sliding", async ({ page, signIn }) => {
+  await signIn();
+  await page.goto("/");
+  const ask = page.getByPlaceholder("Ask anything");
+  await expect(ask).toBeVisible();
+
+  const menu = await framesSliding(page, "[role=menu]", () =>
+    page.getByRole("button", { name: "Sam Rivera" }).press("Enter"),
+  );
+  expect.soft(menu).toBeLessThan(3);
+  await page.keyboard.press("Escape");
+
+  const sidebar = await framesSliding(page, "#app-sidebar", () =>
+    page.getByRole("button", { name: "Collapse sidebar" }).press("Enter"),
+  );
+  expect.soft(sidebar).toBeLessThan(3);
+
+  const messageBox = await framesSliding(page, "textarea", () => ask.fill("Too long for one line. ".repeat(6)));
+  expect.soft(messageBox).toBeLessThan(3);
+});
+
+test("a chart, a sent message and a side panel appear without sliding", async ({ page, setReply, signIn }) => {
+  const ask = page.getByPlaceholder("Ask anything");
+  const chart = { type: "bar", title: "Repairs", categories: ["May", "June"], series: ["Repairs"], values: [[4, 9]] };
+  await setReply({
+    to: "Chart my repairs",
+    steps: [{ tool: "createChart", input: chart }, { text: `${"June was busy. ".repeat(80)}That is all.` }],
+  });
+  await setReply({
+    to: "Who fixes coolers",
+    steps: [{ tool: "search_companies", input: { near: { zip: "94539" } } }, { text: "These are closest." }],
+  });
+  await signIn();
+  await page.goto("/");
+
+  const bars = await framesSliding(page, ".recharts-bar-rectangle path", async () => {
+    await ask.fill("Chart my repairs");
+    await ask.press("Enter");
+    await expect(page.getByText("That is all.")).toBeVisible();
+  });
+  expect.soft(bars).toBeLessThan(3);
+
+  const sentMessage = await framesSliding(page, "[data-slot=message-scroller-content]", async () => {
+    await ask.fill("Who fixes coolers near me?");
+    await ask.press("Enter");
+  });
+  expect.soft(sentMessage).toBeLessThan(3);
+
+  /* The company's panel takes over from the map's, and the chat stays put. */
+  await expect(page.getByText("These are closest.")).toBeVisible();
+  const chatBesidePanel = await framesSliding(page, ".chat-dock", () =>
+    page.getByRole("button", { name: /^Open profile/ }).first().click(),
+  );
+  expect.soft(chatBesidePanel).toBe(0);
+});
+
+test("the settings strip on a phone jumps to the chosen tab", async ({ page, signIn }) => {
+  await page.setViewportSize(PHONE);
+  await signIn();
+  await page.goto("/settings/general");
+  const tab = page.getByRole("tab", { name: "Usage" });
+  const strip = await framesSliding(page, "[role=tab]", () => tab.click());
+  await expect(tab).toHaveAttribute("aria-selected", "true");
+  expect(strip).toBeLessThan(3);
+});
+
+test("the wave on the About page is a still picture", async ({ page }) => {
+  await page.goto("/about");
+  const wave = page.locator("canvas");
+  /* The logo on top follows the device's own setting, not the test's. */
+  const picture = () => wave.screenshot({ mask: [page.getByRole("img", { name: "FES AI" })] });
+  await expect(wave).toBeVisible();
+  await page.waitForTimeout(SETTLE_MS);
+  const first = await picture();
+  await page.waitForTimeout(SETTLE_MS);
+  expect(first.equals(await picture())).toBe(true);
+});

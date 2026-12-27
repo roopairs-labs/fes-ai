@@ -260,7 +260,9 @@ export function PlasmaWave({
       const current = settingsRef.current;
       offset[0] = current.xOffset;
       offset[1] = current.yOffset;
-      program.uniforms.iTime.value = (now - startTime) * 0.001;
+      /* One still picture for people who ask their device for less motion. */
+      const still = lessMotion.matches;
+      program.uniforms.iTime.value = still ? 0 : (now - startTime) * 0.001;
       program.uniforms.uRotation.value =
         (current.rotationDeg * Math.PI) / 180;
       program.uniforms.uFocalLength.value = current.focalLength;
@@ -272,8 +274,7 @@ export function PlasmaWave({
       program.uniforms.uColor1.value = hexToRgb(current.colors[0]);
       program.uniforms.uColor2.value = hexToRgb(current.colors[1]);
       renderer.render({ scene, camera });
-      /* One still picture for people who ask their device for less motion. */
-      if (!lessMotion.matches) animationFrame = requestAnimationFrame(update);
+      if (!still) animationFrame = requestAnimationFrame(update);
     };
     const draw = () => {
       cancelAnimationFrame(animationFrame);
