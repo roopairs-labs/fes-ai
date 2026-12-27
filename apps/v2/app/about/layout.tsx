@@ -1,14 +1,14 @@
 import type { Metadata } from "next";
 
 import { MarketingShell } from "@/components/marketing/marketing-shell";
+import { DEFAULT_DESCRIPTION, DEFAULT_TITLE } from "@/lib/seo";
 
 export const metadata: Metadata = {
   title: {
-    default: "FES AI · A thinking partner that actually cares",
+    default: DEFAULT_TITLE,
     template: "%s · FES AI",
   },
-  description:
-    "FES AI is an AI chat app with real memory, the best models, living documents, visualizations, and integrations.",
+  description: DEFAULT_DESCRIPTION,
 };
 
 export default function AboutLayout({

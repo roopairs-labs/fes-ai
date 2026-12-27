@@ -3,7 +3,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 
-import { showGoogleButton, socialStrategyEnabled } from "./auth-strategies";
+import { passwordMinLength, showGoogleButton, socialStrategyEnabled } from "./auth-strategies";
 
 describe("Google button follows the Clerk instance", () => {
   test("on when Clerk lists Google as an authenticatable strategy", () => {
@@ -31,5 +31,16 @@ describe("Google button follows the Clerk instance", () => {
       expect(src).toContain("useGoogleEnabled()");
       expect(src).toMatch(/\{google && \(\s*<>\s*<GoogleButton/);
     }
+  });
+});
+
+describe("password minimum follows the Clerk instance", () => {
+  test("is the number Clerk enforces", () => {
+    expect(passwordMinLength({ userSettings: { passwordSettings: { min_length: 15 } } })).toBe(15);
+  });
+
+  test("unknown while Clerk hasn't loaded its environment", () => {
+    expect(passwordMinLength(undefined)).toBeUndefined();
+    expect(passwordMinLength({})).toBeUndefined();
   });
 });
