@@ -37,17 +37,17 @@ Scope: backlog items 4 to 9 (workspaces, onboarding chat, modules, chat sharing,
 
 Teams and guests aren't built yet: their tables exist, and nothing creates a row.
 
-Personal sidebar choices never grant anything. The role list is `Role` in `membership/permissions.ts`, next to one table that says who can do what in Requests and on the Team page. New checks read that table with `roleAtLeast`, from the same file. Orders still names its roles in `procurement.ts`.
+Personal sidebar choices never grant anything. The role list is `Role` in `membership/permissions.ts`, next to one table that says who can do what in Orders, in Requests and on the Team page. New checks read that table with `roleAtLeast`, from the same file.
 
 ## 4. Modules (items 5 and 6)
 
 - Keys: `orders`, `requests`, `agents`, `integrations` (`moduleKeyValidator` in `workspaceModules/tables.ts`).
-- `moduleNameValidator` still lists only `orders` and `requests`. It is what an admin can switch today, so a key joins it together with the server checks that enforce it, not before.
+- `moduleNameValidator` lists `orders`, `requests` and `agents`. It is what an admin can switch today, so `integrations` joins it together with the server checks that enforce it, not before.
 - Storage is one row per member per workspace in two tables: `workspaceModules` (what an admin allows) and `modulePreferences` (what the member shows). `agents` and `integrations` are optional on both. Missing means the module's default, which is on, so rows from before the switch take nothing away.
 - Owners and admins always have every module.
 - The registry is `workspaceModules/registry.ts`, owned by the modules thread and arriving in fes-ai#38. Every key the server accepts needs an entry there, or the typecheck fails. Icons and routes stay in apps/v2.
 - Onboarding chat keeps its setup questions on its own side, in a table typed by the module key. It calls the same `modulePreferences` functions the Settings card uses.
-- The server gate is `requireModule` in `workspaceModules.ts`. Hiding a tab is never the only barrier.
+- The server gate is `requireModule` in `workspaceModules.ts`. Hiding a tab is never the only barrier. Agents checks in `agents.ts` instead. While it's off for someone, its reads answer with nothing and its changes are refused, so their chats carry on as the regular assistant.
 
 ## 5. Sharing and guests (items 7 and 8)
 
@@ -84,7 +84,11 @@ Personal sidebar choices never grant anything. The role list is `Role` in `membe
 
 ## 8. Usage pooled per workspace
 
-Not built yet, and it needs no schema change. Today `freeUsageDaily` counts each person and everyone together. The metering thread will add one count per workspace, in a `workspace:<workspaceId>` row of the same table. The workspace is the sender's active seat at send time, never `thread.workspaceId`. Someone with no seat keeps their own count.
+Built in `freeTier/`, with no schema change. A workspace's active members share one daily allowance: each of them brings `FES_FREE_DAILY_LIMIT` messages, and anyone can use any of them.
+
+- There is no row per workspace. Each person's `user:<userId>` row in `freeUsageDaily` counts how many of the messages they bring are used, and a workspace's use is its active members' rows added up.
+- A message comes out of the sender's own first, and then out of the teammate's with the most left.
+- The workspace is the sender's active seat at send time, never `thread.workspaceId`. Someone with no seat has only their own.
 
 ## 9. Who owns which paths
 

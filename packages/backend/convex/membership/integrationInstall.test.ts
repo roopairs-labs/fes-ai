@@ -6,14 +6,15 @@ import { api, internal } from "../_generated/api";
 import schema from "../schema";
 
 /* Installing an integration from the store is an action: the guarded builder
-   checks the seat, Autumn answers for the plan, then an internal mutation
-   writes the install. The write checks the seat again in its own
-   transaction. */
+   checks the seat, Autumn answers for the plan, an app that takes a key tries
+   it, then an internal mutation writes the install. The seat is checked again
+   before each request to the app, and by the write in its own transaction. */
 
 const modules = import.meta.glob("/convex/**/*.ts");
 
-// Autumn is the only outside call. The mock answers "paid" and runs whatever
-// the test queues for the moment the plan check is in flight.
+// Autumn is the only outside call for a listing without a key. The mock answers
+// "paid" and runs whatever the test queues for the moment the plan check is in
+// flight.
 const plan = vi.hoisted(() => ({ duringCheck: null as null | (() => Promise<void>) }));
 vi.mock("autumn-js", () => ({
   Autumn: class {
@@ -113,6 +114,33 @@ describe("integrationStore install", () => {
     expect(denied).toBe("NOT_A_MEMBER");
     expect(await installedListings(t, "bob")).toEqual([]);
     expect(await memberships(t)).toEqual([{ ...before, status: "removed", updatedAt: expect.any(Number) }]);
+  });
+
+  test("a member removed while the app tries the key gets no install, and the app hears no more", async () => {
+    const t = setup();
+    const { seat, listing } = await seed(t);
+    await t.run(async (ctx) => {
+      const authFields = [{ key: "X-Api-Key", label: "API key" }];
+      await ctx.db.patch(listing, { authMode: "apiKey", authFields });
+    });
+    const sent: string[] = [];
+    vi.stubGlobal("fetch", async (_url: URL, init: RequestInit) => {
+      const { id, method } = JSON.parse(String(init.body)) as { id: number; method: string };
+      sent.push(method);
+      await t.run(async (ctx) => await ctx.db.patch(seat, { status: "removed" }));
+      return Response.json({ jsonrpc: "2.0", id, result: {} });
+    });
+
+    const denied = await code(
+      t.withIdentity({ subject: "bob" }).action(api.integrationStore.install, {
+        id: listing,
+        secrets: [{ key: "X-Api-Key", value: "parts-key-1" }],
+      }),
+    );
+
+    expect(denied).toBe("NOT_A_MEMBER");
+    expect(sent).toEqual(["initialize"]);
+    expect(await installedListings(t, "bob")).toEqual([]);
   });
 
   test("the write itself refuses a removed member", async () => {
