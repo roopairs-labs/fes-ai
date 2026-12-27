@@ -263,11 +263,13 @@ describe("what the model is told", () => {
       await ctx.db.insert("messages", { ...row, role: "assistant", content: "That is a Model 5.", status: "complete", createdAt: now + 1 });
     });
     const threadId = await continueChat(t, "ann", shareId);
-    const reply = (await messagesIn(t, threadId)).at(-1)!;
+    const [, , photo, reply] = await messagesIn(t, threadId);
+    // Copies made before photos were named have no row for this question.
+    await t.run((ctx) => ctx.db.delete(photo!._id));
 
     const { streamId } = await t
       .withIdentity(as("ann"))
-      .mutation(api.messages.resetAssistantMessage, { threadId, messageId: reply._id });
+      .mutation(api.messages.resetAssistantMessage, { threadId, messageId: reply!._id });
     const [turn, ...rest] = await modelTurns(t, streamId);
 
     expect(rest).toEqual([]);

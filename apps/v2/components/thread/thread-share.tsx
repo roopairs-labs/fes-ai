@@ -205,7 +205,8 @@ export function ThreadShare({ threadId }: { threadId: string }) {
               </div>
               <p className="mt-1 text-[12.5px]/4.5 text-muted-foreground">
                 {audience} The link shows live, read-only messages, documents and
-                visualizations. Thinking, sources and attachments stay private.
+                visualizations. Thinking, sources and the photos and files you
+                sent stay private. Readers only see that one was there.
               </p>
               <Button
                 className="mt-3 w-full"

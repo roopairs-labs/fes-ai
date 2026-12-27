@@ -108,9 +108,11 @@ const TEXT_STORAGE_EXTENSIONS = new Set([
   "yml",
 ]);
 
-function formatAttachmentNote(attachment: AttachmentForPrompt) {
+/** A file the model can't be given, in words. One from a shared chat has no size to tell. */
+export function formatAttachmentNote(attachment: AttachmentForPrompt) {
   if (attachment.skippedReason) {
-    return `[Attachment omitted: ${attachment.name} (${attachment.type || "unknown type"}, ${attachment.size} bytes). ${attachment.skippedReason}]`;
+    const about = attachment.size ? ` (${attachment.type || "unknown type"}, ${attachment.size} bytes)` : "";
+    return `[Attachment omitted: ${attachment.name}${about}. ${attachment.skippedReason}]`;
   }
   if (!attachment.data && !attachment.text && !attachment.url) {
     return `[Attachment unavailable: ${attachment.name} (${attachment.type || "unknown type"}, ${attachment.size} bytes).]`;
