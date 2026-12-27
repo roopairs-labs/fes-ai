@@ -15,6 +15,7 @@ import { guardToolsWithAccess } from "./accessGuard";
 import { createMutationQueue } from "./mutationQueue";
 import { createToolStarts } from "./toolStarts";
 import { routesPerRequest, stripEncryptedReasoning } from "./reasoningReplay";
+import { roomForChat } from "./chatHistory";
 import { isOpenAttempt, isReplyEnded, type ReplyAttempt } from "./replyAttempt";
 import { EMPTY_REPLY_FAILURE, repairFinalReply } from "./replyRepair";
 import { createTurnUsageMeter } from "./turnUsage";
@@ -96,7 +97,7 @@ import {
   type HtmlPhasePayload,
 } from "./html";
 import { createReactArtifactTool } from "./reactArtifact";
-import type { ArtifactBinding } from "../validators";
+import type { ArtifactBinding, MessagePhase } from "../validators";
 import { createGenerateImageTool } from "./generateImage";
 import {
   ASK_QUESTION_TOOL_NAME,
@@ -156,6 +157,7 @@ import { wholeText } from "./wholeText";
 import { createLocatorTool } from "../fes/locator";
 import { LOCATOR_TOOL_NAME } from "../fes/locatorTypes";
 import { convexLocatorDeps } from "../fes/locatorStore";
+import { productAskedFor } from "../storeSearch/askedFor";
 import { chatStoreSearch } from "../storeSearch/tool";
 import { STORE_SEARCH_TOOL_NAME } from "../storeSearch/types";
 import {
@@ -164,6 +166,7 @@ import {
   decideToolStep,
   FINAL_RESPONSE_SYSTEM_INSTRUCTION,
 } from "./toolPolicy";
+import { createFireGuard, fireReply } from "./fireGuard";
 import { createPlainDashes } from "./plainDashes";
 import { StepOutputBuffer } from "./stepOutput";
 import {
@@ -218,8 +221,13 @@ async function claimAssistantStream(ctx: ActionCtx, streamId: string) {
   return true;
 }
 
+/** How often the opening words of a step land, until its first sentence ends. */
+const OPENING_WRITE_MS = 150;
+
 function createChunkAppender(ctx: ActionCtx, streamId: string) {
   let pending = "";
+  let opening = true;
+  let lastWriteAt = 0;
   const write = (text: string, final: boolean) =>
     ctx.runMutation(components.persistentTextStreaming.lib.addChunk, {
       streamId,
@@ -229,16 +237,27 @@ function createChunkAppender(ctx: ActionCtx, streamId: string) {
   return {
     // Buffer deltas and land them as each sentence or line ends. Lines count
     // too because a list or a table can have no full stop in it, and readers
-    // see nothing until it lands. Half an emoji at the end waits for the rest.
+    // see nothing until it lands. The opening words don't wait for their
+    // sentence, because until then there is nothing to read at all. Doing that
+    // for a whole reply would cost too much: every write makes each open page
+    // read all of it again. Half an emoji at the end waits for the rest.
     append: async (text: string) => {
       pending += text;
-      const end = /[.!?]/.test(text)
-        ? pending.replace(/\p{Surrogate}$/u, "").length
-        : pending.lastIndexOf("\n") + 1;
+      const whole = pending.replace(/\p{Surrogate}$/u, "").length;
+      const ended = /[.!?]/.test(text) ? whole : pending.lastIndexOf("\n") + 1;
+      const early = opening && Date.now() - lastWriteAt >= OPENING_WRITE_MS;
+      const end = early ? whole : ended;
       const chunk = pending.slice(0, end);
       if (!chunk.trim()) return;
+      if (pending.slice(0, ended).trim()) opening = false;
       pending = pending.slice(end);
+      lastWriteAt = Date.now();
       await write(chunk, false);
+    },
+    // The text after a tool card has opening words of its own.
+    startStep: () => {
+      opening = true;
+      lastWriteAt = 0;
     },
     // Flush the tail and mark the stream done.
     finish: async () => {
@@ -319,6 +338,16 @@ async function rejectGatedRequest({
   });
 }
 
+// Whether the picked model makes pictures: the Image tier, or a catalog model
+// that does. Only a catalog slug has a "/".
+async function makesPictures(ctx: ActionCtx, wireModel: string): Promise<boolean> {
+  if (!wireModel.includes("/")) return wireModel === "Image";
+  const { custom } = await retryTransient(() =>
+    ctx.runQuery(internal.models.streamModelConfigInternal, { modelKey: resolveModelKey(wireModel), wireModel }),
+  );
+  return custom?.capabilities.imageOutput === true;
+}
+
 // Reject a free user's send because the server-overload cap has been hit. Writes
 // the overload sentinel as the assistant message so the client shows the vague
 // "servers under extra load" notice instead of a hard error. Mirrors
@@ -394,6 +423,20 @@ export async function runAssistantTurn(
   // Stopped before the turn got going: there is nothing to ask the model.
   if (!isOpenAttempt(requestInfo, streamId)) return;
   const attempt: ReplyAttempt = { assistantId: requestInfo.assistantId, streamId };
+  // Smoke or fire gets our own words and no model (inference/fireGuard.ts),
+  // ahead of the key, plan and limit checks below. A model that makes pictures
+  // may have been asked for one of a fire. That turn waits until its model is
+  // known, since a free message goes to the chat model whatever was picked.
+  const emergency = fireReply(requestInfo.said.at(-1) ?? "");
+  const answerEmergency = async (content: string) => {
+    console.warn("assistant_turn_fire_reply", { streamId });
+    await retryTransient(() =>
+      ctx.runMutation(internal.inference.setAssistantStatus, { ...attempt, status: "complete", content }),
+    );
+  };
+  if (emergency && !(await makesPictures(ctx, requestInfo.model))) {
+    return await answerEmergency(emergency);
+  }
   const runMutation = createMutationQueue(ctx);
   timings.mark("requestInfo");
   const {
@@ -499,6 +542,9 @@ export async function runAssistantTurn(
     internal.models.streamModelConfigInternal,
     { modelKey, wireModel },
   );
+  if (emergency && modelKey !== "Image" && !modelConfig.custom?.capabilities.imageOutput) {
+    return await answerEmergency(emergency);
+  }
   const modelOverride = modelConfig.custom ?? modelConfig.override;
   const modelSlug = modelOverride?.slug ?? MODEL_IDS[modelKey];
   // Auto is a router, not a model: every request inside this turn can be served
@@ -567,16 +613,24 @@ export async function runAssistantTurn(
   }
   // One from earlier in the chat doesn't end it (someone who left a paid plan
   // keeps their chats): the model reads a note in its place.
-  if (!isPaid && requestInfo.hasOversizedHistory) {
-    const withoutBigFiles = await retryTransient(() =>
+  const leaveOutBigFiles = !isPaid && requestInfo.hasOversizedHistory;
+  // The model that runs isn't always the one picked, and may take less of the
+  // chat (inference/chatHistory.ts).
+  const room = roomForChat(modelKey, modelConfig);
+  const takesLess = room !== undefined && room < (requestInfo.room ?? Infinity);
+  if (leaveOutBigFiles || takesLess) {
+    const { messages, compactionSummary } = await retryTransient(() =>
       ctx.runQuery(internal.inference.getRequestForStream, {
         streamId,
         userId,
         userName,
-        freePlan: true,
+        freePlan: leaveOutBigFiles,
+        room,
       }),
     );
-    requestInfo.messages = withoutBigFiles.messages;
+    requestInfo.messages = messages;
+    // The messages start where the summary ends, so the two go together.
+    requestInfo.compactionSummary = compactionSummary;
   }
 
   // Image turns never think or search — the composer forces both toggles off,
@@ -830,6 +884,23 @@ export async function runAssistantTurn(
       };
 
       let plainDashes = createPlainDashes();
+      // One of each for the whole turn: a sentence can start before a tool
+      // call and end after it (inference/fireGuard.ts).
+      const replyGuard = createFireGuard(requestInfo.said);
+      const thoughtGuard = createFireGuard(requestInfo.said, { silent: true });
+      const showText = async (visible: string) => {
+        if (!visible) return;
+        if (text.length === 0) {
+          await runMutation(internal.inference.setAssistantStatus, {
+            ...attempt,
+            status: "streaming",
+          });
+        }
+        text += visible;
+        await append(visible);
+      };
+      /** Shows what the guard still holds, when no more text comes for now. */
+      const showWaitingText = () => showText(replyGuard.end());
       const appendVisibleText = async (delta: string) => {
         if (!delta) return;
         if (!firstTextDeltaSeen) {
@@ -837,15 +908,7 @@ export async function runAssistantTurn(
           timings.mark("firstTextDelta");
         }
         await endReasoning();
-        if (text.length === 0) {
-          await runMutation(internal.inference.setAssistantStatus, {
-            ...attempt,
-            status: "streaming",
-          });
-        }
-        const visible = plainDashes(delta);
-        text += visible;
-        await append(visible);
+        await showText(replyGuard.push(plainDashes(delta)));
       };
 
       // Reasoning is streamed as its own block (before/between text). We open a
@@ -872,6 +935,7 @@ export async function runAssistantTurn(
       const endReasoning = async () => {
         if (!reasoningActive) return;
         reasoningActive = false;
+        reasoningText += thoughtGuard.end();
         await runMutation(internal.inference.finalizeLastPendingThought, {
           ...attempt,
           durationMs: Date.now() - reasoningStart,
@@ -1553,12 +1617,12 @@ export async function runAssistantTurn(
         }
       >();
       const toolStarts = createToolStarts();
-      // HTML creates whose execute() already finalized. The trailing
-      // `tool-call` stream part often arrives AFTER execute finished (the part
-      // loop lags behind on awaited mutations), and finalize deletes the map
-      // entry — without this guard that late part reopened the stream, adding
-      // a second pending phase (a stray "working" card until turn end) and an
-      // orphaned row. Mirrors the doc path's finishedDocCreates.
+      // The phase each tool call opened, to take it off if the call is refused.
+      const openedPhases = new Map<string, MessagePhase>();
+      // HTML creates that are finalized, so nothing opens one again. Finalize
+      // deletes the map entry, and reopening it would add a second pending
+      // phase (a stray "working" card until turn end) and an orphaned row.
+      // Mirrors the doc path's finishedDocCreates.
       const finishedHtmlCreates = new Set<string>();
 
       const flushHtmlStream = async (s: HtmlStream) => {
@@ -2282,7 +2346,7 @@ export async function runAssistantTurn(
               ...(error ? { error } : {}),
             }),
           onToolResult: persistMcp,
-          onServerResult: async ({ id, ok, error, authExpired }) => {
+          onServerResult: async ({ id, revision, ok, error, authExpired }) => {
             if (!id) return;
             await runMutation(
               internal.mcpServers.recordConnectionResult,
@@ -2292,6 +2356,7 @@ export async function runAssistantTurn(
                 ...(error ? { error } : {}),
                 ...(authExpired ? { authExpired } : {}),
                 at: Date.now(),
+                expectedServerRevision: revision,
               },
             );
           },
@@ -2631,6 +2696,9 @@ export async function runAssistantTurn(
               units: resolveWeatherUnits(ctxUnitsSystem, ctxLocale),
               locale: ctxLocale,
               onResult: persistWeather,
+              onNoResult: async () => {
+                await runMutation(internal.inference.dropLastPendingWeather, attempt);
+              },
             }),
             ...fesTools,
             [LOCATOR_TOOL_NAME]: locatorTool,
@@ -2670,6 +2738,7 @@ export async function runAssistantTurn(
             // that the composer morphs into; answers come back as the next
             // user message.
             [ASK_QUESTION_TOOL_NAME]: createAskUserQuestionTool({
+              said: requestInfo.said,
               onResult: persistAskQuestion,
             }),
             // The user's own archives. Always on: with memory active the
@@ -2813,17 +2882,7 @@ export async function runAssistantTurn(
                         threadId: requestInfo.threadId,
                         edits,
                       }),
-                    onResult: async (payload) => {
-                      await persistHtml(payload);
-                      // The pending phase opened on tool-input-start can commit
-                      // AFTER the result for a tiny input, leaving a stray
-                      // working card; sweep it (a no-op when finalize already
-                      // consumed the phase).
-                      await runMutation(
-                        internal.inference.dropPendingHtmlPhase,
-                        { ...attempt, op: "edit" },
-                      );
-                    },
+                    onResult: persistHtml,
                     onNoChange: async () => {
                       await runMutation(
                         internal.inference.dropPendingHtmlPhase,
@@ -2962,11 +3021,6 @@ export async function runAssistantTurn(
             toolCallCount = decision.totalToolCalls;
             // Once a question form is up, the turn must end so the user can
             // answer it — cut tools and have the model sign off in a line.
-            const askedThisTurn = steps.some((step) =>
-              step.toolCalls.some(
-                (call) => call?.toolName === ASK_QUESTION_TOOL_NAME,
-              ),
-            );
             // Same for an approval card: the user has to answer it first.
             if (approvalRequested) {
               return {
@@ -2976,7 +3030,9 @@ export async function runAssistantTurn(
                 system: `${systemPrompt}\n\n${APPROVAL_WRAPUP_INSTRUCTION}`,
               };
             }
-            if (askedThisTurn) {
+            // Only a form that is really up: after one that couldn't be shown
+            // the model asks in text.
+            if (askedUserQuestion) {
               return {
                 ...replay,
                 activeTools: [] as never[],
@@ -3040,14 +3096,17 @@ export async function runAssistantTurn(
             case "start-step":
               stepOutput.start();
               plainDashes = createPlainDashes();
+              chunks.startStep();
               break;
             case "finish-step": {
               // Each step is its own priced request to OpenRouter — this is
               // the only place the per-step cost is ever visible.
               meter.recordStep(part);
               cutShort = endedCutShort(part);
-              if (!protectStepText) break;
-              await appendVisibleText(stepOutput.finish(part.finishReason));
+              if (protectStepText) {
+                await appendVisibleText(stepOutput.finish(part.finishReason));
+              }
+              await showWaitingText();
               break;
             }
             // When the thinking toggle is off, drop reasoning parts entirely:
@@ -3060,7 +3119,7 @@ export async function runAssistantTurn(
             case "reasoning-delta":
               if (!requestInfo.thinking) break;
               if (!reasoningActive) await startReasoning();
-              reasoningText += part.text;
+              reasoningText += thoughtGuard.push(part.text);
               break;
             case "reasoning-end":
               if (!requestInfo.thinking) break;
@@ -3072,6 +3131,7 @@ export async function runAssistantTurn(
               // reasoning and, only for tools that have a visible indicator,
               // show it immediately so it doesn't flicker off mid-call.
               await endReasoning();
+              await showWaitingText();
               // createDocument streams its body in as the tool-call input. Open
               // the row up front (empty, "streaming") so the inline card + panel
               // can latch on and watch it fill in; the tool-input-delta case
@@ -3210,11 +3270,7 @@ export async function runAssistantTurn(
                               contentOffset: text.length,
                               pending: true,
                             })
-                          : // editHtml's input is tiny, so execute() can finish
-                            // before this add commits; the onResult sweep in the
-                            // tool wiring (and clearPendingPhases at turn end)
-                            // drops the stray phase when that happens.
-                            part.toolName === "editHtml"
+                          : part.toolName === "editHtml"
                             ? ({
                                 kind: "html" as const,
                                 op: "edit" as const,
@@ -3235,6 +3291,7 @@ export async function runAssistantTurn(
                                   })
                                 : null;
               if (toolPhase) {
+                openedPhases.set(part.id, toolPhase);
                 await runMutation(internal.inference.addAssistantPhase, {
                   ...attempt,
                   phase: toolPhase,
@@ -3384,6 +3441,7 @@ export async function runAssistantTurn(
             }
             case "tool-call": {
               stepOutput.markToolCall();
+              await showWaitingText();
               // Some providers deliver a createDocument call complete, without
               // ever emitting tool-input-start/delta. Open the row + pending
               // phase here so its progress bar still shows while execute writes
@@ -3512,6 +3570,14 @@ export async function runAssistantTurn(
                     contentOffset: text.length,
                   },
                 );
+                break;
+              }
+              const opened = openedPhases.get(part.toolCallId);
+              if (opened) {
+                await runMutation(internal.inference.dropPendingToolPhase, {
+                  ...attempt,
+                  opened,
+                });
               }
               break;
             }
@@ -3539,6 +3605,8 @@ export async function runAssistantTurn(
         // reasoning-only step); finalize it so it doesn't stay pending.
         timings.mark("providerDone");
         await endReasoning();
+        // A stopped reply keeps only what was on screen.
+        if (!stopped) await showWaitingText();
 
         // An empty reply is repaired with one or two more model requests.
         // Re-read access first; a denial ends the turn here as a stop.
@@ -3722,6 +3790,22 @@ export async function runAssistantTurn(
             }),
           );
           await appendVisibleText(repair.text);
+          await showWaitingText();
+        }
+
+        // Someone who asked for a product gets the stores, even from a model
+        // that only asked something back. Agents don't have the store search.
+        const product = activeAgent ? null : productAskedFor(requestInfo.imageRequest.prompt);
+        if (product) {
+          await bestEffort(
+            "store search offer",
+            runMutation(internal.storeSearch.claim.offer, {
+              ...attempt,
+              userId: customerId,
+              contentOffset: text.length,
+              product,
+            }),
+          );
         }
 
         // Persist the terminal chat state before usage, analytics, memory, or

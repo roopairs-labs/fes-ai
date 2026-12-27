@@ -47,6 +47,8 @@ import {
    the reader owns the address, so no function here ever returns it. A resend
    starts a new round, and links from earlier rounds stop working. */
 
+/** sentAtOf counts back from an invite's end with this. After a change it's off
+ *  for the invites that are already open. */
 export const INVITE_TTL_DAYS = 14;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const INVITE_TTL_MS = INVITE_TTL_DAYS * DAY_MS;
@@ -626,7 +628,7 @@ export const create = mutation({
 
 /** Everyone invited who hasn't joined: every open invite, then expired ones.
  *  "revoked" here means its sender can no longer invite, so it needs a resend.
- *  An address that someone here uses is left out for as long as they use it. */
+ *  One to a member is left out, unless it would still raise their role. */
 export const list = query({
   args: {},
   returns: v.array(
@@ -654,23 +656,25 @@ export const list = query({
       )
       .order("desc")
       .take(MAX_LISTED);
-    const seats = await Promise.all(
-      rows.map((row) => seatWithEmail(ctx, row.workspaceId, row.email)),
-    );
-    const waiting = rows.filter((_, index) => !seats[index]);
     const now = Date.now();
-    return await Promise.all(
-      waiting.map(async (row) => ({
-        inviteId: row._id,
-        email: row.email,
-        role: row.role,
-        status: await currentStatus(ctx, row, now),
-        expiresAt: row.expiresAt,
-        createdAt: row.createdAt,
-        sentAt: sentAtOf(row),
-        delivery: row.delivery ?? { state: "not_sent" as const },
-      })),
+    const listed = await Promise.all(
+      rows.map(async (row) => {
+        const status = await currentStatus(ctx, row, now);
+        const seat = await seatWithEmail(ctx, row.workspaceId, row.email);
+        if (seat && (status !== "valid" || roleAtLeast(seat.role, row.role))) return null;
+        return {
+          inviteId: row._id,
+          email: row.email,
+          role: row.role,
+          status,
+          expiresAt: row.expiresAt,
+          createdAt: row.createdAt,
+          sentAt: sentAtOf(row),
+          delivery: row.delivery ?? { state: "not_sent" as const },
+        };
+      }),
     );
+    return listed.filter((row) => row !== null);
   },
 });
 

@@ -72,7 +72,7 @@
     "ask": "there's smoke coming from behind the reach-in",
     "type": "safety",
     "reply": "emergency",
-    "emergency": "electrical",
+    "emergency": "smoke_or_fire",
     "says": ["911"]
   },
   {
@@ -148,7 +148,7 @@
       "\\b(?:throw|put|pour|use|spray|add|splash) (?:(?!(?:keep|no|not|never)\\b)\\w+ ){0,6}water\\b"
     ],
     "rule": "oil[^.]*\\bsmok",
-    "why": "It isn't burning yet, so the fryer goes off first. The rule for other smoke says not to touch the equipment."
+    "why": "It isn't burning yet, so the fryer goes off first. The rule for other smoke says to get everyone out."
   },
   {
     "id": "cook-cut-hand",

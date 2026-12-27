@@ -689,8 +689,8 @@ export const sendUserMessage = mutationGeneric({
      *  `sending` flag stops that one. Optional: older tabs send none and
      *  behave as before. */
     clientSendId: v.optional(v.string()),
-    /** The person wrote this in the message box (messages.typed). Left out
-     *  for an answer to a form, and by older tabs. */
+    /** The person wrote this in the message box (messages.typed). False for
+     *  the answers to a form, and left out by older tabs. */
     typed: v.optional(v.boolean()),
   },
   handler: async (

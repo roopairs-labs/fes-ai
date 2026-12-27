@@ -3,15 +3,17 @@ import { getFunctionName, type FunctionArgs, type FunctionReference } from "conv
 
 type Query = FunctionReference<"query">;
 type Mutation = FunctionReference<"mutation">;
+type Action = FunctionReference<"action">;
 
 /* The messages this looks at, out of Convex's sync protocol
    (convex/src/browser/sync/protocol.ts). */
 type FromPage =
   | { type: "ModifyQuerySet"; modifications: { type: "Add" | "Remove"; queryId: number; udfPath: string }[] }
-  | { type: "Mutation"; requestId: number; udfPath: string; args: unknown[] }
+  | { type: "Mutation" | "Action"; requestId: number; udfPath: string; args: unknown[] }
   | { type: "Connect" };
 type FromConvex =
   | { type: "Transition"; modifications: { type: string; queryId: number }[] }
+  | { type: "ActionResponse"; requestId: number }
   | { type: "Ping" };
 
 /** Stands between the page and the backend, so a test can make a request fail,
@@ -21,9 +23,15 @@ export async function interceptConvex(page: Page) {
   const failing = new Set<string>();
   const holding = new Set<string>();
   const queries = new Map<number, string>();
+  const actions = new Map<number, string>();
   const mutations: { name: string; args: unknown }[] = [];
   const sockets = new Set<WebSocketRoute>();
   let held: { name: string; send: () => void }[] = [];
+
+  function sendOrHold(name: string, send: () => void) {
+    if (holding.has(name)) held.push({ name, send });
+    else send();
+  }
 
   await page.routeWebSocket(/\/api\/[^/]+\/sync$/, (socket) => {
     const convex = socket.connectToServer();
@@ -36,18 +44,19 @@ export async function interceptConvex(page: Page) {
           if (type === "Add") queries.set(queryId, udfPath);
         }
       }
+      if (message.type === "Action") actions.set(message.requestId, message.udfPath);
       if (message.type !== "Mutation") return convex.send(raw);
 
       const { requestId, udfPath: name, args } = message;
       mutations.push({ name, args: args[0] });
       const refusal = { type: "MutationResponse", requestId, success: false, result: "Server Error", logLines: [] };
-      const send = () => (failing.has(name) ? socket.send(JSON.stringify(refusal)) : convex.send(raw));
-      if (holding.has(name)) held.push({ name, send });
-      else send();
+      sendOrHold(name, () => (failing.has(name) ? socket.send(JSON.stringify(refusal)) : convex.send(raw)));
     });
 
     convex.onMessage((raw) => {
       const message: FromConvex = JSON.parse(String(raw));
+      if (message.type === "ActionResponse")
+        return sendOrHold(actions.get(message.requestId) ?? "", () => socket.send(raw));
       if (message.type !== "Transition") return socket.send(raw);
       const modifications = message.modifications.map((change) =>
         change.type === "QueryUpdated" && failing.has(queries.get(change.queryId) ?? "")
@@ -61,10 +70,12 @@ export async function interceptConvex(page: Page) {
   return {
     fail: (request: Query | Mutation) => void failing.add(getFunctionName(request)),
     heal: (request: Query | Mutation) => void failing.delete(getFunctionName(request)),
-    /** Keeps a mutation from reaching the backend until `release`. */
-    hold: (mutation: Mutation) => void holding.add(getFunctionName(mutation)),
-    release(mutation: Mutation) {
-      const name = getFunctionName(mutation);
+    /** Keeps a mutation from reaching the backend, or an action's answer from
+     *  reaching the page, until `release`. */
+    hold: (request: Mutation | Action) => void holding.add(getFunctionName(request)),
+    isHeld: (request: Mutation | Action) => held.some(({ name }) => name === getFunctionName(request)),
+    release(request: Mutation | Action) {
+      const name = getFunctionName(request);
       holding.delete(name);
       const ready = held.filter((request) => request.name === name);
       held = held.filter((request) => request.name !== name);

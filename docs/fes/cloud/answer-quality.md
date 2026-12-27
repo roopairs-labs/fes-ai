@@ -4,7 +4,7 @@ On December 26, 2026, we wrote 317 questions a restaurant operator could ask and
 
 **By December 27, all 66 were fixed.** The backend tests fail if one comes back.
 
-No model has answered these questions yet. This report covers what the app gives the model, not what the model says.
+This report covers what the app gives the model, not what the model says. No real model has answered these questions yet. To have one answer and get a score, see [Score real answers](#score-real-answers).
 
 The questions are in [packages/backend/tests/answer-quality/questions](../../../packages/backend/tests/answer-quality/questions), split by topic. The backend tests run all of them offline.
 
@@ -61,8 +61,32 @@ bun tests/answer-quality/report.ts --save     # also updates known-weak.json
 - **Fixing one doesn't fail the test.** It prints what you fixed. Run `--save` to take it off the list, so it can't come back unnoticed.
 - **To add a question,** put it in the file for its topic under `questions/`. `questions.ts` explains each field. Only `id`, `ask`, `type` and `reply` are required.
 
+## Score real answers
+
+This puts the questions to the Free model through the app's own chat, grades each reply, and writes a report: which questions passed, which failed, and why. It costs money, so it never runs in a test. With `OPENROUTER_API_KEY` set to an OpenRouter key, from `packages/backend`:
+
+```sh
+bun tests/answer-quality/score.ts
+```
+
+| Option | What it does |
+|---|---|
+| `--stand-in` | Tries it all without a key. A stand-in plays the model, so the score means nothing. |
+| `--only hobart-94539,nearby-94539` | Asks only these questions. |
+| `--type safety` | Asks one type. The types are in `questionTypes.ts`. |
+| `--times 3` | Asks each question 3 times. It fails if one try fails, because a model doesn't answer the same way twice. |
+| `--dollars 5`, `--calls 3000` | Changes where it stops. Without them, that's $2 or 1,500 calls to the model. |
+| `--replies <file>` | Grades a saved run again, for free. Use it after changing a rule. |
+
+Each run gets a folder in `tests/answer-quality/results/`, which git ignores. Start with `report.md`. `replies.jsonl` has every answer, and `app.log` has what the app logged.
+
+- **A failed question got something wrong or broke a style rule.** The report keeps the two apart. Wrong means things like a made-up phone number, a missing emergency line or no company named. Style means things like too long or two questions at once.
+- **Read the reply before you believe a finding.** The rules look for patterns, so an odd sentence can fool them. They're in `grade/reply.ts`, and `replyGrader.test.ts` tries each one on a right and a wrong reply. The limits come from `ANSWER_SHAPE` in `convex/prompts.ts`.
+- **About 100 questions can't be fully judged yet.** They need a directory search nobody has recorded, so the model is told the search failed. The report lists those searches. Record them the way [the transcripts README](../mcp-transcripts/README.md) shows.
+- **The key stays out of the app.** The app gets a made-up one, and the real one is added as a request leaves for OpenRouter. Nothing prints or saves it.
+
 ## What this doesn't tell you
 
-- **How a real model does.** Each question also says what a good reply looks like: who comes first, what it must say, and what it must never say. For the 15 questions where a mistake does the most harm, `replyPhrases.test.ts` tries those rules on right and wrong sample replies. Nothing grades a real reply yet.
+- **How a real model does, until someone runs the score.** Each question says what a good reply looks like: who comes first, what it must say, and what it must never say. For the 15 questions where a mistake does the most harm, `replyPhrases.test.ts` tries those rules on right and wrong sample replies.
 - **Whether every search finds the right companies.** The directory's saved answers are mostly for Hobart, ZIP 94539 and one company. The saved manufacturer lists are for ZIP 94122. 61 questions are checked all the way to the results and 16 partly. For another 83, the test only knows that the directory would accept the search. The other 157 don't search for a company.
 - **What users ask most.** We wrote the questions from what the app is for. None come from real chats.

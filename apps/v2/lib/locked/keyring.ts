@@ -16,8 +16,10 @@ import { useSyncExternalStore } from "react";
    something is actually held. */
 
 /* `session` numbers each unlock, so anything scoped to one unlock (the
-   composer's locked draft) can tell a relock and a fresh unlock apart. */
-type OpenThread = { key: CryptoKey; touchedAt: number; session: number };
+   composer's locked draft) can tell a relock and a fresh unlock apart.
+   `lockId` is the lock the key opens, by its salt: another tab can take that
+   lock off and put on a new one, which this key doesn't open. */
+type OpenThread = { key: CryptoKey; lockId: string; touchedAt: number; session: number };
 let nextSession = 1;
 
 /* Everything this tab has opened, keyed by the envelope that produced it.
@@ -90,20 +92,26 @@ function startSweeping() {
   sweepTimer = setInterval(sweep, SWEEP_INTERVAL_MS);
 }
 
-/** Hold a thread's content key for this session. */
-export function holdKey(threadId: string, key: CryptoKey) {
-  keyring.set(threadId, { key, touchedAt: Date.now(), session: nextSession++ });
+/** Hold a thread's content key, and which lock it opens, for this session. */
+export function holdKey(threadId: string, key: CryptoKey, lockId: string) {
+  keyring.set(threadId, { key, lockId, touchedAt: Date.now(), session: nextSession++ });
   startSweeping();
   publish();
 }
 
-/** The key for a thread, if it's open. Reading it counts as activity, so a
- *  thread being actively used never times out underneath the user. */
-export function readKey(threadId: string): CryptoKey | null {
+/** The key for a thread and the lock it opens, if it's open. Reading it counts
+ *  as activity, so a thread being actively used never times out underneath the
+ *  user. */
+export function readHeldKey(threadId: string): Pick<OpenThread, "key" | "lockId"> | null {
   const entry = keyring.get(threadId);
   if (!entry) return null;
   entry.touchedAt = Date.now();
-  return entry.key;
+  return entry;
+}
+
+/** Just the key, for opening what's sealed. */
+export function readKey(threadId: string): CryptoKey | null {
+  return readHeldKey(threadId)?.key ?? null;
 }
 
 /** Which unlock of a thread is current (null while locked), read without
@@ -118,6 +126,13 @@ export function forgetKey(threadId: string) {
   if (keyring.size === 0) stopSweeping();
   plaintext.clear();
   publish();
+}
+
+/** Lock a thread back up if its key doesn't open the lock it has now, or it
+ *  has none (null). */
+export function forgetOldKey(threadId: string, lockId: string | null) {
+  const held = keyring.get(threadId);
+  if (held && held.lockId !== lockId) forgetKey(threadId);
 }
 
 /** Lock everything — signing out, or the user asking for it outright. */

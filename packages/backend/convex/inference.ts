@@ -9,7 +9,7 @@ import {
   registerServerFiles,
   storeServerFile,
 } from "./uploads/ownership";
-import { hasFileOver, leaveOutFilesOver } from "./uploads/storedSize";
+import { hasFileOver } from "./uploads/storedSize";
 import type { Doc, Id } from "./_generated/dataModel";
 import { readDocumentBody, readHtmlBody } from "./artifactContent";
 import { cardKeyArgs, isWaitingCard, PAINT_CHECK_MS } from "./paintCard";
@@ -37,6 +37,7 @@ import {
   MODEL_ACCEPTS_NATIVE_FILES,
   resolveModelKey,
 } from "./inference/modelTiers";
+import { readChatHistory, readUpTo, roomForChat, START_LEFT_OUT } from "./inference/chatHistory";
 import {
   handleStreamAssistant,
   streamAssistantOptionsResponse,
@@ -49,6 +50,7 @@ import {
 import { wholeText } from "./inference/wholeText";
 import { drainQueuedMessages } from "./messageQueue";
 import { readCustomModel, readTierOverride } from "./models";
+import { DOCUMENT_CONTEXT_BUDGET, HTML_CONTEXT_BUDGET } from "./prompts";
 import { documentShareLink, visualShareLink } from "./shareLinks";
 import { quoteCopiedMessages } from "./sharing/sharedHistory";
 import { isComposioReady } from "./connectors/state";
@@ -117,8 +119,11 @@ export const getRequestForStream = internalQuery({
     // For a free plan: files over its cap read as a note. The plan is only
     // known after this first runs (inference/stream.ts).
     freePlan: v.optional(v.boolean()),
+    // How much of the chat to send, when the model that runs isn't the one
+    // picked (inference/chatHistory.ts). Known at the same late point.
+    room: v.optional(v.number()),
   },
-  handler: async (ctx, { streamId, userId, userName, freePlan }) => {
+  handler: async (ctx, { streamId, userId, userName, freePlan, room: roomToUse }) => {
     const assistant = await ctx.db
       .query("messages")
       .withIndex("by_stream_id", (q) => q.eq("streamId", streamId))
@@ -141,15 +146,17 @@ export const getRequestForStream = internalQuery({
       }
     }
 
-    const messages = await ctx.db
-      .query("messages")
-      .withIndex("by_thread_created_at", (q) =>
-        q
-          .eq("threadId", assistant.threadId)
-          .gt("createdAt", compactionBoundaryCreatedAt)
-          .lt("createdAt", assistant.createdAt),
-      )
-      .collect();
+    const requestModelKey = resolveModelKey(assistant.model ?? "Auto");
+    const custom = await readCustomModel(ctx.db, assistant.model);
+    const override = await readTierOverride(ctx.db, requestModelKey);
+    const room = roomToUse ?? roomForChat(requestModelKey, { custom, override });
+    const { messages, startLeftOut } = await readChatHistory(ctx, {
+      threadId: assistant.threadId,
+      after: compactionBoundaryCreatedAt,
+      before: assistant.createdAt,
+      room,
+      ...(freePlan ? { maxFileBytes: FREE_MAX_FILE_BYTES } : {}),
+    });
 
     // These reads are independent once the thread history is loaded. Launch
     // them together so request setup pays for one database round-trip window
@@ -371,6 +378,9 @@ export const getRequestForStream = internalQuery({
     // Bounded by take(); prompt-side budgeting caps how much text is injected.
     // Bodies live in side rows now, so this is the one read path that still
     // pays for them — editDocument can't anchor on text it hasn't been shown.
+    const readDocument = readUpTo(DOCUMENT_CONTEXT_BUDGET, (doc: Doc<"documents">) =>
+      readDocumentBody(ctx, doc),
+    );
     const threadDocuments = await Promise.all(
       threadDocumentRows
         .filter((doc) => doc.status !== "streaming")
@@ -378,7 +388,7 @@ export const getRequestForStream = internalQuery({
         .map(async (doc) => ({
           id: doc._id,
           title: doc.title,
-          content: await readDocumentBody(ctx, doc),
+          content: await readDocument(doc),
           format: doc.format ?? "markdown",
           ...(doc.fileName ? { fileName: doc.fileName } : {}),
           ...(doc.language ? { language: doc.language } : {}),
@@ -391,6 +401,9 @@ export const getRequestForStream = internalQuery({
     // CURRENT html, so editHtml can target one by id and copy exact anchors.
     // Only completed ones — a viz still streaming or a page still generating
     // this turn isn't editable yet. Budgeted prompt-side like documents.
+    const readHtml = readUpTo(HTML_CONTEXT_BUDGET, (row: Doc<"htmlArtifacts">) =>
+      readHtmlBody(ctx, row),
+    );
     const threadHtmlArtifacts = await Promise.all(
       threadHtmlArtifactRows
         .filter((row) => row.status === "complete")
@@ -400,7 +413,7 @@ export const getRequestForStream = internalQuery({
           title: row.title,
           mode: row.kind,
           runtime: row.runtime ?? ("html" as const),
-          content: await readHtmlBody(ctx, row),
+          content: await readHtml(row),
           ...((row.bindings?.length ?? 0) > 0
             ? { bindings: (row.bindings ?? []).map((b) => b.id) }
             : {}),
@@ -433,12 +446,7 @@ export const getRequestForStream = internalQuery({
     const attachmentStorage = ctx.storage as unknown as AttachmentStorage;
     const history = messages.map(async (message) => ({
       ...message,
-      attachments: await hydrateAttachmentUrls(
-        attachmentStorage,
-        freePlan && message.role === "user"
-          ? await leaveOutFilesOver(ctx, message.attachments, FREE_MAX_FILE_BYTES)
-          : message.attachments,
-      ),
+      attachments: await hydrateAttachmentUrls(attachmentStorage, message.attachments),
     }));
 
     const hydratedHistory = await Promise.all(history);
@@ -447,12 +455,8 @@ export const getRequestForStream = internalQuery({
     // a note instead of a file block the provider would reject. A custom
     // catalog model or an admin tier override answers from its detected
     // capabilities instead.
-    const requestModelKey = resolveModelKey(assistant.model ?? "Auto");
-    const fileOverride =
-      (await readCustomModel(ctx.db, assistant.model)) ??
-      (await readTierOverride(ctx.db, requestModelKey));
     const nativeFiles =
-      fileOverride?.capabilities.files ??
+      (custom ?? override)?.capabilities.files ??
       MODEL_ACCEPTS_NATIVE_FILES[requestModelKey];
     // Assistant turns go in as prose and nothing else. What their tools did
     // rides ahead of the NEXT user turn in a <whirl_system_log> block instead
@@ -479,6 +483,7 @@ export const getRequestForStream = internalQuery({
       modelMessages.push({ role: "user", content });
     };
 
+    if (startLeftOut) pushUserContent(START_LEFT_OUT);
     const lookups = recentLookups(hydratedHistory);
     let pendingEvents: string[] = [];
     for (const message of quoteCopiedMessages(hydratedHistory, { shareLinks, answering: true })) {
@@ -616,6 +621,7 @@ export const getRequestForStream = internalQuery({
       approvalContinuation,
       hasOversizedAttachment,
       hasOversizedHistory,
+      room,
       compactionSummary: await readCompactionSummary(ctx, thread),
       userPreferences: preferences?.text,
       userName,
@@ -640,6 +646,8 @@ export const getRequestForStream = internalQuery({
       threadDocuments,
       threadHtmlArtifacts,
       messages: modelMessages,
+      // What the person wrote, oldest first, without files or tool results.
+      said: messages.flatMap(({ role, content }) => (role === "user" ? [content] : [])),
     };
   },
 });
@@ -1904,6 +1912,35 @@ export const dropPendingHtmlPhase = internalMutation({
         return;
       }
     }
+  },
+});
+
+// Remove the pending phase a tool call opened, when the call is refused: no
+// answer will fill it. The model hears why and can call the tool again, which
+// opens a new one. Cards of one kind look alike while they load, so the newest
+// goes, unless they name their call.
+export const dropPendingToolPhase = internalMutation({
+  args: {
+    assistantId: v.id("messages"),
+    streamId: attemptStreamId,
+    /** The phase as the call opened it. */
+    opened: phaseValidator,
+  },
+  handler: async (ctx, { assistantId, streamId, opened }) => {
+    const assistant = await ctx.db.get(assistantId);
+    if (!assistant?.phases || !isCurrentAttempt(assistant, streamId)) return;
+
+    type ToolPhase = { kind: string; op?: string; toolCallId?: string; pending?: boolean };
+    const { kind, op, toolCallId }: ToolPhase = opened;
+    const index = assistant.phases.findLastIndex(
+      (phase: ToolPhase) =>
+        phase.pending && phase.kind === kind && phase.op === op && phase.toolCallId === toolCallId,
+    );
+    if (index < 0) return;
+    await ctx.db.patch(assistantId, {
+      phases: assistant.phases.toSpliced(index, 1),
+      updatedAt: Date.now(),
+    });
   },
 });
 

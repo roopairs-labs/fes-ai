@@ -1,5 +1,7 @@
 import { jsonSchema, tool } from "ai";
 
+import { passesFireGuard } from "./fireGuard";
+
 export const ASK_QUESTION_TOOL_NAME = "askUserQuestion";
 
 /** One step of the form, exactly as it lands on the message's `question` phase. */
@@ -41,8 +43,11 @@ const MAX_OPTIONS = 6;
  * up) so the user is never answering a moving target.
  */
 export function createAskUserQuestionTool({
+  said,
   onResult,
 }: {
+  /** What the person wrote in this chat, for the fire guard. */
+  said: readonly string[];
   onResult: (payload: QuestionPhasePayload) => Promise<void>;
 }) {
   return tool({
@@ -161,9 +166,23 @@ export function createAskUserQuestionTool({
         });
       }
 
+      // These words reach the screen without passing through the reply.
+      const safe = normalized
+        .flatMap(({ prompt, header, placeholder, options = [] }) => [
+          prompt,
+          header,
+          placeholder,
+          ...options.flatMap(({ label, description }) => [label, description]),
+        ])
+        .every((text) => !text || passesFireGuard(said, text));
+
       // Settle the pending phase either way so the chip never dangles; an
       // empty payload drops it (nothing renderable was asked).
-      await onResult({ questions: normalized });
+      await onResult({ questions: safe ? normalized : [] });
+
+      if (!safe) {
+        return "The form wasn't shown, because something in it isn't safe to say when there may be smoke or fire. Answer in plain text instead.";
+      }
 
       if (normalized.length === 0) {
         return "No usable questions were provided, so nothing was shown. Ask in plain prose instead.";
