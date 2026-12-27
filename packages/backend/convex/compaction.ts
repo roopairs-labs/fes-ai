@@ -122,11 +122,14 @@ export const getCompactionPayload = internalQuery({
         .collect(),
     );
 
-    const toSummarize = messages.map((message) => ({
-      role: message.role as "user" | "assistant",
-      content: message.content,
-      createdAt: message.createdAt,
-    }));
+    // A failed reply's text is the error shown to the person, not an answer.
+    const toSummarize = messages
+      .filter((message) => message.role !== "assistant" || message.status !== "error")
+      .map((message) => ({
+        role: message.role as "user" | "assistant",
+        content: message.content,
+        createdAt: message.createdAt,
+      }));
 
     return {
       existingSummary: await readCompactionSummary(ctx, thread),

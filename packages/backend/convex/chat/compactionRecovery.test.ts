@@ -492,6 +492,22 @@ describe("a summary covers only the turns it was written from", () => {
     ]);
   });
 
+  test("what a failed reply says went wrong stays out of the summary", async () => {
+    const t = setup();
+    const threadId = await longChat(t);
+    const [, reply] = await messageRows(t, threadId);
+    await t.run((ctx) => ctx.db.patch(reply._id, { content: "The provider is overloaded.", status: "error" }));
+    let request = "";
+    stubModel(async (init) => {
+      request ||= String(init?.body);
+      return summaryReply();
+    });
+    await start(t, threadId);
+    await eventually(async () => expect((await threadRow(t, threadId))?.compactionStatus).toBe("ready"));
+    expect(request).toContain("walk-in cooler readings");
+    expect(request).not.toContain("The provider is overloaded.");
+  });
+
   test("a chat whose only reply is still being written isn't summarized", async () => {
     const t = setup();
     const threadId = await longChat(t);
