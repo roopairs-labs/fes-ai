@@ -183,6 +183,29 @@ export async function createInviteRow(
   return { inviteId, inviteUrl: `${siteUrl()}/invite/${token}`, expiresAt };
 }
 
+/**
+ * Someone just joined with this address, so its other open invites have done
+ * their job. Left open, they would seat whoever gets the address next.
+ */
+export async function withdrawSpareInvites(
+  ctx: MutationCtx,
+  workspaceId: Id<"workspaces">,
+  email: string,
+  now: number,
+): Promise<void> {
+  const spare = ctx.db
+    .query("invites")
+    .withIndex("by_open_grant", (q) =>
+      q
+        .eq("workspaceId", workspaceId)
+        .eq("email", email)
+        .eq("acceptedAt", undefined)
+        .eq("revokedAt", undefined)
+        .gt("expiresAt", now),
+    );
+  for await (const invite of spare) await ctx.db.patch(invite._id, { revokedAt: now });
+}
+
 async function findByToken(
   ctx: { db: QueryCtx["db"] },
   token: string,
@@ -320,6 +343,7 @@ export const accept = mutation({
       await ctx.db.patch(seat._id, { role: invite.role, updatedAt: now });
     }
     await ctx.db.patch(invite._id, { acceptedAt: now, acceptedBy: userId });
+    await withdrawSpareInvites(ctx, invite.workspaceId, email, now);
     return { workspaceId: invite.workspaceId, role: invite.role };
   },
 });

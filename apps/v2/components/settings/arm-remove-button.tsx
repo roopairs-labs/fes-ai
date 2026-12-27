@@ -5,19 +5,20 @@ import { IconTrash } from "@tabler/icons-react";
 
 import { Button } from "@/components/ui/button";
 
-/* A trash glyph that arms into a real "Remove?" on the first tap and quietly
+/* A trash icon that arms into a real "Remove?" on the first tap and quietly
    disarms a few seconds later if the second tap never comes. The settings
    pane's answer to a confirm dialog for single-row deletions — cheap enough
    to undo that a modal would be overkill. */
 export function ArmRemoveButton({
   label,
-  confirmLabel = "Remove?",
+  verb = "Remove",
   disabled,
   onRemove,
 }: {
   /** What's being removed — becomes the icon button's accessible name. */
   label: string;
-  confirmLabel?: string;
+  /** What the button does to it, on the icon's name and on the second tap. */
+  verb?: string;
   disabled?: boolean;
   onRemove: () => void;
 }) {
@@ -40,7 +41,7 @@ export function ArmRemoveButton({
           onRemove();
         }}
       >
-        {confirmLabel}
+        {verb}?
       </Button>
     );
   }
@@ -49,7 +50,7 @@ export function ArmRemoveButton({
     <Button
       variant="ghost"
       size="icon-sm"
-      aria-label={`Remove ${label}`}
+      aria-label={`${verb} ${label}`}
       disabled={disabled}
       className="text-muted-foreground"
       onClick={() => setArmed(true)}

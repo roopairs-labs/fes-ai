@@ -57,9 +57,6 @@ function makeBoolPref(key: string, fallback: boolean) {
   };
 }
 
-/** Follow new messages as they stream in. */
-export const useAutoScrollPref = makeBoolPref("chat-auto-scroll", true);
-
 /** Output tokens + response time under each reply. */
 export const useShowStatsPref = makeBoolPref("show-stats", false);
 
