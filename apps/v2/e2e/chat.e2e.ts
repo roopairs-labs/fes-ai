@@ -6,7 +6,7 @@ test("a member finds a company, then opens the chat again from the sidebar", asy
   await setReply({
     to: question,
     title: "Walk-in cooler repair",
-    steps: [{ tool: "search_companies", input: { near: { zip: "94539" } } }, { text: answer }],
+    steps: [{ tool: "search_companies", input: { zip: "94539" } }, { text: answer }],
   });
   await signIn();
   await page.goto("/");
