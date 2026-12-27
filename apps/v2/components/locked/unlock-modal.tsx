@@ -18,6 +18,7 @@ import {
   StepModalCloseButton,
   StepModalIconButton,
 } from "@/components/ui/step-modal";
+import { errorText } from "@/lib/integrations-data";
 import {
   formatRecoveryCode,
   normalizeRecoveryCode,
@@ -83,11 +84,7 @@ export function UnlockModal({
       onUnlocked?.();
     } catch (cause) {
       captureEvent(ANALYTICS_EVENTS.threadUnlockFailed, { via });
-      setError(
-        cause instanceof Error
-          ? cause.message
-          : "FES AI cannot open the chat. Try again.",
-      );
+      setError(errorText(cause, "FES AI cannot open the chat. Try again."));
     } finally {
       setBusy(false);
     }

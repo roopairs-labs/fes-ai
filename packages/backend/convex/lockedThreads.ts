@@ -57,6 +57,12 @@ export const LOCKED_THREAD_TITLE = "Locked chat";
 /** Statuses that mean a turn is still writing into the thread. */
 const LIVE_STATUSES = new Set(["thinking", "searching", "streaming"]);
 
+/** Whether any reply in a transcript is still being written. Any of them can
+ *  be, not only the newest: an older reply can be retried. */
+function isAnyReplyLive(messages: any[]): boolean {
+  return messages.some((message) => LIVE_STATUSES.has(message.status));
+}
+
 /** Stable code the client retries on: its read of the transcript is stale. */
 export const TRANSCRIPT_CHANGED = "TRANSCRIPT_CHANGED";
 
@@ -306,19 +312,29 @@ export const lockThread = mutationGeneric({
       );
     }
 
+    const preScrub = await ctx.db
+      .query("messages")
+      .withIndex("by_thread_created_at", (q: any) => q.eq("threadId", threadId))
+      .collect();
+
     // A turn still writing would land plaintext on a row this mutation has
     // already sealed, straight past the lock. Checked before anything is
     // touched, so a refusal costs the thread nothing.
-    const live = await ctx.db
-      .query("messages")
-      .withIndex("by_thread_role", (q: any) =>
-        q.eq("threadId", threadId).eq("role", "assistant"),
-      )
-      .order("desc")
-      .first();
-    if (live && LIVE_STATUSES.has(live.status)) {
+    if (isAnyReplyLive(preScrub)) {
       throw new ConvexError(
         "Wait for the reply to complete. Then lock this chat.",
+      );
+    }
+
+    // A queued message is plain text the server sends later, and it can't
+    // send into a locked chat. It is the owner's to send or remove first.
+    const queued = await ctx.db
+      .query("queuedMessages")
+      .withIndex("by_thread_created_at", (q: any) => q.eq("threadId", threadId))
+      .first();
+    if (queued) {
+      throw new ConvexError(
+        "Wait for your queued messages to send, or remove them. Then lock this chat.",
       );
     }
 
@@ -333,10 +349,6 @@ export const lockThread = mutationGeneric({
        that are to delete what it couldn't seal or to stop. Deleting is
        silent data loss to save the user one retry, so: stop. Checked
        before the scrub, so a refusal leaves the thread untouched. */
-    const preScrub = await ctx.db
-      .query("messages")
-      .withIndex("by_thread_created_at", (q: any) => q.eq("threadId", threadId))
-      .collect();
     assertTranscriptCovered(preScrub, bodies, "lock");
 
     const messages = await scrubUnsealable(ctx, threadId);
@@ -452,16 +464,14 @@ export const removeLock = mutationGeneric({
     const { thread } = await getOwnedThread(ctx, threadId);
     if (!thread.lock) return null;
 
+    const current = await ctx.db
+      .query("messages")
+      .withIndex("by_thread_created_at", (q: any) => q.eq("threadId", threadId))
+      .collect();
+
     // A locked turn still writing would land ciphertext on a thread this
     // mutation has just opened.
-    const live = await ctx.db
-      .query("messages")
-      .withIndex("by_thread_role", (q: any) =>
-        q.eq("threadId", threadId).eq("role", "assistant"),
-      )
-      .order("desc")
-      .first();
-    if (live && LIVE_STATUSES.has(live.status)) {
+    if (isAnyReplyLive(current)) {
       throw new ConvexError(
         "Wait for the reply to complete. Then remove the lock.",
       );
@@ -470,10 +480,6 @@ export const removeLock = mutationGeneric({
     // Same all-or-nothing rule as lockThread: a row the client never opened
     // would stay sealed with no lock left to open it, and a row edited after
     // the client read it would be overwritten with stale text.
-    const current = await ctx.db
-      .query("messages")
-      .withIndex("by_thread_created_at", (q: any) => q.eq("threadId", threadId))
-      .collect();
     assertTranscriptCovered(current, bodies, "unlock");
 
     const now = Date.now();
