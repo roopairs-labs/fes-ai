@@ -1,4 +1,4 @@
-import type { Locator } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 import { expect, test as base } from "../support/fixtures";
 
@@ -44,12 +44,13 @@ const test = base.extend<{
 test.describe.configure({ timeout: 60_000 });
 
 test("a whole form is answered from the keyboard, and focus follows the questions", async ({ page, ask }) => {
-  await ask("The walk-in cooler is warm.", [SITE, TRIED, PHOTO, MODEL]);
+  await ask("The walk-in cooler is warm.", [SITE, TRIED, PHOTO, MODEL], () => typeOn(page));
   const { keyboard } = page;
   const next = page.getByRole("button", { name: "Next" });
 
   const site = page.getByRole("radiogroup", { name: SITE.question });
   const kitchen = (name: string) => site.getByRole("radio", { name, exact: true });
+  await expect(page.getByPlaceholder("Ask anything")).toHaveCount(0);
   await expect(site).toBeFocused();
   /* What a screen reader reads: the question and each answer to it, once. */
   await expect(site).toMatchAriaSnapshot(`
@@ -233,6 +234,18 @@ for (const colorScheme of ["light", "dark"] as const) {
       await box.press("Enter");
       await model.press("x");
       expect(await focusContrast(model)).toBeGreaterThanOrEqual(3);
+    });
+  });
+}
+
+/** Presses a key the moment a choice takes focus, as someone still typing does.
+ *  The message box is on its way out by then, and would take the focus along. */
+async function typeOn(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    document.addEventListener("focusin", function press({ target }) {
+      if (!(target instanceof Element) || !target.matches("[role=radiogroup]")) return;
+      document.removeEventListener("focusin", press);
+      setTimeout(() => target.dispatchEvent(new KeyboardEvent("keydown", { key: "a", bubbles: true })));
     });
   });
 }
