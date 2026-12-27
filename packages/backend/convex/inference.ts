@@ -485,9 +485,9 @@ export const getRequestForStream = internalQuery({
 
     if (startLeftOut) pushUserContent(START_LEFT_OUT);
     const lookups = recentLookups(hydratedHistory);
-    const open = await openApprovals(ctx, thread._id, compactionBoundaryCreatedAt);
+    const open = await openApprovals(ctx, thread._id, (messages[0] ?? assistant).createdAt);
     const cards = { runNow: approvalContinuation ?? null, deadCards: open.dead };
-    let pendingEvents = assistantHistoryEvents({ phases: open.behindSummary }, cards);
+    let pendingEvents = assistantHistoryEvents({ phases: open.leftOut }, cards);
     for (const message of quoteCopiedMessages(hydratedHistory, { shareLinks, answering: true })) {
       if (message.role === "assistant") {
         pendingEvents.push(

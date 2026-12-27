@@ -48,6 +48,32 @@ const summarize = async (chat: Chat) => {
 const summarizedUpTo = (chat: Chat) =>
   chat.t.run(async (ctx) => (await ctx.db.get(chat.threadId))?.compactionBoundary);
 
+test("in a chat that got too long to send whole: approving sends the exact email", async () => {
+  const chat = await gmailChat();
+  const card = await askedToSend(chat);
+  // The card's message is older than all that a reply is still sent.
+  await chat.t.run(async (ctx) => {
+    for (const at of [Date.now(), Date.now() + 1]) {
+      await ctx.db.insert("messages", {
+        threadId: chat.threadId,
+        userId: "alice",
+        role: "user",
+        content: "walk-in cooler readings ".repeat(37_500),
+        createdAt: at,
+        updatedAt: at,
+      });
+    }
+  });
+  let told = "";
+  chat.model = (asked) => {
+    told ||= asked.told;
+    return obeysTheRecord(asked);
+  };
+  await chat.approve(card);
+  expect(told).toContain("Earlier messages in this chat are left out");
+  expect(chat.sent).toEqual([WARM]);
+});
+
 describe("after the chat was summarized", () => {
   test("by hand: approving sends the exact email", async () => {
     const chat = await gmailChat();

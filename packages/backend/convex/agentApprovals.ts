@@ -821,16 +821,17 @@ export function ranActions(replies: Pick<Doc<"messages">, "phases">[]) {
  *  used, that the chat's messages don't tell it:
  *  - `dead`: the ones that can't run any more, and why, so it asks again
  *    instead of pointing the person to a card that only cancels.
- *  - `behindSummary`: the ones on messages the chat's summary covers (up to
- *    `summarizedUpTo`). A summary keeps none of the cards, and an approved
- *    action only runs with its exact arguments. */
+ *  - `leftOut`: the ones on messages from before `sentFrom`, the first one the
+ *    model is sent. A summary covers them, or the chat is too long to send
+ *    whole. An approved action only runs with its exact arguments, which are
+ *    nowhere else. */
 export async function openApprovals(
   ctx: QueryCtx,
   threadId: Id<"threads">,
-  summarizedUpTo: number,
+  sentFrom: number,
 ) {
   const dead = new Map<string, string>();
-  const behindSummary: MessagePhase[] = [];
+  const leftOut: MessagePhase[] = [];
   const open = [
     ...(await approvalsWith(ctx, threadId, "pending")),
     ...(await approvalsWith(ctx, threadId, "approved")),
@@ -841,9 +842,9 @@ export async function openApprovals(
     if (reason) dead.set(row._id, reason);
     const message = await ctx.db.get(row.assistantId);
     const card = cardOf(message, row._id);
-    if (card && message && message.createdAt <= summarizedUpTo) behindSummary.push(card);
+    if (card && message && message.createdAt < sentFrom) leftOut.push(card);
   }
-  return { dead, behindSummary };
+  return { dead, leftOut };
 }
 
 /** Kept for continuations scheduled before the durable queue existed. */
