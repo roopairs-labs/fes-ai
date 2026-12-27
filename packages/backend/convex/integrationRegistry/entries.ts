@@ -92,7 +92,7 @@ export const INTEGRATIONS: readonly IntegrationEntry[] = [
     logo: { kind: "composio" },
     source: {
       from: "composio",
-      why: "Intuit's own MCP server runs on the user's computer, not on the web.",
+      why: "Intuit's hosted MCP server is in beta and closed to commercial apps.",
     },
     status: "live",
     connect: { kind: "composio", toolkit: "quickbooks" },

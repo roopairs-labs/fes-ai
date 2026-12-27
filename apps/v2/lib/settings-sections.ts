@@ -39,3 +39,7 @@ export const SECTION_TITLES: Record<SettingsSection, string> = {
 export function settingsPath(section: SettingsSection): string {
   return section === "general" ? "/settings" : `/settings/${section}`;
 }
+
+/** Added to the Models address, opens the part of the page with the
+ *  OpenRouter key (lib/use-key-section.ts). */
+export const MODEL_KEY_HASH = "#openrouter-key";
