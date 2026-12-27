@@ -6,6 +6,7 @@ import { api } from "@whirl/backend/convex/_generated/api";
 import { AutumnProvider } from "autumn-js/react";
 import { ConvexReactClient, useConvex, useConvexAuth, useQueries } from "convex/react";
 import { ConvexProviderWithClerk } from "convex/react-clerk";
+import { MotionConfig } from "motion/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { mutate } from "swr";
 
@@ -90,16 +91,20 @@ export function Providers({ children }: { children: React.ReactNode }) {
   });
 
   return (
-    <ClerkProvider
-      appearance={{
-        theme: isDark ? dark : undefined,
-        variables: { borderRadius: "0.75rem" },
-      }}
-    >
-      <ConvexProviderWithClerk client={convex} useAuth={useAuth}>
-        <PostHogIdentity />
-        <AutumnBridge>{children}</AutumnBridge>
-      </ConvexProviderWithClerk>
-    </ClerkProvider>
+    /* Things fade but don't slide or grow for people who ask their device for
+       less motion. */
+    <MotionConfig reducedMotion="user">
+      <ClerkProvider
+        appearance={{
+          theme: isDark ? dark : undefined,
+          variables: { borderRadius: "0.75rem" },
+        }}
+      >
+        <ConvexProviderWithClerk client={convex} useAuth={useAuth}>
+          <PostHogIdentity />
+          <AutumnBridge>{children}</AutumnBridge>
+        </ConvexProviderWithClerk>
+      </ClerkProvider>
+    </MotionConfig>
   );
 }
