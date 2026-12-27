@@ -724,6 +724,10 @@ export default defineSchema({
     state: v.string(),
     codeVerifier: v.string(),
     redirectUri: v.string(),
+    // The sign-in server this person was sent to, and whether it sends its
+    // name back.
+    issuer: v.optional(v.string()),
+    returnsIssuer: v.optional(v.boolean()),
     createdAt: v.number(),
   })
     .index("by_state", ["state"])
@@ -1046,6 +1050,10 @@ export default defineSchema({
     clientSecretCipher: v.optional(v.string()),
     tokenEndpoint: v.string(),
     resource: v.optional(v.string()),
+    // The sign-in server this person was sent to, and whether it sends its
+    // name back.
+    issuer: v.optional(v.string()),
+    returnsIssuer: v.optional(v.boolean()),
     status: v.union(
       v.literal("pending"),
       v.literal("connected"),
