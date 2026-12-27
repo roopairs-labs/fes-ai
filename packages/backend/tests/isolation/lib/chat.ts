@@ -16,6 +16,22 @@ export async function addFile(ctx: MutationCtx, { me }: Side, text: string, show
 export const photo = (storageId: Id<"_storage">) =>
   ({ id: "photo", name: "condenser.jpg", size: 24, type: "image/jpeg", storageId }) as const;
 
+/** The text of a reply, which is kept apart from its row while it is being written. */
+async function write(ctx: MutationCtx, text: string): Promise<string> {
+  const streamId = await ctx.runMutation(createStream, {});
+  await ctx.runMutation(addChunk, { streamId, text, final: false });
+  return streamId;
+}
+
+/** A reply that is still being written. */
+export async function addRunningReply(ctx: MutationCtx, { tag, me }: Side, threadId: Id<"threads">) {
+  const streamId = await write(ctx, `Then the motor at ${tag}`);
+  const running = await ctx.db.insert("messages", {
+    threadId, userId: me.userId, role: "assistant", content: "", status: "streaming", streamId, createdAt: NOW, updatedAt: NOW,
+  });
+  return { running, streamId };
+}
+
 /** A document or a visual made in a chat. Both keep their text in a row of its own. */
 export async function addDocument(ctx: MutationCtx, { tag, me }: Side, threadId: Id<"threads">, fields: Partial<Doc<"documents">> = {}) {
   return await ctx.db.insert("documents", {
@@ -40,11 +56,6 @@ export async function fillChat(ctx: MutationCtx, side: Side, threadId: Id<"threa
   const mine = { threadId, userId: me.userId, updatedAt: NOW };
   const say = (role: "user" | "assistant", content: string, fields: Partial<Doc<"messages">> = {}) =>
     ctx.db.insert("messages", { ...mine, role, content, createdAt: NOW, ...fields });
-  const write = async (text: string) => {
-    const streamId = await ctx.runMutation(createStream, {});
-    await ctx.runMutation(addChunk, { streamId, text, final: false });
-    return streamId as string;
-  };
 
   const sentAs = `first-send-from-${tag}`;
   const question = await say("user", `It reads 50F, says ${tag}.`, {
@@ -54,7 +65,7 @@ export async function fillChat(ctx: MutationCtx, side: Side, threadId: Id<"threa
   const page = await addPage(ctx, side, threadId);
   const picture = await addFile(ctx, side, `Picture for ${tag}`, [threadId]);
   const reply = await say("assistant", `Check the fan, ${tag}.`, {
-    clientSendId: sentAs, status: "complete", usageCost: 0.02, streamId: await write(`Check the fan, ${tag}.`),
+    clientSendId: sentAs, status: "complete", usageCost: 0.02, streamId: await write(ctx, `Check the fan, ${tag}.`),
     phases: [
       { kind: "document", documentId: document, ok: true },
       { kind: "html", htmlId: page, ok: true },
@@ -65,7 +76,5 @@ export async function fillChat(ctx: MutationCtx, side: Side, threadId: Id<"threa
   for (const file of [document, page]) await ctx.db.patch(file, { createdByMessageId: reply });
 
   const followUp = await say("user", `It is not turning, says ${tag}.`);
-  const streamId = await write(`Then the motor at ${tag}`);
-  const running = await say("assistant", "", { status: "streaming", streamId });
-  return { sentAs, question, reply, document, page, picture, followUp, running, streamId };
+  return { sentAs, question, reply, document, page, picture, followUp, ...(await addRunningReply(ctx, side, threadId)) };
 }

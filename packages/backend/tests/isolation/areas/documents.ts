@@ -1,6 +1,6 @@
 import { api, internal } from "../../../convex/_generated/api";
 import { defineArea } from "../lib/cases";
-import { addDocument, addPage, fillChat } from "../lib/chat";
+import { addDocument, addPage, addRunningReply } from "../lib/chat";
 import { NOW } from "../lib/world";
 
 const SHARE_LINK = "Made for people outside the company: whoever holds the link may open it. shareLinks.test.ts shows what that gives them.";
@@ -22,9 +22,14 @@ export const documents = defineArea({
     const chat = await ctx.db.insert("threads", {
       userId: me.userId, title: `Service report, ${me.name}`, workspaceId, audience, createdAt: NOW, updatedAt: NOW,
     });
-    const linkedDocument = await addDocument(ctx, side, chat, { shortId: `${tag}-document` });
-    const linkedPage = await addPage(ctx, side, chat, { shortId: `${tag}-visual` });
-    return { chat, linkedDocument, linkedPage, ...(await fillChat(ctx, side, chat)) };
+    return {
+      chat,
+      document: await addDocument(ctx, side, chat),
+      page: await addPage(ctx, side, chat),
+      linkedDocument: await addDocument(ctx, side, chat, { shortId: `${tag}-document` }),
+      linkedPage: await addPage(ctx, side, chat, { shortId: `${tag}-visual` }),
+      ...(await addRunningReply(ctx, side, chat)),
+    };
   },
 
   cases: (on) => [

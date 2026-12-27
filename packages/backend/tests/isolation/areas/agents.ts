@@ -4,7 +4,7 @@ import { mcpServerRevision, sha256Hex } from "../../../convex/agentKit/binding";
 import { PLAIN_CHAT_APPROVAL_KEY } from "../../../convex/agentKit/policy";
 import { resolveAgentBinding } from "../../../convex/agents";
 import { defineArea } from "../lib/cases";
-import { fillChat } from "../lib/chat";
+import { addRunningReply } from "../lib/chat";
 import { NOW } from "../lib/world";
 
 const RECIPE = {
@@ -50,17 +50,17 @@ export const agents = defineArea({
 
     // The reply that asked is done, so a yes starts the next one at once.
     const idleChat = await addChat("Fan motor", agent);
-    const idle = await fillChat(ctx, side, idleChat);
-    await ctx.db.patch(idle.running, { status: "complete" });
-    const waiting = await ask(idleChat, idle.running, {});
+    const { running: asked } = await addRunningReply(ctx, side, idleChat);
+    await ctx.db.patch(asked, { status: "complete" });
+    const waiting = await ask(idleChat, asked, {});
 
     const chat = await addChat("Compressor", agent);
-    const { running, streamId } = await fillChat(ctx, side, chat);
+    const { running, streamId } = await addRunningReply(ctx, side, chat);
     const approved = await ask(chat, running, { status: "approved", decidedAt: NOW });
     const sending = await ask(chat, running, { status: "used", decidedAt: NOW, usedAt: NOW, continuationStreamId: streamId });
 
     const plainChat = await addChat("Gasket");
-    const plain = await fillChat(ctx, side, plainChat);
+    const plain = await addRunningReply(ctx, side, plainChat);
     const askedAs = `${tag}-call`;
     await ask(plainChat, plain.running, { agentKey: PLAIN_CHAT_APPROVAL_KEY, agentRevision: undefined, idempotencyKey: askedAs });
 
