@@ -47,6 +47,7 @@ export const REACT_RUNTIME_REFERENCE = `Module rules:
 - Style with Tailwind utility classes (v4 syntax, including arbitrary values like \`w-[38ch]\`). No CSS files, no \`style\` blocks, no config. Dark mode: write \`dark:\` variants; the host sets the class from the user's theme, so both modes must read well.
 - TypeScript syntax is allowed and stripped; types are not checked.
 - No network of any kind: no fetch, XHR, websockets, external images, fonts, or CDNs. Inline SVG and CSS gradients are your image layer. An https image URL that already appears in this conversation is the one exception.
+- Links work inside the artifact (#id). A link to another site, an email address or a phone number does nothing, so write it out as text.
 - No browser storage, no timers left running on unmount, no \`window.parent\` access.
 - Inline mode is sized to your content, so do not assume a viewport or set a full-screen height. Panel mode fills a real pane and may scroll.`;
 

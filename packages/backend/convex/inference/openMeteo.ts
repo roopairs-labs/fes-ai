@@ -2,6 +2,8 @@
 // no API key, so this is just two `fetch` calls: geocoding (name -> coords)
 // and the forecast itself. Everything here runs in the default Convex runtime.
 
+import { callOutbound, isTransientStatus, OutboundTimeoutError } from "../outbound/call";
+
 export type WeatherUnits = {
   /** "C" or "F" — what `temperature_unit` we asked the API for. */
   temp: "C" | "F";
@@ -61,8 +63,55 @@ export type WeatherSnapshot = {
 const GEOCODE_URL = "https://geocoding-api.open-meteo.com/v1/search";
 const FORECAST_URL = "https://api.open-meteo.com/v1/forecast";
 
+/** For one request, a second try included. */
+const REQUEST_TIMEOUT_MS = 8_000;
+
 const HOURLY_WINDOW = 24;
 const FORECAST_DAYS = 7;
+
+/** A weather request that failed, worded for the model. `reason` is a sentence.
+ *  It never quotes the request, because the link says where the person is. */
+export class WeatherServiceError extends Error {
+  constructor(
+    reason: string,
+    readonly status?: number,
+  ) {
+    super(
+      `The weather service isn't working right now. ${reason} Tell the user, and suggest trying again later. Don't guess the weather or call this tool again in this reply.`,
+    );
+    this.name = "WeatherServiceError";
+  }
+}
+
+/** A dropped or cut-off answer, a 408 or a 5xx can pass by itself. */
+function canAskAgain(error: unknown): boolean {
+  if (!(error instanceof WeatherServiceError)) return true;
+  const { status } = error;
+  return status !== undefined && status !== 429 && isTransientStatus(status);
+}
+
+/** One read from Open-Meteo. `stop` is the signal of the reply waiting for it. */
+async function readOpenMeteo<T>(url: string, stop?: AbortSignal): Promise<T> {
+  try {
+    return await callOutbound(
+      "Open-Meteo",
+      async (signal) => {
+        const response = await fetch(url, { signal });
+        if (!response.ok) {
+          throw new WeatherServiceError(`It answered with status ${response.status}.`, response.status);
+        }
+        return (await response.json()) as T;
+      },
+      { timeoutMs: REQUEST_TIMEOUT_MS, retryIf: canAskAgain, signal: stop },
+    );
+  } catch (error) {
+    if (stop?.aborted) throw stop.reason;
+    if (error instanceof WeatherServiceError) throw error;
+    throw new WeatherServiceError(
+      error instanceof OutboundTimeoutError ? "It took too long to answer." : "The connection failed.",
+    );
+  }
+}
 
 /**
  * Plain-text label for a WMO weather code. Kept server-side so the tool can
@@ -164,16 +213,15 @@ type GeocodeApiResponse = {
 };
 
 /** Resolve a place name to coordinates. Returns null when nothing matches. */
-export async function geocode(name: string): Promise<GeocodeResult | null> {
+export async function geocode(
+  name: string,
+  stop?: AbortSignal,
+): Promise<GeocodeResult | null> {
   const query = name.trim();
   if (!query) return null;
 
   const url = `${GEOCODE_URL}?name=${encodeURIComponent(query)}&count=1&language=en&format=json`;
-  const response = await fetch(url);
-  if (!response.ok) {
-    throw new Error(`Geocoding failed (${response.status})`);
-  }
-  const data = (await response.json()) as GeocodeApiResponse;
+  const data = await readOpenMeteo<GeocodeApiResponse>(url, stop);
   const top = data.results?.[0];
   if (!top) return null;
 
@@ -285,11 +333,13 @@ export async function forecast({
   longitude,
   place,
   units,
+  stop,
 }: {
   latitude: number;
   longitude: number;
   place?: string;
   units: WeatherUnits;
+  stop?: AbortSignal;
 }): Promise<WeatherSnapshot> {
   const params = new URLSearchParams({
     latitude: String(latitude),
@@ -305,14 +355,10 @@ export async function forecast({
   if (units.temp === "F") params.set("temperature_unit", "fahrenheit");
   if (units.wind === "mph") params.set("wind_speed_unit", "mph");
 
-  const response = await fetch(`${FORECAST_URL}?${params.toString()}`);
-  if (!response.ok) {
-    throw new Error(`Forecast failed (${response.status})`);
-  }
-  const data = (await response.json()) as ForecastApiResponse;
+  const data = await readOpenMeteo<ForecastApiResponse>(`${FORECAST_URL}?${params}`, stop);
   const current = data.current;
   if (!current || current.temperature_2m === undefined) {
-    throw new Error("Forecast response was missing current conditions");
+    throw new WeatherServiceError("Its answer had no weather in it.");
   }
 
   return {

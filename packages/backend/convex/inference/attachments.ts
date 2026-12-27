@@ -256,9 +256,9 @@ export type HistoryEventOptions = {
 };
 
 /** Results are sent again on every turn, so only the newest ones in a chat
- *  stay listed: a company list runs to 500 to 1,100 tokens, a check on one
- *  company to about 150. They are counted apart, so checking companies never
- *  pushes out the list they were picked from. */
+ *  stay listed: a company list runs to 500 to 1,100 tokens, one company's or
+ *  brand's profile to about 400. They are counted apart, so checking companies
+ *  never pushes out the list they were picked from. */
 const LISTS_KEPT = 3;
 const CHECKS_KEPT = 6;
 
