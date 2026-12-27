@@ -6,7 +6,6 @@ import {
   IconColumnInsertLeft,
   IconColumnInsertRight,
   IconColumnRemove,
-  IconHeading,
   IconRowInsertBottom,
   IconRowInsertTop,
   IconRowRemove,
@@ -16,15 +15,18 @@ import {
 /**
  * A floating control strip for editing a table's structure. It surfaces only
  * while the selection sits inside a table (mirroring how TipTap bubble menus
- * work), with add/remove row + column actions, a header-row toggle, and a
- * delete. Styling matches the editor's toolbar so it reads as part of the same
- * surface in both themes.
+ * work), with add/remove row + column actions and a delete. There is no
+ * header-row toggle: a document is saved as Markdown, where a table always has
+ * a header. Styling matches the editor's toolbar so it reads as part of the
+ * same surface in both themes.
  */
 export function TableMenu({ editor }: { editor: Editor }) {
   return (
     <BubbleMenu
       editor={editor}
       pluginKey="tableMenu"
+      // In front of the document, which covers a phone's screen at z-70.
+      className="z-75"
       shouldShow={({ editor }) => editor.isEditable && editor.isActive("table")}
       // Portal to the body so the editor's scroll container can't clip the menu.
       appendTo={() => document.body}
@@ -64,12 +66,6 @@ export function TableMenu({ editor }: { editor: Editor }) {
         />
         <Divider />
         <Action
-          icon={IconHeading}
-          label="Toggle header row"
-          active={editor.isActive("tableHeader")}
-          onClick={() => editor.chain().focus().toggleHeaderRow().run()}
-        />
-        <Action
           icon={IconTableOff}
           label="Delete table"
           danger
@@ -84,13 +80,11 @@ function Action({
   icon,
   label,
   onClick,
-  active = false,
   danger = false,
 }: {
   icon: TablerIcon;
   label: string;
   onClick: () => void;
-  active?: boolean;
   danger?: boolean;
 }) {
   const Glyph = icon;
@@ -104,9 +98,7 @@ function Action({
       className={`flex h-7 w-7 items-center justify-center rounded-md transition-colors ${
         danger
           ? "text-red-500 hover:bg-red-500/10 dark:text-red-400"
-          : active
-            ? "bg-black/[0.08] text-neutral-900 dark:bg-white/[0.14] dark:text-neutral-50"
-            : "text-neutral-600 hover:bg-black/[0.05] dark:text-neutral-300 dark:hover:bg-white/[0.07]"
+          : "text-neutral-600 hover:bg-black/[0.05] dark:text-neutral-300 dark:hover:bg-white/[0.07]"
       }`}
     >
       <Glyph size={15} stroke={2} />
