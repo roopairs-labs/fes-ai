@@ -75,10 +75,21 @@ async function atProvider(t: T) {
   return { id, state: await connect(t, id) };
 }
 
-/** The browser comes back with these values. Answers what the page says. */
+/** The browser comes back with these values, and the app's page finishes the
+ *  sign-in if it gets that far. Answers what Bob is told. */
 async function comeBack(t: T, state: string, ...values: [name: string, value: string][]) {
-  const query = new URLSearchParams([["state", state], ...values]);
-  return await (await t.fetch(`/mcp/oauth/callback?${query}`)).text();
+  const answer = await t.fetch(
+    `/mcp/oauth/callback?${new URLSearchParams([["state", state], ...values])}`,
+  );
+  const page = answer.headers.get("Location");
+  if (!page) return await answer.text();
+  const passedOn = new URLSearchParams(new URL(page).hash.slice(1));
+  const { name } = await t.withIdentity(BOB).action(api.mcpOAuthFlow.finishOAuth, {
+    state: passedOn.get("state")!,
+    code: passedOn.get("code")!,
+    iss: passedOn.getAll("iss"),
+  });
+  return `Connected to ${name}!`;
 }
 
 const isConnected = async (t: T, id: Id<"mcpServers">) =>

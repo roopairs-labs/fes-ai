@@ -6,11 +6,15 @@ import type { CompanyTabId, CompanyTabProps } from "./company-tabs";
 import {
   COVERAGE_COPY,
   evidenceText,
+  formatPhone,
   formatSeen,
+  isManufacturerListing,
   mailtoHref,
   NOT_ON_FILE,
   safeHref,
+  SOURCE_NOT_ON_FILE,
   telHref,
+  uniqueSources,
 } from "./fes-format";
 import { GREEN_TEXT, SectionHead, WELL } from "./fes-ui";
 
@@ -26,7 +30,7 @@ function MoreLink({ to, label, onNavigate }: { to: CompanyTabId; label: string; 
 
 export function OverviewTab({ profile, onNavigate }: CompanyTabProps) {
   const { company, brands, locations, memberships, serviceAreas, sources } = profile;
-  const listedBy = brands.filter((b) => b.evidence.assertedBy === "issuer");
+  const listedBy = brands.filter(isManufacturerListing);
   const glance: [CompanyTabId, string, string][] = [
     ["brands", "Brands", brands.length ? brands.slice(0, 3).map((b) => b.brand).join(", ") + (brands.length > 3 ? ` +${brands.length - 3}` : "") : "No brands on file"],
     ["coverage", "Where they work", serviceAreas.length ? serviceAreas.map((a) => a.summary).join("; ") : COVERAGE_COPY.unknown],
@@ -42,7 +46,7 @@ export function OverviewTab({ profile, onNavigate }: CompanyTabProps) {
       <p className="text-[15px]/6">
         {company.description ?? <span className="text-muted-foreground">No description on file.</span>}
       </p>
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+      <div className="grid grid-cols-1 gap-2 @lg:grid-cols-3">
         {glance.map(([to, label, value]) => (
           <button
             key={to}
@@ -81,7 +85,7 @@ export function CoverageTab({ profile }: CompanyTabProps) {
         <SectionHead title="Service areas" count={serviceAreas.length} />
         {serviceAreas.length === 0 ? (
           <div className="rounded-2xl bg-[var(--fes-warm,#F3EDE6)] px-3.5 py-3 text-[13px]/5 dark:bg-amber-200/10">
-            {COVERAGE_COPY.unknown}. They haven’t published a service area yet, so call before you count on them.
+            {COVERAGE_COPY.unknown}. No confirmed service area on file, so call before you count on them.
           </div>
         ) : (
           <Rows>
@@ -112,7 +116,7 @@ export function CoverageTab({ profile }: CompanyTabProps) {
 }
 
 export function CredentialsTab({ profile }: CompanyTabProps) {
-  const listedBy = profile.brands.filter((b) => b.evidence.assertedBy === "issuer");
+  const listedBy = profile.brands.filter(isManufacturerListing);
   return (
     <>
       <section>
@@ -169,7 +173,7 @@ export function CredentialsTab({ profile }: CompanyTabProps) {
               <Row
                 key={`${credential.name}-${i}`}
                 left={credential.name}
-                right={credential.evidence ? <EvidenceMeta evidence={credential.evidence} /> : "Company says"}
+                right={credential.evidence ? <EvidenceMeta evidence={credential.evidence} /> : SOURCE_NOT_ON_FILE}
               />
             ))}
           </Rows>
@@ -189,7 +193,11 @@ export function CompanyTab({ profile }: CompanyTabProps) {
     ["Parent company", family.parent?.name ?? null],
     ["Divisions", family.children.map((child) => child.name).join(", ") || null],
   ];
-  const reachable = contacts.filter((contact) => telHref(contact.phone) || mailtoHref(contact.email));
+  const reachable = contacts.flatMap(({ phone, email }) => [
+    ...(phone ? [{ Icon: IconPhoneFilled, text: formatPhone(phone), href: telHref(phone) }] : []),
+    ...(email && mailtoHref(email) ? [{ Icon: IconMail, text: email, href: mailtoHref(email) }] : []),
+  ]);
+  const seenOn = uniqueSources(sources);
 
   return (
     <>
@@ -218,31 +226,39 @@ export function CompanyTab({ profile }: CompanyTabProps) {
         {reachable.length === 0 ? (
           <p className="text-[13px]/5 text-muted-foreground">No public phone or email on file.</p>
         ) : (
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            {reachable.map((contact, i) => {
-              const href = telHref(contact.phone) ?? mailtoHref(contact.email)!;
-              const isPhone = href.startsWith("tel:");
-              return (
-                <a key={i} href={href} className={cn(WELL, "flex items-center gap-2.5 px-3.5 py-3 transition-colors duration-150 hover:bg-accent")}>
-                  {isPhone ? <IconPhoneFilled size={15} className="shrink-0 text-muted-foreground" /> : <IconMail size={15} className="shrink-0 text-muted-foreground" />}
-                  <span className="truncate text-[14px]/5">{isPhone ? contact.phone : contact.email}</span>
+          <div className="grid grid-cols-1 gap-2 @lg:grid-cols-2">
+            {reachable.map(({ Icon, text, href }, i) => {
+              const tile = cn(WELL, "flex items-center gap-2.5 px-3.5 py-3");
+              const face = (
+                <>
+                  <Icon size={15} className="shrink-0 text-muted-foreground" />
+                  <span className="min-w-0 text-[14px]/5">{text}</span>
+                </>
+              );
+              return href ? (
+                <a key={i} href={href} className={cn(tile, "transition-colors duration-150 hover:bg-accent")}>
+                  {face}
                 </a>
+              ) : (
+                <div key={i} className={tile}>
+                  {face}
+                </div>
               );
             })}
           </div>
         )}
       </section>
       <section>
-        <SectionHead title="Sources" count={sources.length} />
-        {sources.length === 0 ? (
+        <SectionHead title="Sources" count={seenOn.length} />
+        {seenOn.length === 0 ? (
           <p className="text-[13px]/5 text-muted-foreground">No sources on file.</p>
         ) : (
           <Rows>
-            {sources.map((source, i) => (
+            {seenOn.map(({ name, evidence }) => (
               <Row
-                key={`${source.label}-${i}`}
-                left={<span className="truncate">{source.label}</span>}
-                right={<EvidenceMeta evidence={source} />}
+                key={name}
+                left={name}
+                right={<EvidenceMeta evidence={evidence} named={false} />}
               />
             ))}
           </Rows>
