@@ -19,7 +19,7 @@ import {
 import { uniqueDocumentShortId } from "./documents";
 import { approvedCallMayBeSent, deleteApprovalsForThread } from "./agentApprovals";
 import { settleIfJobDies } from "./jobWatch";
-import { deleteQueuedForThread } from "./messageQueue";
+import { removeThread } from "./threadCleanup";
 import { clearCompactionSummary, isCompacting } from "./threadCompaction";
 import { clampSearchTerms } from "./searchTerms";
 import { modelKeyValidator } from "./validators";
@@ -27,7 +27,7 @@ import { BRANCH_TOO_LARGE_ERROR, copiedRowFits } from "./messageLimits";
 import { appError, mutationGeneric, queryGeneric } from "./membership/guard";
 import { bumpTranscriptRevision, LOCKED_THREAD_TITLE } from "./lockedThreads";
 import { canUseThread, decideThreadAccess } from "./sharing/threadAccess";
-import { messageFileRefs, recordFileThreads, releaseThreadFiles, threadFilesOf } from "./uploads/ownership";
+import { messageFileRefs, recordFileThreads } from "./uploads/ownership";
 
 const persistentTextStreaming = new PersistentTextStreaming(
   components.persistentTextStreaming,
@@ -623,122 +623,12 @@ export const deleteThread = mutationGeneric({
   },
   handler: async (ctx, { threadId }) => {
     await getOwnedThread(ctx, threadId);
-
-    const [messages, docs, html] = await Promise.all([
-      ctx.db
-        .query("messages")
-        .withIndex("by_thread_created_at", (q: any) =>
-          q.eq("threadId", threadId),
-        )
-        .collect(),
-      ctx.db
-        .query("documents")
-        .withIndex("by_thread", (q: any) => q.eq("threadId", threadId))
-        .collect(),
-      ctx.db
-        .query("htmlArtifacts")
-        .withIndex("by_thread", (q: any) => q.eq("threadId", threadId))
-        .collect(),
-    ]);
-
-    await Promise.all(messages.map((message: any) => ctx.db.delete(message._id)));
-
-    /* The thread's artifacts go too. They were being left behind — orphan rows
-       no message referenced, invisible and unreachable — and now that bodies
-       live in their own rows there'd be a second orphan for each. Nothing
-       shares them: fork and branch deep-copy artifacts into new rows, unlike
-       attachment blobs, which are shared by storageId and so are deliberately
-       left alone here. */
-    await Promise.all(
-      docs.map(async (doc: any) => {
-        await deleteDocumentBody(ctx, doc);
-        await ctx.db.delete(doc._id);
-      }),
-    );
-    await Promise.all(
-      html.map(async (row: any) => {
-        await deleteHtmlBody(ctx, row);
-        await ctx.db.delete(row._id);
-      }),
-    );
-    await clearCompactionSummary(ctx, threadId);
-    await deleteQueuedForThread(ctx, threadId);
-    await deleteApprovalsForThread(ctx, threadId);
-    await ctx.db.delete(threadId);
-
+    /* Uploaded files stay: other chats may show the same one by storageId.
+       Documents and pages go, since fork and branch copy those into new rows. */
+    await removeThread(ctx, { threadId, purge: false });
     return null;
   },
 });
-
-/**
- * Hard-delete one thread and everything hanging off it: its messages (plus any
- * uploaded attachment blobs and persisted stream chunks), the documents and
- * HTML artifacts whirl authored in it, and finally the thread row itself. Used
- * to scrub incognito threads so nothing survives the session.
- */
-async function purgeThreadCompletely(ctx: any, threadId: string) {
-  const [messages, docs, html] = await Promise.all([
-    ctx.db
-      .query("messages")
-      .withIndex("by_thread_created_at", (q: any) => q.eq("threadId", threadId))
-      .collect(),
-    ctx.db
-      .query("documents")
-      .withIndex("by_thread", (q: any) => q.eq("threadId", threadId))
-      .collect(),
-    ctx.db
-      .query("htmlArtifacts")
-      .withIndex("by_thread", (q: any) => q.eq("threadId", threadId))
-      .collect(),
-  ]);
-
-  // Its queued turns go first, releasing their holds: a file queued only
-  // here is not a reason to keep the bytes.
-  await deleteQueuedForThread(ctx, threadId as any);
-  // Attachment and generated-image bytes go only when they are this person's
-  // and no other chat (a branch, a re-send) or queued turn still names them
-  // (uploads/ownership.ts).
-  await releaseThreadFiles(
-    ctx,
-    threadId as Id<"threads">,
-    threadFilesOf(messages),
-  );
-  for (const message of messages) {
-    if (message.streamId) {
-      try {
-        await persistentTextStreaming.deleteStream(
-          ctx,
-          message.streamId as StreamId,
-        );
-      } catch {
-        // Stream chunks are best-effort to clear; keep purging regardless.
-      }
-    }
-    await ctx.db.delete(message._id);
-  }
-
-  // Bodies live in their own rows now, so they have to be taken out by hand —
-  // nothing else references them, so a missed one would leak forever.
-  await Promise.all(
-    docs.map(async (doc: any) => {
-      await deleteDocumentBody(ctx, doc);
-      await ctx.db.delete(doc._id);
-    }),
-  );
-  await Promise.all(
-    html.map(async (row: any) => {
-      await deleteHtmlBody(ctx, row);
-      await ctx.db.delete(row._id);
-    }),
-  );
-  // This helper takes the id loosely (the file is queryGeneric-based), so the
-  // cast is just re-stating what the caller already guaranteed.
-  await clearCompactionSummary(ctx, threadId as any);
-  // Approval rows hold plaintext tool arguments; nothing of an incognito
-  // chat may survive the purge.
-  await deleteApprovalsForThread(ctx, threadId as any);
-  await ctx.db.delete(threadId);
-}
 
 /**
  * Scrub incognito threads for the current user. With a `threadId`, purges just
@@ -771,7 +661,7 @@ export const purgeIncognito = mutationGeneric({
     }
 
     for (const thread of targets) {
-      await purgeThreadCompletely(ctx, thread._id);
+      await removeThread(ctx, { threadId: thread._id, purge: true });
     }
 
     return { purged: targets.length };
@@ -857,6 +747,12 @@ export const unshareThread = mutationGeneric({
     return null;
   },
 });
+
+/** Whether a document can leave its chat, on the share page or in a copy. One
+ *  that is still being written can't. */
+function isFinishedDocument(doc: any) {
+  return doc.status !== "streaming" && hasArtifactBody(doc);
+}
 
 /**
  * The share page's cards for one message, pointed at the fork's own copies. A
@@ -958,7 +854,7 @@ export const forkSharedThread = mutationGeneric({
     const copies = new Map<string, any>();
     for (const doc of docs) {
       if (!fileIds.has(doc._id as string)) continue;
-      if (!hasArtifactBody(doc)) continue;
+      if (!isFinishedDocument(doc)) continue;
       const body = await readDocumentBody(ctx, doc);
       if (!body.trim()) continue;
       const id = await ctx.db.insert("documents", {
@@ -1155,7 +1051,7 @@ export const branchThread = mutationGeneric({
     for (const docId of referencedDocIds) {
       const doc = await ctx.db.get(docId as any);
       if (!doc || doc.threadId !== threadId) continue;
-      if (!hasArtifactBody(doc)) continue;
+      if (!isFinishedDocument(doc)) continue;
       const body = await readDocumentBody(ctx, doc);
       if (!body.trim()) continue;
       const id = await ctx.db.insert("documents", {
@@ -1570,7 +1466,7 @@ export const getSharedThread = queryGeneric({
       }
     > = {};
     for (const d of docs) {
-      if (!fileIds.has(d._id as string) || !hasArtifactBody(d)) continue;
+      if (!fileIds.has(d._id as string) || !isFinishedDocument(d)) continue;
       const content = await readDocumentBody(ctx, d);
       if (!content.trim()) continue;
       documents[d._id as string] = {

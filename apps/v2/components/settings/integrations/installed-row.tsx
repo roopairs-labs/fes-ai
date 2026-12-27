@@ -1,41 +1,18 @@
 "use client";
 
-import {
-  IconAlertTriangle,
-  IconAlertTriangleFilled,
-  IconCheck,
-  type Icon,
-} from "@tabler/icons-react";
-import { AnimatePresence, motion, type Variants } from "motion/react";
+import { IconCheck, type Icon } from "@tabler/icons-react";
+import { AnimatePresence, motion } from "motion/react";
 
 import { IntegrationLogo } from "@/components/integration-logo";
 import { ToggleSwitch } from "@/components/toggle-switch";
 import { Skeleton } from "@/components/ui/skeleton";
 import { VerifiedBadge } from "@/components/integrations/verified-badge";
-import {
-  canReconnect,
-  needsSignIn,
-  type InstalledIntegration,
-} from "@/lib/integrations-data";
+import { listExit, listItem, listStagger } from "@/lib/list-motion";
 
-/* The shared row for everything the user has installed or written —
-   integrations, store skills, custom skills. Branding + an animated status
-   line on the left, the caller's actions plus the toggle pinned right.
-   Rendered inside a SettingsCard, so rows draw dividers, not borders. */
-
-const listStagger: Variants = {
-  hidden: {},
-  show: { transition: { staggerChildren: 0.03 } },
-};
-
-const listItem: Variants = {
-  hidden: { opacity: 0, y: 4 },
-  show: {
-    opacity: 1,
-    y: 0,
-    transition: { duration: 0.25, ease: [0.22, 0.61, 0.36, 1] },
-  },
-};
+/* The shared row for the user's skills, installed or hand-written. Branding +
+   an animated status line on the left, the caller's actions plus the toggle
+   pinned right. Rendered inside a SettingsCard, so rows draw dividers, not
+   borders. */
 
 export type RowStatus = {
   icon: Icon;
@@ -43,7 +20,7 @@ export type RowStatus = {
   className: string;
 };
 
-/** The plain ready/paused pair — skills and anything else without auth. */
+/** The plain ready/paused pair. */
 export function enabledStatus(enabled: boolean): RowStatus {
   return {
     icon: IconCheck,
@@ -52,37 +29,6 @@ export function enabledStatus(enabled: boolean): RowStatus {
       ? "text-emerald-600 dark:text-emerald-400"
       : "text-muted-foreground",
   };
-}
-
-/** An integration install's status line: errors, owed sign-ins, or ready. */
-export function integrationStatus(item: InstalledIntegration): RowStatus {
-  /* Expired beats every other line, including whatever raw error came back
-     with it. "Your sign-in ran out" is the actionable half; the provider's
-     wording underneath it is not. */
-  if (item.needsReauth) {
-    return {
-      icon: IconAlertTriangleFilled,
-      text: canReconnect(item)
-        ? "Sign-in expired. Reconnect to keep using this"
-        : "Credentials stopped working. Reinstall with fresh keys",
-      className: "text-destructive",
-    };
-  }
-  if (item.lastError) {
-    return {
-      icon: IconAlertTriangle,
-      text: item.lastError,
-      className: "text-destructive",
-    };
-  }
-  if (needsSignIn(item)) {
-    return {
-      icon: IconAlertTriangle,
-      text: "Not connected yet",
-      className: "text-amber-600 dark:text-amber-400",
-    };
-  }
-  return enabledStatus(item.enabled);
 }
 
 /** First-visit bones for a card's rows, matching InstalledRow's spacing. */
@@ -148,11 +94,7 @@ export function InstalledRow({
     <motion.li
       layout
       variants={listItem}
-      exit={{
-        opacity: 0,
-        scale: 0.96,
-        transition: { duration: 0.15, ease: [0.22, 0.61, 0.36, 1] },
-      }}
+      exit={listExit}
       className="group/row px-4 py-3.5"
     >
       <div className="flex items-center gap-3">

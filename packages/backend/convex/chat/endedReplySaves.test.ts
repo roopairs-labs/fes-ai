@@ -172,6 +172,7 @@ const NOT_A_TURN_SAVE: Record<string, string> = {
   "lockedThreads:failTurn": "locked chats run their own turn (lockedInference.ts)",
   "lockedThreads:recordTurnCost": "locked chats run their own turn (lockedInference.ts)",
   "memory:recordMemories": "nothing calls it",
+  "replacedStreams:look": "it only deletes the old stream of a reply that was retried or edited",
   "storeSearch/card:fill": "the person pressed Search on a card, often long after the reply ended",
   "storeSearch/card:start": "the person pressed Search on a card, often long after the reply ended",
   "usageLedger:openCharge": "a charge for work already done",
