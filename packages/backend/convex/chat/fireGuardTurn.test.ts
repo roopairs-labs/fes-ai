@@ -294,6 +294,71 @@ describe("after someone speaks of smoke", () => {
   }, 60_000);
 });
 
+/** Sends one message in a locked chat and returns what its tab is sent. */
+async function lockedReply(content: string, parts: Part[], finish?: Step["finish"]) {
+  // The handler streams to the tab in real time, with no scheduled function to wait for.
+  vi.useRealTimers();
+  // A locked chat runs on the person's own key.
+  vi.stubEnv("OPENROUTER_API_KEY", "");
+  const t = setup();
+  await giveKey(t);
+  fakeModel([{ parts, finish }]);
+  const ids = await t.run(async (ctx) => {
+    const now = Date.now();
+    const lock = { version: 1 as const, salt: "c2FsdA", iterations: 1, passwordWrapped: "aXY.d3JhcA", recoveryWrapped: "aXY.d3JhcA" };
+    const threadId = await ctx.db.insert("threads", { userId: "bob", title: "Locked chat", createdAt: now, updatedAt: now, lock });
+    const assistantId = await ctx.db.insert("messages", {
+      threadId, userId: "bob", role: "assistant", content: "", status: "streaming", model: "Fast", lockedAttemptId: "attempt-1", createdAt: now, updatedAt: now,
+    });
+    return { threadId, assistantId };
+  });
+  const response = await t.withIdentity(BOB).fetch("/locked-stream", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ ...ids, attemptId: "attempt-1", model: "Fast", thinking: true, messages: [{ role: "user", content }] }),
+  });
+  const events = (await response.text())
+    .trim()
+    .split("\n")
+    .map((line): { t: string; v?: string } => JSON.parse(line));
+  // The handler's billing rows settle after the body closes.
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  const pieces = (kind: string) => events.flatMap(({ t: sent, v }) => (sent === kind && v !== undefined ? [v] : []));
+  return { end: events.at(-1)?.t, reply: pieces("delta"), thinking: pieces("reasoning") };
+}
+
+describe("in a locked chat", () => {
+  test("after someone speaks of smoke: the reply and what the model thinks", async () => {
+    const thought = "Smoke is serious. They should shut off power at the breaker.";
+    const { end, reply, thinking } = await lockedReply(SAID, [...letters(thought, "reasoning"), ...letters(UNSAFE)]);
+
+    expect(end).toBe("done");
+    expect(thinking.join("")).toBe("Smoke is serious.");
+    expect(reply.join("").startsWith(SAFE)).toBe(true);
+    expect(reply.join("")).not.toMatch(NEVER);
+  });
+
+  test("text that ends without a full stop is all sent", async () => {
+    const { reply, thinking } = await lockedReply(SAID, [...letters("Smoke is serious", "reasoning"), ...letters("Call 911 now")]);
+
+    expect(thinking.join("")).toBe("Smoke is serious");
+    expect(reply.join("")).toBe("Call 911 now");
+  });
+
+  test("an ordinary chat gets every piece as it was written", async () => {
+    const pieces = ["First, check", " the breaker is on. Then", " unplug it. Wait", " a minute"];
+    const thoughts = ["Maybe the", " breaker. Or", " a fuse"];
+    const { end, reply, thinking } = await lockedReply("my reach-in isn't cooling", [
+      ...thoughts.map((reasoning) => ({ reasoning })),
+      ...pieces.map((content) => ({ content })),
+    ]);
+
+    expect(end).toBe("done");
+    expect(thinking).toEqual(thoughts);
+    expect(reply).toEqual(pieces);
+  });
+});
+
 describe("in an ordinary chat", () => {
   test("a reply that says to check the breaker shows as it is written", async () => {
     const t = setup();
