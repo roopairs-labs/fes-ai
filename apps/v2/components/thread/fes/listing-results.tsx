@@ -18,6 +18,7 @@ import { listingRequestPrefill } from "@/components/requests/request-prefill";
 import { EMPTY_LISTINGS } from "./empty-copy";
 import { cn } from "@/lib/utils";
 import { WELL } from "./fes-ui";
+import { ListingNotes } from "./listing-notes";
 import { ListingRow } from "./listing-row";
 import { LocateCompanies } from "./map/locate-companies";
 import { MapToggle } from "./map/map-toggle";
@@ -116,14 +117,7 @@ export function ListingResults({
         </button>
       )}
 
-      {(notes.length > 0 || hasMore) && (
-        <ul className="flex flex-col gap-0.5 text-[12px]/4 text-muted-foreground">
-          {notes.map((note) => (
-            <li key={note}>{note}</li>
-          ))}
-          {hasMore && <li>More companies match. Ask to narrow it down.</li>}
-        </ul>
-      )}
+      <ListingNotes cards={cards} notes={notes} hasMore={hasMore} />
     </motion.section>
   );
 }
