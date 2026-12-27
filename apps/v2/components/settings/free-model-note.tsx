@@ -1,0 +1,63 @@
+"use client";
+
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { IconKeyFilled } from "@tabler/icons-react";
+import type { ModelKeyView } from "@whirl/backend/convex/modelKeys/manage";
+
+import { Button } from "@/components/ui/button";
+import { EASE_OUT } from "@/lib/motion";
+import { SettingsCard, SettingsRow } from "./settings-rows";
+
+const REASON: Record<ModelKeyView["status"] | "missing", string> = {
+  missing:
+    "Every reply uses it until you add your own OpenRouter key. After that, chat offers the models you turn on below.",
+  invalid:
+    "OpenRouter turned your key down, so every reply uses the free model until you fix it.",
+  unverified:
+    "We haven't been able to check your OpenRouter key yet, so every reply uses the free model for now.",
+  valid: "",
+};
+
+const FOLDED = { height: 0, opacity: 0 };
+
+/* Without a working key of your own, chat has one model whatever the list
+   below says (convex/freeTier). This says so, and leads to the key. It folds
+   in and out because the answer arrives after the page does, and goes away
+   the moment a key works. */
+export function FreeModelNote({
+  show,
+  status,
+  onGoToKey,
+}: {
+  show: boolean;
+  /** The saved key's status, or undefined when there is no key. */
+  status: ModelKeyView["status"] | undefined;
+  onGoToKey: () => void;
+}) {
+  const reduceMotion = useReducedMotion();
+  return (
+    <AnimatePresence initial={false}>
+      {show && (
+        <motion.div
+          initial={FOLDED}
+          animate={{ height: "auto", opacity: 1 }}
+          exit={FOLDED}
+          transition={{ duration: reduceMotion ? 0 : 0.2, ease: EASE_OUT }}
+          className="overflow-hidden"
+        >
+          <SettingsCard className="mb-4">
+            <SettingsRow
+              icon={IconKeyFilled}
+              title="You're on the free model"
+              description={REASON[status ?? "missing"]}
+            >
+              <Button variant="secondary" onClick={onGoToKey}>
+                {status ? "Check your key" : "Add your key"}
+              </Button>
+            </SettingsRow>
+          </SettingsCard>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+}

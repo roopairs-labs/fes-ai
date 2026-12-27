@@ -14,6 +14,7 @@ import { Spinner } from "~/components/spinner";
 import { VerifiedBadge } from "~/components/verified-badge";
 import { CONSOLE_EVENTS, useCapture } from "~/lib/analytics";
 import { api, type IntegrationRequest } from "~/lib/backend";
+import { userErrorMessage } from "~/lib/errors";
 import { formatDate } from "~/lib/format";
 
 const AUTH_MODE_LABELS = {
@@ -227,6 +228,9 @@ function ReviewCard({ request }: { request: IntegrationRequest }) {
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState<"approve" | "deny" | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // The page updates live. An approval is for the version it opened with, so
+  // an edit that lands while the reviewer is reading has to be read first.
+  const [openedVersion] = useState(request.updatedAt);
 
   const decide = async (decision: "approve" | "deny") => {
     setBusy(decision);
@@ -236,6 +240,7 @@ function ReviewCard({ request }: { request: IntegrationRequest }) {
         id: request.id,
         decision,
         note: note.trim() || undefined,
+        updatedAt: openedVersion,
       });
       capture(
         decision === "approve"
@@ -245,7 +250,7 @@ function ReviewCard({ request }: { request: IntegrationRequest }) {
       );
       void navigate("/approvals");
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Something went wrong.");
+      setError(userErrorMessage(e, "Something went wrong."));
       setBusy(null);
     }
   };

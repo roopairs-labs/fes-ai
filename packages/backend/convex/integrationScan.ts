@@ -9,11 +9,13 @@ import {
 } from "./_generated/server";
 import { decryptSecret, encryptSecret } from "./inference/crypto";
 import {
+  answerIsFrom,
   buildAuthorizationUrl,
   codeChallengeS256,
   discoverAndRegister,
   exchangeCode,
   randomToken,
+  UNCONFIRMED_ANSWER,
 } from "./inference/mcpOAuth";
 import { assertSafeFetchUrl } from "./inference/urlSafety";
 import { action, assertStillAllowed, isStillAllowed, query } from "./membership/guard";
@@ -49,6 +51,8 @@ export const beginScanFlow = internalMutation({
     state: v.string(),
     codeVerifier: v.string(),
     redirectUri: v.string(),
+    issuer: v.string(),
+    returnsIssuer: v.boolean(),
     clientId: v.string(),
     clientSecretCipher: v.optional(v.string()),
     tokenEndpoint: v.string(),
@@ -183,6 +187,8 @@ export const startScanOAuth = action({
         state,
         codeVerifier,
         redirectUri,
+        issuer: meta.issuer,
+        returnsIssuer: meta.returnsIssuer,
         clientId: client.clientId,
         clientSecretCipher,
         tokenEndpoint: meta.tokenEndpoint,
@@ -251,6 +257,13 @@ export const integrationScanCallback = publicHttpAction(async (ctx, request) => 
     state,
   });
   if (!flow || !isOpen(flow)) return respond({ ok: false, error: EXPIRED });
+  if (!answerIsFrom(flow, url.searchParams)) {
+    await ctx.runMutation(internal.integrationScan.failScanFlow, {
+      flowId: flow._id,
+      error: UNCONFIRMED_ANSWER,
+    });
+    return respond({ ok: false, error: UNCONFIRMED_ANSWER });
+  }
 
   if (errorParam) {
     const message = url.searchParams.get("error_description") || errorParam;

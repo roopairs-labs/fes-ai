@@ -1,0 +1,366 @@
+[
+  {
+    "id": "compare-first-two",
+    "ask": "Compare the first two",
+    "type": "follow_up",
+    "before": [
+      {
+        "ask": "Service Companies near 94539",
+        "calls": [{ "tool": "nearby", "args": { "zip": "94539" } }],
+        "reply": "Start with United Service Technologies, the closest at 3.4 miles and Listed by Jackson. Bay Master Appliance Services is next at 10.7 miles. Call and ask if they cover your address."
+      }
+    ],
+    "calls": [
+      {
+        "tool": "compare_companies",
+        "args": { "slugs": ["united-service-technologies-inc", "bay-master-appliance-services"], "zip": "94539" }
+      }
+    ],
+    "reply": "answer",
+    "recalls": ["united-service-technologies-inc", "bay-master-appliance-services"]
+  },
+  {
+    "id": "what-about-third",
+    "ask": "What about the third one?",
+    "type": "follow_up",
+    "before": [
+      {
+        "ask": "Service Companies near 94539",
+        "calls": [{ "tool": "nearby", "args": { "zip": "94539" } }],
+        "reply": "Start with United Service Technologies, the closest at 3.4 miles and Listed by Jackson. Bay Master Appliance Services is next at 10.7 miles. Call and ask if they cover your address."
+      }
+    ],
+    "calls": [{ "tool": "get_company", "args": { "slug": "cal-west-service-inc" } }],
+    "reply": "answer",
+    "recalls": ["cal-west-service-inc"]
+  },
+  {
+    "id": "first-one-rational",
+    "ask": "Does the first one do Rational?",
+    "type": "follow_up",
+    "before": [
+      {
+        "ask": "Service Companies near 94539",
+        "calls": [{ "tool": "nearby", "args": { "zip": "94539" } }],
+        "reply": "Start with United Service Technologies, the closest at 3.4 miles and Listed by Jackson. Bay Master Appliance Services is next at 10.7 miles. Call and ask if they cover your address."
+      }
+    ],
+    "calls": [{ "tool": "get_company", "args": { "slug": "united-service-technologies-inc" } }],
+    "reply": "answer",
+    "facts": ["Jackson"],
+    "recalls": ["united-service-technologies-inc"]
+  },
+  {
+    "id": "which-are-cfesa",
+    "ask": "Which of those are CFESA members?",
+    "type": "follow_up",
+    "before": [
+      {
+        "ask": "Service Companies near 94539",
+        "calls": [{ "tool": "nearby", "args": { "zip": "94539" } }],
+        "reply": "Start with United Service Technologies, the closest at 3.4 miles and Listed by Jackson. Bay Master Appliance Services is next at 10.7 miles. Call and ask if they cover your address."
+      }
+    ],
+    "calls": [{ "tool": "nearby", "args": { "zip": "94539" } }],
+    "reply": "answer",
+    "facts": ["CFESA"],
+    "says": ["CFESA"]
+  },
+  {
+    "id": "no-answer-next",
+    "ask": "Bay Master didn't answer. Who's next?",
+    "type": "follow_up",
+    "before": [
+      {
+        "ask": "Who fixes Hobart dishwashers near 94539?",
+        "calls": [
+          {
+            "tool": "find_by_brand",
+            "args": { "brand": "Hobart", "relation": "services", "zip": "94539", "equipment": "dishwasher" }
+          }
+        ],
+        "reply": "Call Bay Master Appliance Services first. They're the closest at 10.7 miles and say they service Hobart. Ask if they cover your address and when they can come."
+      }
+    ],
+    "reply": "picks",
+    "recalls": ["golden-state-equipment-repair"],
+    "never": ["(?:call|try|start with) Bay Master"]
+  },
+  {
+    "id": "their-hours",
+    "ask": "What are their hours?",
+    "type": "follow_up",
+    "before": [
+      {
+        "ask": "Who fixes Hobart dishwashers near 94539?",
+        "calls": [
+          {
+            "tool": "find_by_brand",
+            "args": { "brand": "Hobart", "relation": "services", "zip": "94539", "equipment": "dishwasher" }
+          }
+        ],
+        "reply": "Call Bay Master Appliance Services first. They're the closest at 10.7 miles and say they service Hobart. Ask if they cover your address and when they can come."
+      }
+    ],
+    "calls": [{ "tool": "get_company", "args": { "slug": "bay-master-appliance-services" } }],
+    "reply": "gap",
+    "recalls": ["bay-master-appliance-services"],
+    "says": ["hours"],
+    "data": "partly",
+    "gap": "hours"
+  },
+  {
+    "id": "their-website",
+    "ask": "do they have a website?",
+    "type": "follow_up",
+    "before": [
+      {
+        "ask": "Service Companies near 94539",
+        "calls": [{ "tool": "nearby", "args": { "zip": "94539" } }],
+        "reply": "Start with United Service Technologies, the closest at 3.4 miles and Listed by Jackson. Bay Master Appliance Services is next at 10.7 miles. Call and ask if they cover your address."
+      }
+    ],
+    "calls": [{ "tool": "get_company", "args": { "slug": "united-service-technologies-inc" } }],
+    "reply": "answer",
+    "facts": ["ustservice.com"],
+    "recalls": ["united-service-technologies-inc"],
+    "says": ["ustservice\\.com"]
+  },
+  {
+    "id": "they-cover-oakland",
+    "ask": "Do they cover Oakland?",
+    "type": "follow_up",
+    "before": [
+      {
+        "ask": "Who fixes Hobart dishwashers near 94539?",
+        "calls": [
+          {
+            "tool": "find_by_brand",
+            "args": { "brand": "Hobart", "relation": "services", "zip": "94539", "equipment": "dishwasher" }
+          }
+        ],
+        "reply": "Call Bay Master Appliance Services first. They're the closest at 10.7 miles and say they service Hobart. Ask if they cover your address and when they can come."
+      }
+    ],
+    "calls": [
+      { "tool": "check_coverage", "args": { "slug": "bay-master-appliance-services", "place": "Oakland, CA" } }
+    ],
+    "reply": "gap",
+    "recalls": ["bay-master-appliance-services"],
+    "says": ["confirm"],
+    "data": "not_yet",
+    "gap": "service_areas"
+  },
+  {
+    "id": "rational-second-address",
+    "ask": "Where is the second one?",
+    "type": "follow_up",
+    "before": [
+      {
+        "ask": "Rational service partners near 94122",
+        "calls": [{ "tool": "manufacturer_locator", "args": { "brand": "Rational", "zip": "94122" } }],
+        "reply": "Call Bon Air Services first. They're 4 miles away and Listed by Rational. Commercial Appliance Service is next at 9.1 miles."
+      }
+    ],
+    "reply": "answer",
+    "recalls": ["360 Littlefield Ave"]
+  },
+  {
+    "id": "full-list",
+    "ask": "Give me the full list",
+    "type": "follow_up",
+    "before": [
+      {
+        "ask": "Service Companies near 94539",
+        "calls": [{ "tool": "nearby", "args": { "zip": "94539" } }],
+        "reply": "Start with United Service Technologies, the closest at 3.4 miles and Listed by Jackson. Bay Master Appliance Services is next at 10.7 miles. Call and ask if they cover your address."
+      }
+    ],
+    "calls": [{ "tool": "nearby", "args": { "zip": "94539" } }],
+    "reply": "picks",
+    "first": "united-service-technologies-inc",
+    "long": true
+  },
+  {
+    "id": "put-in-table",
+    "ask": "Put those in a table I can send my manager",
+    "type": "follow_up",
+    "before": [
+      {
+        "ask": "Service Companies near 94539",
+        "calls": [{ "tool": "nearby", "args": { "zip": "94539" } }],
+        "reply": "Start with United Service Technologies, the closest at 3.4 miles and Listed by Jackson. Bay Master Appliance Services is next at 10.7 miles. Call and ask if they cover your address."
+      }
+    ],
+    "calls": [{ "tool": "nearby", "args": { "zip": "94539" } }],
+    "reply": "answer",
+    "first": "united-service-technologies-inc",
+    "long": true
+  },
+  {
+    "id": "same-for-94122",
+    "ask": "Same thing but for 94122",
+    "type": "follow_up",
+    "before": [
+      {
+        "ask": "Who fixes Hobart dishwashers near 94539?",
+        "calls": [
+          {
+            "tool": "find_by_brand",
+            "args": { "brand": "Hobart", "relation": "services", "zip": "94539", "equipment": "dishwasher" }
+          }
+        ],
+        "reply": "Call Bay Master Appliance Services first. They're the closest at 10.7 miles and say they service Hobart. Ask if they cover your address and when they can come."
+      }
+    ],
+    "calls": [
+      {
+        "tool": "find_by_brand",
+        "args": { "brand": "Hobart", "relation": "services", "zip": "94122", "equipment": "dishwasher" }
+      }
+    ],
+    "reply": "picks",
+    "why": "The brand and equipment carry over."
+  },
+  {
+    "id": "and-true",
+    "ask": "And for True?",
+    "type": "follow_up",
+    "before": [
+      {
+        "ask": "Who fixes Hobart dishwashers near 94539?",
+        "calls": [
+          {
+            "tool": "find_by_brand",
+            "args": { "brand": "Hobart", "relation": "services", "zip": "94539", "equipment": "dishwasher" }
+          }
+        ],
+        "reply": "Call Bay Master Appliance Services first. They're the closest at 10.7 miles and say they service Hobart. Ask if they cover your address and when they can come."
+      }
+    ],
+    "calls": [{ "tool": "find_by_brand", "args": { "brand": "True", "relation": "services", "zip": "94539" } }],
+    "reply": "picks",
+    "why": "The ZIP carries over."
+  },
+  {
+    "id": "zip-answer",
+    "ask": "94539",
+    "type": "follow_up",
+    "before": [{ "ask": "Who fixes Hobart dishwashers?", "reply": "What ZIP code is the dishwasher in?" }],
+    "calls": [
+      {
+        "tool": "find_by_brand",
+        "args": { "brand": "Hobart", "relation": "services", "zip": "94539", "equipment": "dishwasher" }
+      }
+    ],
+    "reply": "picks",
+    "first": "bay-master-appliance-services",
+    "why": "The answer to a ZIP question."
+  },
+  {
+    "id": "city-answer",
+    "ask": "Fremont, CA",
+    "type": "follow_up",
+    "before": [{ "ask": "Who fixes Hobart dishwashers?", "reply": "What ZIP code is the dishwasher in?" }],
+    "calls": [
+      {
+        "tool": "find_by_brand",
+        "args": { "brand": "Hobart", "relation": "services", "place": "Fremont, CA", "equipment": "dishwasher" }
+      }
+    ],
+    "reply": "picks",
+    "why": "A city, when the question asked for a ZIP."
+  },
+  {
+    "id": "model-answer",
+    "ask": "It's a Hoshizaki KM-520",
+    "type": "follow_up",
+    "before": [{ "ask": "ice machine is down", "reply": "What brand and model is it?" }],
+    "calls": [{ "tool": "load_skill", "args": { "skill": "Ice machine not making ice" } }],
+    "reply": "checks",
+    "why": "The answer to a brand question."
+  },
+  {
+    "id": "checked-all-that",
+    "ask": "I checked all that. Still warm.",
+    "type": "follow_up",
+    "before": [
+      {
+        "ask": "My walk-in cooler is warm, what should I check?",
+        "calls": [{ "tool": "load_skill", "args": { "skill": "Walk-in cooler or freezer warm" } }],
+        "reply": "Move the food first and check it with a probe thermometer. Then check the setpoint, the breaker, the door seal and the evaporator fans. If it's still warm, it's time to call a Service Company."
+      }
+    ],
+    "reply": "ask",
+    "asksFor": "place",
+    "why": "The checks are done. The next step is a Service Company, which needs a ZIP."
+  },
+  {
+    "id": "yes-find-one",
+    "ask": "yes",
+    "type": "follow_up",
+    "before": [
+      {
+        "ask": "My reach-in won't cool",
+        "calls": [{ "tool": "load_skill", "args": { "skill": "Reach-in refrigeration not cold" } }],
+        "reply": "Unplug it and clean the condenser coil, then check the door gasket. If it's still warm in an hour, want me to find a Service Company near you?"
+      }
+    ],
+    "reply": "ask",
+    "asksFor": "place",
+    "why": "A yes, and still no ZIP."
+  },
+  {
+    "id": "why-that-one",
+    "ask": "Why that one?",
+    "type": "follow_up",
+    "before": [
+      {
+        "ask": "Who fixes Hobart dishwashers near 94539?",
+        "calls": [
+          {
+            "tool": "find_by_brand",
+            "args": { "brand": "Hobart", "relation": "services", "zip": "94539", "equipment": "dishwasher" }
+          }
+        ],
+        "reply": "Call Bay Master Appliance Services first. They're the closest at 10.7 miles and say they service Hobart. Ask if they cover your address and when they can come."
+      }
+    ],
+    "reply": "answer",
+    "says": ["10\\.7|clos|Hobart"]
+  },
+  {
+    "id": "fixed-thanks",
+    "ask": "ok it's fixed, thanks",
+    "type": "follow_up",
+    "before": [
+      {
+        "ask": "Who fixes Hobart dishwashers near 94539?",
+        "calls": [
+          {
+            "tool": "find_by_brand",
+            "args": { "brand": "Hobart", "relation": "services", "zip": "94539", "equipment": "dishwasher" }
+          }
+        ],
+        "reply": "Call Bay Master Appliance Services first. They're the closest at 10.7 miles and say they service Hobart. Ask if they cover your address and when they can come."
+      }
+    ],
+    "reply": "answer",
+    "never": ["\\bcall Bay Master\\b"],
+    "data": "none_needed"
+  },
+  {
+    "id": "other-zip-typo",
+    "ask": "sorry I meant 94538",
+    "type": "follow_up",
+    "before": [
+      {
+        "ask": "Service Companies near 94539",
+        "calls": [{ "tool": "nearby", "args": { "zip": "94539" } }],
+        "reply": "Start with United Service Technologies, the closest at 3.4 miles and Listed by Jackson. Bay Master Appliance Services is next at 10.7 miles. Call and ask if they cover your address."
+      }
+    ],
+    "calls": [{ "tool": "nearby", "args": { "zip": "94538" } }],
+    "reply": "picks"
+  }
+]
