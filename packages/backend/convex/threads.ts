@@ -1008,7 +1008,7 @@ export const forkSharedThread = mutationGeneric({
         content: message.content,
         createdAt: message.createdAt,
         updatedAt: now,
-        // Someone else's words, unless they are the visitor's own.
+        // Marked unless the visitor is continuing a chat of their own.
         ...(source.userId !== userId || message.fromSharedChat
           ? { fromSharedChat: true }
           : {}),
