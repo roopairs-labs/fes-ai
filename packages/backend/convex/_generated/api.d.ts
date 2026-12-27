@@ -42,6 +42,7 @@ import type * as connectors_flow from "../connectors/flow.js";
 import type * as connectors_http from "../connectors/http.js";
 import type * as connectors_migrate from "../connectors/migrate.js";
 import type * as connectors_overview from "../connectors/overview.js";
+import type * as connectors_quota from "../connectors/quota.js";
 import type * as connectors_rows from "../connectors/rows.js";
 import type * as connectors_state from "../connectors/state.js";
 import type * as connectors_sync from "../connectors/sync.js";
@@ -299,6 +300,7 @@ declare const fullApi: ApiFromModules<{
   "connectors/http": typeof connectors_http;
   "connectors/migrate": typeof connectors_migrate;
   "connectors/overview": typeof connectors_overview;
+  "connectors/quota": typeof connectors_quota;
   "connectors/rows": typeof connectors_rows;
   "connectors/state": typeof connectors_state;
   "connectors/sync": typeof connectors_sync;
