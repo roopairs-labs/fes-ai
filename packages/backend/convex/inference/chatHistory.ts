@@ -3,7 +3,7 @@ import type { QueryCtx } from "../_generated/server";
 import type { StreamModelConfig } from "../models";
 import { leaveOutFilesOver } from "../uploads/storedSize";
 import type { AttachmentForPrompt } from "./attachments";
-import type { ModelKey } from "./billing";
+import type { ModelKey } from "./modelTiers";
 import { wholeText } from "./wholeText";
 
 /* How much of a chat a turn sends to its model. Every turn sends the messages

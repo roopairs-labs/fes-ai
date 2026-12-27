@@ -27,6 +27,7 @@ import {
 } from "./inference/billing";
 import { splitChat } from "./inference/chatHistory";
 import { APP_NAME, siteUrl } from "./site";
+import { freeJobsUsedUp, mayRunFreeJob } from "./freeTier/jobs";
 import { resolveOpenRouterKey } from "./modelKeys/resolve";
 import { chargeUsage } from "./usageLedger";
 import {
@@ -35,7 +36,7 @@ import {
   tracedGenerateText,
 } from "./braintrust";
 import { accessGateFor, gatedFetch } from "./membership/accessGate";
-import { action, isStillAllowed } from "./membership/guard";
+import { action, appError, isStillAllowed } from "./membership/guard";
 import { quoteCopiedMessages } from "./sharing/sharedHistory";
 import { readForSummary, replyToEndAt } from "./summaryRange";
 
@@ -262,6 +263,9 @@ export const markCompacting = internalMutation({
     if (thread.incognito) {
       throw new ConvexError("You cannot compact an incognito chat.");
     }
+    if (await freeJobsUsedUp(ctx, { userId: customerId, job: "summary" })) {
+      throw appError("COMPACT_LIMIT", "You can compact more chats tomorrow.");
+    }
     await beginCompaction(ctx, threadId, customerId);
     return { started: true };
   },
@@ -444,6 +448,19 @@ export const runCompaction = internalAction({
     }
 
     try {
+      const allowed = await mayRunFreeJob(ctx, {
+        userId: customerId,
+        job: "summary",
+        keySource: openRouterKey.source,
+      });
+      if (!allowed) {
+        await ctx.runMutation(internal.compaction.clearCompactionStatus, {
+          threadId,
+          startedAt,
+        });
+        return;
+      }
+
       const openRouter = createOpenRouter({
         apiKey: openRouterApiKey,
         appName: APP_NAME,
@@ -609,6 +626,10 @@ export const maybeScheduleCompaction = internalMutation({
     const thread = await ctx.db.get(threadId);
     // The chat can be locked between its reply and this step.
     if (!thread || thread.lock || thread.incognito) {
+      return { scheduled: false };
+    }
+    // The composer can't send while a chat is compacting, not even for a moment.
+    if (await freeJobsUsedUp(ctx, { userId: customerId, job: "summary" })) {
       return { scheduled: false };
     }
     if (isCompacting(thread)) {

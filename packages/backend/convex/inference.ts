@@ -12,7 +12,7 @@ import {
 import { hasFileOver } from "./uploads/storedSize";
 import type { Doc, Id } from "./_generated/dataModel";
 import { readDocumentBody, readHtmlBody } from "./artifactContent";
-import { cardKeyArgs, isWaitingCard, PAINT_CHECK_MS } from "./imageWorker";
+import { cardKeyArgs, isWaitingCard, PAINT_CHECK_MS } from "./paintCard";
 import { readCompactionSummary } from "./threadCompaction";
 import {
   httpAction as publicHttpAction,
@@ -36,26 +36,17 @@ import {
   FREE_MAX_FILE_BYTES,
   MODEL_ACCEPTS_NATIVE_FILES,
   resolveModelKey,
-} from "./inference/billing";
+} from "./inference/modelTiers";
 import { readChatHistory, readUpTo, roomForChat, START_LEFT_OUT } from "./inference/chatHistory";
 import {
-  finalizeAssistantTurn as finalizeAssistantTurnHandler,
-  finalizeAssistantTurnArgs,
-} from "./inference/finalize";
-import {
   handleStreamAssistant,
-  runAssistantTurn as runAssistantTurnHandler,
   streamAssistantOptionsResponse,
-} from "./inference/stream";
+} from "./inference/retiredStream";
 import {
   attemptStreamId,
   isCurrentAttempt,
   isOpenAttempt,
 } from "./inference/replyAttempt";
-import { settleFailedTurn } from "./inference/settleFailedTurn";
-import { accessGateFor, createAccessGate } from "./membership/accessGate";
-import { regenerateThreadTitleFromThread } from "./inference/titleRegen";
-import { generateThreadTitleForPrompt } from "./inference/titles";
 import { wholeText } from "./inference/wholeText";
 import { drainQueuedMessages } from "./messageQueue";
 import { readCustomModel, readTierOverride } from "./models";
@@ -68,7 +59,7 @@ import {
   findRuntimeCustomSkill,
   listRuntimeCustomSkills,
 } from "./customSkills";
-import { listRuntimeSkills } from "./skillStore";
+import { listRuntimeSkills } from "./runtimeSkills";
 import { resolveAgentForUser } from "./agents";
 import { approvalBindingProblem } from "./agentApprovals";
 import { mcpServerRevision } from "./agentKit/binding";
@@ -839,6 +830,8 @@ export const setAssistantStats = internalMutation({
     cacheWriteTokens: v.optional(v.number()),
     totalTokens: v.optional(v.number()),
     promptContentTokens: v.optional(v.number()),
+    // Only for a reply that is never charged. A charge saves its own cost.
+    usageCost: v.optional(v.number()),
   },
   handler: async (
     ctx,
@@ -852,6 +845,7 @@ export const setAssistantStats = internalMutation({
       cacheWriteTokens,
       totalTokens,
       promptContentTokens,
+      usageCost,
     },
   ) => {
     const reply = await ctx.db.get(assistantId);
@@ -867,6 +861,8 @@ export const setAssistantStats = internalMutation({
     if (typeof totalTokens === "number") patch.totalTokens = totalTokens;
     if (typeof promptContentTokens === "number")
       patch.promptContentTokens = promptContentTokens;
+    if (typeof usageCost === "number")
+      patch.usageCost = (reply.usageCost ?? 0) + usageCost;
     await ctx.db.patch(assistantId, patch);
   },
 });
@@ -1960,37 +1956,6 @@ export const recordAssistantHeartbeat = internalMutation({
 
 export const streamAssistant = httpAction(handleStreamAssistant);
 
-// The server-driven turn: scheduled with runAfter(0) by sendUserMessage and
-// the retry/edit mutations (messages.ts), so generation survives whatever
-// happens to the tab that asked for it. The heartbeat + watchdog pair
-// (streamWatchdog.ts) still backstops this action dying mid-flight.
-export const runAssistantTurn = internalAction({
-  args: {
-    streamId: StreamIdValidator,
-    userId: v.string(),
-    userName: v.optional(v.string()),
-  },
-  handler: async (ctx, args) => {
-    try {
-      await runAssistantTurnHandler(ctx, args);
-    } catch (error) {
-      // Whatever the handler didn't settle itself (a failure before its own
-      // error path) becomes a readable, retryable reply right away.
-      await settleFailedTurn(ctx, args.streamId, error);
-      throw error;
-    }
-  },
-});
-
-// Deferred per-turn bookkeeping (analytics, billing, memory, compaction),
-// scheduled by the stream writer the moment the reply settles so the HTTP
-// action can return without waiting on these external round trips. See
-// inference/finalize.ts for why each step is safe to run off the critical path.
-export const finalizeAssistantTurn = internalAction({
-  args: finalizeAssistantTurnArgs,
-  handler: finalizeAssistantTurnHandler,
-});
-
 // What memory may keep of a reply once it has ended, or null for nothing: the
 // reply was removed, failed or asked for again, or its chat was locked. Only a
 // lock takes the stream off a reply, so one without it was locked since.
@@ -2006,6 +1971,16 @@ export const replyForMemory = internalQuery({
     const thread = await ctx.db.get(reply.threadId);
     if (!thread || thread.lock) return null;
     return { stopped: reply.status === "stopped", content: reply.content };
+  },
+});
+
+/** Whether a chat can still be named here. A locked chat's name is sealed. */
+export const canNameThread = internalQuery({
+  args: { threadId: v.id("threads") },
+  returns: v.boolean(),
+  handler: async (ctx, { threadId }) => {
+    const thread = await ctx.db.get(threadId);
+    return thread !== null && !thread.lock;
   },
 });
 
@@ -2045,40 +2020,41 @@ export const finishTitleRegeneration = internalMutation({
   },
 });
 
-export const generateThreadTitle = internalAction({
-  args: {
-    threadId: v.id("threads"),
-    prompt: v.string(),
-  },
-  handler: async (ctx, { threadId, prompt }) => {
-    // No model call for someone whose access ended since the send; the
-    // title request re-reads access again right before it leaves.
-    const access = createAccessGate(() =>
-      ctx.runQuery(internal.membership.turnAccess.threadOwnerStillAllowed, { threadId }),
-    );
-    if (!(await access.allowed())) {
-      await ctx.runMutation(internal.inference.finishTitleRegeneration, { threadId });
-      return;
-    }
-    await generateThreadTitleForPrompt({ ctx, threadId, prompt, access });
+/** Whose chat this is. Scheduled actions run without an auth identity. */
+export const threadOwner = internalQuery({
+  args: { threadId: v.id("threads") },
+  returns: v.union(v.string(), v.null()),
+  handler: async (ctx, { threadId }) => (await ctx.db.get(threadId))?.userId ?? null,
+});
+
+// These four moved to replyJobs.ts, which checks what they are given. A reply
+// that is running while a deploy lands still asks for the next job by its old
+// name, so the names stay for now.
+export const runAssistantTurn = internalAction({
+  args: v.any(),
+  handler: async (ctx, args): Promise<void> => {
+    await ctx.runAction(internal.replyJobs.runAssistantTurn, args);
   },
 });
 
-// Scheduled by threads.regenerateTitle — the user asking for a better name once
-// the thread has some conversation in it. `userId` rides along because
-// scheduled actions run without an auth identity.
-export const regenerateThreadTitle = internalAction({
-  args: {
-    threadId: v.id("threads"),
-    userId: v.string(),
+export const finalizeAssistantTurn = internalAction({
+  args: v.any(),
+  handler: async (ctx, args): Promise<void> => {
+    await ctx.runAction(internal.replyJobs.finalizeAssistantTurn, args);
   },
-  handler: async (ctx, { threadId, userId }) => {
-    const access = accessGateFor(ctx, userId);
-    if (!(await access.allowed())) {
-      await ctx.runMutation(internal.inference.finishTitleRegeneration, { threadId });
-      return;
-    }
-    await regenerateThreadTitleFromThread({ ctx, threadId, userId, access });
+});
+
+export const generateThreadTitle = internalAction({
+  args: v.any(),
+  handler: async (ctx, args): Promise<void> => {
+    await ctx.runAction(internal.replyJobs.generateThreadTitle, args);
+  },
+});
+
+export const regenerateThreadTitle = internalAction({
+  args: v.any(),
+  handler: async (ctx, args): Promise<void> => {
+    await ctx.runAction(internal.replyJobs.regenerateThreadTitle, args);
   },
 });
 
