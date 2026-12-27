@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { makeFunctionReference } from "convex/server";
+import { makeFunctionReference, paginationOptsValidator } from "convex/server";
 import { ConvexError, v } from "convex/values";
 
 import type { Id } from "../../convex/_generated/dataModel";
@@ -64,7 +64,12 @@ const functions = {
       return order?.requestedBy === userId ? order : await ownOrder(ctx, id);
     },
   }),
-  editsAny: mutation({ args, handler: (ctx, { id }) => ctx.db.patch(id, { shipTo: "Roof" }) }),
+  editsAny: mutation({
+    args,
+    handler: async (ctx, { id }) => {
+      if (await ctx.db.get(id)) await ctx.db.patch(id, { shipTo: "Roof" });
+    },
+  }),
   linksAny: mutation({
     args,
     handler: async (ctx, { id }) => {
@@ -82,6 +87,34 @@ const functions = {
       await ctx.scheduler.runAfter(60_000, makeFunctionReference<"mutation">("planted:edit"), { id });
     },
   }),
+  editsAnySoon: mutation({
+    args,
+    handler: async (ctx, { id }) => {
+      await ctx.scheduler.runAfter(0, makeFunctionReference<"mutation">("planted:editsAny"), { id });
+    },
+  }),
+  seatsFormerColleagues: mutation({
+    args,
+    handler: async (ctx) => {
+      const { workspaceId } = await requireMember(ctx);
+      const former = await ctx.db
+        .query("memberships")
+        .withIndex("by_workspace_status_role", (q) => q.eq("workspaceId", workspaceId).eq("status", "removed"))
+        .first();
+      if (former) await ctx.db.patch(former._id, { status: "active" });
+    },
+  }),
+  trustsLaterPages: query({
+    args: { workspaceId: v.id("workspaces"), paginationOpts: paginationOptsValidator },
+    handler: async (ctx, { workspaceId, paginationOpts }) => {
+      const seat = await requireMember(ctx);
+      if (!paginationOpts.cursor && workspaceId !== seat.workspaceId) throw refused();
+      return await ctx.db
+        .query("purchaseOrders")
+        .withIndex("by_workspaceId", (q) => q.eq("workspaceId", workspaceId))
+        .paginate(paginationOpts);
+    },
+  }),
 };
 
 const setup = { areas: [orders], planted: { "/convex/planted.ts": async () => functions } };
@@ -90,7 +123,8 @@ const calling = (name: keyof typeof functions): Case => ({
   name,
   kind: "isMutation" in functions[name] ? "mutation" : "query",
   fn: makeFunctionReference(`planted:${name}`),
-  args: ({ requested }) => ({ id: requested }),
+  args: ({ requested, workspaceId }) =>
+    name === "trustsLaterPages" ? { workspaceId, paginationOpts: { numItems: 10, cursor: null } } : { id: requested },
 });
 
 describe("the isolation suite", () => {
@@ -105,6 +139,9 @@ describe("the isolation suite", () => {
     ["editsAny", "Beta's owner, with Acme's id: changed Acme's rows"],
     ["linksAny", "Beta's owner, with Acme's id: saved a row that points at Acme"],
     ["schedulesAny", "Beta's owner, with Acme's id: saved a row that points at Acme"],
+    ["editsAnySoon", "Beta's owner, with Acme's id: changed Acme's rows"],
+    ["seatsFormerColleagues", "Beta's owner: gave someone a second seat"],
+    ["trustsLaterPages", "Beta's owner, with Acme's workspaceId and paginationOpts: can tell Acme exists"],
   ] as const)("finds the hole in %s", async (name, problem) => {
     const [first] = await intrusions(setup, orders, calling(name));
     expect(first).toStartWith(problem);
