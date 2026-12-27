@@ -37,7 +37,7 @@ import {
 
 const REQUESTS_PER_DAY = 3;
 const DAY_MS = 24 * 60 * 60 * 1000;
-const LIMITS = { name: 200, company: 200, role: 200, note: 2000, workspaceName: 120 };
+export const LIMITS = { name: 200, company: 200, role: 200, note: 2000, workspaceName: 120 };
 
 export function cleanText(
   value: string | undefined,
