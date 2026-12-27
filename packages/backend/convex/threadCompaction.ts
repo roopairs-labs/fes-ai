@@ -38,6 +38,15 @@ export function isCompacting(
   );
 }
 
+/** When the last compaction ended without a summary, or 0. One that wrote a
+ *  summary left a marker at that same moment. */
+export function lastFailedAt({
+  compactionUpdatedAt = 0,
+  compactionMarkers = [],
+}: Pick<Doc<"threads">, "compactionUpdatedAt" | "compactionMarkers">): number {
+  return compactionMarkers.at(-1)?.createdAt === compactionUpdatedAt ? 0 : compactionUpdatedAt;
+}
+
 async function summaryRow(ctx: AnyCtx, threadId: Id<"threads">) {
   return await ctx.db
     .query("threadCompaction")

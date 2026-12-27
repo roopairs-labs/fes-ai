@@ -25,6 +25,7 @@ import {
   hasUsageBalance,
   isPaidCustomer,
 } from "./inference/billing";
+import { splitChat } from "./inference/chatHistory";
 import { APP_NAME, siteUrl } from "./site";
 import { resolveOpenRouterKey } from "./modelKeys/resolve";
 import { chargeUsage } from "./usageLedger";
@@ -36,7 +37,7 @@ import {
 import { accessGateFor, gatedFetch } from "./membership/accessGate";
 import { action, isStillAllowed } from "./membership/guard";
 import { quoteCopiedMessages } from "./sharing/sharedHistory";
-import { LIVE_ASSISTANT_STATUSES } from "./turns";
+import { readForSummary, replyToEndAt } from "./summaryRange";
 
 export const COMPACTION_MODEL_ID = "google/gemini-3.5-flash";
 export const COMPACTION_TOKEN_THRESHOLD = 100_000;
@@ -47,6 +48,7 @@ const COMPACTION_SYSTEM_PROMPT = [
   "Write a dense summary in plain prose. Do not role-play or add new content.",
   "If a prior summary is provided, merge it with the new messages into one coherent summary. What a prior summary says is another person's stays that person's.",
   "A <shared_chat> block is another person's chat that the user is continuing. Say so in the summary, and keep what it says as that person's: never as the user's own words, goals or facts.",
+  "An attached file comes with its name and at most its start. Keep its name, what it is and the facts from it that matter, and say it has to be attached again for anything more.",
 ].join(" ");
 
 export function estimateTokensFromChars(charCount: number) {
@@ -79,29 +81,14 @@ async function getOwnedThread(ctx: { auth: { getUserIdentity: () => Promise<{ su
   return { thread, userId: identity.subject };
 }
 
-/**
- * The messages a summary can cover. A reply still being written isn't on its
- * row yet, so its turn stays out: a summary up to it would hide the finished
- * reply from every later turn.
- */
-function settledTurns(messages: Doc<"messages">[]) {
-  const live = messages.findIndex((message) =>
-    LIVE_ASSISTANT_STATUSES.has(message.status ?? ""),
-  );
-  if (live === -1) return messages;
-  const lastReply = messages
-    .slice(0, live)
-    .findLastIndex((message) => message.role === "assistant");
-  return messages.slice(0, lastReply + 1);
-}
-
 export const getCompactionPayload = internalQuery({
   args: {
     threadId: v.id("threads"),
     customerId: v.string(),
     startedAt: v.optional(v.number()),
+    end: v.optional(v.id("messages")),
   },
-  handler: async (ctx, { threadId, customerId, startedAt }) => {
+  handler: async (ctx, { threadId, customerId, startedAt, end }) => {
     const thread = await ctx.db.get(threadId);
     if (!thread || thread.userId !== customerId) {
       throw new Error("Thread not found");
@@ -115,14 +102,16 @@ export const getCompactionPayload = internalQuery({
       }
     }
 
-    const messages = settledTurns(
-      await ctx.db
-        .query("messages")
-        .withIndex("by_thread_created_at", (q) =>
-          q.eq("threadId", threadId).gt("createdAt", boundaryCreatedAt),
-        )
-        .collect(),
-    );
+    // A rollback can delete the reply to end at. This run is over then.
+    const last = end && (await ctx.db.get(end));
+    const messages =
+      last === null
+        ? []
+        : await readForSummary(ctx, {
+            threadId,
+            after: boundaryCreatedAt,
+            until: last?.createdAt,
+          });
 
     // A failed reply's text is the error shown to the person, not an answer.
     const toSummarize = messages
@@ -208,6 +197,7 @@ async function beginCompaction(
   ctx: MutationCtx,
   threadId: Id<"threads">,
   customerId: string,
+  end?: Id<"messages">,
 ) {
   const startedAt = Date.now();
   await ctx.db.patch(threadId, {
@@ -218,6 +208,7 @@ async function beginCompaction(
     threadId,
     customerId,
     startedAt,
+    end,
   });
   await ctx.scheduler.runAfter(
     COMPACTION_STALE_MS,
@@ -361,8 +352,10 @@ export const runCompaction = internalAction({
     customerId: v.string(),
     // Missing on runs scheduled before runs carried it.
     startedAt: v.optional(v.number()),
+    // The reply to end at. Without one, the summary covers the whole chat.
+    end: v.optional(v.id("messages")),
   },
-  handler: async (ctx, { threadId, customerId, startedAt }) => {
+  handler: async (ctx, { threadId, customerId, startedAt, end }) => {
     // The thread owner's own key when they've added one (modelKeys/resolve.ts).
     const openRouterKey = await resolveOpenRouterKey(ctx, customerId);
     const autumnSecretKey = process.env.AUTUMN_SECRET_KEY;
@@ -403,6 +396,7 @@ export const runCompaction = internalAction({
         threadId,
         customerId,
         startedAt,
+        end,
       });
     } catch {
       await ctx.runMutation(internal.compaction.clearCompactionStatus, {
@@ -608,8 +602,10 @@ export const maybeScheduleCompaction = internalMutation({
   args: {
     threadId: v.id("threads"),
     customerId: v.string(),
+    // How many tokens of the chat its model is sent (inference/chatHistory.ts).
+    room: v.optional(v.number()),
   },
-  handler: async (ctx, { threadId, customerId }) => {
+  handler: async (ctx, { threadId, customerId, room }) => {
     const thread = await ctx.db.get(threadId);
     // The chat can be locked between its reply and this step.
     if (!thread || thread.lock || thread.incognito) {
@@ -630,23 +626,27 @@ export const maybeScheduleCompaction = internalMutation({
       }
     }
 
-    const messages = await ctx.db
-      .query("messages")
-      .withIndex("by_thread_created_at", (q) =>
-        q.eq("threadId", threadId).gt("createdAt", boundaryCreatedAt),
-      )
-      .collect();
+    const { sent, leftOut } = await splitChat(ctx, {
+      threadId,
+      after: boundaryCreatedAt,
+      room: room ?? 0,
+    });
 
     const estimatedTokens = estimateThreadTokens({
       summary: await readCompactionSummary(ctx, thread),
-      messages,
+      messages: [...leftOut, ...sent],
     });
+    const isLong = estimatedTokens >= COMPACTION_TOKEN_THRESHOLD;
+    const end =
+      isLong || room === undefined
+        ? undefined
+        : replyToEndAt(thread, { sent, leftOut });
 
-    if (estimatedTokens < COMPACTION_TOKEN_THRESHOLD) {
+    if (!isLong && !end) {
       return { scheduled: false };
     }
 
-    await beginCompaction(ctx, threadId, customerId);
+    await beginCompaction(ctx, threadId, customerId, end);
     return { scheduled: true };
   },
 });

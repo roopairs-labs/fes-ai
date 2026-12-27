@@ -167,6 +167,9 @@ export const finalizeAssistantTurnArgs = {
   scaleFreeMessages: v.boolean(),
   thinking: v.boolean(),
   search: v.boolean(),
+  // How many tokens of the chat this turn's model is sent (chatHistory.ts).
+  // Absent on a picture turn, which isn't sent the chat.
+  room: v.optional(v.number()),
   latencyMs: v.number(),
   inputTokens: v.optional(v.number()),
   outputTokens: v.optional(v.number()),
@@ -374,6 +377,7 @@ export async function finalizeAssistantTurn(
       ctx.runMutation(internal.compaction.maybeScheduleCompaction, {
         threadId: args.threadId,
         customerId: args.customerId,
+        room: args.room,
       }),
     );
   }

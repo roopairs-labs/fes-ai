@@ -2458,6 +2458,7 @@ export async function runAssistantTurn(
               scaleFreeMessages,
               thinking: requestInfo.thinking,
               search: requestInfo.search,
+              room,
               latencyMs,
               inputTokens: usage.inputTokens || undefined,
               outputTokens: usage.outputTokens || undefined,
