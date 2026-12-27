@@ -370,3 +370,33 @@ One line each: when, who, what, why.
 - 2026-12-27 FESA-39 (fes-ai#69): The look stays the same apart from strength. A thicker outline would be easier still to see, but 3:1 is what was asked for.
 - 2026-12-27 FESA-39 (fes-ai#69): The accents changed only in lightness, just far enough to pass.
 - 2026-12-27 FESA-34 (fes-ai#211): A link, not a copy: there's one file to edit, so the two names can't end up with different rules.
+- 2026-12-27 crew (fes-ai#208): Only types are checked, not lengths or lists of allowed values: the tools trim or replace those already, and refusing them would cost another round.
+- 2026-12-27 crew (fes-ai#208): An optional value may be `null`: models send that for a value they leave out.
+- 2026-12-27 FESA-58 (fes-ai#207): Skip late requests, and leave the others alone: Convex's `fetch` does stop for a signal that is set while it waits, so only a request that starts too late needed a fix.
+- 2026-12-27 FESA-58 (fes-ai#207): The limits stay the same: 8 seconds to find the sign-in, then up to 8 more to register.
+- 2026-12-27 FESA-55 (fes-ai#205): It reads someone's newest 50 requests, not all of them. Nobody can send more than three a day, so an older one that still waits would have to be buried under weeks of newer ones.
+- 2026-12-27 FESA-55 (fes-ai#193): Saving the same name isn't an event. Role changes and module switches already work that way.
+- 2026-12-27 FESA-39 (fes-ai#167): Other devices are always signed out, without a checkbox. People reset a password when they've lost it, or when they think someone else has it.
+- 2026-12-27 FESA-39 (fes-ai#167): Every second "Too short" ends in a space nobody sees. Without a change to the words, a screen reader stays silent. WordPress [does the same](https://github.com/WordPress/gutenberg/blob/trunk/packages/a11y/src/shared/filter-message.ts).
+- 2026-12-27 FESA-29 (fes-ai#88): Orders comes next, in its own PR: #86 changes the same files, so its rows join once that lands.
+- 2026-12-27 FESA-29 (fes-ai#88): Invites have their rows, but the invite code doesn't read them yet: another PR is rewriting that file. Until then the test holds it to the table.
+- 2026-12-27 FESA-29 (fes-ai#88): No right was changed here: the one change suggested for David, who can update and reopen a request, is written up in #64. With this table it is a change to two rows.
+- 2026-12-27 FESA-44 (fes-ai#218): An open invite comes before an earlier request for access, whatever became of that request.
+- 2026-12-27 FESA-44 (fes-ai#218): Someone who was turned down and is invited later sees only the invite, because there's no form for them to go to. A later pull request lets them ask again.
+- 2026-12-27 FESA-44 (fes-ai#218): With several invites, the last one sent is on top.
+- 2026-12-27 FESA-65 (fes-ai#216): Who is missing stays in view, as FESA-38 asked in its handoff. FESA-16, who built these lists, read the branch and agreed with the grouping.
+- 2026-12-27 FESA-65 (fes-ai#216): Notes keep the directory's own words. They come from its server, so better wording belongs there.
+- 2026-12-27 FESA-43 (fes-ai#137): Only the admin who added an app can turn it on or edit it, as before, though any admin can remove it. Letting every admin do so would be more usual, but it loosens an access check, so it isn't in this change.
+- 2026-12-27 FESA-43 (fes-ai#137): If Composio can't delete something, the app stays in the list, switched off. Nobody new can install it, and any admin can press Remove again.
+- 2026-12-27 FESA-19 (fes-ai#111): `by_status` stays for now: the watchdog still reads it. It can go once the new read has been live for a release.
+- 2026-12-27 FESA-56 (fes-ai#58): The chat's own row goes first, because every screen finds a chat through it. Nobody sees a half-deleted chat.
+- 2026-12-27 FESA-56 (fes-ai#58): A step stops on how much it has read, not on a number of messages, because one message can be 1 MB.
+- 2026-12-27 FESA-56 (fes-ai#58): Uploaded files and the streamed copy stay on a normal delete. Removing more than today is a separate decision.
+- 2026-12-27 FESA-43 (fes-ai#49): Busy and down read the same, because the next step is the same.
+- 2026-12-27 FESA-43 (fes-ai#49): The refusal sentence sends people to their workspace admin, because trying again won't help. It is new wording and easy to change in `connectors/errors.ts`.
+- 2026-12-27 FESA-31 (fes-ai#46): Three lists and six checks keep their results. They are sent again with every message, and a list runs from about 500 to 1,100 tokens. By FESA-35's estimate a chat carries at most about 4,600 tokens of results, and usually far fewer.
+- 2026-12-27 FESA-31 (fes-ai#46): Lists and checks are counted apart. Otherwise a reply that looks up a list and then checks a few of its companies would lose the list right away.
+- 2026-12-27 FESA-31 (fes-ai#46): It reuses the text the model already read. When that text gets better, follow-ups get better too.
+- 2026-12-27 FESA-54 (fes-ai#168): Nobody is promoted automatically. Giving someone control of a company should be a person's choice. What an only owner has to do before leaving is question 3 in `docs/fes/cloud/decisions/leaving-and-deletion.md`, for David.
+- 2026-12-27 FESA-54 (fes-ai#168): Nothing they made is erased. That is question 2 in the same document.
+- 2026-12-27 FESA-54 (fes-ai#168): Accounts deleted before this ships keep their seat until an owner removes it on the Team page. Cleaning them up in one go changes existing rows, so it is a separate PR that waits for David.

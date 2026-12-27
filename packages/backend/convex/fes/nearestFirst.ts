@@ -1,5 +1,6 @@
 import type { FesInput } from "./input";
 import { placeGap, placeState, stateName } from "./placeCheck";
+import { countsTheList } from "./provenance";
 import type { CompanyCard, FesResult, FesToolOutput } from "./schemas";
 
 /* FES Directory answers a brand search with every company tied to the brand,
@@ -11,9 +12,6 @@ export const FAR_MILES = 100;
 
 /** Reps cover whole regions, and dealers and parts suppliers ship. */
 const ANY_DISTANCE = new Set(["reps", "sells", "parts"]);
-
-/** Directory notes that count the list it sent: "19 of 19 results". */
-const COUNTS_THE_LIST = /\d of /;
 
 /** With a ZIP, a brand search shows the companies close by, or everyone when
  *  nobody is. A city gets no distances, so its own companies come first, then
@@ -31,7 +29,7 @@ export function nearestFirst(result: FesResult): FesResult {
   /* Each card still says its own coverage. */
   const theirs =
     results.length < sorted.length
-      ? found.notes.filter((note) => !COUNTS_THE_LIST.test(note))
+      ? found.notes.filter((note) => !countsTheList(note))
       : found.notes;
   const ours = zip ? distanceNotes(sorted, close) : [stateNote(state, found)];
   return {

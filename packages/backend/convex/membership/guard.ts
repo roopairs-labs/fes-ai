@@ -297,6 +297,18 @@ export async function mirroredName(ctx: DbCtx, subject: string): Promise<string 
   return row.name?.trim() || undefined;
 }
 
+/** Whether Clerk has told us this account was deleted. */
+export async function isAccountDeleted(
+  ctx: { db: QueryCtx["db"] },
+  subject: string,
+): Promise<boolean> {
+  const row = await ctx.db
+    .query("clerkUsers")
+    .withIndex("by_subject", (q) => q.eq("subject", subject))
+    .first();
+  return row?.deleted === true;
+}
+
 /**
  * Best known email and name for labels and notifications (not for
  * enrollment, which uses confirmedEmailFor). Clerk's plain Convex session
@@ -396,6 +408,8 @@ export async function ensureOwnerSeat(
   if (!isPlatformAdminUserId(user.userId)) throw membershipError("FORBIDDEN");
   const existing = await activeMembershipFor(ctx, user.userId);
   if (existing) return existing;
+  // A session token outlives its account by up to a minute.
+  if (await isAccountDeleted(ctx, user.userId)) throw membershipError("FORBIDDEN");
   let workspace = await platformWorkspace(ctx);
   if (!workspace) {
     const workspaceId = await ctx.db.insert("workspaces", {
