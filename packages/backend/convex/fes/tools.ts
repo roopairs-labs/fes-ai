@@ -103,7 +103,7 @@ const SPECS: Record<FesToolName, ToolSpec> = {
   },
   nearby: {
     description:
-      "List companies near a ZIP, covered first, then by distance. Use when the user gives a ZIP and wants who is close (defaults to service companies). Pass the equipment and brand the user named." + ONE_CALL,
+      "List companies near a ZIP, covered first, then by distance (defaults to service companies). Use when the user gives a ZIP, wants who is close and names no brand. It isn't matched to brands: for one they named, use find_by_brand, and come here only if that finds nobody. Pass the equipment and brand they named." + ONE_CALL,
     input: {
       type: "object",
       properties: {
