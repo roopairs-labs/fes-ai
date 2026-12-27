@@ -29,25 +29,26 @@ export const stepMotion = {
   transformTemplate: pinRasterPath,
 };
 
-/* Flattens one Clerk call's failure into a showable sentence. */
+/* Flattens one Clerk call's failure into a showable sentence. Only an answer
+   from Clerk's servers is worded for people, the rest is for developers. */
 export function describeError(
   error: { longMessage?: string; message?: string } | null | undefined,
+  fallback = "Something went wrong. Try again.",
 ): string {
   /* On Wi-Fi with no internet the browser counts as online, and Clerk's own
      words are an address and "Failed to fetch". */
   if (error?.message?.startsWith("ClerkJS: Network error")) {
     return "Couldn't connect. Check your connection and try again.";
   }
-  return (
-    error?.longMessage || error?.message || "Something went wrong. Try again."
-  );
+  const answer = error && isClerkAPIResponseError(error) ? error.message : "";
+  return error?.longMessage || answer || fallback;
 }
 
 /** Why a Clerk call didn't go through, or null when it did. With no
  *  connection Clerk reports no error at all, so the browser is asked too. */
-export function failureOf(error: Parameters<typeof describeError>[0]): string | null {
+export function failureOf(error: Parameters<typeof describeError>[0], fallback?: string): string | null {
   if (navigator.onLine === false) return "You're offline. Check your connection and try again.";
-  return error ? describeError(error) : null;
+  return error ? describeError(error, fallback) : null;
 }
 
 function refusalCode(error: Error | null): string | undefined {

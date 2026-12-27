@@ -157,10 +157,11 @@ async function sharePage(t: T) {
   const page = (await t
     .withIdentity(as("ann"))
     .query(api.threads.getSharedThread, { shareId: SHARE_ID, sandboxedPreview: true }))!;
-  return page.messages.map(({ role, content, createdAt, artifacts }) => ({
+  return page.messages.map(({ role, content, createdAt, artifacts, attachments }) => ({
     role,
     content,
     createdAt,
+    ...(attachments.length > 0 ? { attachments } : {}),
     cards: artifacts.flatMap(({ refId, ...card }): Card[] => {
       if (card.kind === "document") {
         const { shortId: _link, ...file } = page.documents[refId]!;

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { IconPhoto } from "@tabler/icons-react";
 
 import { formatSize } from "@/lib/attachments";
 import type { MessageAttachment } from "@/lib/messages";
@@ -11,6 +12,14 @@ import { fileGlyph, fileLabel } from "../composer-attachments";
    composer tray's chips minus the remove button and progress. Images show
    as thumbs (click for a large view), everything else as a flat file
    chip. */
+
+const GLYPH = "shrink-0 text-muted-foreground";
+
+/** A file from a shared chat has no size or kind to show, only why it isn't here. */
+function fileDetail({ name, type, size, skippedReason }: MessageAttachment) {
+  if (size === 0 && skippedReason) return skippedReason;
+  return `${fileLabel(name, type)} · ${formatSize(size)}`;
+}
 
 function ImageThumb({ attachment }: { attachment: MessageAttachment }) {
   const [open, setOpen] = useState(false);
@@ -57,18 +66,17 @@ export function MessageAttachments({
             key={attachment.id}
             className="flex w-52 items-center gap-2.5 rounded-2xl bg-black/[0.05] px-3 py-2 dark:bg-white/[0.06]"
           >
-            {fileGlyph(
-              attachment.name,
-              attachment.type,
-              "shrink-0 text-muted-foreground",
+            {attachment.type.startsWith("image/") ? (
+              <IconPhoto size={20} stroke={1.8} className={GLYPH} />
+            ) : (
+              fileGlyph(attachment.name, attachment.type, GLYPH)
             )}
             <div className="min-w-0 flex-1">
               <div className="truncate text-[13px]/4.5 font-medium">
                 {attachment.name}
               </div>
               <div className="mt-0.5 truncate text-[11.5px]/[14px] text-muted-foreground tabular-nums">
-                {fileLabel(attachment.name, attachment.type)} ·{" "}
-                {formatSize(attachment.size)}
+                {fileDetail(attachment)}
               </div>
             </div>
           </div>

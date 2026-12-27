@@ -2,6 +2,7 @@ import { afterEach, beforeEach, setDefaultTimeout, setSystemTime, spyOn } from "
 
 import type { Id } from "../../../convex/_generated/dataModel";
 import type { MutationCtx } from "../../../convex/_generated/server";
+import { BINDING_READ_ALLOWLIST } from "../../../convex/agentKit/policy";
 import {
   createBackend,
   PERSONAL_TABLES,
@@ -89,11 +90,17 @@ export const SETTINGS: Record<string, string> = {
   FES_PLATFORM_ADMIN_USER_IDS: platformAdmin.userId,
   FES_OWNER_EMAILS: platformAdmin.email,
   OPENROUTER_API_KEY: "placeholder-not-a-key",
+  COMPOSIO_API_KEY: "placeholder-not-a-key",
+  // No billing, which counts everyone as paid.
+  AUTUMN_SECRET_KEY: "",
   SITE_URL: "https://fes.test",
   FES_INVITE_EMAIL: "on",
   RESEND_API_KEY: "made-up",
   RESEND_FROM_EMAIL: "invites@fes.test",
 };
+
+/** What a visual may read from an app by itself. The app allows nothing yet, so here one thing is. */
+const liveReads = BINDING_READ_ALLOWLIST as Record<string, readonly string[]>;
 
 /**
  * The settings, one access mode, a clock that stands still, random values that
@@ -110,6 +117,7 @@ export function applySettings(accessMode: "invite_only" | "public") {
   beforeEach(() => {
     before = Object.keys(settings).map((name) => [name, process.env[name]]);
     Object.assign(process.env, settings);
+    liveReads.books = ["list_orders"];
     setSystemTime(NOW);
     spies = [
       spyOn(crypto, "getRandomValues").mockImplementation(<T,>(bytes: T) => (bytes as Uint8Array).fill(7) as T),
@@ -126,6 +134,7 @@ export function applySettings(accessMode: "invite_only" | "public") {
       if (value === undefined) delete process.env[name];
       else process.env[name] = value;
     }
+    delete liveReads.books;
     setSystemTime();
     for (const spy of spies) spy.mockRestore();
     globalThis.fetch = realFetch;
@@ -199,16 +208,17 @@ export async function erase(t: Backend, rows: Row[]) {
   });
 }
 
-/** One person's own rows, wherever they sit: their chats, and the files, bodies and reply text those name. */
+/** One person's own rows, wherever they sit: their chats, and the files, text and summaries that go with those. */
 function belongingsOf(rows: Rows, { userId }: Person): string[] {
   const written = [...rows.values()].filter((row) => isIn(PERSONAL_TABLES, row) && row.userId === userId);
   const named = JSON.stringify(written);
-  const parts = [...rows.values()].filter(
-    (row) =>
-      !isIn(PERSONAL_TABLES, row) &&
-      !isIn(WORKSPACE_TABLES, row) &&
-      [row._id, row.streamId].some((id) => typeof id === "string" && named.includes(id)),
-  );
+  const parts = [...rows.values()].filter((row) => {
+    if (isIn(PERSONAL_TABLES, row) || isIn(WORKSPACE_TABLES, row)) return false;
+    // A message names its file, and a summary names its chat.
+    const isNamed = [row._id, row.streamId].some((id) => typeof id === "string" && named.includes(id));
+    const text = JSON.stringify(row);
+    return isNamed || written.some(({ _id }) => text.includes(_id));
+  });
   return [...written, ...parts].map(({ _id }) => _id);
 }
 
