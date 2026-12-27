@@ -1001,6 +1001,8 @@ export default defineSchema({
     updatedAt: v.number(),
   })
     .index("by_user", ["userId"])
+    // Counts one person's skills waiting for review.
+    .index("by_user_status", ["userId", "status"])
     // Lets the admin approvals queue list pending requests across all users.
     .index("by_status", ["status"]),
 
