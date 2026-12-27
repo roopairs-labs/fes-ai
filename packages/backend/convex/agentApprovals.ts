@@ -13,6 +13,7 @@ import {
   PLAIN_CHAT_APPROVAL_KEY,
   PLAIN_CHAT_APPROVER_NAME,
 } from "./agentKit/policy";
+import { assertOpenAttempt, attemptStreamId, isOpenAttempt } from "./inference/replyAttempt";
 import type { MessagePhase } from "./validators";
 import { resolveAgentBinding, resolveAgentForUser } from "./agents";
 import { drainQueuedMessages } from "./messageQueue";
@@ -156,6 +157,7 @@ export const requestApproval = internalMutation({
     userId: v.string(),
     threadId: v.id("threads"),
     assistantId: v.id("messages"),
+    streamId: attemptStreamId,
     agentKey: v.string(),
     serverId: v.id("mcpServers"),
     serverRevision: v.string(),
@@ -194,6 +196,7 @@ export const requestApproval = internalMutation({
     ) {
       throw new Error("Assistant message not found");
     }
+    assertOpenAttempt(assistant, args.streamId);
     const canonical = canonicalArguments(args.arguments);
     if (canonical === null) throw new ConvexError("Those arguments aren't valid JSON.");
     if (canonical.length > MAX_GATED_ARGUMENTS_CHARS) {
@@ -370,20 +373,30 @@ export const approvalStillBound = internalMutation({
     if (row.status !== "used" || row.outcome !== undefined || row.bindingVoidedAt) {
       return "The chat's agent changed after you approved it.";
     }
+    // The reply it was approved for: stopped, or started over on a new stream.
+    const streamId = row.continuationStreamId;
+    const reply = streamId
+      ? await ctx.db
+          .query("messages")
+          .withIndex("by_stream_id", (q) => q.eq("streamId", streamId))
+          .first()
+      : null;
+    if (!streamId || !reply || !isOpenAttempt(reply, streamId)) return "The reply was stopped.";
     return await approvalBindingProblem(ctx, row);
   },
 });
 
-/** A reply is being redone (retry, or an edit of the message before it).
- *  An approval its continuation turn hasn't used yet is voided, so the new
- *  reply can't spend it; it asks again instead. Match by the approval the
- *  edited user message continues, or by the stream being replaced. */
+/** A reply is being redone (retry, or an edit of the message before it), or
+ *  Stop ended it. An approval its continuation turn hasn't used yet is voided,
+ *  so the new reply can't spend it; it asks again instead. Match by the
+ *  approval the edited user message continues, by the stream being replaced,
+ *  or by the stopped reply that asked for it. */
 export async function voidUnusedContinuation(
   ctx: MutationCtx,
   threadId: Id<"threads">,
-  which: { approvalId?: Id<"agentApprovals">; streamId?: string },
+  which: { approvalId?: Id<"agentApprovals">; streamId?: string; assistantId?: Id<"messages"> },
 ) {
-  if (!which.approvalId && !which.streamId) return;
+  if (!which.approvalId && !which.streamId && !which.assistantId) return;
   const rows = await ctx.db
     .query("agentApprovals")
     .withIndex("by_thread_and_status", (q) =>
@@ -393,7 +406,8 @@ export async function voidUnusedContinuation(
   for (const row of rows) {
     if (
       (which.approvalId !== undefined && row._id === which.approvalId) ||
-      (which.streamId !== undefined && row.continuationStreamId === which.streamId)
+      (which.streamId !== undefined && row.continuationStreamId === which.streamId) ||
+      (which.assistantId !== undefined && row.assistantId === which.assistantId)
     ) {
       await revoke(ctx, row, "cancelled");
     }

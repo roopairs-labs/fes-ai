@@ -5,7 +5,8 @@ import { createRequire } from "node:module";
 import { api } from "@whirl/backend/convex/_generated/api";
 import type { Id } from "@whirl/backend/convex/_generated/dataModel";
 import type { ConvexReactClient } from "convex/react";
-import { getFunctionName, type FunctionReturnType } from "convex/server";
+import { getFunctionName, type FunctionArgs, type FunctionReturnType } from "convex/server";
+import { AppRouterContext, type AppRouterInstance } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import { renderToStaticMarkup } from "react-dom/server";
 
@@ -21,6 +22,7 @@ const LIST = getFunctionName(api.serviceRequests.requests.listPage);
 const ME = getFunctionName(api.membership.access.me);
 
 type Answer = { type: "QueryUpdated"; value: unknown } | { type: "QueryFailed"; errorMessage: string };
+type ListArgs = FunctionArgs<typeof api.serviceRequests.requests.listPage>;
 const updated = (value: unknown): Answer => ({ type: "QueryUpdated", value });
 const failed: Answer = { type: "QueryFailed", errorMessage: "Server Error" };
 
@@ -31,6 +33,7 @@ class FakeServer {
   onmessage?: (event: { data: string }) => void;
   onclose?: (event: { code: number }) => void;
   readonly queries = new Map<number, string>();
+  private readonly args = new Map<number, ListArgs>();
   readonly uncaught: unknown[] = [];
   private version = { querySet: 0, identity: 0, ts: "AAAAAAAAAAA=" };
   private querySet = 0;
@@ -43,9 +46,11 @@ class FakeServer {
     const message = JSON.parse(raw);
     if (message.type !== "ModifyQuerySet") return;
     this.querySet = message.newVersion;
-    for (const { type, queryId, udfPath } of message.modifications) {
-      if (type === "Add") this.queries.set(queryId, udfPath);
-      else this.queries.delete(queryId);
+    for (const { type, queryId, udfPath, args } of message.modifications) {
+      if (type === "Add") {
+        this.queries.set(queryId, udfPath);
+        this.args.set(queryId, args[0]);
+      } else this.queries.delete(queryId);
     }
   }
 
@@ -55,13 +60,17 @@ class FakeServer {
 
   /** Answers every open query named here in one message. As in a browser, an
    *  error the client throws while reading it goes uncaught. */
-  push(answers: Record<string, Answer>) {
+  push(answers: Record<string, Answer | ((args: ListArgs) => Answer)>) {
     const startVersion = this.version;
     const endVersion = { ...startVersion, querySet: this.querySet };
     this.version = endVersion;
     const modifications = [...this.queries]
       .filter(([, path]) => path in answers)
-      .map(([queryId, path]) => ({ queryId, logLines: [], journal: null, ...answers[path] }));
+      .map(([queryId, path]) => {
+        const answer = answers[path];
+        const said = typeof answer === "function" ? answer(this.args.get(queryId)!) : answer;
+        return { queryId, logLines: [], journal: null, ...said };
+      });
     try {
       this.onmessage?.({ data: JSON.stringify({ type: "Transition", startVersion, endVersion, modifications }) });
     } catch (error) {
@@ -87,15 +96,10 @@ function subscribeOnRender(client: ConvexReactClient) {
   });
 }
 
-test("a list page that fails shows as failed and holds back no other update in its message", async () => {
+function openPage() {
   const client = new convexReact.ConvexReactClient("https://requests-test.convex.cloud", {
     webSocketConstructor: FakeServer as unknown as typeof WebSocket,
     logger: false,
-  });
-  const me = client.watchQuery(api.membership.access.me, {});
-  let updates = 0;
-  me.onUpdate(() => {
-    updates++;
   });
   /* The same paging id every time, so a later render reads the answers to the
      queries the first one opened. */
@@ -103,16 +107,28 @@ test("a list page that fails shows as failed and holds back no other update in i
     convexReact.resetPaginationId();
     return renderToStaticMarkup(
       <convexReact.ConvexProvider client={subscribeOnRender(client)}>
-        <PathnameContext.Provider value="/requests">
-          <WorkspaceModulesContext.Provider
-            value={{ kind: "ready", userId: "u1", workspaceId: "w1", role: "member", orders: false, requests: true }}
-          >
-            <RequestsView />
-          </WorkspaceModulesContext.Provider>
-        </PathnameContext.Provider>
+        <AppRouterContext.Provider value={{} as AppRouterInstance}>
+          <PathnameContext.Provider value="/requests">
+            <WorkspaceModulesContext.Provider
+              value={{ kind: "ready", userId: "u1", workspaceId: "w1", role: "member", orders: false, requests: true }}
+            >
+              <RequestsView />
+            </WorkspaceModulesContext.Provider>
+          </PathnameContext.Provider>
+        </AppRouterContext.Provider>
       </convexReact.ConvexProvider>,
     );
   };
+  return { client, render };
+}
+
+test("a list page that fails shows as failed and holds back no other update in its message", async () => {
+  const { client, render } = openPage();
+  const me = client.watchQuery(api.membership.access.me, {});
+  let updates = 0;
+  me.onUpdate(() => {
+    updates++;
+  });
   render();
   const server = FakeServer.current;
   server.onopen?.();
@@ -138,5 +154,27 @@ test("a list page that fails shows as failed and holds back no other update in i
   expect(updates).toBe(2);
   expect(me.localQueryResult()?.member?.workspaceName).toBe("Acme Kitchens");
   expect(render).toThrow("Server Error");
+  await client.close();
+});
+
+test("a team with no requests gets a way to the first one; a team with none open gets the filters", async () => {
+  const { client, render } = openPage();
+  expect(render()).toContain("Loading requests…");
+  const server = FakeServer.current;
+  server.onopen?.();
+  const list = (page: unknown[]) => updated({ page, isDone: true, continueCursor: "end" });
+
+  server.push({ [LIST]: list([]) });
+  const first = render();
+  expect(first).toContain("No service requests yet");
+  expect(first).toMatch(/<button[^>]*>Find a Service Company<\/button>/);
+  expect(first).not.toContain("tablist");
+
+  const finished = { _id: "r1", status: "completed" };
+  server.push({ [LIST]: ({ status }) => list(status ? [] : [finished]) });
+  const later = render();
+  expect(later).toContain("No open service requests.");
+  expect(later).toContain("tablist");
+  expect(later).not.toContain("Find a Service Company");
   await client.close();
 });
