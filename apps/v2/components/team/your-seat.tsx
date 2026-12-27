@@ -13,6 +13,8 @@ import { SELECT } from "./team-parts";
    teammate an owner too, and anyone can leave unless they are the last
    owner. Presentational; team-view.tsx wires it to Convex. */
 
+const LEAVE_WARNING = "You lose access to this workspace right away. To come back, you need a new invite.";
+
 export function YourSeat({
   workspaceName,
   members,
@@ -58,7 +60,7 @@ function MakeOwnerRow({
      an owner while the page sat open can't be submitted. */
   const chosen = candidates.find((row) => row.membershipId === membershipId);
 
-  const confirm = () => {
+  const makeOwner = () => {
     if (!chosen) return;
     setBusy(true);
     onMakeOwner(chosen)
@@ -68,31 +70,33 @@ function MakeOwnerRow({
   };
 
   return (
-    <SettingsRow
-      title="Make someone an owner"
-      description="Owners can change anything here, including other owners. You stay an owner too."
-    >
-      <div className="flex flex-wrap items-center gap-2">
-        <select
-          aria-label="Person to make an owner"
-          className={SELECT + " h-9 min-w-48 flex-1"}
-          value={chosen ? membershipId : ""}
-          disabled={busy}
-          onChange={(event) => setMembershipId(event.target.value)}
-        >
-          <option value="" disabled>
-            Choose a person
-          </option>
-          {candidates.map((row) => (
-            <option key={row.membershipId} value={row.membershipId}>
-              {row.name ? `${row.name} (${row.email})` : row.email}
+    <>
+      <SettingsRow
+        title="Make someone an owner"
+        description="Owners can change anything here, including other owners. You stay an owner too."
+      >
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            aria-label="Person to make an owner"
+            className={SELECT + " h-9 min-w-48 flex-1"}
+            value={chosen ? membershipId : ""}
+            disabled={busy}
+            onChange={(event) => setMembershipId(event.target.value)}
+          >
+            <option value="" disabled>
+              Choose a person
             </option>
-          ))}
-        </select>
-        <Button variant="outline" disabled={!chosen || busy} onClick={() => setConfirming(true)}>
-          {busy ? "Saving" : "Make owner"}
-        </Button>
-      </div>
+            {candidates.map((row) => (
+              <option key={row.membershipId} value={row.membershipId}>
+                {row.name ? `${row.name} (${row.email})` : row.email}
+              </option>
+            ))}
+          </select>
+          <Button variant="outline" disabled={!chosen || busy} onClick={() => setConfirming(true)}>
+            {busy ? "Saving…" : "Make owner"}
+          </Button>
+        </div>
+      </SettingsRow>
       <ConfirmDialog
         open={confirming && chosen !== undefined}
         onOpenChange={setConfirming}
@@ -101,9 +105,9 @@ function MakeOwnerRow({
           chosen ? `${chosen.email} will be able to change or remove anyone in this workspace, including you.` : ""
         }
         confirmLabel="Make owner"
-        onConfirm={confirm}
+        onConfirm={makeOwner}
       />
-    </SettingsRow>
+    </>
   );
 }
 
@@ -119,31 +123,32 @@ function LeaveRow({
   const [confirming, setConfirming] = useState(false);
   const [leaving, setLeaving] = useState(false);
 
-  const confirm = () => {
+  const leave = () => {
     setLeaving(true);
     // Success leaves it set: this screen goes away with the seat.
     onLeave().catch(() => setLeaving(false));
   };
 
   return (
-    <SettingsRow
-      title="Leave workspace"
-      description={blockedReason ?? "You lose access right away. To come back, you need a new invite."}
-      control={
-        <Button variant="ghost" disabled={blockedReason !== null || leaving} onClick={() => setConfirming(true)}>
-          {leaving ? "Leaving…" : "Leave"}
-        </Button>
-      }
-    >
+    <>
+      <SettingsRow
+        title="Leave workspace"
+        description={blockedReason ?? LEAVE_WARNING}
+        control={
+          <Button variant="ghost" disabled={blockedReason !== null || leaving} onClick={() => setConfirming(true)}>
+            {leaving ? "Leaving…" : "Leave"}
+          </Button>
+        }
+      />
       <ConfirmDialog
         open={confirming}
         onOpenChange={setConfirming}
         title={`Leave ${workspaceName}?`}
-        message="You lose access to this workspace right away. To come back, you need a new invite."
+        message={LEAVE_WARNING}
         confirmLabel="Leave"
         destructive
-        onConfirm={confirm}
+        onConfirm={leave}
       />
-    </SettingsRow>
+    </>
   );
 }
