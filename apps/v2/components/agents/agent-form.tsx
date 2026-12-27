@@ -8,15 +8,15 @@ import {
   BUILTIN_TOOL_GRANTS,
   builtinToolLabel,
   PERMISSION_LABELS,
-  TRIGGER_LABELS,
   type AgentPermissionMode,
 } from "@whirl/backend/convex/agentKit/spec";
 import { ChoiceCapsules } from "@/components/settings/choice-capsules";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
-import type { AgentInput } from "@/lib/agents";
+import { offeredGrants, type AgentInput } from "@/lib/agents";
 import { useCustomSkills } from "@/lib/custom-skills";
+import { useDeploymentFeatures } from "@/lib/deployment-features";
 import { errorText } from "@/lib/integrations-data";
 import { useMcpServers } from "@/lib/mcp-servers";
 import { useInstalledSkills } from "@/lib/skills-data";
@@ -103,6 +103,7 @@ export function AgentForm({
   const { servers } = useMcpServers();
   const installedSkills = useInstalledSkills();
   const { skills: customSkills } = useCustomSkills();
+  const { search: searchOn } = useDeploymentFeatures();
 
   const integrationOptions = useMemo(
     () =>
@@ -193,7 +194,7 @@ export function AgentForm({
         </FieldLabel>
         <ToggleChips
           aria-label="Built-in capabilities"
-          options={BUILTIN_TOOL_GRANTS.map((grant) => ({
+          options={offeredGrants(BUILTIN_TOOL_GRANTS, searchOn).map((grant) => ({
             value: grant,
             label: builtinToolLabel(grant, draft.permissions.mode).label,
             hint: builtinToolLabel(grant, draft.permissions.mode).description,
@@ -283,20 +284,6 @@ export function AgentForm({
               icon: IconHandStop,
             },
           ]}
-        />
-      </div>
-
-      <div className="flex flex-col gap-1.5">
-        <FieldLabel>Starts from</FieldLabel>
-        <ToggleChips
-          aria-label="Trigger"
-          options={(["chat", "text_message"] as const).map((kind) => ({
-            value: kind,
-            label: TRIGGER_LABELS[kind].label,
-            disabled: !TRIGGER_LABELS[kind].available,
-          }))}
-          selected={[draft.trigger.kind]}
-          onToggle={() => setDraft({ ...draft, trigger: { kind: "chat" } })}
         />
       </div>
 
