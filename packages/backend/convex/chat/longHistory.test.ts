@@ -84,6 +84,19 @@ describe("a chat too long to send whole", () => {
     expect(text.length).toBeLessThan(900_000);
   });
 
+  test.each<[string, Row]>([
+    ["cards", { ...answer("Done."), phases: Array.from({ length: 10 }, () => ({ kind: "mcp" as const, server: "Mail", tool: "search", ok: true })) }],
+    ["photos", { role: "user", content: "And this one?", attachments: [{ id: "unit.jpg", name: "unit.jpg", size: 1, type: "image/jpeg" }] }],
+  ])("%s take room even though they hold no text", async (_what, row) => {
+    const t = setup();
+    await chat(t, [question("the start"), ...Array<Row>(200).fill(row), question("which fuse is it?")], "Basic");
+
+    const text = await sent(t);
+
+    expect(text).toContain("which fuse is it?");
+    expect(text).toContain(START_IS_MISSING);
+  });
+
   test("the model is told the start is missing", async () => {
     const t = setup();
     await chat(t, [question("the start", file("manual.txt", words(900_000))), answer("Read it."), question("and now?", file("b.txt", words(900_000)))]);
