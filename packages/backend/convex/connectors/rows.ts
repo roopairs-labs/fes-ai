@@ -225,6 +225,36 @@ async function queuePin(ctx: MutationCtx, serverId: Id<"mcpServers">, connectedA
   });
 }
 
+/** Ask Composio who signed in, off this transaction (flow.nameAccount). */
+async function queueAccountName(
+  ctx: MutationCtx,
+  row: Doc<"mcpServers">,
+  connectedAccountId: string,
+) {
+  await ctx.scheduler.runAfter(0, internal.connectors.flow.nameAccount, {
+    serverId: row._id,
+    connectedAccountId,
+    userId: row.userId,
+  });
+}
+
+/** Save what flow.nameAccount heard, only while the row is still on that
+ *  account. */
+export const setAccountName = internalMutation({
+  args: {
+    serverId: v.id("mcpServers"),
+    connectedAccountId: v.string(),
+    accountName: v.union(v.string(), v.null()),
+  },
+  handler: async (ctx, args): Promise<null> => {
+    const row = await ctx.db.get(args.serverId);
+    const install = currentInstall(row);
+    if (!row || install?.connectedAccountId !== args.connectedAccountId) return null;
+    await patchInstall(ctx, row, { ...install, accountName: args.accountName });
+    return null;
+  },
+});
+
 export type CleanupItem = {
   kind: "account" | "session";
   providerId: string;
@@ -735,6 +765,7 @@ const PIN_QUEUE_LIMIT = 50;
  * Settings open (sync.refreshIfStale): queue pinning for the user's
  * connected rows whose session isn't pinned to their committed account, such
  * as rows connected before pinning existed or a pin that ran out of retries.
+ * Also asks for the account name of connected rows that never got an answer.
  */
 export const queueUnpinnedForUser = internalMutation({
   args: { userId: v.string() },
@@ -746,6 +777,9 @@ export const queueUnpinnedForUser = internalMutation({
     let queued = 0;
     for (const row of rows) {
       const install = currentInstall(row);
+      if (install?.connectedAccountId && install.status === "connected" && install.accountName === undefined) {
+        await queueAccountName(ctx, row, install.connectedAccountId);
+      }
       if (!install?.connectedAccountId || !needsPin(install)) continue;
       if (queued >= PIN_QUEUE_LIMIT) break;
       await queuePin(ctx, row._id, install.connectedAccountId);
@@ -1211,6 +1245,7 @@ export const markConnected = internalMutation({
       },
     );
     if (account !== undefined && !pinned) await queuePin(ctx, row._id, account);
+    if (account !== undefined) await queueAccountName(ctx, row, account);
     const replaced =
       previous && args.connectedAccountId && previous !== args.connectedAccountId
         ? previous

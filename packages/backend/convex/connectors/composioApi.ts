@@ -93,6 +93,9 @@ export type ComposioAccount = {
   id: string;
   toolkit: string;
   status: ComposioAccountStatus;
+  /** Who signed in, such as an email address or a username. Composio fills it
+   *  in for the apps that say (https://docs.composio.dev/docs/authentication/manually-authenticating#identify-the-connected-account). */
+  displayName?: string;
 };
 
 export type ComposioToolkit = {
@@ -136,6 +139,8 @@ function parseToolkit(item: Json): ComposioToolkit | null {
     managedAuth: Array.isArray(managed) && managed.length > 0,
   };
 }
+
+const MAX_NAME_LENGTH = 200;
 
 const ACCOUNT_STATUSES = new Set<ComposioAccountStatus>([
   "INITIALIZING",
@@ -305,6 +310,7 @@ export function createComposioClient(
         id: str(json.id) ?? id,
         toolkit: str(obj(json.toolkit).slug) ?? "",
         status: parseAccountStatus(json.status),
+        displayName: str(obj(obj(json.state).val).displayName)?.slice(0, MAX_NAME_LENGTH),
       };
     },
 
