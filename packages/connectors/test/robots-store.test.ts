@@ -79,6 +79,18 @@ describe("robots.txt kept for the next client", () => {
     expect(asked).toEqual(["/robots.txt", "/robots.txt", "/list"]);
   });
 
+  test.each([
+    ["a 403", () => new Response("", { status: 403 })],
+    ["a page in its place", () => new Response("<h1>One moment</h1>", { headers: { "content-type": "text/html" } })],
+  ])("%s isn't kept, so the site's own rules count as soon as they can be read", async (_name, passing) => {
+    let answer: () => Response = passing;
+    const { asked, client } = site(() => answer());
+    await client().text("https://a.test/list");
+    answer = () => new Response("User-agent: *\nDisallow: /list");
+    await expect(client().text("https://a.test/list")).rejects.toBeInstanceOf(RobotsDisallowedError);
+    expect(asked).toEqual(["/robots.txt", "/list", "/robots.txt"]);
+  });
+
   test("each site has its own", async () => {
     const { asked, client } = site(() => new Response("User-agent: *"));
     await client().text("https://a.test/list");

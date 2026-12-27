@@ -200,11 +200,6 @@ export class PoliteHttp {
     return parseRobots(kept.text, USER_AGENT_TOKEN);
   }
 
-  private async keepRobots(origin: string, kept: KeptRobots): Promise<RobotsRules> {
-    await this.robotsStore?.set(robotsKey(origin), kept).catch(() => undefined);
-    return parseRobots(kept.text, USER_AGENT_TOKEN);
-  }
-
   /** RFC 9309: 4xx means no rules; 429, 5xx or a network failure means stay out for a while. */
   private async fetchRobots(target: URL, entry: RobotsEntry): Promise<RobotsRules> {
     let url = new URL("/robots.txt", target.origin);
@@ -217,7 +212,11 @@ export class PoliteHttp {
           continue;
         }
         const none = response.status >= 400 && response.status < 500 && response.status !== 429;
-        if (response.ok || none) return this.keepRobots(target.origin, { text, until: entry.expiresAt });
+        if (response.ok || none) {
+          const kept: KeptRobots = { text, until: entry.expiresAt };
+          if (isRobotsAnswer(response)) await this.robotsStore?.set(robotsKey(target.origin), kept).catch(() => undefined);
+          return parseRobots(text, USER_AGENT_TOKEN);
+        }
         const retry = await this.leaveAlone(url.host, response);
         entry.expiresAt = this.now() + (retry ?? ROBOTS_UNAVAILABLE_TTL_MS);
         return DISALLOW_ALL;
@@ -288,6 +287,12 @@ function quietKey(host: string): string {
 
 function robotsKey(origin: string): string {
   return `robots:${origin}`;
+}
+
+/** The file itself, or word that there is none. A 403, or an HTML page in the file's place, may soon be over. */
+function isRobotsAnswer(response: Response): boolean {
+  if (response.ok) return !/html/i.test(response.headers.get("content-type") ?? "");
+  return response.status === 404 || response.status === 410;
 }
 
 /** `response.text()` that gives up on an answer once it passes MAX_ANSWER_MIB. */
