@@ -1,7 +1,7 @@
 import { v } from "convex/values";
 
 import type { Doc, Id } from "./_generated/dataModel";
-import { internalQuery } from "./_generated/server";
+import { internalQuery, type QueryCtx } from "./_generated/server";
 import { wholeText } from "./inference/wholeText";
 import { query } from "./membership/guard";
 import { clampSearchTerms } from "./searchTerms";
@@ -62,6 +62,22 @@ function buildExcerpt(
   return `${start > 0 ? "…" : ""}${slice}${end < content.length ? "…" : ""}`;
 }
 
+/** Whether a reply answers another person's question, even when it was asked
+ *  for again here. So does one with no question above it: theirs was only a
+ *  photo, and the copy left it out. */
+async function answersCopiedQuestion(ctx: QueryCtx, reply: Doc<"messages">): Promise<boolean> {
+  const above = ctx.db
+    .query("messages")
+    .withIndex("by_thread_created_at", (q) =>
+      q.eq("threadId", reply.threadId).lte("createdAt", reply.createdAt),
+    )
+    .order("desc");
+  for await (const message of above) {
+    if (message.role === "user") return Boolean(message.fromSharedChat);
+  }
+  return true;
+}
+
 /**
  * The searchChatHistory tool's backend: BM25 search over every message the
  * user has ever exchanged with whirl, hydrated with thread titles. The current
@@ -69,7 +85,7 @@ function buildExcerpt(
  * never surface — they're ephemeral by contract — and neither do locked ones:
  * their rows are ciphertext, so BM25 can't match them and an excerpt would be
  * base64 even if it did. Messages copied from another person's shared chat are
- * left out too: they aren't the user's.
+ * left out too, with every answer to their questions: they aren't the user's.
  */
 export const searchMessages = internalQuery({
   args: {
@@ -104,6 +120,7 @@ export const searchMessages = internalQuery({
         threadCache.set(message.threadId, thread);
       }
       if (!thread || thread.incognito || thread.lock) continue;
+      if (message.role === "assistant" && (await answersCopiedQuestion(ctx, message))) continue;
 
       results.push({
         threadTitle: thread.title || "Untitled",

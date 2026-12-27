@@ -15,12 +15,12 @@
  * load) is not worth owning that failure mode. The HTTP cache already does
  * that job, and it knows about deploys.
  *
- * Bump CACHE when the precache list changes; stale ones are swept on
- * activate. The file itself updates on its own — the browser byte-compares
- * it on every navigation.
+ * Bump CACHE when the precache list or the offline page changes; stale ones
+ * are swept on activate. The file itself updates on its own — the browser
+ * byte-compares it on every navigation.
  */
 
-const CACHE = "whirl-shell-v1";
+const CACHE = "whirl-shell-v2";
 const OFFLINE_URL = "/offline.html";
 
 /* Small, and every one of them outlives a deploy: the font is content-stable

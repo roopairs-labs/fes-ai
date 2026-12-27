@@ -9,7 +9,7 @@ import { STORE_SEARCH_TOOL_NAME, type StoreAnswer } from "./types";
 
 export function storesForModel(term: string, stores: readonly StoreAnswer[]): string {
   if (stores.every(({ status }) => status === "failed")) {
-    return "No store answered, so nothing was found or ruled out. Say so, and offer to try again in a minute.";
+    return "None of the stores answered, so nothing was found or ruled out. Ask again in a minute.";
   }
   const listings = listingsInOrder(stores).map(
     ({ title, priceCents, store }, index) =>
@@ -17,7 +17,7 @@ export function storesForModel(term: string, stores: readonly StoreAnswer[]): st
   );
   if (listings.length === 0) {
     return [
-      `No products found for "${term}". Suggest the part number, or fewer words.`,
+      `No products found for "${term}". Try the part number, or fewer words.`,
       ...storeNotes(stores),
     ].join("\n");
   }
