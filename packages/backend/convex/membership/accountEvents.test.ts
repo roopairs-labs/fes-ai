@@ -292,6 +292,18 @@ describe("accounts deleted before their seat ended with them", () => {
     expect(await cleanup(t)).toEqual({ ended: 2, withoutOwner: [] });
     expect(await letBackIn()).toBe("ok");
     expect(await roster(t, workspaceId)).toEqual({ ann: "removed", bob: "removed", cat: "removed", ann_again: "admin" });
+    // Being let in never makes someone an owner, so we appoint her as well.
+    const again = await t.run((ctx) => ctx.db.query("memberships").withIndex("by_user", (q) => q.eq("userId", "ann_again")).unique());
+    await t.mutation(internal.membership.accountEvents.appointOwner, { membershipId: again!._id });
+    expect(await roster(t, workspaceId)).toMatchObject({ ann: "removed", ann_again: "owner" });
+  });
+
+  test("someone who still has an account keeps theirs, whatever a second row about them says", async () => {
+    const t = setup();
+    const { workspaceId } = await company(t, { ann: "owner", bob: "admin" });
+    await t.run((ctx) => ctx.db.insert("clerkUsers", { subject: "bob", primaryEmailVerified: false, deleted: true, eventAt: 1, updatedAt: 1 }));
+    expect(await cleanup(t)).toEqual({ ended: 0, withoutOwner: [] });
+    expect(await roster(t, workspaceId)).toEqual({ ann: "owner", bob: "admin" });
   });
 
   test("each one that ends gets a line in its own workspace's log, once", async () => {

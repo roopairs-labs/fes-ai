@@ -70,6 +70,11 @@ export const appointOwner = internalMutation({
  *
  * If people are left without an owner, the last owner's seat stays for now and
  * the answer lists the workspace. Appoint an owner in each and run this again.
+ *
+ * If nobody is left, that seat ends too and the workspace isn't listed. Should
+ * its owner come back with a new account, approve them into it and then appoint
+ * them, because being let in only makes someone an admin or a member.
+ *
  * It can't find an account whose deletion never reached us. Clerk's dashboard
  * can send that message again, but only for 7 days.
  */
@@ -120,7 +125,7 @@ export const endDeletedSeatsBatch = internalMutation({
     let ended = 0;
     const withoutOwner: Id<"workspaces">[] = [];
     for (const account of accounts.page) {
-      const seat = account.deleted ? await activeMembershipFor(ctx, account.subject) : null;
+      const seat = (await isAccountDeleted(ctx, account.subject)) ? await activeMembershipFor(ctx, account.subject) : null;
       if (!seat) continue;
       if (
         seat.role === "owner" &&
