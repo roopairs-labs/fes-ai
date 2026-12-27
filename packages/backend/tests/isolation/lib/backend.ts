@@ -1,12 +1,12 @@
 import { convexTest, type TestConvex } from "convex-test";
-import { readdirSync, statSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 
 import schema from "../../../convex/schema";
 
 /* An in-memory backend for bun, plus what the code itself says about its
-   public functions and its workspace tables. bun has no import.meta.glob, so
-   the file map convex-test needs is read from disk. */
+   functions and its workspace tables. bun has no import.meta.glob, so the file
+   map convex-test needs is read from disk. */
 
 const CONVEX = join(import.meta.dir, "..", "..", "..", "convex");
 
@@ -21,9 +21,15 @@ function sourceFiles(dir: string): string[] {
   });
 }
 
+const paths = sourceFiles(CONVEX);
 const functionFiles: FunctionFiles = Object.fromEntries(
-  sourceFiles(CONVEX).map((path) => [`/convex/${relative(CONVEX, path)}`, () => import(path)]),
+  paths.map((path) => [`/convex/${relative(CONVEX, path)}`, () => import(path)]),
 );
+/** The files the app wrote, by the name their functions go by. */
+const sources = new Map(
+  paths.map((path) => [relative(CONVEX, path).replace(/\.[jt]s$/, ""), path] as const).filter(([file]) => !file.startsWith("_generated/")),
+);
+export const sourceOf = (file: string) => readFileSync(sources.get(file)!, "utf8");
 
 /** `planted` adds functions that exist only in a test (harness.test.ts). */
 export function createBackend(planted: FunctionFiles = {}): Backend {
@@ -33,13 +39,20 @@ export function createBackend(planted: FunctionFiles = {}): Backend {
 type Table = keyof typeof schema.tables;
 export const TABLES = Object.keys(schema.tables) as Table[];
 
-/** Tables whose every row belongs to one workspace, and workspaces itself. */
+/** Tables whose rows belong to a workspace, and workspaces itself. Chats have no cases yet. */
 export const WORKSPACE_TABLES = TABLES.filter((table) => {
-  const { fields } = schema.tables[table].validator as { fields: Record<string, { isOptional: string }> };
-  return table === "workspaces" || fields.workspaceId?.isOptional === "required";
+  const { fields } = schema.tables[table].validator as { fields: object };
+  return table === "workspaces" || ("workspaceId" in fields && table !== "threads");
 });
 
-type PublicFunction = { file: string; name: string; args: string[]; idTables: Table[] };
+type AppFunction = {
+  file: string;
+  name: string;
+  isPublic: boolean;
+  args: string[];
+  optional: string[];
+  idTables: Table[];
+};
 
 type Registered = {
   isPublic?: boolean;
@@ -49,23 +62,42 @@ type Registered = {
   exportArgs?: () => string;
 };
 
-/** Every public query, mutation and action, with its arguments and the tables they name. */
-export async function publicFunctions(): Promise<PublicFunction[]> {
-  const found: PublicFunction[] = [];
-  for (const [path, load] of Object.entries(functionFiles)) {
-    if (path.includes("/_generated/")) continue;
-    const file = path.replace("/convex/", "").replace(/\.[jt]s$/, "");
-    for (const [exported, value] of Object.entries(await load())) {
+/** Every query, mutation and action, public or internal, with its arguments and the tables they name. */
+export async function appFunctions(): Promise<AppFunction[]> {
+  const found: AppFunction[] = [];
+  for (const [file, path] of sources) {
+    for (const [exported, value] of Object.entries((await import(path)) as Record<string, unknown>)) {
       const fn = value as Registered | null;
-      if (!fn?.isPublic || !(fn.isQuery || fn.isMutation || fn.isAction)) continue;
+      if (!(fn?.isQuery || fn?.isMutation || fn?.isAction)) continue;
       const validator = fn.exportArgs?.() ?? "{}";
+      const fields = (JSON.parse(validator) as { value?: Record<string, { optional: boolean }> }).value ?? {};
       found.push({
         file,
         name: `${file}:${exported}`,
-        args: Object.keys((JSON.parse(validator) as { value?: object }).value ?? {}),
+        isPublic: fn.isPublic === true,
+        args: Object.keys(fields),
+        optional: Object.keys(fields).filter((arg) => fields[arg]!.optional),
         idTables: [...validator.matchAll(/"tableName":"(\w+)"/g)].map((match) => match[1] as Table),
       });
     }
   }
   return found;
+}
+
+/** Either the start of a top-level declaration, or a lookup in a table and the index it starts from. */
+const LOOKUP =
+  /^(?:export )?(?:async )?(?:const|function) (\w+)|\.(?:query|normalizeId)\(\s*"(\w+)"(?:\s*\)\s*\.withIndex\(\s*"(\w+)")?/gm;
+
+/** Lookups in workspace tables that do not start from one workspace, as "file:declaration, table". */
+export function lookupsAcrossWorkspaces(): string[] {
+  return [...sources.keys()].flatMap((file) => {
+    let within = "";
+    return [...sourceOf(file).matchAll(LOOKUP)].flatMap(([, declared, table, index]) => {
+      if (declared) within = declared;
+      if (!WORKSPACE_TABLES.includes(table as Table)) return [];
+      const indexes = schema.tables[table as Table][" indexes"]();
+      const start = indexes.find(({ indexDescriptor }) => indexDescriptor === index)?.fields[0];
+      return start === "workspaceId" ? [] : [`${file}:${within}, ${table}`];
+    });
+  });
 }

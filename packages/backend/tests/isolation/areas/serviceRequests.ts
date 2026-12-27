@@ -17,6 +17,9 @@ const DETAILS = {
   contactPhone: "510-555-0100",
 };
 
+/** What the form insists on. */
+const REQUIRED = { ...DETAILS, brand: undefined, model: undefined, siteName: undefined };
+
 const CARD = { savedPhase: "message-1:0", source: "fes", companyId: DETAILS.company.slug } as const;
 
 export const serviceRequests = defineArea({
@@ -50,6 +53,7 @@ export const serviceRequests = defineArea({
     on.query(api.serviceRequests.requests.get, (side) => ({
       id: side.request, workspaceId: side.workspaceId, expectedActorUserId: side.me.userId,
     })),
+    on.query(api.serviceRequests.requests.get, (side) => ({ id: side.request }), { when: "from an old tab" }),
     on.query(
       api.serviceRequests.requests.cardAttempt,
       (side) => ({ ...CARD, workspaceId: side.workspaceId, expectedCreator: side.me.userId, threadId: side.thread }),
@@ -65,16 +69,39 @@ export const serviceRequests = defineArea({
       (side) => ({ ...DETAILS, workspaceId: side.workspaceId, threadId: side.thread, requestKey: side.requestKey }),
       { when: "repeating a key" },
     ),
+    on.mutation(
+      api.serviceRequests.requests.create,
+      (side) => ({ ...REQUIRED, workspaceId: side.workspaceId, requestKey: "svc_brand_new_key" }),
+      { when: "without a chat" },
+    ),
     on.mutation(api.serviceRequests.requests.createBound, (side) => ({
       ...DETAILS, workspaceId: side.workspaceId, threadId: side.thread, requestKey: "svc_brand_new_key",
       expectedCreator: side.me.userId,
     })),
+    on.mutation(
+      api.serviceRequests.requests.createBound,
+      (side) => ({
+        ...REQUIRED, workspaceId: side.workspaceId, requestKey: "svc_brand_new_key", expectedCreator: side.me.userId,
+      }),
+      { when: "without a chat" },
+    ),
     on.mutation(api.serviceRequests.requests.updateStatus, (side) => ({
       id: side.request, status: "contacted", note: "Left a message", expectedActorUserId: side.me.userId,
       expectedRevision: 1,
     })),
+    on.mutation(
+      api.serviceRequests.requests.updateStatus,
+      (side) => ({ id: side.request, status: "contacted" }),
+      { when: "from an old tab" },
+    ),
+    on.mutation(
+      api.serviceRequests.requests.updateStatus,
+      (side) => ({ id: side.request, status: "contacted", expectedActorUserId: side.me.userId, expectedRevision: 9 }),
+      { when: "on a version that has moved on", acmeIsRefused: "STALE" },
+    ),
     on.mutation(api.serviceRequests.requests.cancel, (side) => ({
       id: side.request, note: "Fixed in house", expectedActorUserId: side.me.userId, expectedRevision: 1,
     })),
+    on.mutation(api.serviceRequests.requests.cancel, (side) => ({ id: side.request }), { when: "from an old tab" }),
   ],
 });

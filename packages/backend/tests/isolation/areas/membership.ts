@@ -1,4 +1,5 @@
-import { api } from "../../../convex/_generated/api";
+import { api, internal } from "../../../convex/_generated/api";
+import type { Doc } from "../../../convex/_generated/dataModel";
 import { hashInviteToken } from "../../../convex/membership/invites";
 import { defineArea } from "../lib/cases";
 import { NOW } from "../lib/world";
@@ -8,22 +9,28 @@ const DAY = 24 * 60 * 60 * 1000;
 
 /** Seats, invites and access requests. */
 export const membership = defineArea({
-  files: ["membership/access", "membership/admin", "membership/invites", "membership/members"],
+  files: ["membership/access", "membership/admin", "membership/guard", "membership/invites", "membership/members"],
 
   async seed(ctx, { company, tag, workspaceId, member, me }) {
-    const invite = await ctx.db.insert("invites", {
-      workspaceId, email: member.email, role: "member", tokenHash: await hashInviteToken(`invite-link-to-${tag}`),
-      invitedBy: me.userId, expiresAt: NOW + 7 * DAY, createdAt: NOW,
-    });
+    const add = async (link: string, fields: Partial<Doc<"invites">> = {}) =>
+      ctx.db.insert("invites", {
+        workspaceId, email: member.email, role: "member", tokenHash: await hashInviteToken(`${link}-to-${tag}`),
+        invitedBy: me.userId, expiresAt: NOW + 7 * DAY, createdAt: NOW, ...fields,
+      });
+    const invite = await add("invite");
+    const ownerInvite = await add("owner-invite", { role: "owner" });
+    const usedInvite = await add("used-invite", { acceptedAt: NOW, acceptedBy: member.userId });
     const accessRequest = await ctx.db.insert("accessRequests", {
       email: `newcomer@${tag}.test`, name: `${tag} newcomer`, company, note: "We run six kitchens.",
       status: "pending", createdAt: NOW,
     });
-    return { invite, accessRequest };
+    return { invite, ownerInvite, usedInvite, accessRequest };
   },
 
   cases: (on) => [
     on.query(api.membership.access.me, () => ({})),
+    on.query(internal.membership.guard.resolveForAction, () => ({})),
+    on.mutation(internal.membership.guard.bootstrapSelfForAction, () => ({})),
     on.query(api.membership.access.listRequests, () => ({}), { as: "platformAdmin", platformAdminMay: CONSOLE }),
     on.query(
       api.membership.access.listRequests,
@@ -39,6 +46,11 @@ export const membership = defineArea({
       }),
       { as: "platformAdmin", platformAdminMay: CONSOLE },
     ),
+    on.mutation(
+      api.membership.access.decideRequest,
+      (side) => ({ requestId: side.accessRequest, decision: "approve" }),
+      { when: "into a new workspace", as: "platformAdmin", platformAdminMay: CONSOLE },
+    ),
     on.query(api.membership.admin.listWorkspaces, () => ({}), { as: "platformAdmin", platformAdminMay: CONSOLE }),
     on.query(
       api.membership.admin.listWorkspacesPage,
@@ -47,13 +59,25 @@ export const membership = defineArea({
     ),
     on.query(api.membership.members.list, () => ({})),
     on.mutation(api.membership.members.setRole, (side) => ({ membershipId: side.memberSeat, role: "admin" })),
+    on.mutation(
+      api.membership.members.setRole,
+      (side) => ({ membershipId: side.ownerSeat, role: "member" }),
+      { when: "the last owner", acmeIsRefused: "LAST_OWNER" },
+    ),
     on.mutation(api.membership.members.remove, (side) => ({ membershipId: side.memberSeat })),
     on.query(api.membership.invites.list, () => ({})),
     on.mutation(api.membership.invites.create, (side) => ({ email: side.member.email, role: "owner" })),
     on.mutation(api.membership.invites.revoke, (side) => ({ inviteId: side.invite })),
+    on.mutation(api.membership.invites.revoke, (side) => ({ inviteId: side.ownerInvite }), { when: "for an owner" }),
+    on.mutation(
+      api.membership.invites.revoke,
+      (side) => ({ inviteId: side.usedInvite }),
+      { when: "already used", acmeGets: (answer) => answer === null },
+    ),
   ],
 
   exempt: {
+    "membership/members:bootstrapOwner": "Internal. It seats people on the platform admin list, in the platform workspace only.",
     "membership/access:requestAccess": "Names no workspace. It files a request under the caller's own verified email.",
     "membership/invites:preview": "Made for people outside the workspace: whoever holds the link sees what it is for.",
     "membership/invites:accept": "Made for people outside the workspace. inviteLinks.test.ts shows it never moves anyone between two.",

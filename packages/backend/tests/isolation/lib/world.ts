@@ -21,6 +21,7 @@ export type Side = {
   owner: Person;
   admin: Person;
   member: Person;
+  ownerSeat: Id<"memberships">;
   memberSeat: Id<"memberships">;
   /** The caller these arguments belong to. Seeded rows are written by them. */
   me: Person;
@@ -33,7 +34,7 @@ export type View = { side: Side; seeded: object[] };
 /** Someone outside Acme: the ids they hold where they sit, and the Acme ids they try. */
 type Intruder = { who: string; caller: Person; own: View; target: View };
 
-type Row = Record<string, unknown> & { _id: string; table: string };
+export type Row = Record<string, unknown> & { _id: string; table: string };
 export type Rows = Map<string, Row>;
 
 export type World = {
@@ -69,29 +70,33 @@ export function identityOf({ userId }: Person) {
   return { subject: userId, issuer, tokenIdentifier: `${issuer}|${userId}` };
 }
 
+/** Every switch the covered code reads, turned on, so nothing is closed by a flag alone. */
+export const SETTINGS: Record<string, string> = {
+  FES_ACCESS_MODE: "invite_only",
+  FES_THREAD_AUDIENCES: "on",
+  FES_PLATFORM_ADMIN_USER_IDS: platformAdmin.userId,
+  FES_OWNER_EMAILS: platformAdmin.email,
+  SITE_URL: "https://fes.test",
+};
+
 /**
- * The strongest settings the app has, so nothing is closed by a flag alone.
- * The clock stands still and random values repeat, so the same call in two
- * worlds gives the same answer unless the worlds differ.
+ * The settings, one access mode, a clock that stands still, random values that
+ * repeat and no network, so the same call in two worlds gives the same answer
+ * unless the worlds differ.
  */
 export function applySettings(accessMode: "invite_only" | "public") {
-  const settings: Record<string, string> = {
-    FES_ACCESS_MODE: accessMode,
-    FES_THREAD_AUDIENCES: "on",
-    FES_PLATFORM_ADMIN_USER_IDS: platformAdmin.userId,
-    FES_OWNER_EMAILS: platformAdmin.email,
-    SITE_URL: "https://fes.test",
-  };
+  const settings = { ...SETTINGS, FES_ACCESS_MODE: accessMode };
   let before: [string, string | undefined][] = [];
-  let random: { mockRestore: () => void }[] = [];
+  let spies: { mockRestore: () => void }[] = [];
   beforeEach(() => {
     before = Object.keys(settings).map((name) => [name, process.env[name]]);
     Object.assign(process.env, settings);
     setSystemTime(NOW);
-    random = [
+    spies = [
       spyOn(crypto, "getRandomValues").mockImplementation(<T,>(bytes: T) => (bytes as Uint8Array).fill(7) as T),
       spyOn(crypto, "randomUUID").mockReturnValue("00000000-0000-4000-8000-000000000007"),
       spyOn(Math, "random").mockReturnValue(0.7),
+      spyOn(globalThis, "fetch").mockRejectedValue(new Error("The isolation suite makes no network calls.")),
     ];
   });
   afterEach(() => {
@@ -100,7 +105,7 @@ export function applySettings(accessMode: "invite_only" | "public") {
       else process.env[name] = value;
     }
     setSystemTime();
-    for (const spy of random) spy.mockRestore();
+    for (const spy of spies) spy.mockRestore();
   });
 }
 
@@ -127,12 +132,12 @@ async function seedCompany(ctx: MutationCtx, company: Side["company"]): Promise<
   const workspaceId = await ctx.db.insert("workspaces", {
     name: `${company} Refrigeration`, ownerUserId: owner.userId, createdAt: NOW, kind: "company",
   });
-  await seat(ctx, workspaceId, owner, "owner");
+  const ownerSeat = await seat(ctx, workspaceId, owner, "owner");
   await seat(ctx, workspaceId, admin, "admin");
   const memberSeat = await seat(ctx, workspaceId, member, "member");
   for (const who of [owner, admin, member]) await mirrorEmail(ctx, who);
   const thread = await seedThread(ctx, workspaceId, owner);
-  return { company, tag: company.toLowerCase(), workspaceId, owner, admin, member, memberSeat, me: owner, thread };
+  return { company, tag: company.toLowerCase(), workspaceId, owner, admin, member, ownerSeat, memberSeat, me: owner, thread };
 }
 
 /** Shared with the whole workspace, the widest audience a chat can have. */
@@ -169,8 +174,9 @@ export async function openWorld({ areas, planted }: Setup): Promise<World> {
 
   const { acme, left } = await t.run(async (ctx) => {
     const side = await seedCompany(ctx, "Acme");
-    await seat(ctx, side.workspaceId, LEFT_BETA, "admin");
     const acme = await fill(ctx, side);
+    const newSeat = await seat(ctx, side.workspaceId, LEFT_BETA, "admin");
+    await fill(ctx, { ...side, tag: "acme-newcomer", me: LEFT_BETA, member: LEFT_BETA, memberSeat: newSeat });
     const left: View[] = [];
     for (const { caller, role } of LEFT_ACME) {
       const memberSeat = await seat(ctx, side.workspaceId, caller, "admin", "removed");
@@ -183,7 +189,7 @@ export async function openWorld({ areas, planted }: Setup): Promise<World> {
   // A chat belongs to whoever wrote it, so theirs went with them.
   for (const { side } of left) acmeIds.delete(side.thread);
 
-  const { beta, seats, platform } = await t.run(async (ctx) => {
+  const { beta, leftBehind, seats, platform, secondStay } = await t.run(async (ctx) => {
     const platform = await ctx.db.insert("workspaces", {
       name: "Roopairs", ownerUserId: platformAdmin.userId, createdAt: NOW, kind: "platform",
     });
@@ -198,9 +204,12 @@ export async function openWorld({ areas, planted }: Setup): Promise<World> {
     const beta = await fill(ctx, side);
     const memberSeat = await seat(ctx, side.workspaceId, LEFT_BETA, "admin", "removed");
     await mirrorEmail(ctx, LEFT_BETA);
-    await fill(ctx, { ...side, tag: "beta-former-admin", me: LEFT_BETA, member: LEFT_BETA, memberSeat });
-    return { beta, seats, platform };
+    const leftBehind = await fill(ctx, { ...side, tag: "beta-former-admin", me: LEFT_BETA, member: LEFT_BETA, memberSeat });
+    // One of them went back to Acme for a while, so their newest seat is not the one they hold.
+    const secondStay = await seat(ctx, acme.side.workspaceId, LEFT_ACME[1].caller, "admin", "removed");
+    return { beta, leftBehind, seats, platform, secondStay };
   });
+  acmeIds.add(secondStay);
 
   return {
     t,
@@ -216,6 +225,12 @@ export async function openWorld({ areas, planted }: Setup): Promise<World> {
         own: viewAs(beta, { me: caller, member: caller, memberSeat: seats[index]! }),
         target: left[index]!,
       })),
+      {
+        who: "Beta's owner, on what a former colleague left behind",
+        caller: beta.side.owner,
+        own: viewAs(leftBehind, { me: beta.side.owner }),
+        target: acme,
+      },
       {
         who: "a platform admin",
         caller: platformAdmin,

@@ -8,8 +8,9 @@ export const moduleRights = defineArea({
 
   async seed(ctx, { company, workspaceId, member, me }) {
     const requests = company === "Beta";
+    // Beta's member may use neither module, so somebody outside Acme meets those refusals too.
     await ctx.db.insert("workspaceModules", {
-      workspaceId, userId: member.userId, orders: true, requests, updatedBy: me.userId, updatedAt: NOW,
+      workspaceId, userId: member.userId, orders: company === "Acme", requests: false, updatedBy: me.userId, updatedAt: NOW,
     });
     await ctx.db.insert("modulePreferences", { workspaceId, userId: me.userId, orders: true, requests, updatedAt: NOW });
     return {};
@@ -37,5 +38,14 @@ export const moduleRights = defineArea({
       expectedUserId: side.me.userId,
       change: { kind: "toggle", module: "orders", visible: false },
     })),
+    on.mutation(
+      api.modulePreferences.change,
+      (side) => ({
+        expectedWorkspaceId: side.workspaceId,
+        expectedUserId: side.me.userId,
+        change: { kind: "setup", orders: false, requests: true },
+      }),
+      { when: "setup", acmeIsRefused: "ALREADY_CONFIGURED" },
+    ),
   ],
 });

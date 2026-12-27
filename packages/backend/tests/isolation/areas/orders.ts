@@ -53,6 +53,11 @@ export const orders = defineArea({
       }),
       { when: "repeating a key" },
     ),
+    on.mutation(
+      api.procurement.request,
+      (side) => ({ ...DETAILS, po: undefined, workspaceId: side.workspaceId, requestKey: "po_brand_new_key" }),
+      { when: "from an old tab" },
+    ),
     ...(["approve", "decline", "cancel"] as const).map((event) =>
       on.mutation(
         api.procurement.transition,
@@ -93,11 +98,32 @@ export const orders = defineArea({
       }),
       { when: "deliver" },
     ),
+    on.mutation(
+      api.procurement.transition,
+      (side) => ({ workspaceId: side.workspaceId, id: side.requested, event: "approve" }),
+      { when: "from an old tab" },
+    ),
+    on.mutation(
+      api.procurement.transition,
+      (side) => ({
+        workspaceId: side.workspaceId, id: side.ordered, expectedActorUserId: side.me.userId,
+        event: "ship", expectedStatus: "requested", carrier: "UPS", trackingNumber: "1Z999",
+      }),
+      { when: "on a status that has moved on", acmeIsRefused: "Order status changed" },
+    ),
     on.mutation(api.procurement.reconcile, (side) => ({
       workspaceId: side.workspaceId,
       id: side.approved,
       expectedActorUserId: side.me.userId,
       resolution: { kind: "paid", confirmed: true, orderNumber: "HD-1002", totalCents: 30_001 },
     })),
+    on.mutation(
+      api.procurement.reconcile,
+      (side) => ({
+        workspaceId: side.workspaceId, id: side.approved,
+        resolution: { kind: "paid", confirmed: true, orderNumber: "HD-1002", totalCents: 30_001 },
+      }),
+      { when: "from an old tab" },
+    ),
   ],
 });
