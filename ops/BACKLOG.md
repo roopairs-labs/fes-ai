@@ -59,3 +59,51 @@ Every item starts by checking what is already built. Aside's notes below are fro
 42. **Docs.** Developer onboarding, runbooks, refreshed architecture diagrams.
 43. **Beta feedback loop.** In-app feedback and an instrumentation plan. No new paid vendors.
 44. **30-day roadmap.** Written last, from everything above, sequenced.
+
+---
+
+# Priority update from David (Dec 26, 10:15 PM)
+
+David's words, summarized: work on what can be decided objectively from standards and docs, without needing his opinion. Value first, not busywork. Staff in this order:
+
+- **P1, objective and staffed first:** sections F (Clerk and permissions), G (Convex data layer), H (connectors and MCPs), all in-flight work (items 2, 7, 10 to 20), and testing (21 to 25, 31, 33 to 35).
+- **P2:** section I (industry data foundations). This is where the product becomes fast and industry-specific.
+- **P3:** anything that needs David's taste (new screens, copy, positioning). Do not build these on guesses. Write a short options doc with one pick under `docs/fes/cloud/decisions/` and move on. Items 4 to 6, 8, 9 are built only to the decisions already written above; open design questions become options docs.
+
+Use current official docs for every vendor (Context7, the vendor's own docs and source). Compare with the pinned version in `bun.lock`.
+
+## F. Clerk and permissions
+45. **Clerk capability audit.** Everything Clerk offers against what the app uses today: Organizations, roles and custom permissions, invitations, verified domains, session token claims, webhooks, MFA, passkeys, enterprise SSO, impersonation, user and org metadata. Recommend, then implement the no-regret ones.
+46. **Clerk organizations and workspace membership.** One source of truth, webhook sync, pending and removed states, invite expiry and replay. Tests for each.
+47. **Permission matrix as code.** One table of role by action by module, enforced server-side in Convex, with a generated test for every cell.
+48. **Sessions and the user mirror.** Production tokens carry no email or name claims, so email comes from the `clerkUsers` mirror. Verify the design; make the webhook signature-checked, idempotent and replay-safe.
+
+## G. Convex data layer
+49. **Schema and query review.** An index for every query path, no full scans, pagination everywhere, validators on every function, internal versus public functions, all per `_generated/ai/guidelines.md`. Fix what is wrong.
+50. **Data model against the product direction.** Workspaces, modules, sharing, pooled usage, audit log. List the gaps; write migrations with backfill and tests.
+51. **Function inventory.** Every public function with its auth check, argument validators and rate limit, as a table in docs. Close the holes.
+52. **Jobs and retries.** Scheduled jobs, idempotent actions for orders and requests, file storage lifecycle.
+53. **convex-test coverage.** Near-complete for membership, procurement, serviceRequests and sharing.
+
+## H. Connectors and MCPs
+54. **Composio end to end.** Connect, pin an account, disconnect, personal versus workspace connections, tool router settings, the 25-server cap. Contract tests on recorded fixtures. Clear errors.
+55. **Connector catalog.** "Connect anything": browse, search, connect, status, reconnect, empty states (`fes/integrations-empty`).
+56. **Custom MCP servers.** Add-your-own flow, OAuth listener origin, egress hardening. Tests and docs.
+57. **First-party MCPs.** The fes.directory MCP (`/mcp/fes`, 8 tools): contract tests and a good in-chat experience. Plan the connect flow for the Roopairs Agent Gateway and the Field Service MCP as connectable servers, from public metadata only, no credentials.
+58. **Tool result rendering.** Consistent cards for companies, parts, orders, requests and maps.
+59. **Connector reliability.** Timeouts, retries, partial-failure messages, per-host rate limits, caching.
+
+## I. Industry data foundations
+Ground rule for this whole section: a source is fetched by code only when its robots.txt and terms allow it. Several manufacturer locators ban automated access. Record the verdict before any fetch. Research and design are always fine. No bulk downloads in this run.
+
+60. **Domain model.** Equipment types, brands, manufacturers, models, parts, manuals, service companies, reps, distributors, coverage. Stable ids and a source for every fact. Align with FES Directory's taxonomy instead of inventing a second one.
+61. **Source registry.** Every data source: owner, URL, what it holds, robots and terms verdict (allowed, needs permission, banned), refresh cadence. Fetch code refuses any source not marked allowed.
+62. **Manufacturer sweep.** The top 100 food equipment manufacturers, one subagent each: what they publish (service locator, parts lists, manuals, spec sheets, API or partner program), the terms verdict, and who to ask for a data partnership. Output is registry rows plus a doc.
+63. **Service company sources.** Trade associations, license boards, manufacturer authorized-service lists: verdicts and a plan.
+64. **Parts data plan.** Which distributors and catalogs offer feeds, APIs or partner programs, and which ban scraping. How to cross-reference part numbers to models. One pick.
+65. **Manuals library.** Pipeline from PDF manuals and spec sheets to parsed model numbers, parts lists and error codes, indexed and answered with citations. Build it against a handful of documents whose terms permit, with tests. Storage and cost design.
+66. **Ingestion framework.** One adapter interface: fetch, parse, normalize, dedupe, provenance, review queue. Fixtures, safe re-runs, one reference adapter end to end on an allowed source.
+67. **Ordering connectors.** A common interface for parts ordering (cart, quote, order status) beyond the current Zinc integration. Sandbox only. Research which distributors offer ordering APIs.
+68. **Work-order connectors.** Read and manage work orders from third-party systems (ServiceChannel, Corrigo, Ecotrak, Fexa and similar) through MCP: one common work-order shape, a mapping per system from public API docs, synthetic fixtures. A private Field Service MCP build with 19 connectors exists outside this repo; design to plug into it, do not rebuild it.
+69. **Speed.** A latency budget per answer, precomputed lookups (ZIP to nearby companies, brand to authorized service), caching, streaming. Measure, then fix.
+70. **Industry question set.** Extends item 33 by data type: who services X near a ZIP, the part number for model Y, what error code Z means.
