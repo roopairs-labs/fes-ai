@@ -22,6 +22,9 @@ const presses = new Map<string, () => void>();
 const ANSWERS: Record<string, unknown> = {
   "agents:listAgents": { starters: STARTER_AGENTS, mine: [] },
   "mcpServers:listServers": [],
+  get "features:get"() {
+    return { billing: false, search: searchOn, memory: false };
+  },
 };
 const convex = { ...(await import("convex/react")) };
 mock.module("convex/react", () => ({
@@ -29,8 +32,12 @@ mock.module("convex/react", () => ({
   useConvexAuth: () => (active ? { isLoading: false, isAuthenticated: true } : convex.useConvexAuth()),
   useQuery: (query: never, args: never) =>
     active ? ANSWERS[getFunctionName(query)] : convex.useQuery(query, args),
-  useQueries: (requests: never) =>
-    active ? { features: { billing: false, search: searchOn, memory: false } } : convex.useQueries(requests),
+  useQueries: (requests: Record<string, { query: never }>) =>
+    active
+      ? Object.fromEntries(
+          Object.entries(requests).map(([key, { query }]) => [key, ANSWERS[getFunctionName(query)]]),
+        )
+      : convex.useQueries(requests as never),
   useMutation: (ref: never) => (active ? async () => undefined : convex.useMutation(ref)),
   useAction: (ref: never) => (active ? async () => undefined : convex.useAction(ref)),
 }));

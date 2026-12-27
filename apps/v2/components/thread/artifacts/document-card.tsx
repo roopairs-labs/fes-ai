@@ -43,8 +43,9 @@ export function DocumentCard({
   const working = state === "working";
   /* Stays subscribed after the doc settles too — the row is then already
      in the Convex client cache when the panel opens, so "Open" paints the
-     document instantly instead of showing a loading state. */
-  const live = useLiveDocument(phase.documentId);
+     document instantly instead of showing a loading state. When it can't be
+     read the card still opens, and the panel says so. */
+  const { data: live } = useLiveDocument(phase.documentId);
   const { icon, verbs } = documentWorkingLook(phase, live);
   useReportArtifactWorking(working);
 

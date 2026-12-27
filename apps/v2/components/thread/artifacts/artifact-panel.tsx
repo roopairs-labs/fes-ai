@@ -49,10 +49,12 @@ import {
   useIsFixtureArtifacts,
   useLiveDocument,
   useLiveHtmlArtifact,
+  type LiveDocument,
 } from "@/lib/live-artifacts";
 import { documentUrl } from "@/lib/share";
 import { showToast } from "@/lib/toasts";
 import { useDocumentText } from "@/lib/use-document-text";
+import { SectionErrorFallback } from "@/components/errors/section-error-boundary";
 import { Button } from "@/components/ui/button";
 import {
   CloseButton,
@@ -164,15 +166,38 @@ function PanelLoading() {
   );
 }
 
+/** Something that can't be read still says what it is, and closes. */
+function PanelFailure({
+  icon,
+  name,
+  fullscreen,
+  onRetry,
+}: {
+  icon: TablerIcon;
+  name: "document" | "page";
+  fullscreen: boolean;
+  onRetry: () => void;
+}) {
+  return (
+    <>
+      <header className="flex h-14 shrink-0 items-center gap-2.5 border-b border-border px-4">
+        <PanelIconBadge icon={icon} />
+        <span className="min-w-0 flex-1 truncate text-[13.5px]/4 font-medium capitalize">
+          {name}
+        </span>
+        <FullscreenToggle fullscreen={fullscreen} />
+        <CloseButton onClose={closeArtifactPanel} label={`Close ${name}`} />
+      </header>
+      <div className="min-h-0 flex-1">
+        <SectionErrorFallback label={`This ${name}`} onRetry={onRetry} />
+      </div>
+    </>
+  );
+}
+
 const tellEditLost = () => showToast("Couldn't save your last changes.");
 
-/**
- * The panel contents for a whirl-authored document. Reads a live
- * `documents` row: while whirl is writing it the editor mirrors the body
- * as it fills in and stays read-only; once complete the user can edit it
- * (debounced save-back), and a later whirl revision swaps the text in with
- * a soft highlight sweep so the change is seen.
- */
+/** The panel contents for a whirl-authored document. */
 function DocumentPanelBody({
   documentId,
   fullscreen,
@@ -180,9 +205,38 @@ function DocumentPanelBody({
   documentId: string;
   fullscreen: boolean;
 }) {
+  const { data: doc, failed, retry } = useLiveDocument(documentId);
+  /* The editor goes, which saves what was typed in it, so nobody types over a
+     newer version they can't see. */
+  return failed ? (
+    <PanelFailure
+      icon={IconFileFilled}
+      name="document"
+      fullscreen={fullscreen}
+      onRetry={retry}
+    />
+  ) : (
+    <OpenDocument documentId={documentId} doc={doc} fullscreen={fullscreen} />
+  );
+}
+
+/**
+ * A live `documents` row: while whirl is writing it the editor mirrors the
+ * body as it fills in and stays read-only; once complete the user can edit it
+ * (debounced save-back), and a later whirl revision swaps the text in with
+ * a soft highlight sweep so the change is seen.
+ */
+function OpenDocument({
+  documentId,
+  doc,
+  fullscreen,
+}: {
+  documentId: string;
+  doc: LiveDocument | null | undefined;
+  fullscreen: boolean;
+}) {
   /* On /debug the doc comes from canned fixtures (no auth to save back). */
   const fixtures = useIsFixtureArtifacts();
-  const doc = useLiveDocument(documentId);
   const updateContent = useMutation(api.documents.updateDocumentContent);
   const save = useCallback(
     (content: string) =>
@@ -343,7 +397,7 @@ function HtmlPanelBody({
   htmlId: string;
   fullscreen: boolean;
 }) {
-  const live = useLiveHtmlArtifact(htmlId);
+  const { data: live, failed, retry } = useLiveHtmlArtifact(htmlId);
   const [frameError, setFrameError] = useState<string | null>(null);
   const building =
     live?.status === "pending" ||
@@ -352,6 +406,17 @@ function HtmlPanelBody({
   const isReact = live?.runtime === "react";
   const bound = readsLiveData(live);
   const title = live?.title?.trim() || (isReact ? "App" : "Page");
+
+  if (failed) {
+    return (
+      <PanelFailure
+        icon={IconBrowser}
+        name="page"
+        fullscreen={fullscreen}
+        onRetry={retry}
+      />
+    );
+  }
 
   return (
     <>

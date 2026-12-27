@@ -12,6 +12,7 @@ import {
   type Icon,
 } from "@tabler/icons-react";
 
+import { SectionErrorFallback } from "@/components/errors/section-error-boundary";
 import { autoOpenStreamingHtml, openHtmlPanel } from "@/lib/artifact-panel";
 import { openHtmlArtifactInNewTab } from "@/lib/html-export";
 import { useIsLatestVisualCard } from "@/lib/latest-visual";
@@ -54,8 +55,8 @@ export function HtmlCard({
   /** The message settled — the card must not stay in a working state. */
   messageTerminal?: boolean;
 }) {
-  const live = useLiveHtmlArtifact(phase.htmlId);
-  const state = deriveHtmlCardState(phase, live, messageTerminal);
+  const { data: live, failed, retry } = useLiveHtmlArtifact(phase.htmlId);
+  const state = deriveHtmlCardState(phase, live, messageTerminal, failed);
   const working = state === "working";
   const { icon, verbs } = htmlWorkingLook(phase, live);
   const mode = phase.mode ?? live?.kind;
@@ -94,7 +95,13 @@ export function HtmlCard({
       ) : live?.dataLocked ? (
         <DataLockedRow title={title} />
       ) : mode === "inline" ? (
-        latest ? (
+        latest && failed ? (
+          <SectionErrorFallback
+            label="This visualization"
+            variant="inline"
+            onRetry={retry}
+          />
+        ) : latest ? (
           <InlineBody live={live} title={title} htmlId={phase.htmlId} />
         ) : (
           <CollapsedVisualRow

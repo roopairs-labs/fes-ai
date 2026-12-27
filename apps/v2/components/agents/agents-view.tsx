@@ -121,66 +121,66 @@ export function AgentsView() {
           <SectionErrorFallback label="Agents" onRetry={retry} />
         ) : (
           <>
-        <Shelf
-          title="Starter agents"
-          description="Built in and read-only. Copy one to make it your own."
-        >
-          <AgentGrid>
-            {starters
-              ? starters.map((agent) => (
-                  <AgentCard
-                    key={agent.key}
-                    agent={agent}
-                    searchOn={searchOn}
-                    onStart={() => start(agent)}
-                    onCopy={
-                      isAuthenticated
-                        ? () =>
-                            setEditing({
-                              kind: "new",
-                              title: `Copy of ${agent.name}`,
-                              initial: {
-                                ...toAgentInput(agent),
-                                name: `${agent.name} (my copy)`.slice(0, 60),
-                              },
-                            })
-                        : undefined
-                    }
-                  />
-                ))
-              : Array.from({ length: 4 }, (_, index) => (
-                  <Skeleton key={index} className="h-44 rounded-xl" />
-                ))}
-          </AgentGrid>
-        </Shelf>
-
-        {isAuthenticated && (
-          <Shelf
-            title="Your agents"
-            description="Only you can see, run or change these."
-          >
-            {mine === undefined ? (
-              <Skeleton className="h-44 rounded-xl" />
-            ) : mine.length === 0 ? (
-              <p className="rounded-xl border border-dashed border-border px-4 py-6 text-center text-[13px] text-muted-foreground">
-                No agents yet. Make one from scratch or copy a starter.
-              </p>
-            ) : (
+            <Shelf
+              title="Starter agents"
+              description="Built in and read-only. Copy one to make it your own."
+            >
               <AgentGrid>
-                {mine.map((agent) => (
-                  <AgentCard
-                    key={agent.key}
-                    agent={agent}
-                    searchOn={searchOn}
-                    onStart={() => start(agent)}
-                    onEdit={() => setEditing({ kind: "edit", agent })}
-                    onDelete={() => setDeleting(agent)}
-                  />
-                ))}
+                {starters
+                  ? starters.map((agent) => (
+                      <AgentCard
+                        key={agent.key}
+                        agent={agent}
+                        searchOn={searchOn}
+                        onStart={() => start(agent)}
+                        onCopy={
+                          isAuthenticated
+                            ? () =>
+                                setEditing({
+                                  kind: "new",
+                                  title: `Copy of ${agent.name}`,
+                                  initial: {
+                                    ...toAgentInput(agent),
+                                    name: `${agent.name} (my copy)`.slice(0, 60),
+                                  },
+                                })
+                            : undefined
+                        }
+                      />
+                    ))
+                  : Array.from({ length: 4 }, (_, index) => (
+                      <Skeleton key={index} className="h-44 rounded-xl" />
+                    ))}
               </AgentGrid>
+            </Shelf>
+
+            {isAuthenticated && (
+              <Shelf
+                title="Your agents"
+                description="Only you can see, run or change these."
+              >
+                {mine === undefined ? (
+                  <Skeleton className="h-44 rounded-xl" />
+                ) : mine.length === 0 ? (
+                  <p className="rounded-xl border border-dashed border-border px-4 py-6 text-center text-[13px] text-muted-foreground">
+                    No agents yet. Make one from scratch or copy a starter.
+                  </p>
+                ) : (
+                  <AgentGrid>
+                    {mine.map((agent) => (
+                      <AgentCard
+                        key={agent.key}
+                        agent={agent}
+                        searchOn={searchOn}
+                        onStart={() => start(agent)}
+                        onEdit={() => setEditing({ kind: "edit", agent })}
+                        onDelete={() => setDeleting(agent)}
+                      />
+                    ))}
+                  </AgentGrid>
+                )}
+              </Shelf>
             )}
-          </Shelf>
-        )}
           </>
         )}
       </div>

@@ -1,9 +1,10 @@
 "use client";
 
 import { createContext, useContext, type ReactNode } from "react";
-import { useQuery } from "convex/react";
 import { api } from "@whirl/backend/convex/_generated/api";
 import type { Id } from "@whirl/backend/convex/_generated/dataModel";
+
+import { useQueryResult } from "./use-optional-query";
 
 /* Live bodies for the artifacts a message phase points at. The cards and
    the side panel read the same reactive rows, so a streaming document
@@ -86,40 +87,47 @@ export function useIsFixtureArtifacts(): boolean {
   return useContext(FixtureContext) !== null;
 }
 
-/** The live `documents` row: `undefined` while loading, `null` if missing. */
+type LiveRow<Row> = {
+  /** `undefined` while loading or when it can't be read, `null` if missing. */
+  data: Row | null | undefined;
+  failed: boolean;
+  /** Asks again, for every card and panel that shows it. */
+  retry: () => void;
+};
+
+/** The live `documents` row. */
 export function useLiveDocument(
   documentId: string | undefined,
-): LiveDocument | null | undefined {
+): LiveRow<LiveDocument> {
   const fixtures = useContext(FixtureContext);
-  const queried = useQuery(
+  const read = useQueryResult(
     api.documents.getDocument,
     !fixtures && documentId
       ? { documentId: documentId as Id<"documents"> }
       : "skip",
+    "Document",
   );
-  if (fixtures) {
-    if (!documentId) return undefined;
-    return fixtures.documents[documentId] ?? null;
-  }
-  return queried;
+  if (!fixtures) return read;
+  return {
+    ...read,
+    data: documentId ? (fixtures.documents[documentId] ?? null) : undefined,
+  };
 }
 
-/** The live `htmlArtifacts` row: `undefined` while loading, `null` if missing. */
+/** The live `htmlArtifacts` row. */
 export function useLiveHtmlArtifact(
   htmlId: string | undefined,
-): LiveHtmlArtifact | null | undefined {
+): LiveRow<LiveHtmlArtifact> {
   const fixtures = useContext(FixtureContext);
-  const queried = useQuery(
+  const read = useQueryResult(
     api.html.getHtmlArtifact,
     // sandboxedPreview: this client opens tokenless visuals only in the
     // sandboxed wrapper, so the server may send them (html:getHtmlArtifact).
     !fixtures && htmlId
       ? { htmlId: htmlId as Id<"htmlArtifacts">, sandboxedPreview: true }
       : "skip",
+    "Visualization",
   );
-  if (fixtures) {
-    if (!htmlId) return undefined;
-    return fixtures.html[htmlId] ?? null;
-  }
-  return queried;
+  if (!fixtures) return read;
+  return { ...read, data: htmlId ? (fixtures.html[htmlId] ?? null) : undefined };
 }

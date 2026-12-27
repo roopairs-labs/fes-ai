@@ -44,7 +44,11 @@ export function deriveHtmlCardState(
   phase: MessagePhase,
   live: LiveHtmlArtifact | null | undefined,
   messageTerminal = false,
+  unreadable = false,
 ): ArtifactCardState {
+  /* Nothing more to wait for. A visual says so where it would be, and a page
+     still opens: its panel says so. */
+  if (unreadable) return phase.ok === false ? "hidden" : "complete";
   const status = live?.status;
   const loadingRow = Boolean(phase.htmlId) && live === undefined;
   if (loadingRow) return "working";
