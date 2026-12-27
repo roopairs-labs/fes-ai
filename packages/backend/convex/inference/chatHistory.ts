@@ -200,18 +200,21 @@ export async function readChatHistory(
 }
 
 /** A chat after `after` in its two parts, oldest first: the messages a turn
- *  with this much room sends, and those before them that are left out. */
+ *  with this much room sends, and those before them that are left out. A reply
+ *  goes with its question: a summary can only end at a reply, so a question
+ *  left out on its own would be in neither. */
 export async function splitChat(
   ctx: QueryCtx,
   { threadId, after, room }: { threadId: Id<"threads">; after: number; room: number },
-): Promise<{ sent: ChatMessage[]; leftOut: Doc<"messages">[] }> {
+): Promise<{ sent: ChatMessage[]; leftOut: ChatMessage[] }> {
   const { messages: sent, startLeftOut } = await readNewest(ctx, { threadId, after, before: Infinity, room });
-  const leftOut: Doc<"messages">[] = [];
-  if (startLeftOut) {
-    for await (const message of newestFirst(ctx, threadId, after, sent.at(-1)!.createdAt)) {
-      if (await hasReadOver(ctx, MAX_BYTES_READ_IN_ALL)) break;
-      leftOut.push(message);
-    }
+  if (!startLeftOut) return { sent: sent.reverse(), leftOut: [] };
+
+  const before = sent.at(-1)!.createdAt;
+  const leftOut = sent.splice(sent.findLastIndex(({ role }) => role === "user") + 1);
+  for await (const message of newestFirst(ctx, threadId, after, before)) {
+    if (await hasReadOver(ctx, MAX_BYTES_READ_IN_ALL)) break;
+    leftOut.push(message);
   }
   return { sent: sent.reverse(), leftOut: leftOut.reverse() };
 }

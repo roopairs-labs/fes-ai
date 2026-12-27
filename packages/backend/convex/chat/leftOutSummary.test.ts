@@ -79,6 +79,9 @@ const words = (count: number) => "check the fan motor and ".repeat(count);
 /** Questions with a manual each, and replies of about 5,000 tokens. */
 const turns = (count: number): Row[] =>
   Array.from({ length: count }, (_, i) => [question(`question ${i + 1}.`, manual(i + 1)), reply(`answer ${i + 1}. ${words(1_000)}`)]).flat();
+/** Questions of this many characters, with short replies. */
+const typed = (count: number, chars: number): Row[] =>
+  Array.from({ length: count }, (_, i) => [question(`question ${i + 1}. ${words(chars / 24)}`), reply(`answer ${i + 1}.`)]).flat();
 
 /** Ann's chat. Each message comes a millisecond after the one before it. */
 async function chat(rows: Row[], thread: Partial<Doc<"threads">> = {}) {
@@ -175,6 +178,20 @@ describe("the part of a chat its model isn't sent", () => {
     expect(await summarize()).toEqual({ scheduled: false });
   });
 
+  test("counts what was typed and answered in it too, not only files", async () => {
+    const { summarize, end } = await chat(turns(9).map((row) => ({ ...row, attachments: [] })));
+    await summarize();
+    expect(await end()).toBe(11);
+  });
+
+  test("takes in the reply to a question that is left out", async () => {
+    // What is sent starts at answer 2, because question 2 is long.
+    const { summarize, end } = await chat([...turns(1), question(`question 2. ${words(4_000)}`), reply("answer 2."), ...turns(3)]);
+    await summarize();
+    expect(asked[0]!.prompt).toMatch(/question 2\..*answer 2\./s);
+    expect(await end()).toBe(3);
+  });
+
   test("isn't summarized when nothing says how much is sent", async () => {
     const { afterReply } = await chat(turns(5));
     expect(await afterReply()).toEqual({ scheduled: false });
@@ -206,19 +223,16 @@ describe("the part of a chat its model isn't sent", () => {
 
     while ((await summarize()).scheduled) expect(asked.length).toBeLessThan(5);
 
-    // The newest 8 manuals fit in one read, so the first 11 turns are summarized.
-    expect(await end()).toBe(21);
+    // The newest 8 manuals fit in one read, so the first 12 turns are summarized.
+    expect(await end()).toBe(23);
     const covered = asked.flatMap(({ prompt }) => [...prompt.matchAll(/question (\d+)\./g)].map((match) => Number(match[1])));
-    expect(covered).toEqual(Array.from({ length: 11 }, (_, i) => i + 1));
+    expect(covered).toEqual(Array.from({ length: 12 }, (_, i) => i + 1));
     expect(asked.length).toBeGreaterThan(1);
     expect(asked.at(-1)!.prompt).toContain(`Prior summary:\nsummary ${asked.length - 1}`);
   });
 });
 
 describe("a chat with 100,000 tokens of text", () => {
-  const typed = (count: number, chars: number): Row[] =>
-    Array.from({ length: count }, (_, i) => [question(`question ${i + 1}. ${words(chars / 24)}`), reply(`answer ${i + 1}.`)]).flat();
-
   test("is still summarized whole", async () => {
     const { summarize, end } = await chat(typed(5, 96_000));
     await summarize();
@@ -269,21 +283,22 @@ describe("a summary of that part loses no message", () => {
   // The two replies are written side by side, and their times can be the same.
   test.each([0, 1])("when two questions were sent at the same moment (replies %i ms apart)", async (apart) => {
     const at = Date.now() - 30_000;
-    const { summarize, end, ask } = await chat([
-      ...turns(2),
+    const { summarize, end } = await chat([
+      ...typed(4, 480_000),
       { ...question("question A."), createdAt: at },
       { ...question("question B."), createdAt: at },
-      { ...reply(`answer A. ${words(5_000)}`), createdAt: at + 1 },
-      { ...reply("answer B."), createdAt: at + 1 + apart },
-      ...turns(2).map((row, i) => ({ ...row, createdAt: at + 3 + i })),
+      { ...reply(`answer A. ${words(20_000)}`), createdAt: at + 1 },
+      { ...reply(`answer B. ${words(25_000)}`), createdAt: at + 1 + apart },
     ]);
 
+    // One summary has no room for the second reply. It ends before both
+    // questions, never between their replies.
     await summarize();
+    expect(await end()).toBe(7);
 
-    // Before both questions, never between their replies.
-    expect(await end()).toBe(3);
-    const { messages } = await ask();
-    expect(JSON.stringify(messages)).toContain("answer B.");
+    await summarize();
+    expect(asked[1]!.prompt).toMatch(/question A\..*question B\..*answer A\..*answer B\./s);
+    expect(await end()).toBe(11);
   });
 
   test("when a question was never answered", async () => {
@@ -294,7 +309,7 @@ describe("a summary of that part loses no message", () => {
   });
 
   test("when an older reply is being written again", async () => {
-    const rows = turns(5);
+    const rows = turns(6);
     rows[3] = { ...rows[3]!, content: "", status: "streaming" };
     const { summarize, end } = await chat(rows);
 

@@ -46,11 +46,11 @@ function settledTurns<Message extends ChatMessage>(messages: Message[]) {
  * question after it. The next turns go on from that reply's time, so anything
  * else written at that very moment would be lost.
  */
-function upToReply<Message extends ChatMessage>(messages: Message[], next: ChatMessage) {
+function upToReply<Message extends ChatMessage>(messages: Message[], next?: ChatMessage) {
   const settled = settledTurns(messages);
   const lastReply = settled.findLastIndex((message, index) => {
     const after = messages[index + 1] ?? next;
-    return message.role === "assistant" && after.role === "user" && after.createdAt > message.createdAt;
+    return message.role === "assistant" && after?.role === "user" && after.createdAt > message.createdAt;
   });
   return settled.slice(0, lastReply + 1);
 }
@@ -98,9 +98,9 @@ export async function readForSummary(
  */
 export function replyToEndAt(
   thread: Doc<"threads">,
-  { sent, leftOut }: { sent: ChatMessage[]; leftOut: Doc<"messages">[] },
+  { sent, leftOut }: { sent: ChatMessage[]; leftOut: ChatMessage[] },
 ): Id<"messages"> | undefined {
-  const covered = upToReply(leftOut, sent[0]!);
+  const covered = upToReply(leftOut, sent[0]);
   const failedAt = lastFailedAt(thread);
   const added = [...leftOut, ...sent].filter((message) => message.createdAt > failedAt);
   const isDue = holdAtLeast(covered, LEFT_OUT_TOKENS) && holdAtLeast(added, LEFT_OUT_TOKENS);
