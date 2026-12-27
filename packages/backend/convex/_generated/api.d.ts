@@ -157,6 +157,7 @@ import type * as modelKeys_tables from "../modelKeys/tables.js";
 import type * as models from "../models.js";
 import type * as modulePreferences from "../modulePreferences.js";
 import type * as modulePreferences_tables from "../modulePreferences/tables.js";
+import type * as outbound_call from "../outbound/call.js";
 import type * as performance from "../performance.js";
 import type * as platinum from "../platinum.js";
 import type * as posthog from "../posthog.js";
@@ -381,6 +382,7 @@ declare const fullApi: ApiFromModules<{
   models: typeof models;
   modulePreferences: typeof modulePreferences;
   "modulePreferences/tables": typeof modulePreferences_tables;
+  "outbound/call": typeof outbound_call;
   performance: typeof performance;
   platinum: typeof platinum;
   posthog: typeof posthog;
