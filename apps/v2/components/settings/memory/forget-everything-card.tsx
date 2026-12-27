@@ -30,11 +30,11 @@ export function ForgetEverythingCard({
       onCleared();
       showToast(
         memories + documents > 0
-          ? `Forgot ${memories} ${memories === 1 ? "memory" : "memories"} and ${documents} ${documents === 1 ? "chat" : "chats"}.`
-          : "Memory was already empty.",
+          ? `Deleted ${memories} ${memories === 1 ? "memory" : "memories"} and what FES AI read from ${documents} ${documents === 1 ? "chat" : "chats"}.`
+          : "There was nothing to delete.",
       );
     } catch (error) {
-      showToast(errorText(error, "Couldn't clear your memory. Try again."));
+      showToast(errorText(error, "Couldn't delete your memories. Try again."));
     } finally {
       setBusy(false);
     }
@@ -44,8 +44,8 @@ export function ForgetEverythingCard({
     <>
       <SettingsCard>
         <SettingsRow
-          title="Forget everything"
-          description="Delete every memory and every synced chat. Your conversations stay put. Only what FES AI learned from them goes."
+          title="Delete all memories"
+          description="Deletes everything FES AI remembers about you. It doesn't delete your chats."
           control={
             <Button
               variant="destructive"
@@ -54,7 +54,7 @@ export function ForgetEverythingCard({
               disabled={busy}
               onClick={() => setConfirming(true)}
             >
-              {busy ? <Spinner /> : "Forget all"}
+              {busy ? <Spinner /> : "Delete all"}
             </Button>
           }
         />
@@ -63,9 +63,9 @@ export function ForgetEverythingCard({
       <ConfirmDialog
         open={confirming}
         onOpenChange={setConfirming}
-        title="Forget everything?"
-        message="Every memory and every synced chat goes for good. FES AI starts over from scratch, and this can't be undone."
-        confirmLabel="Forget everything"
+        title="Delete all memories?"
+        message="This deletes everything FES AI remembers about you, and what it read from your chats. The chats themselves stay. You can't undo this."
+        confirmLabel="Delete all"
         destructive
         onConfirm={() => void wipe()}
       />

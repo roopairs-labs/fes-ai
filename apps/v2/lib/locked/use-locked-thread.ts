@@ -201,13 +201,15 @@ export function useLockedTranscript(
  *  row until it lands, so blank messages drop out rather than reaching the
  *  provider as a turn with nothing in it. The one exception is this turn's
  *  own prompt when it carries images: a photo sent with no words is still a
- *  prompt, so it stays as a user turn with empty text. */
+ *  prompt, so it stays as a user turn with empty text. A failed reply drops
+ *  out too: its text is our error, not something the model said. */
 function toWireMessages(messages: ChatMessage[], keepLast: boolean): LockedTurnRequest["messages"] {
   const lastIndex = messages.length - 1;
   return messages
     .filter(
       (message, index) =>
-        message.content.trim().length > 0 || (keepLast && index === lastIndex),
+        message.status !== "error" &&
+        (message.content.trim().length > 0 || (keepLast && index === lastIndex)),
     )
     .map((message) => ({
       role: message.role,
@@ -330,7 +332,7 @@ export function useLockedMessageActions() {
      model may have lost its zero-retention endpoints since. Checked here so
      every path into a locked turn refuses the same way, not just the first
      send. */
-  const policy = useLockedModelPolicy(true);
+  const policy = useLockedModelPolicy();
   const sendLockedMessage = useMutation(api.lockedThreads.sendLockedMessage);
   const finishLockedTurn = useMutation(api.lockedThreads.finishLockedTurn);
   const resetLockedTurn = useMutation(api.lockedThreads.resetLockedTurn);

@@ -11,14 +11,13 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { showToast } from "@/lib/toasts";
 import { SettingsCard, SettingsHeader, SettingsRow } from "./settings-rows";
-import { RedeemPerkCard } from "./redeem-perk-card";
 
 const MAX_PROFILE_IMAGE_BYTES = 5 * 1024 * 1024;
 
-function clerkErrorMessage(err: unknown): string {
+function clerkErrorMessage(err: unknown, fallback: string): string {
   const first = (err as { errors?: { longMessage?: string; message?: string }[] })
     ?.errors?.[0];
-  return first?.longMessage ?? first?.message ?? "Something went wrong. Try again?";
+  return first?.longMessage ?? first?.message ?? fallback;
 }
 
 export function AccountSection() {
@@ -73,7 +72,7 @@ export function AccountSection() {
       setFirstName(trimmedFirst);
       setLastName(trimmedLast);
     } catch (err) {
-      showToast(clerkErrorMessage(err));
+      showToast(clerkErrorMessage(err, "Couldn't save your name. Try again."));
     } finally {
       savingNamesRef.current = false;
     }
@@ -104,7 +103,7 @@ export function AccountSection() {
         if (prev) URL.revokeObjectURL(prev);
         return null;
       });
-      showToast(clerkErrorMessage(err));
+      showToast(clerkErrorMessage(err, "Couldn't change your photo. Try again."));
     } finally {
       setUploadingPhoto(false);
     }
@@ -116,7 +115,10 @@ export function AccountSection() {
 
   return (
     <>
-      <SettingsHeader title="Account" description="Who you are, and the door." />
+      <SettingsHeader
+        title="Account"
+        description="Your photo, your name, and how you sign in."
+      />
       {!isLoaded ? (
         <SettingsCard>
           <div className="flex items-center gap-3 p-4">
@@ -132,7 +134,7 @@ export function AccountSection() {
           <SettingsRow
             icon={IconLogin2}
             title="You're signed out"
-            description="Sign in to sync your chats across devices."
+            description="Sign in to see and change your account."
             control={
               <Button variant="secondary" onClick={() => setAuthOpen(true)}>
                 Sign in
@@ -216,8 +218,8 @@ export function AccountSection() {
               />
             )}
             <SettingsRow
-              title="Email & password"
-              description="Update your sign-in email or password."
+              title="Sign-in & security"
+              description="Change your email or password, and see the devices you're signed in on."
               control={
                 <Button
                   variant="secondary"
@@ -228,11 +230,10 @@ export function AccountSection() {
               }
             />
           </SettingsCard>
-          <RedeemPerkCard />
           <SettingsCard>
             <SettingsRow
               title="Log out"
-              description="Sign out of FES AI on this device."
+              description="Log out of FES AI on this device."
               control={
                 <Button variant="destructive" onClick={() => void clerk.signOut()}>
                   <IconLogout size={16} />
