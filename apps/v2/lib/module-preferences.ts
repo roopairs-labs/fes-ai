@@ -96,7 +96,7 @@ export function saveLabel(choice: ModulePrefs): string {
 /** The toast after a save, in the same words. */
 export function savedMessage(choice: ModulePrefs): string {
   return MODULE_KEYS.some((module) => choice[module])
-    ? "Sidebar updated. Change it anytime in Settings."
+    ? "Menu updated. Change it anytime in Settings."
     : "Chat only it is. Change it anytime in Settings.";
 }
 

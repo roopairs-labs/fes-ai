@@ -68,7 +68,7 @@ export function MemberAccessPanel({
         })}
       </SettingsCard>
       <p className="text-[12px]/[17px] text-muted-foreground [overflow-wrap:anywhere]">
-        This sets what {name} may use. What shows in their own sidebar is still their choice. Making them an
+        This sets what {name} may use. What shows in their own menu is still their choice. Making them an
         admin allows both, and switching back to Member brings these settings back.
       </p>
     </div>

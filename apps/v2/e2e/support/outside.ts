@@ -102,7 +102,13 @@ function listen(answer: Answer): http.RequestListener {
         console.error(`${incoming.method} ${url} failed in its stand-in.`, error);
         return new Response(String(error), { status: 500 });
       });
-    outgoing.writeHead(response.status, { "Access-Control-Allow-Origin": "*", ...Object.fromEntries(response.headers) });
+    /* Never kept open: a request sent just as an idle connection closes is
+       lost, and the reply it was for fails. */
+    outgoing.writeHead(response.status, {
+      "Access-Control-Allow-Origin": "*",
+      Connection: "close",
+      ...Object.fromEntries(response.headers),
+    });
     outgoing.end(Buffer.from(await response.arrayBuffer()));
   };
 }
