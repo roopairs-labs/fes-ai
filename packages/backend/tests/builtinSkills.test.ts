@@ -165,7 +165,7 @@ test("warranty and parts playbooks never invent terms or part numbers", () => {
 test("finding a part takes one question at a time, and none when the part is already clear", () => {
   const [plate, part] = findBuiltinSkill("Finding parts")!.instructions.match(/^[12]\. .*$/gm)!;
   expect(plate).toMatch(/^1\. Ask for the data plate/);
-  expect(part).toMatch(/in a later reply, if you still can't tell which part they need, ask one question/i);
+  expect(part).toMatch(/once you have the data plate, or they can't get it, ask one question if you still can't tell which part they need/i);
   expect(part).toMatch(/photo of the old part that shows any number printed on it\? If they can't, ask what the part does\.$/);
 });
 
