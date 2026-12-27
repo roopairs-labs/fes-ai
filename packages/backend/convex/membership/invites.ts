@@ -115,13 +115,13 @@ export function inviteStatus(invite: Doc<"invites">, now = Date.now()): InviteSt
   return "valid";
 }
 
-export function roundOf(invite: Doc<"invites">): number {
-  return invite.round ?? 0;
-}
-
 /** When it was last sent. Sending it again keeps createdAt and moves its end. */
 export function sentAtOf(invite: Doc<"invites">): number {
   return invite.expiresAt - INVITE_TTL_MS;
+}
+
+export function roundOf(invite: Doc<"invites">): number {
+  return invite.round ?? 0;
 }
 
 /** Owners may invite at any role, admins at any but owner. */
