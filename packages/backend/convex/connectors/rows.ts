@@ -225,20 +225,16 @@ async function queuePin(ctx: MutationCtx, serverId: Id<"mcpServers">, connectedA
   });
 }
 
-/** Ask Composio who signed in, off this transaction (flow.nameAccount). */
-async function queueAccountName(
-  ctx: MutationCtx,
-  row: Doc<"mcpServers">,
-  connectedAccountId: string,
-) {
-  await ctx.scheduler.runAfter(0, internal.connectors.flow.nameAccount, {
-    serverId: row._id,
-    connectedAccountId,
-    userId: row.userId,
-  });
+type UnnamedAccount = { serverId: Id<"mcpServers">; connectedAccountId: string };
+
+/** Ask Composio who signed in, off this transaction and in one job
+ *  (flow.nameAccounts). */
+async function queueAccountNames(ctx: MutationCtx, userId: string, accounts: UnnamedAccount[]) {
+  if (accounts.length === 0) return;
+  await ctx.scheduler.runAfter(0, internal.connectors.flow.nameAccounts, { userId, accounts });
 }
 
-/** Save what flow.nameAccount heard, only while the row is still on that
+/** Save what flow.nameAccounts heard, only while the row is still on that
  *  account. */
 export const setAccountName = internalMutation({
   args: {
@@ -765,7 +761,8 @@ const PIN_QUEUE_LIMIT = 50;
  * Settings open (sync.refreshIfStale): queue pinning for the user's
  * connected rows whose session isn't pinned to their committed account, such
  * as rows connected before pinning existed or a pin that ran out of retries.
- * Also asks for the account name of connected rows that never got an answer.
+ * Also asks for the account name of connected rows that never got an answer,
+ * except store installs: no screen shows theirs.
  */
 export const queueUnpinnedForUser = internalMutation({
   args: { userId: v.string() },
@@ -774,17 +771,19 @@ export const queueUnpinnedForUser = internalMutation({
       .query("mcpServers")
       .withIndex("by_user", (q) => q.eq("userId", userId))
       .take(500);
+    const unnamed: UnnamedAccount[] = [];
     let queued = 0;
     for (const row of rows) {
       const install = currentInstall(row);
-      if (install?.connectedAccountId && install.status === "connected" && install.accountName === undefined) {
-        await queueAccountName(ctx, row, install.connectedAccountId);
+      if (!install?.connectedAccountId || install.status !== "connected") continue;
+      if (install.accountName === undefined && !row.integrationId) {
+        unnamed.push({ serverId: row._id, connectedAccountId: install.connectedAccountId });
       }
-      if (!install?.connectedAccountId || !needsPin(install)) continue;
-      if (queued >= PIN_QUEUE_LIMIT) break;
+      if (!needsPin(install) || queued >= PIN_QUEUE_LIMIT) continue;
       await queuePin(ctx, row._id, install.connectedAccountId);
       queued += 1;
     }
+    await queueAccountNames(ctx, userId, unnamed);
     return queued;
   },
 });
@@ -1245,7 +1244,9 @@ export const markConnected = internalMutation({
       },
     );
     if (account !== undefined && !pinned) await queuePin(ctx, row._id, account);
-    if (account !== undefined) await queueAccountName(ctx, row, account);
+    if (account !== undefined && !row.integrationId) {
+      await queueAccountNames(ctx, row.userId, [{ serverId: row._id, connectedAccountId: account }]);
+    }
     const replaced =
       previous && args.connectedAccountId && previous !== args.connectedAccountId
         ? previous

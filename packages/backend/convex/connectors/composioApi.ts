@@ -142,6 +142,11 @@ function parseToolkit(item: Json): ComposioToolkit | null {
 
 const MAX_NAME_LENGTH = 200;
 
+/** The longest one request may take, its answer included. Convex runs few
+ *  background jobs at once and chat replies are among them, so a request
+ *  that never ended would keep them waiting. */
+const REQUEST_TIMEOUT_MS = 20_000;
+
 const ACCOUNT_STATUSES = new Set<ComposioAccountStatus>([
   "INITIALIZING",
   "INITIATED",
@@ -221,23 +226,32 @@ export function createComposioClient(
   apiKey: string,
   fetchImpl: typeof fetch = fetch,
 ) {
-  /** One request; throws ComposioApiError on a non-2xx, else returns the
-   *  HTTP status and the parsed body ({} when empty or not JSON). */
+  /** One request; throws ComposioApiError on a non-2xx and a plain Error when
+   *  Composio takes too long, else returns the HTTP status and the parsed body
+   *  ({} when empty or not JSON). */
   async function request(
     path: string,
     init?: { method?: string; body?: unknown },
   ): Promise<{ status: number; json: Json }> {
-    const res = await fetchImpl(`${COMPOSIO_API_BASE}${path}`, {
-      method: init?.method ?? "GET",
-      headers: {
-        "x-api-key": apiKey,
-        ...(init?.body !== undefined
-          ? { "Content-Type": "application/json" }
-          : {}),
-      },
-      body: init?.body !== undefined ? JSON.stringify(init.body) : undefined,
-    });
-    const text = await res.text();
+    const signal = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+    let res: Response;
+    let text: string;
+    try {
+      res = await fetchImpl(`${COMPOSIO_API_BASE}${path}`, {
+        method: init?.method ?? "GET",
+        headers: {
+          "x-api-key": apiKey,
+          ...(init?.body !== undefined
+            ? { "Content-Type": "application/json" }
+            : {}),
+        },
+        body: init?.body !== undefined ? JSON.stringify(init.body) : undefined,
+        signal,
+      });
+      text = await res.text();
+    } catch (error) {
+      throw signal.aborted ? new Error("Composio didn't answer in time.") : error;
+    }
     let json: Json = {};
     try {
       json = text ? obj(JSON.parse(text)) : {};
@@ -306,8 +320,11 @@ export function createComposioClient(
       const json = await call(
         `/connected_accounts/${encodeURIComponent(id)}`,
       );
+      if (str(json.id) !== id) {
+        throw new ComposioApiError("Composio didn't return the account.", 502);
+      }
       return {
-        id: str(json.id) ?? id,
+        id,
         toolkit: str(obj(json.toolkit).slug) ?? "",
         status: parseAccountStatus(json.status),
         displayName: str(obj(obj(json.state).val).displayName)?.slice(0, MAX_NAME_LENGTH),
