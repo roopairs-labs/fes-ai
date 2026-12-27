@@ -1,5 +1,7 @@
-import { jsonSchema, tool } from "ai";
+import { tool } from "ai";
 import { all, create } from "mathjs";
+
+import { checkedSchema } from "./checkedSchema";
 
 // A locked-down mathjs instance. `import` and `createUnit` can mutate the
 // instance's global state, so we stub them out; everything else (algebra,
@@ -135,7 +137,7 @@ export function createCalculatorTool({
   return tool({
     description:
       "Evaluate one mathjs expression. Use calculateBatch for multiple expressions.",
-    inputSchema: jsonSchema<{
+    inputSchema: checkedSchema<{
       expression: string;
       label?: string;
     }>({
@@ -182,7 +184,7 @@ export function createBatchCalculatorTool({
   let callIndex = 0;
   return tool({
     description: "Evaluate multiple independent mathjs expressions.",
-    inputSchema: jsonSchema<{
+    inputSchema: checkedSchema<{
       items: { expression: string; label?: string }[];
       label?: string;
     }>({

@@ -4,9 +4,10 @@ import type { WorkspaceEvent } from "./validators";
 
 type WithoutName<T> = T extends unknown ? Omit<T, "name"> : never;
 
-/** Their name now, also when the account was just deleted: the Clerk mirror
- *  keeps it. Without one, what their latest seat in this workspace says, or the
- *  verified address the Team page shows. */
+/** Their name now, from the Clerk mirror, which keeps it when the account is
+ *  deleted. Without one: the name on their latest seat here, then their verified
+ *  address, as on the Team page, then the address on that seat. A deletion clears
+ *  the verified mark, but Clerk only lets a verified address be the main one. */
 async function nameOf(ctx: MutationCtx, workspaceId: Id<"workspaces">, userId: string) {
   const account = await ctx.db
     .query("clerkUsers")
@@ -20,7 +21,8 @@ async function nameOf(ctx: MutationCtx, workspaceId: Id<"workspaces">, userId: s
     if (seat.workspaceId === workspaceId && (!latest || seat.updatedAt >= latest.updatedAt)) latest = seat;
   }
   if (!latest) return undefined;
-  return latest.name?.trim() || (account?.primaryEmailVerified && account.primaryEmail) || latest.email || undefined;
+  const address = account?.primaryEmailVerified || account?.deleted ? account.primaryEmail : undefined;
+  return latest.name?.trim() || address || latest.email || undefined;
 }
 
 /**

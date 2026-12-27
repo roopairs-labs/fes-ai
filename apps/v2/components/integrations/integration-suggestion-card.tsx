@@ -16,7 +16,7 @@ import {
   type StoreIntegration,
 } from "@/lib/integrations-data";
 import type { MessagePhase } from "@/lib/messages";
-import { captureEvent } from "@/lib/posthog";
+import { useTopicEvent } from "@/lib/topic-events";
 
 /* Chat suggestions are a recommendation, not a transplanted store list: the
    phase provides durable ids + name snapshots, while this card hydrates
@@ -63,16 +63,17 @@ export function IntegrationSuggestionCard({
   );
   const [authOpen, setAuthOpen] = useState(false);
   const shownEventSent = useRef(false);
+  const captureTopic = useTopicEvent();
 
   useEffect(() => {
     if (shownEventSent.current || items.length === 0) return;
     shownEventSent.current = true;
-    captureEvent("integration_suggestion_shown", {
+    captureTopic("integration_suggestion_shown", {
       count: items.length,
       integrations: items.map((item) => item.name),
       query: phase.query,
     });
-  }, [items, phase.query]);
+  }, [captureTopic, items, phase.query]);
 
   if (items.length === 0) return null;
   if (integrations !== undefined && integrations.length === 0) return null;
@@ -84,7 +85,7 @@ export function IntegrationSuggestionCard({
 
   const openEntry = (entry: StoreIntegration) => {
     if (!ready) return;
-    captureEvent("integration_suggestion_clicked", {
+    captureTopic("integration_suggestion_clicked", {
       integration: entry.name,
       installed: entry.installedConnected,
     });
