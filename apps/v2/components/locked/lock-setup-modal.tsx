@@ -219,6 +219,7 @@ export function LockSetupModal({
           )}
 
           <IntroAction
+            converting={converting}
             onStart={() => goTo("password")}
             onLeave={() => onOpenChange(false)}
           />
@@ -337,39 +338,50 @@ export function LockSetupModal({
 }
 
 /** The intro's way on. A locked chat never runs on the shared key
- *  (convex/lockedInference.ts), so someone without a key of their own adds
- *  one before they pick a password for a chat that couldn't answer. */
+ *  (convex/lockedInference.ts). A new one couldn't answer without a key of
+ *  your own, so that comes first. A chat you already have still locks and
+ *  opens without one; only new replies need it. */
 function IntroAction({
+  converting,
   onStart,
   onLeave,
 }: {
+  converting: boolean;
   onStart: () => void;
   onLeave: () => void;
 }) {
   const { isPaid } = useModelAccess();
   const freeTier = useFreeTier(isPaid);
-  const { openSettings } = useView();
+  const { openModelKey } = useView();
 
-  if (!freeTier) {
+  if (freeTier && !converting) {
     return (
-      <Button className="mt-4 h-10 w-full" onClick={onStart}>
-        Set a password
-      </Button>
+      <>
+        <StepHint tone="warn">
+          Locked chats need your own OpenRouter key.
+        </StepHint>
+        <Button
+          className="mt-4 h-10 w-full"
+          onClick={() => {
+            onLeave();
+            openModelKey();
+          }}
+        >
+          Add your key
+        </Button>
+      </>
     );
   }
   return (
     <>
-      <StepHint tone="warn">
-        Locked chats need your own OpenRouter key.
-      </StepHint>
-      <Button
-        className="mt-4 h-10 w-full"
-        onClick={() => {
-          onLeave();
-          openSettings("models");
-        }}
-      >
-        Add your key
+      {freeTier && (
+        <StepHint tone="warn">
+          You can still read this chat. New replies need your own OpenRouter
+          key.
+        </StepHint>
+      )}
+      <Button className="mt-4 h-10 w-full" onClick={onStart}>
+        Set a password
       </Button>
     </>
   );
