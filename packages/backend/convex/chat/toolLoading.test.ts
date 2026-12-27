@@ -41,9 +41,20 @@ const said = (delta: Delta) => event({ delta: { role: "assistant", ...delta }, f
 const ended = (reason: "stop" | "tool_calls") => `${event({ delta: {}, finish_reason: reason })}data: [DONE]\n\n`;
 const sse = (body: BodyInit) => new Response(body, { headers: { "content-type": "text/event-stream" } });
 
-/** Sends a message whose reply calls a tool in one piece and then keeps
+type Call = { tool: string; input: object };
+
+/** The weather service. It knows Fremont and no other place. */
+async function weather({ pathname, searchParams }: URL) {
+  if (pathname !== "/v1/search") return Response.json({ timezone: "America/Los_Angeles", current: { temperature_2m: 64 } });
+  const name = searchParams.get("name");
+  if (name === slowPlace) for (let i = 0; i < 10; i++) await aMoment();
+  return Response.json({ results: name === "Fremont" ? [{ name, latitude: 37.55, longitude: -121.99 }] : [] });
+}
+let slowPlace = "";
+
+/** Sends a message whose reply calls each tool in one piece and then keeps
  *  writing. Reads what the reply shows while it writes. */
-async function whileItWrites(name: string, input: object) {
+async function whileItWrites(...calls: Call[]) {
   const t = convexTest(schema, modules);
   streaming.register(t);
   const bob = t.withIdentity(BOB);
@@ -56,6 +67,8 @@ async function whileItWrites(name: string, input: object) {
   vi.stubGlobal("fetch", async (url: unknown, init?: RequestInit) => {
     if (String(url).endsWith("/key")) return Response.json({ data: { label: "test" } });
     if (String(url).endsWith("/images")) await written;
+    if (String(url).startsWith("https://api.exa.ai/")) return new Response("Try later.", { status: 503 });
+    if (String(url).includes("open-meteo.com/")) return await weather(new URL(String(url)));
     const request = JSON.parse(String(init?.body ?? "{}")) as { stream?: boolean; messages?: { role: string }[] };
     if (!request.stream) {
       return Response.json({
@@ -67,8 +80,11 @@ async function whileItWrites(name: string, input: object) {
       });
     }
     if (!request.messages?.some(({ role }) => role === "tool")) {
-      const call = { index: 0, id: "call_1", type: "function", function: { name, arguments: JSON.stringify(input) } };
-      return sse(said({ content: "Let me see. " }) + said({ tool_calls: [call] }) + ended("tool_calls"));
+      const sent = calls.map(({ tool, input }, index) => {
+        const call = { name: tool, arguments: JSON.stringify(input) };
+        return said({ tool_calls: [{ index, id: `call_${index}`, type: "function", function: call }] });
+      });
+      return sse(said({ content: "Let me see. " }) + sent.join("") + ended("tool_calls"));
     }
     const encoder = new TextEncoder();
     return sse(
@@ -91,7 +107,7 @@ async function whileItWrites(name: string, input: object) {
   await bob.action(api.modelKeys.manage.save, { provider: "openrouter", apiKey: KEY });
   await bob.mutation(api.messages.sendUserMessage, {
     content: "How big is it?",
-    options: { model: "Fast", thinking: false, search: false },
+    options: { model: "Fast", thinking: false, search: true },
   });
   await t.finishAllScheduledFunctions(() => vi.advanceTimersByTime(20));
   expect(await reply()).toMatchObject({ status: "complete" });
@@ -99,9 +115,11 @@ async function whileItWrites(name: string, input: object) {
 }
 
 beforeEach(() => {
+  slowPlace = "";
   vi.useFakeTimers();
   vi.stubEnv("FES_ACCESS_MODE", "public");
   vi.stubEnv("MODEL_KEY_ENCRYPTION_KEY", btoa("k".repeat(32)));
+  vi.stubEnv("EXA_API_KEY", "test-key");
   vi.spyOn(console, "error").mockImplementation(() => {});
   vi.spyOn(console, "warn").mockImplementation(() => {});
 });
@@ -116,10 +134,35 @@ test.each([
   { tool: "calculate", input: { expression: "12 * 12" }, kind: "calc" },
   { tool: "searchChatHistory", input: { query: "cooler" }, kind: "history" },
   { tool: "askUserQuestion", input: { questions: [{ question: "Gas or electric?", type: "text" }] }, kind: "question" },
-])("$tool stops loading once it has answered", async ({ tool, input, kind }) => {
-  expect(await whileItWrites(tool, input)).toEqual([{ kind, loading: false }]);
+])("$tool stops loading once it has answered", async ({ kind, ...call }) => {
+  expect(await whileItWrites(call)).toEqual([{ kind, loading: false }]);
+});
+
+test.each([
+  { tool: "calculate", input: {}, why: "its input is refused" },
+  { tool: "searchChatHistory", input: {}, why: "its input is refused" },
+  { tool: "askUserQuestion", input: {}, why: "its input is refused" },
+  { tool: "answerQuestion", input: { query: "walk-in sizes" }, why: "the search fails" },
+  { tool: "getWeather", input: { location: "Nowhere" }, why: "there's no such place" },
+])("$tool stops loading when $why", async (call) => {
+  expect(await whileItWrites(call)).toEqual([]);
+});
+
+test("a refused call leaves the next one its own card", async () => {
+  const refused = { tool: "calculate", input: { expression: 12 } };
+  const fine = { tool: "calculate", input: { expression: "12 * 12" } };
+  expect(await whileItWrites(refused, fine)).toEqual([{ kind: "calc", loading: false }]);
+  expect(await whileItWrites(fine, refused)).toEqual([{ kind: "calc", loading: false }]);
+});
+
+test.each(["Fremont", "Nowhere"])("of two places at once, only the one that's found has a card when %s answers last", async (last) => {
+  slowPlace = last;
+  const [found, unknown] = ["Fremont", "Nowhere"].map((location) => ({ tool: "getWeather", input: { location } }));
+  expect(await whileItWrites(found, unknown)).toEqual([{ kind: "weather", loading: false }]);
+  expect(await whileItWrites(unknown, found)).toEqual([{ kind: "weather", loading: false }]);
 });
 
 test("a picture has one card while it's being made", async () => {
-  expect(await whileItWrites("generateImage", { prompt: "a walk-in cooler" })).toEqual([{ kind: "image", loading: true }]);
+  const call = { tool: "generateImage", input: { prompt: "a walk-in cooler" } };
+  expect(await whileItWrites(call)).toEqual([{ kind: "image", loading: true }]);
 });
