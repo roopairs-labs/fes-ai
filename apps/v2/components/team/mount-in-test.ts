@@ -96,6 +96,8 @@ const GLOBALS = {
   IS_REACT_ACT_ENVIRONMENT: true,
 };
 
+const plain = (node: PageNode) => node.textContent.replace(/\s+/g, " ").trim();
+
 export async function mountInTest(element: ReactNode, address = "/") {
   const location = new URL(address, "https://fes.test");
   const history = {
@@ -113,11 +115,11 @@ export async function mountInTest(element: ReactNode, address = "/") {
   const root = createRoot(container as unknown as Element);
   await act(async () => root.render(element));
   return {
-    text: () => container.textContent.replace(/\s+/g, " ").trim(),
+    text: () => plain(container),
     address: () => location.pathname + location.search + location.hash,
     focus: (text: string) => act(async () => container.find(text)?.focus()),
     /** The text of whatever has the focus. */
-    focused: () => (page.activeElement === page.body ? null : page.activeElement.textContent.trim()),
+    focused: () => (page.activeElement === page.body ? null : plain(page.activeElement)),
     /** Presses what this text is in, in a browser that doesn't focus it. */
     click: (text: string) => act(async () => container.find(text)?.click()),
     render: (next: ReactNode) => act(async () => root.render(next)),

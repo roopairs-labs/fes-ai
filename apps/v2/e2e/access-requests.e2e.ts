@@ -1,9 +1,7 @@
-import type { BrowserContext, Locator, Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
-import { PERSON_COOKIE, personCookie } from "./support/clerk-browser";
 import { expect, test } from "./support/fixtures";
-import { PLATFORM_ADMIN_ID, type Person } from "./support/people";
-import { baseURL } from "./support/server";
+import type { Person } from "./support/people";
 
 /** Asks for access as whoever is signed in. */
 async function ask(page: Page, fields: Record<string, string>) {
@@ -12,13 +10,6 @@ async function ask(page: Page, fields: Record<string, string>) {
   for (const [label, value] of Object.entries(fields)) await form.getByLabel(label).fill(value);
   await form.getByRole("button", { name: "Request access" }).click();
   await expect(page.getByRole("heading", { name: "Request received" })).toBeVisible();
-}
-
-/** Opens the requests as one of our own staff. */
-async function openRequests(page: Page, context: BrowserContext) {
-  const staff = { id: PLATFORM_ADMIN_ID, firstName: "Pat", lastName: "Lee", email: "pat@example.com", workspaceId: null };
-  await context.addCookies([{ name: PERSON_COOKIE, value: personCookie(staff), url: baseURL }]);
-  await page.goto("/team");
 }
 
 /** An element's letters from left to right, line by line, the way the eye
@@ -43,21 +34,23 @@ const asDrawn = (element: Locator) =>
       .join("");
   });
 
-test("an address reads as it's written, next to a name in any alphabet", async ({ context, page, signIn }) => {
+test("an address reads as it's written, next to a name in any alphabet", async ({ page, signIn }) => {
   const { email } = await signIn({ seat: "none", firstName: "24dana", lastName: "Ortiz" });
   await ask(page, { Name: "דנה אורטיז" });
-  await openRequests(page, context);
+  await signIn({ seat: "platform-admin" });
+  await page.goto("/team");
   const card = page.locator(`[data-request="${email}"]`);
   await expect(card).toBeVisible();
   expect(await asDrawn(card)).toContain(email);
 });
 
-test("deciding by keyboard moves on to the next request, named for the person", async ({ context, page, signIn }) => {
+test("deciding by keyboard moves on to the next request, named for the person", async ({ page, signIn }) => {
   const bea = await signIn({ seat: "none", firstName: "Bea", lastName: "Kim" });
   await ask(page, { Company: "Bea Foods" });
   const dee = await signIn({ seat: "none", firstName: "Dee", lastName: "Cruz" });
   await ask(page, { Company: "Dee Foods" });
-  await openRequests(page, context);
+  await signIn({ seat: "platform-admin" });
+  await page.goto("/team");
   const from = ({ firstName, lastName, email }: Person) =>
     page.getByRole("group", { name: `${firstName} ${lastName} ${email}`, exact: true });
 
