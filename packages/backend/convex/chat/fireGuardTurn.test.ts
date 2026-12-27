@@ -163,15 +163,15 @@ describe("after someone speaks of smoke", () => {
   test("a sentence that starts before a tool call and ends after it", async () => {
     const t = setup();
     fakeModel([
-      { parts: [{ content: "Shut off power " }, call("calculate", { expression: "2+2" })], finish: "tool_calls" },
-      { parts: [{ content: "at the breaker. Then unplug it." }] },
+      { parts: [{ content: "Get everyone out, then " }, call("calculate", { expression: "2+2" })], finish: "tool_calls" },
+      { parts: [{ content: "shut off power at the breaker. Then unplug it." }] },
     ]);
     const { reply, live, everything } = await send(t, SAID);
 
-    expect(live.startsWith("Shut off power ")).toBe(true);
+    expect(live.startsWith("Get everyone out, then ")).toBe(true);
     expect(reply.content).toBe(live);
     // The words before the call stay above its card.
-    expect(reply.phases?.find((phase) => phase.kind === "calc")).toMatchObject({ contentOffset: "Shut off power ".length });
+    expect(reply.phases?.find((phase) => phase.kind === "calc")).toMatchObject({ contentOffset: "Get everyone out, then ".length });
     expect(everything).not.toMatch(NEVER);
   });
 
@@ -281,7 +281,7 @@ describe("after someone speaks of smoke", () => {
   });
 
   // The guard is a stub for now and never goes off again. Turn this on with the real one.
-  test.skip("the next answers are guarded too, but not the whole chat", async () => {
+  test("the next answers are guarded too, but not the whole chat", async () => {
     const t = setup();
     fakeModel([{ parts: letters("Check that the unit is on at the breaker, or unplug it.") }]);
     const { threadId } = (await send(t, SAID)).reply;

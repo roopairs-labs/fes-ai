@@ -178,7 +178,7 @@ test("a timezone is never used as the place for a company search", () => {
 });
 
 test("the question form asks one question unless there is something to make", () => {
-  const { description } = createAskUserQuestionTool({ onResult: async () => {} });
+  const { description } = createAskUserQuestionTool({ said: [], onResult: async () => {} });
   expect(description).toMatch(/^Ask the user a question/);
   expect(contradictions(String(description))).toEqual([]);
 });
