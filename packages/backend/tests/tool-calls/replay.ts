@@ -68,6 +68,8 @@ type Changes = {
   milesFarther?: number;
   /** Gives these companies, by slug, a confirmed service area. */
   confirmedArea?: Record<string, CoverageState>;
+  /** Puts these companies, by slug, on other brands' lists. */
+  listedBy?: Record<string, string[]>;
   /** Adds one more note from the directory. */
   note?: string;
 };
@@ -79,7 +81,7 @@ type Changes = {
 function answer(
   tool: string,
   args: JsonObject,
-  { listedInTexas = 0, milesFarther = 0, confirmedArea = {}, note }: Changes,
+  { listedInTexas = 0, milesFarther = 0, confirmedArea = {}, listedBy = {}, note }: Changes,
 ): RecordedResult {
   const recorded = RECORDED.get(tool);
   if (!recorded?.structuredContent) throw new Error(`No recorded exchange for ${tool}`);
@@ -91,6 +93,7 @@ function answer(
     name: `Listed in Texas ${i + 1}`,
     place: "Dallas, TX",
     miles: 1470,
+    evidence: cards[0].evidence?.map((one) => ({ ...one, label: "Listed by Hobart" })),
   }));
   const matches = [...listed, ...cards].filter(
     ({ place, evidence }) =>
@@ -102,6 +105,7 @@ function answer(
     const state = confirmedArea[card.slug];
     return {
       ...card,
+      listedBy: listedBy[card.slug] ?? card.listedBy,
       miles: miles === null ? null : miles + milesFarther,
       coverage: state ? { ...coverage, state, reason: "Serves Alameda County, CA", via: "county" } : coverage,
     };

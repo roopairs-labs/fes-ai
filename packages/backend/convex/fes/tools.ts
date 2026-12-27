@@ -351,8 +351,8 @@ const DIRECTORY_DEFAULTS: Partial<Record<FesToolName, FesInput>> = {
   nearby: { type: "service-companies", radiusMiles: 50 },
 };
 
-/** Calls with one key are the same lookup. Where only the ZIP is searched, the
- *  city beside it changes nothing. */
+/** Calls with one key are the same lookup. Where the ZIP is searched, the city
+ *  beside it doesn't ask anything new. */
 function lookupKey(name: FesToolName, input: FesInput): string {
   const { limit: _limit, place, ...rest } = { ...DIRECTORY_DEFAULTS[name], ...input };
   const asked = rest.zip && name !== "check_coverage" ? rest : { ...rest, place };

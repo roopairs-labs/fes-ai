@@ -58,15 +58,15 @@ export function readInput(
 ): { ok: true; input: FesInput } | { ok: false; problem: string } {
   try {
     const given = "zip" in rules.properties ? flatLocation(givenFields(raw)) : givenFields(raw);
-    const stray = strayDetail(rules, given);
-    if (stray) {
-      throw new UnreadableInput(`${stray} is not a field here. The fields are ${Object.keys(rules.properties).join(", ")}.`);
-    }
     const input: Fields = {};
     for (const [field, rule] of Object.entries(rules.properties)) {
       if (isBlank(given[field])) continue;
       const value = READERS[field as keyof FesInput](given[field], field, rule);
       if (value !== undefined) input[field] = value;
+    }
+    const stray = strayDetail(rules, given, input);
+    if (stray) {
+      throw new UnreadableInput(`${stray} is not a field here. The fields are ${Object.keys(rules.properties).join(", ")}.`);
     }
     const missing = rules.required?.find((field) => input[field] === undefined);
     if (missing === "zip") {
@@ -88,8 +88,13 @@ export function readInput(
   }
 }
 
+/** Models fill a field they don't need with "", null, false or []. */
 const isBlank = (value: unknown) =>
-  value === undefined || value === null || (typeof value === "string" && value.trim() === "");
+  value === undefined ||
+  value === null ||
+  value === false ||
+  (typeof value === "string" && value.trim() === "") ||
+  (Array.isArray(value) && value.length === 0);
 
 function givenFields(raw: unknown): Fields {
   if (!raw || typeof raw !== "object") return {};
@@ -98,14 +103,14 @@ function givenFields(raw: unknown): Fields {
 
 /** A detail only another tool has a field for. A company search that dropped it
  *  would answer a wider question. Beside a ZIP, a state adds nothing. */
-function strayDetail({ properties }: InputRules, given: Fields): string | undefined {
+function strayDetail({ properties }: InputRules, given: Fields, { zip }: Fields): string | undefined {
   if (!properties.zip || !properties.limit) return undefined;
   return Object.keys(given).find(
     (field) =>
       field in READERS &&
       !(field in properties) &&
       READERS[field as keyof FesInput] !== readFormContext &&
-      !(field === "state" && given.zip),
+      !(field === "state" && zip),
   );
 }
 
@@ -187,7 +192,7 @@ const readLimit: Reader = (value, _field, { maximum = 25 }) => {
 /** False is the same as leaving it out. */
 const readSwitch: Reader = (value, field) => {
   if (value === true || value === "true") return true;
-  if (value === false || value === "false") return undefined;
+  if (value === "false") return undefined;
   throw new UnreadableInput(`${field} must be true or false.`);
 };
 

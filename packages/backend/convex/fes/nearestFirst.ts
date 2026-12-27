@@ -1,5 +1,5 @@
 import type { FesInput } from "./input";
-import { placeGap, stateName } from "./placeCheck";
+import { placeGap, placeState, stateName } from "./placeCheck";
 import type { CompanyCard, FesResult, FesToolOutput } from "./schemas";
 
 /* FES Directory answers a brand search with every company tied to the brand,
@@ -25,7 +25,7 @@ export function nearestFirst(result: FesResult): FesResult {
   const gap = (card: CompanyCard) =>
     zip ? (card.miles ?? Infinity) : placeGap(place ?? "", card.place ?? "");
   const sorted = [...found.results].sort((a, b) => gap(a) - gap(b));
-  const close = zip && !ANY_DISTANCE.has(relation) ? sorted.filter(isClose) : sorted;
+  const close = zip && !ANY_DISTANCE.has(relation) ? sorted.filter((card) => isClose(card, place)) : sorted;
   const shown = close.length > 0 ? close : sorted;
   const results = shown.slice(0, limit);
   /* Each card still says its own coverage. */
@@ -33,7 +33,7 @@ export function nearestFirst(result: FesResult): FesResult {
     results.length < sorted.length
       ? found.notes.filter((note) => !COUNTS_THE_LIST.test(note))
       : found.notes;
-  const ours = zip ? distanceNote(sorted.length, close.length) : [stateNote(state, found)];
+  const ours = zip ? distanceNotes(sorted, close) : [stateNote(state, found)];
   return {
     ...result,
     output: {
@@ -45,17 +45,27 @@ export function nearestFirst(result: FesResult): FesResult {
   };
 }
 
-/** No distance on file isn't close. A confirmed service area that reaches the
- *  ZIP is, however far away the company is. */
-function isClose({ miles, coverage }: CompanyCard): boolean {
+/** A confirmed service area that reaches the ZIP is close, however far away the
+ *  company is. No distance on file isn't, unless it's in the city asked about. */
+function isClose({ miles, place, coverage }: CompanyCard, asked = ""): boolean {
   if (coverage?.state === "covered" || coverage?.state === "edge") return true;
-  return miles !== null && miles <= FAR_MILES;
+  if (miles !== null) return miles <= FAR_MILES;
+  return placeState(asked) !== undefined && placeGap(asked, place ?? "") === 0;
 }
 
-function distanceNote(found: number, close: number): string[] {
-  if (found === close) return [];
-  if (close === 0) return [`None of these companies is known to be within ${FAR_MILES} miles.`];
-  return [`Not shown: ${found - close} more over ${FAR_MILES} miles away or with no distance on file.`];
+/** A company with no distance on file can still be the closest one, so it is
+ *  named with its city instead of only counted. */
+function distanceNotes(found: CompanyCard[], close: CompanyCard[]): string[] {
+  if (found.length === close.length) return [];
+  if (close.length === 0) return [`None of these companies is known to be within ${FAR_MILES} miles.`];
+  const left = found.filter((card) => !close.includes(card));
+  const unmeasured = left.filter(({ miles }) => miles === null);
+  const far = left.length - unmeasured.length;
+  const names = unmeasured.map(({ name, place }) => (place ? `${name} (${place})` : name));
+  return [
+    ...(far > 0 ? [`Not shown: ${far} more over ${FAR_MILES} miles away.`] : []),
+    ...(names.length > 0 ? [`Not shown, no distance on file: ${names.join(", ")}.`] : []),
+  ];
 }
 
 /** What a city search covered, and how to get distances. */

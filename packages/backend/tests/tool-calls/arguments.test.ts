@@ -236,6 +236,7 @@ describe("details that can't be used", () => {
     ["one company to compare", "compare_companies", { slugs: ["east-bay-refrigeration", ""] }, /2 to 4/],
     ["text that isn't text", "search_companies", { query: { words: "ice" } }, /query must be text/],
     ["a state on the general search", "search_companies", { query: "ice", state: "TX" }, /state is not a field here.* place/],
+    ["a state beside a ZIP that stands for none", "search_companies", { zip: "00000", state: "TX" }, /state is not a field here/],
     ["a brand on the nearby list", "nearby", { zip: "94539", brand: "Hobart" }, /brand is not a field here/],
   ])("%s: nothing is searched and the model is told what to fix", async (_label, tool, input, fix) => {
     const { run, requests, onScreen } = recordedDirectory();
@@ -252,6 +253,8 @@ describe("details that can't be used", () => {
     ["search_companies", { zip: "94539", state: "CA" }],
     ["find_by_brand", { ...HOBART, equipmentBrand: "Hobart" }],
     ["list_brands", { query: "hob", zip: "94539" }],
+    ["nearby", { zip: "94539", openNow: false }],
+    ["search_companies", { query: "ice", slugs: [] }],
     ["compare_companies", { slugs: ["united-service-technologies-inc", "east-bay-refrigeration"], place: "Fremont, CA" }],
   ])("%s with %j drops the detail it doesn't need", async (tool, input) => {
     const { run, requests } = recordedDirectory();

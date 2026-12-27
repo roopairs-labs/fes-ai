@@ -22,7 +22,14 @@ const FARTHER = [
 const NO_DISTANCE = ["cheftech-solutions", "fix-time", "mg-service", "supreme-q-service"];
 
 const NOTHING_CLOSE = "None of these companies is known to be within 100 miles.";
-const notShown = (count: number) => `Not shown: ${count} more over 100 miles away or with no distance on file.`;
+const notShown = (count: number) => `Not shown: ${count} more over 100 miles away.`;
+const noDistance = (...companies: string[]) => `Not shown, no distance on file: ${companies.join(", ")}.`;
+const CHEFTECH = "ChefTech Solutions (San Diego, CA)";
+const FIX_TIME = "Fix Time (Santa Clarita, CA)";
+const LYTLE = "Lytle Food Equipment Group (Santa Rosa, CA)";
+const MG = "MG Service (Anaheim Hills, CA)";
+const SUPREME = "Supreme Q Service (Glendale, CA)";
+const FOUR_UNKNOWN = noDistance(CHEFTECH, FIX_TIME, MG, SUPREME);
 
 async function search(input: Input, changes?: Changes) {
   const { run, requests, onScreen } = recordedDirectory(changes);
@@ -37,10 +44,12 @@ describe("a brand search near a ZIP", () => {
     const { slugs, notes, hasMore, text } = await search(REPAIR);
     expect(slugs).toEqual(WITHIN_100);
     // The directory's own notes count all ten, which a list of two can't show.
-    expect(notes).toEqual([notShown(8)]);
+    expect(notes).toEqual([notShown(4), FOUR_UNKNOWN]);
     // "More companies match. Ask to narrow it down." would send people the wrong way.
     expect(hasMore).toBe(false);
-    expect(text).toContain(notShown(8));
+    expect(text).toContain(notShown(4));
+    // One of these can be in the ZIP's own city, so the model hears their names.
+    expect(text).toContain(FOUR_UNKNOWN);
     expect(text).not.toContain(FARTHER[0]);
   });
 
@@ -51,7 +60,7 @@ describe("a brand search near a ZIP", () => {
 
   test("keeps a directory note that doesn't count the list", async () => {
     const note = 'No Hobart service list is on file, so no company reads "Listed by Hobart".';
-    expect((await search(REPAIR, { note })).notes).toEqual([notShown(8), note]);
+    expect((await search(REPAIR, { note })).notes).toEqual([notShown(4), FOUR_UNKNOWN, note]);
   });
 
   test("with nothing that close, shows the farther ones nearest first and says so", async () => {
@@ -78,16 +87,51 @@ describe("a brand search near a ZIP", () => {
       const confirmedArea = { "synergy-service": state, "fix-time": state };
       const near = await search(REPAIR, { confirmedArea });
       expect(near.slugs).toEqual([...WITHIN_100, "synergy-service", "fix-time"]);
-      expect(near.notes).toEqual([notShown(6)]);
+      expect(near.notes).toEqual([notShown(3), noDistance(CHEFTECH, MG, SUPREME)]);
 
       const far = await search(REPAIR, { confirmedArea, milesFarther: 100 });
       expect(far.slugs).toEqual(["synergy-service", "fix-time"]);
     },
   );
 
+  test("says nothing about far companies when only the ones with no distance are left out", async () => {
+    const confirmedArea = Object.fromEntries(FARTHER.map((slug) => [slug, "covered" as const]));
+    const { slugs, notes } = await search(REPAIR, { confirmedArea });
+    expect(slugs).toEqual([...WITHIN_100, ...FARTHER]);
+    expect(notes).toEqual([FOUR_UNKNOWN]);
+  });
+
   test("a service area that leaves the ZIP out is no reason to keep a far company", async () => {
     const { slugs } = await search(REPAIR, { confirmedArea: { "synergy-service": "not_listed" } });
     expect(slugs).toEqual(WITHIN_100);
+  });
+
+  test("keeps a company with no distance on file when it is in the city asked about", async () => {
+    // Fix Time is in Santa Clarita. The other three with no distance are elsewhere.
+    const { slugs, notes } = await search({ ...REPAIR, place: "Santa Clarita, CA" });
+    expect(slugs).toEqual([...WITHIN_100, "fix-time"]);
+    expect(notes).toEqual([notShown(4), noDistance(CHEFTECH, MG, SUPREME)]);
+  });
+
+  test("a city without its state is no reason to keep a company with no distance", async () => {
+    // There is a Glendale in Arizona too, and the ZIP could be there.
+    const { slugs, notes } = await search({ ...REPAIR, place: "Glendale" });
+    expect(slugs).toEqual(WITHIN_100);
+    expect(notes).toEqual([notShown(4), FOUR_UNKNOWN]);
+  });
+
+  test("holds for the brand's own listings", async () => {
+    const { slugs, notes } = await search(
+      { ...REPAIR, relation: "listed_by" },
+      { listedInTexas: 3, confirmedArea: { "listed-in-texas-2": "covered" } },
+    );
+    expect(slugs).toEqual(["listed-in-texas-2"]);
+    expect(notes).toEqual([notShown(2)]);
+  });
+
+  test("a company only another brand lists comes after the rest, however close", async () => {
+    const [nearest, next] = WITHIN_100;
+    expect((await search(REPAIR, { listedBy: { [nearest]: ["Vulcan"] } })).slugs).toEqual([next, nearest]);
   });
 
   test("holds when the search doesn't say what kind of company it wants", async () => {
@@ -99,13 +143,13 @@ describe("a brand search near a ZIP", () => {
       "premier-marketing-group",
       "golden-state-equipment-repair",
     ]);
-    expect(notes).toEqual([notShown(14)]);
+    expect(notes).toEqual([notShown(9), noDistance(CHEFTECH, FIX_TIME, LYTLE, MG, SUPREME)]);
   });
 
   test("a limit cuts what is close, and there is more to ask for", async () => {
     const { slugs, notes, hasMore } = await search({ ...REPAIR, limit: 1 });
     expect(slugs).toEqual(WITHIN_100.slice(0, 1));
-    expect(notes).toEqual([notShown(8)]);
+    expect(notes).toEqual([notShown(4), FOUR_UNKNOWN]);
     expect(hasMore).toBe(true);
   });
 });
