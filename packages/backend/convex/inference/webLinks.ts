@@ -138,6 +138,24 @@ function formLinks(phases: Phase[]): Set<string> {
   return new Set(shown.flatMap((text) => linksInText(text).map(withoutSentenceEnd)));
 }
 
+/* What the app puts in a message when the person quotes something: ">" before
+   each line, and for a document a line with its name
+   (apps/v2/lib/composer-ingest.ts). */
+const DOCUMENT_NAME = /Selection from the document "|" \(document id: /;
+const QUOTED_LINE = /^[^\S\r\u2028\u2029]*>/m;
+
+/** The lines of a message the person wrote, without what they quoted. A
+ *  document's name can take more than one line, so everything from the first
+ *  of those lines to the last is left out. */
+export function ownLines(message: string): string {
+  const lines = message.split("\n");
+  const first = lines.findIndex((line) => DOCUMENT_NAME.test(line));
+  const last = lines.findLastIndex((line) => DOCUMENT_NAME.test(line));
+  return lines
+    .filter((line, at) => (at < first || at > last) && !QUOTED_LINE.test(line))
+    .join("\n");
+}
+
 /** Every link in the chat that counts, oldest message first. */
 function linksInChat(rows: Doc<"messages">[], ownSince: number): string[] {
   let shownInForm = new Set<string>();
@@ -148,7 +166,9 @@ function linksInChat(rows: Doc<"messages">[], ownSince: number): string[] {
       return resultLinks(phases);
     }
     if (row.approvalContinuation || row.createdAt < ownSince) return [];
-    return linksInText(row.content).filter((link) => !shownInForm.has(withoutSentenceEnd(link)));
+    return linksInText(ownLines(row.content)).filter(
+      (link) => !shownInForm.has(withoutSentenceEnd(link)),
+    );
   });
 }
 
