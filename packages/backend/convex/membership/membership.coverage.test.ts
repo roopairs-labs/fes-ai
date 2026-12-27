@@ -47,11 +47,11 @@ const me = (t: T, subject: string) => as(t, subject).query(api.membership.access
 const roleOf = async (t: T, subject: string) => (await me(t, subject)).member?.role;
 
 /** Pretend the Clerk webhook already mirrored this address. */
-async function mirrorEmail(t: T, subject: string, email: string) {
+async function mirrorEmail(t: T, subject: string, email: string, { confirmed = true } = {}) {
   await t.mutation(internal.membership.emailVerification.recordClerkUser, {
     subject,
     primaryEmail: email,
-    primaryEmailVerified: true,
+    primaryEmailVerified: confirmed,
     deleted: false,
     eventAt: Date.now(),
   });
@@ -259,6 +259,12 @@ describe("deciding a request", () => {
     expect(await code(decide({ decision: "approve" }))).toBe("NOT_FOUND");
   });
 
+  test("a refused request can't be approved later", async () => {
+    const { decide } = await pending();
+    await decide({ decision: "deny" });
+    expect(await code(decide({ decision: "approve" }))).toBe("ALREADY_DECIDED");
+  });
+
   test("a requester who has since become a platform admin is not given a company", async () => {
     const { decide } = await pending();
     vi.stubEnv("FES_PLATFORM_ADMIN_USER_IDS", `${DAVID},zed`);
@@ -387,6 +393,23 @@ describe("invites", () => {
     expect(await inviteStatus(t, token)).toBe("revoked");
   });
 
+  test("an admin can withdraw an invite a colleague sent", async () => {
+    const t = setup();
+    await seedAcme(t);
+    const { inviteId, token } = await invite(t, "ann", "dee@acme.test", "admin");
+    await revoke(t, "bob", inviteId);
+    expect(await inviteStatus(t, token)).toBe("revoked");
+  });
+
+  test("a teammate who opens a link someone else used is told so, not that it worked", async () => {
+    const t = setup();
+    await seedAcme(t);
+    await mirrorEmail(t, "dee", "dee@acme.test");
+    const { token } = await invite(t, "ann", "dee@acme.test");
+    await accept(t, "dee", token);
+    expect(await code(accept(t, "cat", token))).toBe("INVITE_USED");
+  });
+
   test("a used invite stays used when someone tries to withdraw it", async () => {
     const t = setup();
     await seedAcme(t);
@@ -399,6 +422,7 @@ describe("invites", () => {
 
   test.each([
     ["raises a member to admin", "member", "admin", "admin"],
+    ["raises an admin to owner", "admin", "owner", "owner"],
     ["never lowers an admin to member", "admin", "member", "admin"],
   ] as const)("accepting an invite after being seated another way %s", async (_label, seatedAs, invitedAs, expected) => {
     const t = setup();
@@ -489,6 +513,38 @@ describe("the roster", () => {
     await remove(t, "ann", seats.eve!);
     expect(await code(remove(t, "ann", seats.ann!))).toBe("LAST_OWNER");
     expect(await code(setRole(t, "ann", seats.ann!, "member"))).toBe("LAST_OWNER");
+  });
+
+  test("an admin can remove another admin", async () => {
+    const t = setup();
+    const { seats } = await seedWorkspace(t, [
+      ["ann", "owner"],
+      ["bob", "admin"],
+      ["eve", "admin"],
+    ]);
+    await remove(t, "bob", seats.eve!);
+    expect((await roster(t, "ann")).map((row) => row.userId)).toEqual(["ann", "bob"]);
+  });
+
+  test("promoting someone leaves an open offer of a higher role standing", async () => {
+    const t = setup();
+    const { workspaceId } = await seedWorkspace(t, [
+      ["ann", "owner"],
+      ["bob", "admin"],
+    ]);
+    const { token } = await invite(t, "ann", "cat@acme.test", "owner");
+    const cats = await seat(t, workspaceId, "cat", "member");
+    await setRole(t, "bob", cats, "admin");
+    expect(await inviteStatus(t, token)).toBe("valid");
+  });
+
+  test("removing someone leaves an invite to an address they never confirmed", async () => {
+    const t = setup();
+    const { seats } = await seedAcme(t);
+    const { token } = await invite(t, "ann", "dee@acme.test");
+    await mirrorEmail(t, "cat", "dee@acme.test", { confirmed: false });
+    await remove(t, "ann", seats.cat!);
+    expect(await inviteStatus(t, token)).toBe("valid");
   });
 
   test("removing someone withdraws invites to their new address too, and nobody else's", async () => {
