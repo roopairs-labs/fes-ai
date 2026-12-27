@@ -86,8 +86,10 @@ export function BrandsTab({ profile }: CompanyTabProps) {
               left={
                 <>
                   <EvidenceIcon evidence={link.evidence} />
-                  <span className="truncate">{link.brand}</span>
-                  <span className="truncate text-[12.5px] text-muted-foreground">{evidenceText(link.evidence)}</span>
+                  <span className="flex min-w-0 flex-wrap items-center gap-x-2">
+                    <span>{link.brand}</span>
+                    <span className="text-[12.5px] text-muted-foreground">{evidenceText(link.evidence)}</span>
+                  </span>
                 </>
               }
               right={<EvidenceMeta evidence={link.evidence} />}
