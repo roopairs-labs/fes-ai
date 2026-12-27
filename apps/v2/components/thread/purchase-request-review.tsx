@@ -1,21 +1,34 @@
 "use client";
 
-import { createContext, useContext, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { IconCircleCheckFilled, IconX } from "@tabler/icons-react";
 import { useMutation, useQuery } from "convex/react";
+import type { FunctionReturnType } from "convex/server";
 
 import { api } from "@whirl/backend/convex/_generated/api";
 import { parseProductUrl } from "@whirl/backend/convex/procurement/productUrl";
 import { OrdersBoundary } from "@/components/orders/orders-boundary";
 import {
   EMPTY_DRAFT,
+  isClosed,
   ORDER_LIMITS,
+  type OrderStatus,
   type RequestDraft,
   type RequestInput,
 } from "@/components/orders/order-model";
 import { RequestForm } from "@/components/orders/request-form";
+import { StepDot } from "@/components/orders/status-pill";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { useIncognitoState } from "@/lib/incognito";
@@ -23,16 +36,24 @@ import { useIsThreadOpen } from "@/lib/locked/keyring";
 import { useKnownLocked } from "@/lib/locked/locked-ids";
 import { useWorkspaceModules } from "@/lib/workspace-modules";
 import { threadIdFromPath } from "@/lib/team-access";
-import { dismissReceipt, reviewScope, sendOnce, submissionFor, subscribeToReviews } from "./review-submission";
+import {
+  dismissReceipt,
+  requestKeyFor,
+  reviewScope,
+  sendOnce,
+  submissionFor,
+  subscribeToReviews,
+} from "./review-submission";
 
 /* Review a purchase request right in the chat. The trigger only opens the
    Orders request form, prefilled; a person edits it and presses Send for
    approval. Nothing is written before that press, and nothing is ever
    bought here: an approver checks out on the store's site by hand.
 
-   One message and product share a request key across reloads. The
-   form binds to the workspace and member the overview names when it opens,
-   and closes itself if the route, the user or the workspace changes. */
+   One message and product share a request key across reloads, so a request
+   already made from here shows up instead of the form, with what became of
+   it. The form binds to the workspace and member the overview names when it
+   opens, and closes itself if the route, the user or the workspace changes. */
 
 type ThreadContext = { incognito: boolean; threadId: string | null; locked: boolean };
 
@@ -80,6 +101,14 @@ export function reviewDraft(item: { url: string; title?: string; qty: number }):
   };
 }
 
+/** What this message already asked for, as the server has it now. */
+type Asked = NonNullable<FunctionReturnType<typeof api.procurement.chatReceipt>>;
+
+/** The form for asking again, filled in like last time. */
+export function draftFrom({ url, title, quantity, maxCents, shipTo, po }: Asked): RequestDraft {
+  return { url, title, quantity: String(quantity), maxPrice: (maxCents / 100).toFixed(2), shipTo, po: po ?? "" };
+}
+
 /** Where a sent request lives in Orders. */
 export function orderHref(orderId: string): string {
   return `/orders#order=${encodeURIComponent(orderId)}`;
@@ -123,6 +152,8 @@ export function PurchaseReview({
   children: ReactNode | ((open: boolean) => ReactNode);
 }) {
   const [open, setOpen] = useState(false);
+  /** Kept here, so closing the panel doesn't lose what was typed. Cancel does. */
+  const [typed, setTyped] = useState<RequestDraft | null>(null);
   return (
     <div className={`flex w-full min-w-0 flex-col gap-2 ${alignEnd ? "items-end" : "items-start"}`}>
       <button
@@ -134,36 +165,32 @@ export function PurchaseReview({
       >
         {typeof children === "function" ? children(open) : children}
       </button>
-      {open && <ReviewPanel item={item} onClose={() => setOpen(false)} />}
+      {open && <ReviewPanel item={item} typed={typed} onType={setTyped} onClose={() => setOpen(false)} />}
     </div>
   );
 }
 
-export function ReviewPanel({
-  item,
-  onClose,
-}: {
+type ReviewProps = {
   item: { url: string; title?: string; qty: number };
+  typed: RequestDraft | null;
+  onType: (draft: RequestDraft | null) => void;
   onClose: () => void;
-}) {
+};
+
+function ReviewPanel(props: ReviewProps) {
   return (
     <section
       aria-label="Review purchase request"
       className="w-full max-w-lg min-w-0 rounded-2xl bg-background p-4 text-left ring-1 ring-border"
     >
-      <header className="mb-4 flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h3 className="text-sm font-semibold">Review purchase request</h3>
-          <p className="mt-0.5 text-[12.5px]/5 text-muted-foreground">
-            Edit anything, then send it to your team&apos;s approvers. Nothing is bought yet.
-          </p>
-        </div>
-        <Button type="button" variant="ghost" size="icon-sm" aria-label="Close review" onClick={onClose}>
+      <header className="mb-3 flex items-center justify-between gap-3">
+        <h3 className="min-w-0 text-sm font-semibold">Review purchase request</h3>
+        <Button type="button" variant="ghost" size="icon-sm" aria-label="Close review" onClick={props.onClose}>
           <IconX />
         </Button>
       </header>
       <OrdersBoundary>
-        <LiveReview item={item} onClose={onClose} />
+        <LiveReview {...props} />
       </OrdersBoundary>
     </section>
   );
@@ -190,44 +217,84 @@ export function reviewIsStale(state: {
   return state.bound !== null && state.member !== null && !sameMember(state.bound, state.member);
 }
 
-function LiveReview({
-  item,
-  onClose,
-}: {
-  item: { url: string; title?: string; qty: number };
-  onClose: () => void;
-}) {
+/** The key this message and product ask under, once it's worked out. */
+function useRequestKey(scope: string): string | null {
+  const [made, setMade] = useState<{ scope: string; key: string } | null>(null);
+  useEffect(() => {
+    if (!scope) return;
+    let live = true;
+    requestKeyFor(scope).then(
+      (key) => live && setMade({ scope, key }),
+      /* Thrown into the render, where OrdersBoundary can show it. */
+      (error: unknown) => live && setMade(() => { throw error; }),
+    );
+    return () => {
+      live = false;
+    };
+  }, [scope]);
+  return made?.scope === scope ? made.key : null;
+}
+
+function LiveReview({ item, typed, onType, onClose }: ReviewProps) {
   const overview = useQuery(api.procurement.overview, {});
   const request = useMutation(api.procurement.request);
   const pathname = usePathname();
   const [opened] = useState(() => ({ pathname, ...reviewDraft(item) }));
   const [bound, setBound] = useState<Member | null>(null);
-  const [sentId, setSentId] = useState<string | null>(null);
   const turn = useContext(PurchaseTurn);
   const scope = bound && turn ? reviewScope(bound, opened.pathname, opened.draft.url || item.url, turn) : "";
   const submission = useSyncExternalStore(subscribeToReviews, () => submissionFor(scope), () => undefined);
   const [sending, setSending] = useState(false);
+  /** The closed request this form asks for again. */
+  const [again, setAgain] = useState<Asked | null>(null);
+  const formRef = useRef<HTMLDivElement>(null);
 
   const member: Member | null = overview ? { workspaceId: overview.workspaceId, userId: overview.userId } : null;
   if (member && !bound) setBound(member);
   const stale = reviewIsStale({ openedPath: opened.pathname, path: pathname, bound, member });
+  const requestKey = useRequestKey(scope);
+  const asked = useQuery(
+    api.procurement.chatReceipt,
+    overview && requestKey && !stale
+      ? { workspaceId: overview.workspaceId, expectedActorUserId: overview.userId, requestKey }
+      : "skip",
+  );
 
+  const discard = useCallback(() => {
+    onType(null);
+    onClose();
+  }, [onType, onClose]);
   useEffect(() => {
-    if (stale) onClose();
-  }, [stale, onClose]);
+    if (stale) discard();
+  }, [stale, discard]);
+  /* Ask again goes away with the receipt, so the keyboard carries on here. */
+  useEffect(() => {
+    if (again) formRef.current?.focus();
+  }, [again]);
 
   if (stale || !turn) return null;
-  if (!overview || !bound) {
+  if (submission && !submission.id && !sending) return <p role="status">Sending your request for approval…</p>;
+  if (!overview || !bound || asked === undefined) {
     return (
       <div className="flex justify-center py-6 text-muted-foreground">
         <Spinner />
       </div>
     );
   }
-
-  const receipt = sentId ?? submission?.id;
-  if (receipt) return <SentReceipt orderId={receipt} onDone={() => { dismissReceipt(scope); onClose(); }} />;
-  if (submission && !sending) return <p role="status">Sending your request for approval…</p>;
+  if (asked && asked.id !== again?.id) {
+    if (asked.status === "requested") return <SentReceipt orderId={asked.id} onDone={onClose} />;
+    return (
+      <AskedBefore
+        orderId={asked.id}
+        status={asked.status}
+        onAgain={() => {
+          dismissReceipt(scope);
+          setAgain(asked);
+        }}
+        onDone={onClose}
+      />
+    );
+  }
 
   const submit = async (input: RequestInput) => {
     if (!sameMember(bound, { workspaceId: overview.workspaceId, userId: overview.userId })) {
@@ -235,23 +302,88 @@ function LiveReview({
     }
     setSending(true);
     try {
-      const id = await sendOnce(scope, (requestKey) =>
-        request({ workspaceId: overview.workspaceId, expectedActorUserId: overview.userId, requestKey, ...input }),
+      await sendOnce(scope, (firstKey) =>
+        request({
+          workspaceId: overview.workspaceId,
+          expectedActorUserId: overview.userId,
+          requestKey: again?.askAgainKey ?? firstKey,
+          ...input,
+        }),
       );
-      setSentId(id);
+      onType(null);
     } finally {
       setSending(false);
     }
   };
 
   return (
-    <RequestForm
-      key={scope}
-      initial={opened.draft}
-      droppedUrl={opened.droppedUrl}
-      onSubmit={submit}
-      onCancel={onClose}
-    />
+    <div ref={formRef} tabIndex={-1} className="flex flex-col gap-4 outline-none">
+      <p className="text-[12.5px]/5 text-muted-foreground">
+        Edit anything, then send it to your team&apos;s approvers. Nothing is bought yet.
+      </p>
+      <RequestForm
+        key={again?.id ?? scope}
+        initial={typed ?? (again ? draftFrom(again) : opened.draft)}
+        droppedUrl={!typed && !again && opened.droppedUrl}
+        onSubmit={submit}
+        onCancel={discard}
+        onDraftChange={onType}
+      />
+    </div>
+  );
+}
+
+const ASKED_BEFORE: Record<Exclude<OrderStatus, "requested">, string> = {
+  approved: "You already asked for this. It's approved and waiting to be bought.",
+  declined: "You already asked for this, and it was declined.",
+  cancelled: "You already asked for this, and it was cancelled.",
+  ordered: "You already asked for this, and it's been ordered.",
+  shipped: "You already asked for this, and it's on its way.",
+  delivered: "You already asked for this, and it was delivered.",
+  lost: "You already asked for this, and it got lost on the way.",
+  refunded: "You already asked for this, and the store refunded it.",
+};
+
+/** What became of the request this message already made. Only a closed one can
+ *  be asked for again here, so nobody buys the same thing twice by accident. */
+export function AskedBefore({
+  orderId,
+  status,
+  onAgain,
+  onDone,
+}: {
+  orderId: string;
+  status: Exclude<OrderStatus, "requested">;
+  onAgain: () => void;
+  onDone: () => void;
+}) {
+  const closed = isClosed(status);
+  return (
+    <div role="status" className="flex flex-col gap-3">
+      <p className="flex items-center gap-2 text-[13px]/5">
+        <StepDot status={status} />
+        <span>{ASKED_BEFORE[status]}</span>
+      </p>
+      <div className="flex items-center justify-end gap-2">
+        {!closed && (
+          <Button type="button" variant="ghost" size="sm" onClick={onDone}>
+            Done
+          </Button>
+        )}
+        <Link
+          href={orderHref(orderId)}
+          prefetch={false}
+          className={buttonVariants({ size: "sm", variant: closed ? "ghost" : "default" })}
+        >
+          View in Orders
+        </Link>
+        {closed && (
+          <Button type="button" size="sm" onClick={onAgain}>
+            Ask again
+          </Button>
+        )}
+      </div>
+    </div>
   );
 }
 

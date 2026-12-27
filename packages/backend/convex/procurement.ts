@@ -7,6 +7,7 @@ import { PERMISSIONS, roleAtLeast } from "./membership/permissions";
 import { cents, correctionOf, MAX_CENTS, nextStatus, recorded, text } from "./procurement/policy";
 import { parseProductItem } from "./procurement/productUrl";
 import {
+  askedFields,
   corrections,
   orderStatus,
   receiptFields,
@@ -109,6 +110,40 @@ export const manualReceipt = query({
     if (!/^po_[a-zA-Z0-9_-]{5,69}$/.test(args.requestKey)) throw new ConvexError("Invalid request identifier.");
     const row = await requestByKey(ctx, member.workspaceId, member.userId, args.requestKey);
     return row?._id ?? null;
+  },
+});
+
+// A chat message and a product share one request key, so opening that card again
+// can't file the same purchase twice. Once the request is closed, asking again
+// puts a number after the key, and the highest number is the latest request.
+export const chatReceipt = query({
+  args: { workspaceId: v.id("workspaces"), expectedActorUserId: v.string(), requestKey: v.string() },
+  returns: v.union(
+    v.null(),
+    v.object({ id: v.id("purchaseOrders"), status: orderStatus, askAgainKey: v.string(), ...askedFields }),
+  ),
+  handler: async (ctx, { workspaceId, expectedActorUserId, requestKey }) => {
+    const member = await requireMember(ctx);
+    await requireModule(ctx, member, "orders", expectedActorUserId);
+    if (workspaceId !== member.workspaceId)
+      throw appError("WORKSPACE_CHANGED", "Your workspace changed. Close this and start again.");
+    if (!/^chat_[0-9a-f]{64}$/.test(requestKey))
+      throw appError("INVALID_REQUEST_KEY", "Invalid request identifier.");
+    const order = await ctx.db
+      .query("purchaseOrders")
+      .withIndex("by_workspaceId_and_requestedBy_and_requestKey", (q) =>
+        q.eq("workspaceId", workspaceId).eq("requestedBy", member.userId)
+          .gte("requestKey", requestKey).lte("requestKey", `${requestKey}_99`),
+      )
+      .order("desc")
+      .first();
+    if (!order) return null;
+    const asked = Number(order.requestKey.slice(requestKey.length + 1) || 1);
+    const { _id: id, status, url, title, quantity, maxCents, shipTo, po } = order;
+    return {
+      id, status, url, title, quantity, maxCents, shipTo, po,
+      askAgainKey: `${requestKey}_${String(asked + 1).padStart(2, "0")}`,
+    };
   },
 });
 

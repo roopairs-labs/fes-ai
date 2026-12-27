@@ -3,8 +3,12 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 
+import { isClosed, validateDraft } from "@/components/orders/order-model";
 import { RequestForm } from "@/components/orders/request-form";
+import { STATUS_META } from "@/components/orders/status-pill";
 import {
+  AskedBefore,
+  draftFrom,
   orderHref,
   PurchaseReview,
   reviewDraft,
@@ -108,5 +112,35 @@ describe("after sending", () => {
     expect(shown).toContain("View in Orders");
     expect(shown.toLowerCase()).not.toMatch(/\b(?:purchased|ordered|bought|placed)\b/);
     expect(html).not.toContain("\u2014");
+  });
+});
+
+describe("opening a card that was already sent", () => {
+  type Known = Parameters<typeof AskedBefore>[0]["status"];
+  const statuses = (Object.keys(STATUS_META) as (keyof typeof STATUS_META)[]).filter(
+    (status): status is Known => status !== "requested",
+  );
+
+  for (const status of statuses) {
+    test(`says what became of it when it's ${status}, and asks again only once it's closed`, () => {
+      const html = renderToStaticMarkup(
+        <AskedBefore orderId="k57abc" status={status} onAgain={() => {}} onDone={() => {}} />,
+      );
+      const shown = text(html);
+      expect(shown).toStartWith("You already asked for this");
+      expect(shown).not.toContain("Sent for approval");
+      expect(html).toContain('href="/orders#order=k57abc"');
+      expect(shown.includes("Ask again")).toBe(isClosed(status));
+    });
+  }
+
+  test("Ask again fills the form in like last time, ready to send", () => {
+    const asked = {
+      id: "k57abc", status: "declined", askAgainKey: "chat_02",
+      url: HD_CANON, title: "Hammer drill", quantity: 2, maxCents: 45_005, shipTo: "Store 12, 100 Main St",
+    } as Parameters<typeof draftFrom>[0];
+    const { url, title, quantity, maxCents, shipTo } = asked;
+    expect(validateDraft(draftFrom(asked))).toEqual({ ok: true, input: { url, title, quantity, maxCents, shipTo } });
+    expect(validateDraft(draftFrom({ ...asked, po: "PO-7" }))).toMatchObject({ ok: true, input: { po: "PO-7" } });
   });
 });

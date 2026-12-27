@@ -30,7 +30,7 @@ export function dismissReceipt(scope: string) {
 
 // The same saved turn and product must replay even after the tab closes.
 // Keep edited form fields out of the key so the server rejects conflicting retries.
-async function requestKeyFor(scope: string) {
+export async function requestKeyFor(scope: string) {
   const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(scope));
   return "chat_" + Array.from(new Uint8Array(bytes), (b) => b.toString(16).padStart(2, "0")).join("");
 }
