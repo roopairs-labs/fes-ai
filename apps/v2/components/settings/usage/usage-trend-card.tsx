@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { useCustomer } from "autumn-js/react";
 
 import { Skeleton } from "@/components/ui/skeleton";
+import { useCustomer } from "@/lib/billing";
 import {
   formatMessageCount,
   readUsageSummary,

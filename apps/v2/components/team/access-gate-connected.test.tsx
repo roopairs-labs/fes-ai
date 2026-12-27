@@ -120,19 +120,20 @@ function gate(answer: Partial<AccessMe>) {
 
 /** The gate on a page that stays open: it can be pressed, and the server can
  *  send a new answer. */
-async function visit(first: Partial<AccessMe>, address = "/", inside: ReactNode = "CHAT APP") {
+async function visit(first: Partial<AccessMe> | undefined, address = "/", inside: ReactNode = "CHAT APP") {
   const app = (pathname = address) =>
     address.startsWith("/share/") ? (
       <ShareAccessGate>SHARED CHAT</ShareAccessGate>
     ) : (
       <AccessGate pathname={pathname}>{inside}</AccessGate>
     );
-  me = { ...noSeat, ...first };
+  me = first && { ...noSeat, ...first };
   session = "signed in";
   asked = [];
   reply = async () => undefined;
   presses = new Map();
   const page = await mountInTest(app(), address);
+  Object.assign(location, { reload: () => void asked.push(["reload"]) });
   return {
     ...page,
     /** The next answer about who this is. */
@@ -201,7 +202,9 @@ describe("the account line", () => {
 });
 
 describe("a sign-out Clerk refuses", () => {
-  const REFUSED = "Couldn't sign you out You're still signed in. Check your connection and try again. Retry";
+  const REFUSED =
+    "Couldn't sign you out You're still signed in. Check your connection and try again. Retry Stay signed in";
+  const LogOut = () => <Button onClick={useSignOut()}>Log out</Button>;
   let refuse: () => Promise<void>;
   beforeEach(() => {
     signOutReply = () =>
@@ -232,7 +235,6 @@ describe("a sign-out Clerk refuses", () => {
   });
 
   test("says so for a button inside the app too, and Retry asks Clerk again", async () => {
-    const LogOut = () => <Button onClick={useSignOut()}>Log out</Button>;
     const page = await visit({ member: seat }, "/thread/t1", <LogOut />);
     await page.press("Log out");
     await page.signingOut();
@@ -245,6 +247,17 @@ describe("a sign-out Clerk refuses", () => {
       ["signOut", { redirectUrl: "/" }],
       ["signOut", { redirectUrl: "/" }],
     ]);
+    await page.unmount();
+  });
+
+  test("Stay signed in loads the page again, where they were", async () => {
+    const page = await visit({ member: seat }, "/thread/t1", <LogOut />);
+    await page.press("Log out");
+    await page.signingOut();
+    await refuse();
+    await page.press("Stay signed in");
+    expect(asked).toEqual([["signOut", { redirectUrl: "/" }], ["reload"]]);
+    expect(page.address()).toBe("/thread/t1");
     await page.unmount();
   });
 
@@ -561,6 +574,19 @@ describe("waiting", () => {
     expect(page.text()).toBe("");
     await pass(1);
     expect(page.text()).toContain("Couldn't check your access");
+    await page.unmount();
+  });
+
+  test("signing out waits its own time too when our server's first answer came too late", async () => {
+    const page = await visit(undefined);
+    await pass(ME_TIMEOUT_MS);
+    expect(page.text()).toContain("Couldn't check your access");
+    await page.hear({});
+    expect(page.text()).toStartWith("Request access");
+
+    await page.signingOut();
+    expect(page.text()).toBe("");
+    expect(presses.has("Retry")).toBe(false);
     await page.unmount();
   });
 

@@ -39,10 +39,13 @@ export function GateError({
   title = "Couldn't check your access",
   detail = "Check your connection and try again.",
   onRetry,
+  children,
 }: {
   title?: string;
   detail?: string;
   onRetry?: () => void;
+  /** A quieter way on, below Retry. */
+  children?: ReactNode;
 }) {
   return (
     <GateFrame>
@@ -55,6 +58,7 @@ export function GateError({
             Retry
           </Button>
         )}
+        {children}
       </div>
     </GateFrame>
   );

@@ -3,7 +3,7 @@ import { internal } from "./_generated/api";
 import { internalMutation, internalQuery } from "./_generated/server";
 import { eligible, PERKS, perkExpiry } from "./slots/catalog";
 import { prizeStatus, slotPlan } from "./slots/tables";
-import { requireAdmin } from "./admin";
+import { requireAdmin } from "./adminIdentity";
 import { mutation } from "./membership/guard";
 
 export const getInternal = internalQuery({
