@@ -246,12 +246,12 @@ describe("when nothing goes out", () => {
     const t = setup();
     await seedAcme(t);
     const { inviteId } = await invite(t, "bob");
-    await start();
+    await start(t);
     expect(await deliveryOf(t, inviteId)).toEqual({ state: "sending" });
     expect(limits).toHaveBeenCalledWith(15_000);
 
     limit.abort(new DOMException("The operation timed out.", "TimeoutError"));
-    await start();
+    await start(t);
     expect(await deliveryOf(t, inviteId)).toMatchObject({ state: "failed", reason: "unconfirmed" });
   });
 

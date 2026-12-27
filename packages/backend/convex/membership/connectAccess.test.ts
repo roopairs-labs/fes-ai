@@ -156,12 +156,14 @@ async function code(promise: Promise<unknown>): Promise<string | undefined> {
 }
 
 beforeEach(() => {
+  vi.useFakeTimers();
   vi.stubEnv("FES_ACCESS_MODE", "invite_only");
   vi.stubEnv("FES_PLATFORM_ADMIN_USER_IDS", "");
   vi.stubEnv("COMPOSIO_API_KEY", "org-test-key");
   vi.stubEnv("CONVEX_SITE_URL", SITE);
 });
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
 });
