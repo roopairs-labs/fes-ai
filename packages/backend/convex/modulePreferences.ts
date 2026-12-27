@@ -96,7 +96,7 @@ export const change = existingSeatMutation({
     const { workspaceId, userId, row } = await editTarget(ctx, expectedWorkspaceId, expectedUserId);
     if (change.kind === "setup") {
       if (row && differs(row, change)) {
-        throw appError("ALREADY_CONFIGURED", "Your sidebar was already set up. Change it in Settings.");
+        throw appError("ALREADY_CONFIGURED", "Your menu was already set up. Change it in Settings.");
       }
       return await saveChoice(ctx, workspaceId, userId, row, change);
     }

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useAuth } from "@clerk/nextjs";
-import { IconLayoutSidebarLeftExpandFilled, IconX } from "@tabler/icons-react";
+import { IconMenu2, IconX } from "@tabler/icons-react";
 import { AnimatePresence, motion } from "motion/react";
 
 import { useComposerDraft } from "@/lib/composer-draft";
@@ -26,7 +26,7 @@ import { showToast } from "@/lib/toasts";
 import { Button } from "../ui/button";
 import { ModuleOption } from "./module-option";
 
-/* The home chat's sidebar setup. It starts as one quiet chip under the
+/* The home chat's menu setup. It starts as one quiet chip under the
    composer, so a normal typed chat never meets more than that, and opens
    into the choice only when asked. Saving is the only write; "Not now"
    hides it on this device and leaves navigation as it was. */
@@ -83,7 +83,7 @@ export function ModuleSetupOfferView({
             tabIndex={-1}
             className="text-[15px]/6 font-semibold tracking-tight outline-none"
           >
-            What do you want in your sidebar?
+            What do you want in your menu?
           </h2>
           <p className="mt-0.5 text-[12.5px] text-muted-foreground">
             Chat is always here and Team stays put. Add the tools you use, or keep it chat only.
@@ -124,13 +124,13 @@ export function ModuleSetupOfferView({
               onClick={onExpand}
               className="flex h-full cursor-pointer items-center gap-1.5 rounded-full pr-1.5 pl-3 transition-colors duration-150 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             >
-              <IconLayoutSidebarLeftExpandFilled size={15} className="shrink-0" />
-              Set up your sidebar
+              <IconMenu2 size={15} className="shrink-0" />
+              Set up your menu
             </button>
             <button
               type="button"
               onClick={onDismiss}
-              aria-label="Hide sidebar setup"
+              aria-label="Hide menu setup"
               className="mr-1 flex size-6 cursor-pointer items-center justify-center rounded-full transition-colors duration-150 hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             >
               <IconX size={13} />
