@@ -22,7 +22,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        workers: [3, 4]
+        workers: [1, 2]
         split:
           - { engine: chromium, part: 1/2 }
           - { engine: chromium, part: 2/2 }
