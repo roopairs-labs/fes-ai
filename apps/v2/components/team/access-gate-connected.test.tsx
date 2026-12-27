@@ -63,7 +63,7 @@ const clerkInTests = {
   openUserProfile: (...args: unknown[]) => void asked.push(["openUserProfile", ...args]),
   /** Given something to call, it doesn't go to another page by itself. */
   signOut: (then?: unknown) => {
-    asked.push(typeof then === "function" ? ["signOut"] : ["signOut", then]);
+    asked.push(typeof then === "function" ? ["signOut"] : ["signOut", "and opens another page"]);
     return signOutReply();
   },
 };
@@ -246,6 +246,10 @@ describe("a sign-out Clerk refuses", () => {
     expect(page.text()).toBe("");
     await refuse();
     expect(page.text()).toBe(REFUSED);
+
+    signOutReply = async () => undefined;
+    await page.press("Retry");
+    expect(asked.slice(2)).toEqual([["signOut"], ["open", "/"]]);
     await page.unmount();
   });
 

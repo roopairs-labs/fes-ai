@@ -148,6 +148,7 @@ const leaveThings = () =>
   });
 const lockedChat = () => ({ key: keySessionOf("locked-chat"), words: readPlaintext("sealed") });
 const LOCKED = { key: null, words: undefined };
+const LAST_PERSON = "thread-list:last-user";
 /** Long enough for a save that waits for an idle moment. */
 const idle = () => new Promise((resolve) => setTimeout(resolve, 250));
 
@@ -233,6 +234,14 @@ test("without this around the app, the next person gets all of it", async () => 
   expect(sent).toContainEqual({ by: "omar", name: "modelFavorites:save" });
 });
 
+test("opening the app as someone else empties the browser first", async () => {
+  await open("dana");
+  await leaveThings();
+  await open("omar");
+  expect(saved.local.keys()).toEqual(["theme", LAST_PERSON]);
+  expect(saved.local.getItem(LAST_PERSON)).toBe("omar");
+});
+
 test("a second tab empties what it saved after the first one did", async () => {
   await open("dana");
   saved.local.clear();
@@ -292,8 +301,22 @@ describe("Log out", () => {
     await act(async () => sayYes());
     expect(asked).toEqual([["signOut"], ["open", "/"]]);
     expect(page!.text()).toBe("");
+    expect(saved.local.keys()).toEqual(["theme", LAST_PERSON]);
+    /* The page they left is still there for a moment, and saves something. */
+    saved.local.setItem("integrations-installed", "[]");
     await open(null);
     expect(saved.local.keys()).toEqual(["theme"]);
+  });
+
+  test("loads the page they left again if Back brings it out of the browser's memory", async () => {
+    await open("dana");
+    await press();
+    const back = (persisted: boolean) =>
+      act(async () => void dispatchEvent(Object.assign(new Event("pageshow"), { persisted })));
+    await back(false);
+    expect(asked).toEqual([["signOut"], ["open", "/"]]);
+    await back(true);
+    expect(asked).toContainEqual(["reload"]);
   });
 
   test("that Clerk refuses leaves everything, and Stay signed in brings the unsent message along", async () => {
