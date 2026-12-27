@@ -340,10 +340,11 @@ describe("invites", () => {
   test.each([
     ["jane@acme.test", "j***@acme.test"],
     ["a@acme.test", "a**@acme.test"],
-  ])("a link sent to %s previews as %s", async (email, masked) => {
+  ])("a withdrawn link sent to %s previews as %s", async (email, masked) => {
     const t = setup();
     await seedAcme(t);
-    const { token } = await invite(t, "ann", email);
+    const { inviteId, token } = await invite(t, "ann", email);
+    await revoke(t, "ann", inviteId);
     expect(await t.query(api.membership.invites.preview, { token })).toMatchObject({ email: masked });
   });
 
