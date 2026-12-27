@@ -20,7 +20,6 @@ import { useDeploymentFeatures } from "@/lib/deployment-features";
 import { errorText } from "@/lib/integrations-data";
 import { useMcpServers } from "@/lib/mcp-servers";
 import { useInstalledSkills } from "@/lib/skills-data";
-import { showToast } from "@/lib/toasts";
 import { ToggleChips, type ToggleChipOption } from "./toggle-chips";
 
 /* Create or edit one agent. Everything here is plain data (the recipe in
@@ -100,6 +99,7 @@ export function AgentForm({
 }) {
   const [draft, setDraft] = useState<AgentInput>(initial);
   const [saving, setSaving] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
   const { servers } = useMcpServers();
   const installedSkills = useInstalledSkills();
   const { skills: customSkills } = useCustomSkills();
@@ -131,6 +131,7 @@ export function AgentForm({
   const save = async () => {
     if (!canSubmit || saving) return;
     setSaving(true);
+    setProblem(null);
     try {
       await onSave({
         ...draft,
@@ -140,7 +141,7 @@ export function AgentForm({
       });
       onCancel();
     } catch (error) {
-      showToast(errorText(error, "Couldn't save that agent. Try again."));
+      setProblem(errorText(error, "Couldn't save that agent. Try again."));
       setSaving(false);
     }
   };
@@ -286,6 +287,12 @@ export function AgentForm({
           ]}
         />
       </div>
+
+      {problem && (
+        <p role="alert" className="text-[12.5px] text-destructive">
+          {problem}
+        </p>
+      )}
 
       <div className="mt-1 flex items-center justify-end gap-2">
         <Button variant="ghost" size="sm" disabled={saving} onClick={onCancel}>
