@@ -45,6 +45,10 @@ class PageNode {
     this.listeners.get("submit")?.({ type: "submit", target, preventDefault() {} });
     this.parentNode?.submit(target);
   }
+  press(target: PageNode = this) {
+    this.listeners.get("click")?.({ type: "click", target, button: 0 });
+    this.parentNode?.press(target);
+  }
   setAttribute() {}
   removeAttribute() {}
   addEventListener(type: string, listener: (event: object) => void, capture?: unknown) {
@@ -102,6 +106,7 @@ export async function mountInTest(element: ReactNode, address = "/") {
     /** The text of whatever has the focus. */
     focused: () => focused?.textContent.trim() ?? null,
     render: (next: ReactNode) => act(async () => root.render(next)),
+    press: (text: string) => act(async () => container.find(text)?.press()),
     /** Sends the form this text is in, as its button would. */
     submit: (text: string) => act(async () => container.find(text)?.submit()),
     async unmount() {

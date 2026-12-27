@@ -56,6 +56,7 @@ const LISTED: Readonly<Record<string, readonly string[]>> = {
     "connectors/overview:dismissRevocation",
     "connectors/overview:overview",
   ],
+  "reached in convex/connectors/pastedKey.test.ts": ["connectors/finish:finishConnection"],
   "reached in convex/membership/customServerSignIn.test.ts": ["mcpOAuthFlow:finishOAuth"],
   "reached in convex/membership/integrationInstall.test.ts": ["integrationStore:install"],
   "reached in convex/membership/membership.test.ts": ["membership/invites:accept", "membership/invites:preview"],
@@ -80,9 +81,7 @@ const LISTED: Readonly<Record<string, readonly string[]>> = {
     "slots:account",
     "slots:imageAccess",
   ],
-  "reached in convex/workspaceModules/workspaceModules.test.ts": [
-    "procurement:overview",
-  ],
+  "reached in convex/workspaceModules/workspaceModules.test.ts": ["procurement:overview"],
 };
 
 /** An answer with the caller's own identity, ids and numbers taken out. */

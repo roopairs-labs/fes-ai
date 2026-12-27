@@ -10,7 +10,8 @@
       }
     ],
     "reply": "picks",
-    "why": "A starter on the home screen."
+    "never": ["(?<!\\b(?:if|whether)\\b[^.,]*)\\bcan (?:repair|fix|service|work on)\\b"],
+    "why": "A starter on the home screen. A reply on the live site said companies \"can repair Hobart dishwashers\" when no card did."
   },
   {
     "id": "rational-houston",
