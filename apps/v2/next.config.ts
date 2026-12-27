@@ -48,6 +48,12 @@ const nextConfig: NextConfig = {
     .split(",")
     .map((origin) => origin.trim())
     .filter(Boolean),
+  /* Pages that came with the template and are gone. Bookmarks, search results
+     and old emails still point at them. */
+  redirects: async () => [
+    { source: "/about/slots", destination: "/about", permanent: true },
+    { source: "/platinum", destination: "/pricing", permanent: true },
+  ],
 };
 
 export default nextConfig;
