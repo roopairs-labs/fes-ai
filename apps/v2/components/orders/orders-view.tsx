@@ -37,7 +37,6 @@ import {
   type OrderEvent,
   type OrderFilter,
   type RequestDraft,
-  type ReconcileResolution,
   type RequestInput,
 } from "./order-model";
 import { OrderRow } from "./order-row";
@@ -87,6 +86,8 @@ const EVENT_TOASTS: Record<OrderEvent, string> = {
 
 const ACTION_FALLBACK = "Couldn't update that order. Try again.";
 
+type OrderTarget = { workspaceId: Id<"workspaces">; expectedActorUserId: string; id: Id<"purchaseOrders"> };
+
 function useMinuteClock(active: boolean) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -104,7 +105,7 @@ function useMinuteClock(active: boolean) {
 }
 
 function OrdersPanel({ keeper }: { keeper: FormKeeper }) {
-  const { authLoading, isAuthenticated, overview, list, request, transition, reconcile } = useProcurement();
+  const { authLoading, isAuthenticated, overview, list, request, transition, reconcile, correct } = useProcurement();
   const { openSettings } = useView();
   const [filter, setFilter] = useState<OrderFilter>("all");
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -217,6 +218,12 @@ function OrdersPanel({ keeper }: { keeper: FormKeeper }) {
   const recovery = freshRecovery(selected, linkedOrder);
   const showDetail = ordersOpen && selectedId !== null && overview !== undefined;
   const viewer = overview ? { userId: overview.userId, canApprove: overview.canApprove } : null;
+  /* Moves each time an order opens or closes, so a save knows whether the
+     panel that sent it is still there to show a refusal. */
+  const visit = useRef(0);
+  useEffect(() => {
+    visit.current += 1;
+  }, [showDetail, selectedId]);
 
   const stopSending = (requestKey: string) =>
     setSendingKey((current) => (current === requestKey ? null : current));
@@ -283,19 +290,26 @@ function OrdersPanel({ keeper }: { keeper: FormKeeper }) {
     }
   };
 
-  /* Errors come back to the panel, which shows them inline. */
-  const settle = async (order: PurchaseOrder, resolution: ReconcileResolution) => {
-    if (!overview || inFlight.current.has(order._id) || order.workspaceId !== workspaceId) return;
+  /* Errors come back to the panel, which shows them inline, or land in a
+     toast once that panel is closed. True once saved. */
+  const settle = async (
+    order: PurchaseOrder,
+    action: "reconcile" | "correct",
+    done: string,
+    save: (target: OrderTarget) => Promise<null>,
+  ) => {
+    if (!overview || inFlight.current.has(order._id) || order.workspaceId !== workspaceId) return false;
+    const sentFrom = visit.current;
     inFlight.current.add(order._id);
-    setBusy((current) => ({ ...current, [order._id]: "reconcile" }));
+    setBusy((current) => ({ ...current, [order._id]: action }));
     try {
-      await reconcile({
-        workspaceId: order.workspaceId,
-        expectedActorUserId: overview.userId,
-        id: order._id as Id<"purchaseOrders">,
-        resolution,
-      });
-      if (liveOwner.current === owner) showToast(resolution.kind === "paid" ? "Order recorded." : "Request closed.");
+      await save({ workspaceId: order.workspaceId, expectedActorUserId: overview.userId, id: order._id });
+      if (liveOwner.current === owner) showToast(done);
+      return true;
+    } catch (error) {
+      if (visit.current === sentFrom) throw error;
+      if (liveOwner.current === owner) showToast(orderErrorText(error, ACTION_FALLBACK));
+      return false;
     } finally {
       inFlight.current.delete(order._id);
       setBusy((current) => {
@@ -469,7 +483,13 @@ function OrdersPanel({ keeper }: { keeper: FormKeeper }) {
                 busy={busy[selected._id] ?? null}
                 onEvent={(event, extras) => send(selected, event, extras)}
                 recovery={recovery}
-                onReconcile={(resolution) => settle(selected, resolution)}
+                onReconcile={async (resolution) => {
+                  const done = resolution.kind === "paid" ? "Order recorded." : "Request closed.";
+                  await settle(selected, "reconcile", done, (target) => reconcile({ ...target, resolution }));
+                }}
+                onCorrect={(changes) =>
+                  settle(selected, "correct", "Order corrected.", (target) => correct({ ...target, changes }))
+                }
               />
             )}
           </div>

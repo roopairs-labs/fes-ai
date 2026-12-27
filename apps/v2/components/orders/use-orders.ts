@@ -39,5 +39,6 @@ export function useProcurement() {
     request: useMutation(api.procurement.request),
     transition: useMutation(api.procurement.transition),
     reconcile: useMutation(api.procurement.reconcile),
+    correct: useMutation(api.procurement.correct),
   };
 }
