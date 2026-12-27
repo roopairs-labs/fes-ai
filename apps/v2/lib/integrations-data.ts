@@ -169,16 +169,41 @@ export function useExpiredIntegrations(): McpServer[] {
  * own.
  */
 export async function openAuthPopup(getUrl: () => Promise<string>): Promise<boolean> {
+  // A popup starts with a copy of this tab's storage.
+  takeWholeTabSignIn();
   const popup = window.open("", "mcp-oauth", "width=520,height=720");
   if (popup) showOpening(popup);
   try {
     const url = await getUrl();
     if (popup?.closed) return false;
+    if (!popup) rememberWholeTabSignIn();
     (popup ?? window).location.href = url;
     return true;
   } catch (error) {
     popup?.close();
     throw error;
+  }
+}
+
+const WHOLE_TAB_KEY = "fes:sign-in-whole-tab";
+
+function rememberWholeTabSignIn() {
+  try {
+    sessionStorage.setItem(WHOLE_TAB_KEY, "1");
+  } catch {
+    // Storage off: /connectors/verify offers a link back instead.
+  }
+}
+
+/** Whether this tab itself left to sign in, because its popup was blocked, and
+ *  so has to come back. Asking forgets it. */
+export function takeWholeTabSignIn(): boolean {
+  try {
+    const left = sessionStorage.getItem(WHOLE_TAB_KEY) !== null;
+    sessionStorage.removeItem(WHOLE_TAB_KEY);
+    return left;
+  } catch {
+    return false;
   }
 }
 

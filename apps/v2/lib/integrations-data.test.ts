@@ -2,7 +2,7 @@
 // intentionally does not include Bun's ambient types in its client tsconfig.
 import { afterAll, beforeEach, expect, test } from "bun:test";
 
-import { openAuthPopup } from "./integrations-data";
+import { openAuthPopup, takeWholeTabSignIn } from "./integrations-data";
 
 /* The sign-in window, against the little of a browser it touches. */
 
@@ -18,8 +18,16 @@ const newPopup = () => ({
   },
 });
 
-const page = globalThis as { window?: unknown; getComputedStyle?: unknown };
-const real = { window: page.window, getComputedStyle: page.getComputedStyle };
+const page = globalThis as {
+  window?: unknown;
+  getComputedStyle?: unknown;
+  sessionStorage?: unknown;
+};
+const real = {
+  window: page.window,
+  getComputedStyle: page.getComputedStyle,
+  sessionStorage: page.sessionStorage,
+};
 
 let popup: ReturnType<typeof newPopup>;
 let blocked: boolean;
@@ -31,11 +39,18 @@ beforeEach(() => {
   tab = { href: APP };
   page.window = { open: () => (blocked ? null : popup), location: tab, document: { body: {} } };
   page.getComputedStyle = () => ({ color: "black", backgroundColor: "white", fontFamily: "Inter" });
+  const kept = new Map<string, string>();
+  page.sessionStorage = {
+    getItem: (key: string) => kept.get(key) ?? null,
+    setItem: (key: string, value: string) => kept.set(key, value),
+    removeItem: (key: string) => kept.delete(key),
+  };
 });
 
 afterAll(() => {
   page.window = real.window;
   page.getComputedStyle = real.getComputedStyle;
+  page.sessionStorage = real.sessionStorage;
 });
 
 test("it says what it is waiting for, then goes to the app's sign-in", async () => {
@@ -64,6 +79,20 @@ test("when the browser blocks it, the whole tab goes instead", async () => {
   blocked = true;
   expect(await openAuthPopup(async () => VENDOR)).toBe(true);
   expect(tab.href).toBe(VENDOR);
+  expect(takeWholeTabSignIn()).toBe(true);
+  expect(takeWholeTabSignIn()).toBe(false);
+});
+
+test("a window that opens after a blocked one isn't taken for the tab", async () => {
+  blocked = true;
+  await openAuthPopup(async () => VENDOR);
+  blocked = false;
+  let copied = true;
+  await openAuthPopup(async () => {
+    copied = takeWholeTabSignIn();
+    return VENDOR;
+  });
+  expect(copied).toBe(false);
 });
 
 test("a sign-in that can't start closes it", async () => {
