@@ -27,7 +27,7 @@ test("a button can't be pressed again while it saves, or by holding Enter down",
   const convex = await interceptConvex(page);
   await signIn();
   convex.hold(createInvite);
-  await page.goto("/team");
+  await page.goto("/settings/members");
   const form = page.getByRole("form", { name: "Invite someone" });
   await form.getByLabel("Email").fill("dee@example.com");
   await form.getByRole("button", { name: "Create invite link" }).focus();
