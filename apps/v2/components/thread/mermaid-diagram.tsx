@@ -62,7 +62,7 @@ export function MermaidDiagram({
   }, [svg, dark]);
 
   const steps = useMemo(() => (svg ? stepsIn(svg) : []), [svg]);
-  const source = <pre className="overflow-x-auto p-3 text-xs"><code>{code}</code></pre>;
+  const source = <pre className="p-3 text-xs whitespace-pre-wrap wrap-anywhere"><code>{code}</code></pre>;
 
   return (
     <div className="my-3 overflow-hidden rounded-xl border border-border">
