@@ -312,7 +312,8 @@ export const finalizeDocument = internalMutation({
  */
 export const applyDocumentEdits = internalMutation({
   args: {
-    documentId: v.id("documents"),
+    // As the model wrote it, so it may not be an id at all.
+    documentId: v.string(),
     userId: v.string(),
     // The chat the turn runs in, from the turn itself, never from the model.
     // Optional only for a reply that was already running when this shipped:
@@ -324,7 +325,8 @@ export const applyDocumentEdits = internalMutation({
     edits: v.array(documentEditValidator),
   },
   handler: async (ctx, { documentId, userId, threadId, assistantId, streamId, edits }) => {
-    const doc = await ctx.db.get(documentId);
+    const id = ctx.db.normalizeId("documents", documentId);
+    const doc = id && (await ctx.db.get(id));
     if (
       !doc ||
       doc.userId !== userId ||
@@ -366,7 +368,7 @@ export const applyDocumentEdits = internalMutation({
 
     if (applied > 0) {
       await setDocumentBody(ctx, doc, content);
-      await ctx.db.patch(documentId, {
+      await ctx.db.patch(doc._id, {
         status: "complete",
         updatedAt: Date.now(),
       });

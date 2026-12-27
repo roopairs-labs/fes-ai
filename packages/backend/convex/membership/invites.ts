@@ -10,11 +10,13 @@ import {
 } from "../_generated/server";
 import { emailConfigured } from "../email";
 import { siteUrl } from "../site";
+import { recordWorkspaceEvent } from "../workspaceEvents/record";
 import { confirmedEmailFor, confirmedEmailOrNull } from "./emailVerification";
 import {
   activateSeat,
   activeMembershipFor,
   appError,
+  isAccountDeleted,
   isPlatformAdminUserId,
   isReservedEmail,
   membershipError,
@@ -129,6 +131,7 @@ function mayInvite(sender: Role, role: Role): boolean {
  * still invite at this one.
  */
 async function senderStillMay(ctx: ReadCtx, invite: Doc<"invites">): Promise<boolean> {
+  if (await isAccountDeleted(ctx, invite.invitedBy)) return false;
   if (isPlatformAdminUserId(invite.invitedBy)) return true;
   const seat = await activeMembershipFor(ctx as QueryCtx, invite.invitedBy);
   return seat?.workspaceId === invite.workspaceId && mayInvite(seat.role, invite.role);
@@ -305,7 +308,7 @@ async function requireRoom(
   if (!madeRoom) {
     throw appError(
       "TOO_MANY_INVITES",
-      `This workspace already has ${MAX_OPEN_INVITES} open invites. Revoke some you no longer need, then try again.`,
+      `This workspace already has ${MAX_OPEN_INVITES} open invites. Cancel some you no longer need, then try again.`,
     );
   }
 }
@@ -352,7 +355,7 @@ export async function emailsSpent(ctx: MutationCtx, invite: Doc<"invites">): Pro
 async function requireResendAllowed(ctx: MutationCtx, invite: Doc<"invites">): Promise<void> {
   const [latest] = await emailsTo(ctx, invite);
   if (latest !== undefined && latest > Date.now() - RESEND_WAIT_MS) {
-    throw appError("RATE_LIMITED", "That invite was just sent. Wait a minute, then try again.");
+    throw appError("RATE_LIMITED", "Wait a minute before sending that again.");
   }
   if (await emailsSpent(ctx, invite)) {
     throw appError(
@@ -384,6 +387,12 @@ async function queueEmail(
   );
 }
 
+async function recordSent(ctx: MutationCtx, invite: Doc<"invites">): Promise<void> {
+  const { workspaceId, invitedBy, email, role } = invite;
+  const sender = { workspaceId, userId: invitedBy };
+  await recordWorkspaceEvent(ctx, sender, { kind: "invite_sent", email, role });
+}
+
 /** A new round: 14 more days, a new email, and every earlier link stops
  *  working. Whoever renews an invite becomes its sender. With no email left
  *  today it is still renewed, and the row says the link has to be copied. */
@@ -402,7 +411,9 @@ async function renew(
     delivery: undefined,
   });
   await queueEmail(ctx, invite, round);
-  return (await ctx.db.get(invite._id))!;
+  const renewed = (await ctx.db.get(invite._id))!;
+  await recordSent(ctx, renewed);
+  return renewed;
 }
 
 async function takeCopy(ctx: MutationCtx, invite: Doc<"invites">): Promise<string> {
@@ -484,7 +495,9 @@ export async function createInviteRow(
     expiresAt,
     createdAt: now,
   });
-  await queueEmail(ctx, (await ctx.db.get(inviteId))!, 0);
+  const invite = (await ctx.db.get(inviteId))!;
+  await queueEmail(ctx, invite, 0);
+  await recordSent(ctx, invite);
   return { inviteId, inviteUrl: inviteUrlFor(token), expiresAt };
 }
 
@@ -665,6 +678,9 @@ export const setRole = mutation({
     if (!mayInvite(member.role, role)) throw membershipError("FORBIDDEN");
     if (role !== invite.role) {
       await ctx.db.patch(invite._id, { role, invitedBy: member.userId });
+      await recordWorkspaceEvent(ctx, member, {
+        kind: "invite_role_changed", email: invite.email, from: invite.role, to: role,
+      });
     }
     return null;
   },
@@ -689,6 +705,9 @@ export const revoke = mutation({
     const invite = await loadInvite(ctx, member, inviteId);
     if (!invite.acceptedAt && !invite.revokedAt) {
       await ctx.db.patch(inviteId, { revokedAt: Date.now() });
+      await recordWorkspaceEvent(ctx, member, {
+        kind: "invite_cancelled", email: invite.email, role: invite.role,
+      });
     }
     return null;
   },
@@ -812,7 +831,14 @@ export const accept = mutation({
     });
     // Already in this workspace: keep the higher role.
     const role = roleAtLeast(seat.role, invite.role) ? seat.role : invite.role;
-    if (role !== seat.role) await ctx.db.patch(seat._id, { role, updatedAt: now });
+    if (role !== seat.role) {
+      await ctx.db.patch(seat._id, { role, updatedAt: now });
+      // The sender gave them the role, so the audit log names the sender.
+      const sender = { workspaceId: invite.workspaceId, userId: invite.invitedBy };
+      await recordWorkspaceEvent(ctx, sender, {
+        kind: "role_changed", userId, from: seat.role, to: role,
+      });
+    }
     await ctx.db.patch(invite._id, { acceptedAt: now, acceptedBy: userId });
     await withdrawSpareInvites(ctx, invite.workspaceId, email, now);
     return { workspaceId: invite.workspaceId, role };

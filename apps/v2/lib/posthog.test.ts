@@ -1,7 +1,7 @@
 // @ts-expect-error Bun provides this module to its test runner; the Next app
 // intentionally does not include Bun's ambient types in its client tsconfig.
 import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
-import type { CaptureResult, PostHogConfig } from "posthog-js";
+import type { CaptureLogOptions, CaptureResult, PostHogConfig } from "posthog-js";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
@@ -35,7 +35,7 @@ mock.module("posthog-js", () => ({
 }));
 
 const storage = new Map<string, string>();
-const BROWSER_GLOBALS = ["document", "sessionStorage"] as const;
+const BROWSER_GLOBALS = ["document", "location", "sessionStorage"] as const;
 const saved = BROWSER_GLOBALS.map((key) => Object.getOwnPropertyDescriptor(globalThis, key));
 afterAll(() => {
   // Other test files share this process, so put things back as they were.
@@ -47,6 +47,7 @@ afterAll(() => {
 });
 Object.assign(globalThis, {
   document: { referrer: "" },
+  location: { href: "" },
   sessionStorage: {
     getItem: (k: string) => storage.get(k) ?? null,
     setItem: (k: string, v: string) => void storage.set(k, v),
@@ -166,6 +167,29 @@ describe("automatic capture never carries an invitation token or order hash", ()
   test("ordinary events pass through", () => {
     const out = send("message_sent", { thread: "t1", $current_url: "https://fes.ai/c/abc" });
     expect(out?.properties).toEqual({ thread: "t1", $current_url: "https://fes.ai/c/abc" });
+  });
+});
+
+describe("a recording of the browser's console, which skips before_send", () => {
+  const record = config?.logs?.beforeSend as (log: CaptureLogOptions) => CaptureLogOptions;
+
+  test("the message, its details and the page's address are scrubbed", () => {
+    location.href = `https://fes.ai/invite/${TOKEN}${ORDER_HASH}`;
+    const out = record({
+      level: "error",
+      body: `Failed to load https://fes.ai/join?__clerk_ticket=${TICKET}&x=1`,
+      attributes: { "log.source": "console.error", "arg.0": { from: `/invite/${TOKEN}` } },
+    });
+
+    expect(out).toEqual({
+      level: "error",
+      body: "Failed to load https://fes.ai/join?__clerk_ticket=[token]&x=1",
+      attributes: {
+        "url.full": "https://fes.ai/invite/[token]",
+        "log.source": "console.error",
+        "arg.0": { from: "/invite/[token]" },
+      },
+    });
   });
 });
 
