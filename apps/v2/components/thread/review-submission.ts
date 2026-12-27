@@ -2,7 +2,9 @@ import { parseProductItem } from "@whirl/backend/convex/procurement/productUrl";
 
 /* Closing a search, comparison or chat unmounts its review. Hold only the
    pending operation and a short-lived receipt, not the draft or address. */
-type Entry = { promise: Promise<string>; id?: string };
+type Entry = Origin & { promise: Promise<string>; id?: string };
+/** The form a send came from, and the key it uses when it asks again. */
+type Origin = { form?: string; againKey?: string };
 const entries = new Map<string, Entry>();
 const listeners = new Set<() => void>();
 const notify = () => listeners.forEach((listener) => listener());
@@ -30,19 +32,22 @@ export function dismissReceipt(scope: string) {
 
 // The same saved turn and product must replay even after the tab closes.
 // Keep edited form fields out of the key so the server rejects conflicting retries.
-async function requestKeyFor(scope: string) {
+export async function requestKeyFor(scope: string) {
   const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(scope));
   return "chat_" + Array.from(new Uint8Array(bytes), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-export function sendOnce(scope: string, send: (requestKey: string) => Promise<string>) {
+/** Each form sends once. Another form for the same product asks the server for
+ *  its own answer: the same request for the same details, or a refusal. */
+export function sendOnce(scope: string, send: (requestKey: string) => Promise<string>, origin: Origin = {}) {
   const existing = entries.get(scope);
-  if (existing) return existing.promise;
-  const promise = requestKeyFor(scope).then(send);
-  entries.set(scope, { promise });
+  if (existing && existing.form === origin.form) return existing.promise;
+  const promise = (origin.againKey ? Promise.resolve(origin.againKey) : requestKeyFor(scope)).then(send);
+  if (existing) return promise;
+  entries.set(scope, { ...origin, promise });
   notify();
   void promise.then((id) => {
-    entries.set(scope, { promise, id });
+    entries.set(scope, { ...origin, promise, id });
     notify();
     setTimeout(() => {
       if (entries.get(scope)?.promise === promise) dismissReceipt(scope);
