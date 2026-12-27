@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, mock, spyOn, test } from "bun:test";
 
 import { ImageReferenceError, resolveImageReferences } from "../convex/inference/image";
 
@@ -9,6 +9,7 @@ import { ImageReferenceError, resolveImageReferences } from "../convex/inference
 const realFetch = globalThis.fetch;
 afterEach(() => {
   globalThis.fetch = realFetch;
+  mock.restore();
 });
 
 const storage = { get: async () => null };
@@ -58,6 +59,29 @@ test("the far host's status and body are never echoed", async () => {
   const message = await refusal("https://example.com/a.png");
   expect(message).toBe('reference image "part.png" couldn\'t be downloaded');
   expect(message).not.toMatch(/403|secret/);
+});
+
+test.each<[string, (signal?: AbortSignal | null) => Promise<Response>]>([
+  ["never answers", (signal) => new Promise((_, reject) => signal?.addEventListener("abort", () => reject(signal.reason)))],
+  [
+    "stops halfway through the image",
+    async (signal) =>
+      new Response(
+        new ReadableStream({
+          start(controller) {
+            controller.enqueue(new Uint8Array(16));
+            signal?.addEventListener("abort", () => controller.error(signal.reason));
+          },
+        }),
+        { headers: { "content-type": "image/png" } },
+      ),
+  ],
+])("a host that %s is given up on", async (_label, answer) => {
+  const soon = AbortSignal.timeout(5);
+  const limit = spyOn(AbortSignal, "timeout").mockReturnValue(soon);
+  globalThis.fetch = (async (_url: unknown, init?: RequestInit) => answer(init?.signal)) as typeof fetch;
+  expect(await refusal("https://example.com/a.png")).toBe('reference image "part.png" couldn\'t be downloaded');
+  expect(limit.mock.calls).toEqual([[30_000]]);
 });
 
 test("a body over the cap is not read whole, by its declared length or as it streams", async () => {

@@ -1,4 +1,5 @@
 import type { Id } from "../_generated/dataModel";
+import { callOutbound } from "../outbound/call";
 import { dataUrlBytes } from "../uploads/limits";
 import { MODEL_IDS } from "./billing";
 import { errorForLog } from "./turnErrors";
@@ -22,6 +23,13 @@ const IMAGE_QUALITY = "medium";
 // until the breaker clears (or an OPENAI_API_KEY direct path is added to
 // sidestep OpenRouter).
 const IMAGE_MODEL = MODEL_IDS.Image;
+
+// Time limit on one paint, with everything it takes to read the picture.
+// OpenAI's image guide says a complex prompt can take up to 2 minutes.
+const PAINT_TIMEOUT_MS = 5 * 60 * 1000;
+
+// Time limit on downloading a reference image from its link.
+const REFERENCE_TIMEOUT_MS = 30 * 1000;
 
 // A reference image as the rest of the backend knows it: a row in storage,
 // sometimes with a hosted URL already hydrated onto it.
@@ -168,7 +176,10 @@ async function readReferenceBlob(
     }
     let response: Response;
     try {
-      response = await fetch(url, { redirect: "manual" });
+      response = await fetch(url, {
+        redirect: "manual",
+        signal: AbortSignal.timeout(REFERENCE_TIMEOUT_MS),
+      });
     } catch {
       console.warn("image_reference_fetch_failed", { host: url.hostname });
       throw unavailable;
@@ -279,7 +290,8 @@ export class ImageEmptyResponseError extends ImageGenerationHttpError {
 
 /**
  * Generate images through OpenRouter's unified Images API: exactly one
- * gpt-image-2 request, no retries. A failure is console.error'd with the
+ * gpt-image-2 request, no retries, given up on with an OutboundTimeoutError
+ * after PAINT_TIMEOUT_MS. A failure is console.error'd with the
  * provider's status before it propagates, so a dead paint is never silent in
  * the logs. The provider's words are left to the caller, which knows whether
  * the chat is a private one.
@@ -316,17 +328,22 @@ export async function callOpenRouterImageGeneration({
   resolution?: string;
 }): Promise<{ images: GeneratedImage[]; cost?: number; model: string }> {
   try {
-    const result = await requestImageGeneration({
-      apiKey,
-      model,
-      prompt,
-      inputReferences,
-      abortSignal,
-      quality,
-      outputFormat,
-      aspectRatio,
-      resolution,
-    });
+    const result = await callOutbound(
+      "OpenRouter images",
+      (signal) =>
+        requestImageGeneration({
+          apiKey,
+          model,
+          prompt,
+          inputReferences,
+          abortSignal: signal,
+          quality,
+          outputFormat,
+          aspectRatio,
+          resolution,
+        }),
+      { timeoutMs: PAINT_TIMEOUT_MS, signal: abortSignal },
+    );
     return { ...result, model };
   } catch (error) {
     if (!abortSignal?.aborted) {
