@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState, type FormEvent } from "react";
+import Link from "next/link";
 import { IconCircleCheckFilled, IconPhoneFilled } from "@tabler/icons-react";
 import {
   LIMITS,
@@ -15,6 +16,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { formatPhone, telHref } from "@/components/thread/fes/fes-format";
+import { closeArtifactPanel } from "@/lib/artifact-panel";
 import { teamErrorText } from "@/lib/team-access";
 import { NOT_SAVED_LINE, NOT_SENT_LINE, RECORDED_LINE, STILL_SAVING_LINE } from "./request-copy";
 
@@ -56,6 +58,16 @@ export function initialFields(prefill: RequestPrefill = {}, contactName = ""): R
     contactPhone: "",
   };
 }
+
+/** Opens the Requests page the way the menu does (lib/view.tsx). When Next opens
+ *  it, a new release makes that a full page load, and an incognito chat is gone
+ *  after one. That chat stays open behind the page, and so would its side panel,
+ *  which covers a phone's whole screen. */
+const openRequests = (event: { preventDefault: () => void }) => {
+  event.preventDefault();
+  closeArtifactPanel();
+  window.history.pushState(null, "", "/requests");
+};
 
 /** The create args, or the first problem to show. Same rules as the server. */
 export function buildRequest(
@@ -113,7 +125,9 @@ export function RequestRecorded({ company, onDone, onAnother }: {
       <p className="text-sm font-medium">{RECORDED_LINE}</p>
       <p className="text-[13px] text-muted-foreground">{NOT_SENT_LINE}</p>
       <CallCompany company={company} />
-      <a href="/requests" className="text-[13px] underline">View team requests</a>
+      <Link href="/requests" prefetch={false} onNavigate={openRequests} className="text-[13px] underline">
+        View team requests
+      </Link>
       {onAnother && <Button variant="outline" onClick={onAnother}>Start another job</Button>}
       <Button onClick={onDone} className="mt-2 self-end">
         Done

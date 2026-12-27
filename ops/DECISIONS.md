@@ -664,3 +664,9 @@ One line each: when, who, what, why.
 - 2026-12-27 FESA-54 (fes-ai#383): Each person in the list still costs three lookups. The review of fes-ai#350 worked out that a page with 27 such workspaces of 50 people each would go over Convex's limit. Getting it down to one means changing `guard.ts`, which every access check goes through, and we're far from that size.
 - 2026-12-27 FESA-44 (fes-ai#352): Our server makes the account, because it's the one that can check the link and vouch for the address. The password passes through it once, in the request that makes the account, and is neither stored nor logged.
 - 2026-12-27 FESA-44 (fes-ai#352): An account from an earlier try opens with the password they type, so pressing Create account again after a hiccup just signs them in.
+- 2026-12-27 crew (fes-ai#423): No setting to turn peer connections back on. No artifact the app writes uses them.
+- 2026-12-27 crew (fes-ai#423): The header goes on the React page only. HTML and SVG artifacts are written straight into the frame and have no headers of their own.
+- 2026-12-27 FESA-36 (fes-ai#408): Only this link changes. It's the only one in the signed-in app that was written as a plain page load.
+- 2026-12-27 FESA-64 (fes-ai#366): Members don't get the page with the workspace's name, because they can't change it. They see the name above the list on Members. Linear also shows its workspace pages only to admins and owners.
+- 2026-12-27 FESA-64 (fes-ai#366): On a phone, General reads "Workspace". The pages there are a row of chips without group names, so "General" alone wouldn't say whose it is.
+- 2026-12-27 FESA-64 (fes-ai#366): `docs/fes/cloud/saas-accounts-audit.md` now describes the settings menu as it is, instead of the plan for it.
