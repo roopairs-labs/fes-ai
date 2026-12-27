@@ -24,6 +24,7 @@ import {
   validateReconcile,
   validateRecord,
   validateShip,
+  waitingRanOut,
   type OrderStatus,
   type Viewer,
 } from "./order-model";
@@ -131,6 +132,14 @@ describe("who can move an order", () => {
       expect(filterCounts(loaded, { results: Array(25), status }).attention).toBe("25+");
     }
     expect(filterCounts([], { results: [], status: "Exhausted" }).attention).toBe("0");
+  });
+
+  test("deciding every loaded request asks for the ones still waiting behind them", () => {
+    expect(waitingRanOut({ results: [], status: "CanLoadMore" })).toBe(true);
+    expect(waitingRanOut({ results: [order("requested")], status: "CanLoadMore" })).toBe(false);
+    for (const status of ["LoadingFirstPage", "LoadingMore", "Exhausted"]) {
+      expect(waitingRanOut({ results: [], status })).toBe(false);
+    }
   });
 
   test("a lost or refunded order reads as over, with its own name and nothing left to press", () => {

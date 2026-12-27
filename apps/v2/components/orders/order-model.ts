@@ -141,6 +141,12 @@ export function filterCounts(
   };
 }
 
+/** Every waiting request that was loaded has been decided and more are behind
+ *  them. A loaded page never refills by itself, so the list has to ask. */
+export function waitingRanOut(waiting: { results: readonly unknown[]; status: string }): boolean {
+  return waiting.results.length === 0 && waiting.status === "CanLoadMore";
+}
+
 /* ---------- money ---------- */
 
 const USD = new Intl.NumberFormat("en-US", {

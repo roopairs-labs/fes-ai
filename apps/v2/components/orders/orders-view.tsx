@@ -377,7 +377,9 @@ function OrdersPanel({ keeper }: { keeper: FormKeeper }) {
         ) : (
           <section className="mt-6">
             <OrderFilters value={filter} counts={counts} onChange={setFilter} />
-            {visible.length === 0 ? (
+            {visible.length === 0 && filter === "attention" && waiting.status !== "Exhausted" ? (
+              <Skeleton className="mt-3 h-16 rounded-lg" />
+            ) : visible.length === 0 ? (
               <p className="mt-3 rounded-xl border border-dashed border-border px-4 py-6 text-center text-[13px] text-muted-foreground">
                 Nothing here right now.
               </p>
