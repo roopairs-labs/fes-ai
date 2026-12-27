@@ -110,17 +110,12 @@ export function accessRequestArgs(fields: AccessRequestFields): {
 
 export const PENDING_COPY = "Thanks. Check back here for a decision on your beta request.";
 
-export function RequestAccessPending({ onSignOut }: { onSignOut?: () => void }) {
+export function RequestAccessPending() {
   return (
     <div className="flex flex-col items-center text-center">
       <IconCircleCheckFilled size={32} className="text-foreground" />
       <h1 className="mt-3 text-xl font-semibold tracking-tight">Request received</h1>
       <p className="mt-2 text-sm text-muted-foreground">{PENDING_COPY}</p>
-      {onSignOut && (
-        <Button variant="ghost" size="sm" onClick={onSignOut} className="mt-5">
-          Sign out
-        </Button>
-      )}
     </div>
   );
 }
@@ -128,11 +123,9 @@ export function RequestAccessPending({ onSignOut }: { onSignOut?: () => void }) 
 export function RequestAccessForm({
   onSubmit,
   defaultName = "",
-  email,
 }: {
   onSubmit: (args: ReturnType<typeof accessRequestArgs>) => Promise<void>;
   defaultName?: string;
-  email?: string;
 }) {
   const [fields, setFields] = useState<AccessRequestFields>({ name: defaultName, company: "", role: "", note: "" });
   const [busy, setBusy] = useState(false);
@@ -163,7 +156,7 @@ export function RequestAccessForm({
       <div className="mb-2 text-center">
         <h1 className="text-xl font-semibold tracking-tight">Request access</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          FES AI is in private beta.{email ? ` You're signed in as ${email}.` : ""} Tell us a little about your team.
+          FES AI is in private beta. Tell us a little about your team.
         </p>
       </div>
       <label className="flex flex-col gap-1 text-sm">
@@ -211,13 +204,14 @@ export function RequestAccessForm({
 export function RequestAccessScreen({
   me,
   onSubmit,
-  onSignOut,
   defaultName,
+  accountLine,
 }: {
   me: AccessMe;
   onSubmit: (args: ReturnType<typeof accessRequestArgs>) => Promise<void>;
-  onSignOut?: () => void;
   defaultName?: string;
+  /** Who is signed in, under whichever of the three shows. */
+  accountLine?: ReactNode;
 }) {
   return (
     <GateFrame>
@@ -225,13 +219,13 @@ export function RequestAccessScreen({
         <div className="text-center">
           <h1 className="text-xl font-semibold">Request not approved</h1>
           <p className="mt-2 text-sm text-muted-foreground">If your company already has access, ask its admin for an invite.</p>
-          {onSignOut && <Button variant="ghost" className="mt-4" onClick={onSignOut}>Sign out</Button>}
         </div>
       ) : me.pendingRequest?.status === "pending" ? (
-        <RequestAccessPending {...(onSignOut ? { onSignOut } : {})} />
+        <RequestAccessPending />
       ) : (
         <RequestAccessForm onSubmit={onSubmit} {...(defaultName ? { defaultName } : {})} />
       )}
+      {accountLine}
     </GateFrame>
   );
 }

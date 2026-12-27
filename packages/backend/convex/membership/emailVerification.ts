@@ -1,11 +1,7 @@
-import { v } from "convex/values";
+import { v, type ObjectType } from "convex/values";
 
-import {
-  internalMutation,
-  internalQuery,
-  type MutationCtx,
-  type QueryCtx,
-} from "../_generated/server";
+import type { Doc } from "../_generated/dataModel";
+import { internalMutation, type MutationCtx, type QueryCtx } from "../_generated/server";
 import { appError, mirroredPrimaryEmail, normalizeEmail } from "./guard";
 
 /* Binds an access request or invite to an address the person really owns.
@@ -18,15 +14,13 @@ import { appError, mirroredPrimaryEmail, normalizeEmail } from "./guard";
 
 export const EMAIL_NOT_CONFIRMED_MESSAGE = "We're confirming your email, try again in a moment.";
 
-export type ClerkWebhookUser = {
-  id: string;
+type ClerkWebhookUser = {
   primary_email_address_id?: string | null;
   email_addresses?: Array<{
     id: string;
     email_address: string;
     verification?: { status?: string | null } | null;
   }>;
-  updated_at?: number | null;
 };
 
 /** The primary address and whether that exact address is verified. */
@@ -78,74 +72,67 @@ export async function verifyPrimaryEmail(
   return (await mirroredPrimaryEmail(ctx, subject)) === normalizeEmail(email);
 }
 
-/** Internal: the Clerk webhook records user.created, user.updated and user.deleted. */
+const clerkUserFields = {
+  subject: v.string(),
+  primaryEmail: v.union(v.string(), v.null()),
+  primaryEmailVerified: v.boolean(),
+  name: v.optional(v.string()),
+  deleted: v.boolean(),
+  eventAt: v.number(),
+  eventTimestamp: v.optional(v.number()),
+};
+type ClerkUserFields = ObjectType<typeof clerkUserFields>;
+
+/** Clerk says to order events by the user's updated_at (our eventAt), which it
+ *  doesn't bump on every change, and to break a tie with the event's own
+ *  timestamp. Without both timestamps, a tie goes to the one that came last. */
+function isOlder(event: ClerkUserFields, stored: Doc<"clerkUsers">): boolean {
+  if (event.eventAt !== stored.eventAt) return event.eventAt < stored.eventAt;
+  return (event.eventTimestamp ?? Infinity) < (stored.eventTimestamp ?? -Infinity);
+}
+
+/** Writes one Clerk event into the mirror. An event older than the stored one
+ *  is ignored, and so is anything after a deletion. */
+export async function mirrorClerkUser(ctx: MutationCtx, user: ClerkUserFields): Promise<"stored" | "stale"> {
+  const existing = await ctx.db
+    .query("clerkUsers")
+    .withIndex("by_subject", (q) => q.eq("subject", user.subject))
+    .first();
+  if (existing && (existing.deleted || (!user.deleted && isOlder(user, existing)))) return "stale";
+  const fields = {
+    subject: user.subject,
+    primaryEmail: user.primaryEmail ? normalizeEmail(user.primaryEmail) : undefined,
+    primaryEmailVerified: user.primaryEmailVerified && !user.deleted,
+    name: user.name?.trim() || undefined,
+    deleted: user.deleted,
+    eventAt: user.eventAt,
+    eventTimestamp: user.eventTimestamp,
+    updatedAt: Date.now(),
+  };
+  if (existing) {
+    // A deleted event carries no addresses; keep the old one for audit.
+    await ctx.db.patch(existing._id, {
+      ...fields,
+      primaryEmail: user.deleted ? existing.primaryEmail : fields.primaryEmail,
+      name: user.deleted ? existing.name : fields.name,
+    });
+  } else {
+    await ctx.db.insert("clerkUsers", fields);
+  }
+  return "stored";
+}
+
+/** Internal: mirrorClerkUser on its own, without a webhook delivery. */
 export const recordClerkUser = internalMutation({
-  args: {
-    subject: v.string(),
-    primaryEmail: v.union(v.string(), v.null()),
-    primaryEmailVerified: v.boolean(),
-    name: v.optional(v.string()),
-    deleted: v.boolean(),
-    eventAt: v.number(),
-  },
+  args: clerkUserFields,
   returns: v.union(v.literal("stored"), v.literal("stale")),
-  handler: async (ctx, args) => {
-    const existing = await ctx.db
-      .query("clerkUsers")
-      .withIndex("by_subject", (q) => q.eq("subject", args.subject))
-      .first();
-    if (existing && (existing.deleted || (!args.deleted && existing.eventAt > args.eventAt))) return "stale" as const;
-    const fields = {
-      subject: args.subject,
-      primaryEmail: args.primaryEmail ? normalizeEmail(args.primaryEmail) : undefined,
-      primaryEmailVerified: args.primaryEmailVerified && !args.deleted,
-      name: args.name?.trim() || undefined,
-      deleted: args.deleted,
-      eventAt: args.eventAt,
-      updatedAt: Date.now(),
-    };
-    if (existing) {
-      // A deleted event carries no addresses; keep the old one for audit.
-      await ctx.db.patch(existing._id, {
-        ...fields,
-        primaryEmail: args.deleted ? existing.primaryEmail : fields.primaryEmail,
-        name: args.deleted ? existing.name : fields.name,
-      });
-    } else {
-      await ctx.db.insert("clerkUsers", fields);
-    }
-    return "stored" as const;
-  },
+  handler: mirrorClerkUser,
 });
 
-const WEBHOOK_EVENT_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+/** Clerk can replay a message for 30 days, so an id has to outlive that. */
+const WEBHOOK_EVENT_TTL_MS = 35 * 24 * 60 * 60 * 1000;
 
-/** Internal: true when this Svix message id was already processed. */
-export const webhookEventSeen = internalQuery({
-  args: { svixId: v.string() },
-  returns: v.boolean(),
-  handler: async (ctx, { svixId }) =>
-    (await ctx.db
-      .query("clerkWebhookEvents")
-      .withIndex("by_svix_id", (q) => q.eq("svixId", svixId))
-      .first()) !== null,
-});
-
-/** Internal: records a processed Svix message id. */
-export const markWebhookEvent = internalMutation({
-  args: { svixId: v.string() },
-  returns: v.null(),
-  handler: async (ctx, { svixId }) => {
-    const seen = await ctx.db
-      .query("clerkWebhookEvents")
-      .withIndex("by_svix_id", (q) => q.eq("svixId", svixId))
-      .first();
-    if (!seen) await ctx.db.insert("clerkWebhookEvents", { svixId, receivedAt: Date.now() });
-    return null;
-  },
-});
-
-/** Internal, hourly cron: forget processed message ids after 7 days. */
+/** Internal, hourly cron: forget processed message ids after 35 days. */
 export const pruneWebhookEvents = internalMutation({
   args: {},
   returns: v.number(),

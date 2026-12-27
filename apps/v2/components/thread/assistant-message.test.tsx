@@ -11,6 +11,8 @@ mock.module("convex/react", () => ({
   ...realConvexReact,
   useConvexAuth: () => ({ isLoading: false, isAuthenticated: false }),
   useQuery: () => undefined,
+  // Optional reads (lib/use-optional-query.ts) come through here.
+  useQueries: () => ({}),
 }));
 
 const { AssistantMessage } = await import("./assistant-message");
@@ -80,4 +82,13 @@ test("other errors keep their own words and their retry", () => {
   expect(banner).toContain("Something went wrong.");
   expect(banner).toContain("Try again");
   expect(banner).not.toContain("free messages");
+});
+
+test("a running reply draws a table once it is one, not as loose text", () => {
+  const heading = "| Check | How often |\n";
+  // A running reply draws each letter in its own element, so compare without spaces.
+  const reply = (status: ChatMessage["status"], content: string) =>
+    bannerAt(REFUSED_AT, { status, content }).replaceAll(" ", "");
+  expect(reply("streaming", heading)).not.toContain("Check");
+  expect(reply("streaming", heading + "|---|---|\n")).toContain("CheckHowoften");
 });

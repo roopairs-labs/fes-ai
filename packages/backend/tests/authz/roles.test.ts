@@ -102,6 +102,7 @@ const RULES: readonly Rule[] = [
       "membership/invites:revoke",
       setRole("member", "admin"),
       removeSeat("victim"),
+      "membership/workspaceSettings:rename",
       "serviceRequests/requests:cancel",
       "workspaceModules:member",
     ],
@@ -128,8 +129,8 @@ const RULES: readonly Rule[] = [
   },
 ];
 
-/** A platform admin's first action also creates their own seat in Roopairs. */
-const OWN_SEAT = " | changed memberships: added";
+/** A platform admin's first action also creates their own seat in Roopairs, and logs it. */
+const OWN_SEAT = " | changed memberships: added; workspaceEvents: added";
 
 describe("roles (invite_only)", () => {
   useAuthzEnv("invite_only");

@@ -19,6 +19,7 @@ import {
   type MutationCtx,
   type QueryCtx,
 } from "../_generated/server";
+import { recordWorkspaceEvent } from "../workspaceEvents/record";
 
 /* Team beta access control.
 
@@ -185,6 +186,20 @@ export async function activeMembershipFor(
 }
 
 /**
+ * A seat keeps the address it was created with. Once its holder uses another
+ * one, that address is free for someone else. A blank one is nobody's.
+ */
+export async function seatStillUses(
+  ctx: DbCtx,
+  seat: Doc<"memberships">,
+  email: string,
+): Promise<boolean> {
+  if (!email) return false;
+  const current = await mirroredPrimaryEmail(ctx, seat.userId);
+  return current === null || current === email;
+}
+
+/**
  * The single writer for active seats. Runs inside the caller's mutation, so
  * the check and the write commit together (Convex mutations are
  * serializable). Reuses only a seat with the same subject in the same
@@ -198,6 +213,8 @@ export async function activateSeat(
     email: string;
     name?: string;
     role: Role;
+    /** Who seated them, when they didn't join themselves. */
+    by?: string;
   },
 ): Promise<Doc<"memberships">> {
   const now = Date.now();
@@ -218,26 +235,32 @@ export async function activateSeat(
       q.eq("workspaceId", seat.workspaceId).eq("email", email),
     )
     .take(100);
-  if (sameEmail.some((row) => row.status === "active" && row.userId !== seat.userId)) {
-    throw appError(
-      "EMAIL_SEAT_TAKEN",
-      "Another account with this email already has a seat in this workspace.",
-    );
+  for (const row of sameEmail) {
+    if (row.status !== "active" || row.userId === seat.userId) continue;
+    if (await seatStillUses(ctx, row, email)) {
+      throw appError(
+        "EMAIL_SEAT_TAKEN",
+        "Another account with this email already has a seat in this workspace.",
+      );
+    }
   }
-  const prior = sameEmail.find((row) => row.userId === seat.userId);
-  if (prior) {
-    await ctx.db.patch(prior._id, { role: seat.role, status: "active", updatedAt: now });
-    return (await ctx.db.get(prior._id))!;
+  let membershipId = sameEmail.find((row) => row.userId === seat.userId)?._id;
+  if (membershipId) {
+    await ctx.db.patch(membershipId, { role: seat.role, status: "active", updatedAt: now });
+  } else {
+    membershipId = await ctx.db.insert("memberships", {
+      workspaceId: seat.workspaceId,
+      userId: seat.userId,
+      email,
+      ...(seat.name ? { name: seat.name } : {}),
+      role: seat.role,
+      status: "active",
+      createdAt: now,
+      updatedAt: now,
+    });
   }
-  const membershipId = await ctx.db.insert("memberships", {
-    workspaceId: seat.workspaceId,
-    userId: seat.userId,
-    email,
-    ...(seat.name ? { name: seat.name } : {}),
-    role: seat.role,
-    status: "active",
-    createdAt: now,
-    updatedAt: now,
+  await recordWorkspaceEvent(ctx, { workspaceId: seat.workspaceId, userId: seat.by ?? seat.userId }, {
+    kind: "member_joined", userId: seat.userId, role: seat.role,
   });
   return (await ctx.db.get(membershipId))!;
 }
@@ -559,13 +582,16 @@ export async function requireUserId(ctx: AnyCtx): Promise<string> {
 }
 
 /**
- * The gate every guarded builder runs before the handler. A no-op in public
- * mode, so production behaves exactly as before. In invite_only mode it
- * rejects signed-out callers and signed-in non-members. Platform admins pass
- * even before their seat exists.
+ * The gate every guarded builder runs before the handler. In invite_only mode
+ * it rejects signed-out callers and signed-in non-members. Platform admins
+ * pass even before their seat exists. Public mode lets everyone through except
+ * a session that doesn't count as signed in (signedInIdentity).
  */
 export async function enforceAccess(ctx: AnyCtx): Promise<void> {
-  if (accessMode() !== "invite_only") return;
+  if (accessMode() !== "invite_only") {
+    if (await ctx.auth.getUserIdentity()) await requireIdentity(ctx);
+    return;
+  }
   const identity = await requireIdentity(ctx);
   const resolved = await resolveCaller(ctx, identity);
   if (!resolved.role && !resolved.platformAdmin) {

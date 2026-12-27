@@ -231,7 +231,7 @@ export function ModelSelect({
   /* Plan + admin restriction list: which models this user may actually
      pick. Free users get locks and upgrade prompts everywhere else. */
   const { isPaid, locked } = useModelAccess();
-  const { openPricing, openSettings } = useView();
+  const { openPricing, openModelKey } = useView();
   /* On the shared key every reply runs on one fast model (convex/freeTier),
      whatever is picked, so the picker shows that model and nothing else.
      The pick itself stays put for when the user adds their own key. */
@@ -284,7 +284,7 @@ export function ModelSelect({
 
   const goAddKey = () => {
     setOpen(false);
-    openSettings("models");
+    openModelKey();
   };
 
   /* Keep the thinking level on the current model's wheel — Heavy has no
@@ -643,7 +643,7 @@ export function ModelSelect({
                         {trimmed ? (
                           <>No models match &quot;{query.trim()}&quot;</>
                         ) : (
-                          "No models wear all those filters"
+                          "No models match those filters"
                         )}
                       </div>
                     )}
@@ -671,7 +671,7 @@ export function ModelSelect({
                           className={`${ROW} mt-0.5 py-1.5 text-muted-foreground`}
                         >
                           <IconArchive size={15} className="shrink-0" />
-                          {legacyModels.length} legacy{" "}
+                          {legacyModels.length} older{" "}
                           {legacyModels.length === 1 ? "model" : "models"}
                           <IconChevronDown
                             size={14}
@@ -780,8 +780,8 @@ function CatalogRow({
           type="button"
           aria-label={
             favorite
-              ? `Unpin ${model.name} from the quick picker`
-              : `Pin ${model.name} to the quick picker`
+              ? `Unpin ${model.name} from the model menu`
+              : `Pin ${model.name} to the model menu`
           }
           aria-pressed={favorite}
           onClick={onToggleFavorite}

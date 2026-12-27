@@ -1,21 +1,28 @@
 "use client";
 
 import { useState } from "react";
-import { useMutation, usePaginatedQuery_experimental } from "convex/react";
+import { IconClipboardListFilled } from "@tabler/icons-react";
+import { useMutation, usePaginatedQuery } from "convex/react";
 import { api } from "@whirl/backend/convex/_generated/api";
 import type { Id } from "@whirl/backend/convex/_generated/dataModel";
 import type { ServiceRequestStatus, TeamRole } from "@whirl/backend/convex/serviceRequests/validators";
 
+import { EmptyPage } from "@/components/empty-page";
+import { SectionErrorBoundary } from "@/components/errors/section-error-boundary";
 import { WorkspaceModulePage } from "@/components/workspace-module-page";
 import { TeamPageFrame } from "@/components/team/team-parts";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { setComposerDraft } from "@/lib/composer-draft";
+import { useView } from "@/lib/view";
 import { useWorkspaceModules } from "@/lib/workspace-modules";
 import { useServiceQuery } from "./use-service-query";
 import { RequestDetail, RequestFilters, RequestsList } from "./requests-parts";
-import { mergeLogPages, PAGE_SIZE, statusStreams, type StatusFilter } from "./log-pages";
+import { mergeLogPages, PAGE_SIZE, statusStreams, type LogStream, type StatusFilter } from "./log-pages";
 
 type Scope = { workspaceId: Id<"workspaces">; expectedActorUserId: string };
+
+const NEWEST = { numItems: 1, cursor: null };
 
 export function RequestsView() {
   const access = useWorkspaceModules();
@@ -35,46 +42,76 @@ export function RequestsView() {
 function RequestsPanel({ scope, role }: { scope: Scope; role: TeamRole }) {
   const [filter, setFilter] = useState<StatusFilter>("open");
   const [openId, setOpenId] = useState<Id<"serviceRequests"> | null>(null);
-  const [retry, setRetry] = useState(0);
+  const newest = useServiceQuery(api.serviceRequests.requests.listPage, { ...scope, paginationOpts: NEWEST });
+  const none = !!newest && !(newest instanceof Error) && newest.isDone && newest.page.length === 0;
   return (
     <TeamPageFrame
-      title="Requests"
+      title="Service requests"
       description="Your team’s service log. Recording a request does not contact the Service Company."
     >
-      <div className="flex flex-col gap-3">
-        <RequestFilters filter={filter} onFilter={setFilter} />
-        <LogResults
-          key={`${filter}:${retry}`}
-          scope={scope}
-          filter={filter}
-          onOpen={setOpenId}
-          onRetry={() => setRetry((i) => i + 1)}
-        />
-      </div>
+      {none ? (
+        <NoRequestsYet />
+      ) : (
+        <div className="flex flex-col gap-3">
+          {newest && <RequestFilters filter={filter} onFilter={setFilter} />}
+          <SectionErrorBoundary label="Service requests" variant="inline" resetKey={filter}>
+            <LogResults key={filter} scope={scope} filter={filter} onOpen={setOpenId} />
+          </SectionErrorBoundary>
+        </div>
+      )}
       {openId && <DetailDialog key={openId} id={openId} scope={scope} role={role} onClose={() => setOpenId(null)} />}
     </TeamPageFrame>
   );
 }
 
-function useStatusPage(scope: Scope, filter: ServiceRequestStatus | "all" | "skip") {
-  return usePaginatedQuery_experimental({
-    query: api.serviceRequests.requests.listPage,
-    args: filter === "skip" ? "skip" : { ...scope, ...(filter === "all" ? {} : { status: filter }) },
-    initialNumItems: PAGE_SIZE,
-    throwOnError: false,
-  });
+function NoRequestsYet() {
+  const { openHome } = useView();
+  return (
+    <EmptyPage
+      icon={IconClipboardListFilled}
+      title="No service requests yet"
+      body="Find a Service Company in a chat, then press Request service next to its name. The request shows up here for your team."
+      action={
+        <Button
+          size="sm"
+          onClick={() => {
+            setComposerDraft((draft) => draft || "Find a Service Company near ");
+            openHome();
+          }}
+        >
+          Find a Service Company
+        </Button>
+      }
+    />
+  );
+}
+
+/* Not usePaginatedQuery_experimental: when a page fails, that hook throws
+   inside the Convex client's update loop, and every other query in the same
+   message misses its update. This one throws into the render, where the
+   section's error boundary catches it. */
+function useStatusPage(scope: Scope, filter: ServiceRequestStatus | "all" | "skip"): LogStream {
+  const { results, status, loadMore } = usePaginatedQuery(
+    api.serviceRequests.requests.listPage,
+    filter === "skip" ? "skip" : { ...scope, ...(filter === "all" ? {} : { status: filter }) },
+    { initialNumItems: PAGE_SIZE },
+  );
+  return {
+    data: status === "LoadingFirstPage" ? undefined : results,
+    status: status === "LoadingFirstPage" || status === "LoadingMore" ? "pending" : "success",
+    canLoadMore: status === "CanLoadMore",
+    loadMore,
+  };
 }
 
 function LogResults({
   scope,
   filter,
   onOpen,
-  onRetry,
 }: {
   scope: Scope;
   filter: StatusFilter;
   onOpen: (id: Id<"serviceRequests">) => void;
-  onRetry: () => void;
 }) {
   const [first, second, third, fourth] = statusStreams(filter);
   const main = useStatusPage(scope, first);
@@ -83,15 +120,7 @@ function LogResults({
   const d = useStatusPage(scope, fourth ?? "skip");
   const log = mergeLogPages(filter === "open" ? [main, b, c, d] : [main]);
   if (log.kind === "loading") return <p role="status">Loading requests…</p>;
-  if (log.kind === "error")
-    return (
-      <p role="alert">
-        Couldn’t load requests.{" "}
-        <button className="underline" onClick={onRetry}>
-          Try again
-        </button>
-      </p>
-    );
+  if (log.kind === "error") return null;
   return <RequestsList {...log} filter={filter} onOpen={onOpen} />;
 }
 

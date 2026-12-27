@@ -9,6 +9,9 @@ import {
 import { components, internal } from "./_generated/api";
 import { voidUnusedContinuation } from "./agentApprovals";
 import { requireAgentForUser } from "./agents";
+import { isCurrentAttempt } from "./inference/replyAttempt";
+import { isApproved } from "./integrationListing";
+import { settleIfJobDies } from "./jobWatch";
 import { drainQueuedMessages } from "./messageQueue";
 import {
   editedRowProblem,
@@ -29,6 +32,7 @@ import {
 import {
   attachmentValidator,
   integrationMentionValidator,
+  type MessagePhase,
   questionAnswerValidator,
   sendOptionsValidator,
   skillMentionValidator,
@@ -40,6 +44,7 @@ import {
   type ThreadCapability,
 } from "./sharing/threadAccess";
 import { formatMessageForViewer } from "./sharing/viewer";
+import { reopenTurn } from "./threadCompaction";
 import { claimUploads, clientAttachments, issueUploadUrl } from "./uploads/ownership";
 
 const TITLE_INPUT_MAX_CHARS = 250;
@@ -219,9 +224,10 @@ async function hydrateIntegrationMentions(
   return await Promise.all(
     mentions.map(async (mention) => {
       const server = await getCachedDocument(ctx, cache, mention.serverId);
-      const listing = server?.integrationId
+      const row = server?.integrationId
         ? await getCachedDocument(ctx, cache, server.integrationId)
         : null;
+      const listing = row && isApproved(row) ? row : null;
       return {
         ...mention,
         logoUrl: listing?.logoId
@@ -247,9 +253,10 @@ async function hydrateSkillMentions(
   return await Promise.all(
     mentions.map(async (mention) => {
       const install = await getCachedDocument(ctx, cache, mention.installId);
-      const listing = install
+      const row = install
         ? await getCachedDocument(ctx, cache, install.skillId)
         : null;
+      const listing = row && isApproved(row) ? row : null;
       return {
         ...mention,
         logoUrl: listing?.logoId
@@ -805,9 +812,12 @@ export const sendUserMessage = mutationGeneric({
     );
 
     if (scheduleTitleFor !== null) {
-      await ctx.scheduler.runAfter(0, internal.inference.generateThreadTitle, {
+      const job = await ctx.scheduler.runAfter(0, internal.inference.generateThreadTitle, {
         threadId: resolvedThreadId,
         prompt: scheduleTitleFor,
+      });
+      await settleIfJobDies(ctx, job, internal.inference.finishTitleRegeneration, {
+        threadId: resolvedThreadId,
       });
     }
 
@@ -871,6 +881,7 @@ export const updateUserMessage = mutationGeneric({
 
     await ctx.db.patch(messageId, {
       content,
+      fromSharedChat: undefined,
       updatedAt: now,
     });
     // Editing an approval's continuation message voids that approval if it
@@ -880,6 +891,9 @@ export const updateUserMessage = mutationGeneric({
         approvalId: edited.approvalContinuation,
       });
     }
+
+    // An incognito chat keeps its fixed name; no model reads it to pick one.
+    if (thread.incognito) return null;
 
     // Only the thread's first user message matters here, so walk the index
     // from the start and stop at it instead of reading the whole thread.
@@ -899,10 +913,11 @@ export const updateUserMessage = mutationGeneric({
         titleStatus: "generating",
         updatedAt: now,
       });
-      await ctx.scheduler.runAfter(0, internal.inference.generateThreadTitle, {
+      const job = await ctx.scheduler.runAfter(0, internal.inference.generateThreadTitle, {
         threadId,
         prompt: titlePrompt,
       });
+      await settleIfJobDies(ctx, job, internal.inference.finishTitleRegeneration, { threadId });
     }
 
     return null;
@@ -947,15 +962,16 @@ export const prepareAssistantRetryFromUser = mutationGeneric({
     }
 
     const now = Date.now();
+    await reopenTurn(ctx, thread, userMessage);
 
     // A retried continuation reply can't spend the approval its first run
-    // didn't use: it is voided, and the new reply asks again.
-    if (userMessage.approvalContinuation || existingAssistant?.streamId) {
-      await voidUnusedContinuation(ctx, threadId, {
-        approvalId: userMessage.approvalContinuation,
-        streamId: existingAssistant?.streamId,
-      });
-    }
+    // didn't use: it is voided, and the new reply asks again. So is one the
+    // replaced reply asked for: its card goes with that reply.
+    await voidUnusedContinuation(ctx, threadId, {
+      approvalId: userMessage.approvalContinuation,
+      streamId: existingAssistant?.streamId,
+      assistantId: existingAssistant?._id,
+    });
 
     if (existingAssistant) {
       const streamId = await persistentTextStreaming.createStream(ctx);
@@ -972,6 +988,8 @@ export const prepareAssistantRetryFromUser = mutationGeneric({
         search: existingAssistant.search ?? false,
         usageCost: 0,
         addedMemoryIds: [],
+        fromSharedChat: undefined,
+        heartbeatAt: now,
         updatedAt: now,
       });
 
@@ -1029,10 +1047,13 @@ export const resetAssistantMessage = mutationGeneric({
     if (message.status && LIVE_ASSISTANT_STATUSES.has(message.status)) {
       return { assistantId: messageId, streamId: message.streamId };
     }
-    // Redoing a continuation reply voids the approval it didn't use yet.
-    if (message.streamId) {
-      await voidUnusedContinuation(ctx, threadId, { streamId: message.streamId });
-    }
+    await reopenTurn(ctx, thread, message);
+    // Redoing a reply voids an approval it didn't use yet, and one it asked
+    // for that hasn't run: its card goes with the old reply.
+    await voidUnusedContinuation(ctx, threadId, {
+      streamId: message.streamId,
+      assistantId: messageId,
+    });
     const streamId = await persistentTextStreaming.createStream(ctx);
 
     await ctx.db.patch(messageId, {
@@ -1048,6 +1069,8 @@ export const resetAssistantMessage = mutationGeneric({
       search: message.search ?? false,
       usageCost: 0,
       addedMemoryIds: [],
+      fromSharedChat: undefined,
+      heartbeatAt: now,
       updatedAt: now,
     });
 
@@ -1091,24 +1114,35 @@ export const answerQuestionPhase = mutationGeneric({
   },
 });
 
+const isUnpaintedPicture = (phase: MessagePhase) =>
+  phase.kind === "image" && phase.pending === true;
+
 /**
  * Stop a running reply: the one thing a client writes to an assistant row.
  * Every web bundle since the fork sends exactly {threadId, messageId,
- * content, status: "stopped"} (stopAssistant in apps/v2/lib/messages.ts);
- * the retired legacy app sent the same without content. Phases (image
- * phases name stored files) and every other status are server-owned, so the
+ * content, status: "stopped"} (stopAssistant in apps/v2/lib/messages.ts),
+ * and streamId since Stop began naming the run it was pressed on; the
+ * retired legacy app sent the same without content. Phases (image phases
+ * name stored files) and every other status are server-owned, so the
  * validator refuses them outright rather than accepting and filtering.
+ *
+ * This write is the end of the reply. The turn behind it runs on for a
+ * moment, and everything it still tries to save is refused
+ * (inference/replyAttempt.ts).
  */
 export const updateAssistantMessage = mutationGeneric({
   args: {
     threadId: v.id("threads"),
     messageId: v.id("messages"),
-    /** The text the tab had painted when Stop was pressed. */
+    /** The run Stop was pressed on. */
+    streamId: v.optional(v.string()),
+    /** The text the tab had painted when Stop was pressed. Left out by a tab
+     *  that hadn't loaded the reply yet. */
     content: v.optional(v.string()),
     status: v.literal("stopped"),
   },
   handler: async (ctx, args) => {
-    const { threadId, messageId, content, status } = args;
+    const { threadId, messageId, streamId, status } = args;
     const now = Date.now();
 
     // A locked reply is written only through lockedThreads.ts (sealed, and
@@ -1124,15 +1158,35 @@ export const updateAssistantMessage = mutationGeneric({
     if (!(message.status && LIVE_ASSISTANT_STATUSES.has(message.status))) {
       return null;
     }
+    // Another tab has pressed Try again since: this Stop, and the text that
+    // came with it, belong to the run before.
+    if (!isCurrentAttempt(message, streamId)) return null;
+
+    let { content } = args;
     if (content !== undefined && messageByteLength(content) > MAX_MESSAGE_BYTES) {
       throw new ConvexError("This reply is too long to save. Reload FES AI to see it.");
+    }
+    // A tab that hadn't loaded the reply can't say what had been shown, and
+    // neither can one from before Stop named its run (it may have been
+    // retyping the reply from the top). Keep everything streamed so far.
+    if (message.streamId && (content === undefined || streamId === undefined)) {
+      const streamed = await persistentTextStreaming.getStreamBody(ctx, message.streamId as StreamId);
+      if (streamed.text.length > (content ?? "").length) content = streamed.text;
     }
 
     await ctx.db.patch(messageId, {
       status,
       updatedAt: now,
       ...(content !== undefined ? { content } : {}),
+      // The turn settles its own cards as it winds down. A picture is painted
+      // by a job that outlives the turn, so its empty card comes off here.
+      ...(message.phases?.some(isUnpaintedPicture)
+        ? { phases: message.phases.filter((phase: MessagePhase) => !isUnpaintedPicture(phase)) }
+        : {}),
     });
+    // An approved action this run hadn't started yet doesn't run, and neither
+    // does one this reply asked for that was waiting for it to end.
+    await voidUnusedContinuation(ctx, threadId, { streamId: message.streamId, assistantId: messageId });
     await ctx.db.patch(threadId, {
       updatedAt: now,
     });

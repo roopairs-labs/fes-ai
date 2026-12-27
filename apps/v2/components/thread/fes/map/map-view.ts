@@ -63,7 +63,7 @@ export function summarizeListings(result: ListingsResult): ListingsSummary {
         cards: result.output.results,
         heading: result.output.brand.name,
         notes: result.output.notes,
-        hasMore: false,
+        hasMore: result.output.hasMore,
         origin: null,
       };
     case "search_companies": {

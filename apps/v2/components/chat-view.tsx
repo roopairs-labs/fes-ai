@@ -67,6 +67,7 @@ import { runMutation as run, showToast } from "@/lib/toasts";
 import { uploadErrorMessage } from "@/lib/upload-errors";
 import { cn } from "@/lib/utils";
 import { useView } from "@/lib/view";
+import { TopicEvents } from "@/lib/topic-events";
 import { useThreadActions, useThreadExists, type ThreadSummary } from "@/lib/threads";
 import { ChatComposer } from "./chat-composer";
 import type {
@@ -675,6 +676,10 @@ export function ChatView({
   /* The toolbar (files/share) belongs to routed threads only; the ghost
      toggle owns the same corner everywhere else. */
   const inRoutedThread = routeThreadId !== null;
+  /* Both keep pills in the top-right corner of a chat, so its transcript
+     starts below them and no row or button ever scrolls underneath. A
+     locked chat has none (thread-toolbar.tsx). */
+  const hasPills = inThread && !isLocked;
 
   /* Hopping threads (or heading home) drops the artifact panel — it
      belongs to the conversation that opened it. */
@@ -715,7 +720,19 @@ export function ChatView({
       >
         {/* The transcript lives behind the dock; keyed by thread so hopping
           between chats swaps cleanly (and the error boundary resets). */}
-        <div className="chat-transcript min-h-0 flex-1">
+        <div
+          className={cn(
+            "chat-transcript relative min-h-0 flex-1",
+            hasPills && "pt-[calc(3rem+env(safe-area-inset-top))]",
+          )}
+        >
+          {/* Rows dissolve as they reach the strip that holds the pills. */}
+          {hasPills && (
+            <div
+              aria-hidden
+              className="pointer-events-none absolute inset-x-0 top-[calc(3rem+env(safe-area-inset-top))] z-1 h-3 bg-linear-to-b from-surface to-transparent"
+            />
+          )}
           <AnimatePresence mode="popLayout" initial={false}>
             {inThread && (
               <motion.div
@@ -751,8 +768,8 @@ export function ChatView({
           </AnimatePresence>
         </div>
 
-        {/* The toolbar floats over the transcript's top-right corner —
-          files and sharing for the open thread. */}
+        {/* The toolbar sits in the strip above the transcript: files and
+          sharing for the open thread. */}
         <AnimatePresence initial={false}>
           {inRoutedThread && isAuthenticated && threadKnown && (
             <motion.div
@@ -866,7 +883,7 @@ export function ChatView({
                         ? "Ask anything (locked chat)"
                         : "Unlock this chat to keep going"
                       : incognito.enabled
-                        ? "Ask anything (off the record)"
+                        ? "Ask incognito"
                         : undefined
                   }
                   question={composerQuestion}
@@ -884,7 +901,7 @@ export function ChatView({
                   {...TRIM_FADE}
                   className="pointer-events-auto"
                 >
-                  {/* Signed-in members who never picked their sidebar get
+                  {/* Signed-in members who never picked their menu get
                       one quiet chip here; it never stands in the composer's
                       way and is gone for good once they choose. */}
                   {chatFaceOffersSetup({
@@ -892,7 +909,7 @@ export function ChatView({
                     incognito: incognito.enabled,
                     signedIn: isAuthenticated,
                   }) && (
-                    <SectionErrorBoundary label="Sidebar setup" variant="compact">
+                    <SectionErrorBoundary label="Menu setup" variant="compact">
                       <ModuleSetupOffer />
                     </SectionErrorBoundary>
                   )}
@@ -999,7 +1016,7 @@ const LiveThread = memo(function LiveThread({
   if (authReady && !isAuthenticated) {
     return (
       <div className="flex h-full items-center justify-center px-6 text-[15px]/5 font-medium text-muted-foreground">
-        Sign in to see this thread.
+        Sign in to see this chat.
       </div>
     );
   }
@@ -1014,21 +1031,20 @@ const LiveThread = memo(function LiveThread({
   }
 
   return (
-    <ThreadView
-      messages={messages}
-      /* Clears the floating Files/Share pills with room to breathe, so the
-         first message never opens underneath them. Their own top offset
-         yields to the status bar on a notched phone, so this one has to
-         as well — otherwise the transcript starts under the pills there
-         and nowhere else. */
-      contentClassName="pt-[calc(3.5rem+env(safe-area-inset-top))]"
-      onRetryMessage={handleRetry}
-      onEditMessage={handleEdit}
-      /* No branching an incognito chat — the copy would outlive the
-         original, which defeats the whole disappearing act. */
-      onBranchMessage={ephemeral ? undefined : handleBranch}
-      onRollbackMessage={handleRollback}
-      older={older}
-    />
+    <TopicEvents.Provider value={!ephemeral}>
+      <ThreadView
+        messages={messages}
+        /* The strip above already clears the pills; this only keeps the
+           first message out of its fade. */
+        contentClassName="pt-3"
+        onRetryMessage={handleRetry}
+        onEditMessage={handleEdit}
+        /* No branching an incognito chat — the copy would outlive the
+           original, which defeats the whole disappearing act. */
+        onBranchMessage={ephemeral ? undefined : handleBranch}
+        onRollbackMessage={handleRollback}
+        older={older}
+      />
+    </TopicEvents.Provider>
   );
 });
