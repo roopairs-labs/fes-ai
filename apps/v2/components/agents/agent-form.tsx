@@ -19,7 +19,7 @@ import { offeredGrants, type AgentInput } from "@/lib/agents";
 import { useCustomSkills } from "@/lib/custom-skills";
 import { useDeploymentFeatures } from "@/lib/deployment-features";
 import { errorText } from "@/lib/integrations-data";
-import { useMcpServers } from "@/lib/mcp-servers";
+import { useMcpServers, type McpServer } from "@/lib/mcp-servers";
 import { useInstalledSkills } from "@/lib/skills-data";
 import { ToggleChips, type ToggleChipOption } from "./toggle-chips";
 
@@ -85,6 +85,28 @@ function withSaved(
         hint: "Connect it again for this agent to use it.",
       })),
   ];
+}
+
+/** Say it on the chip when the user has something the agent can't use now. */
+function withStatus(
+  options: ToggleChipOption[],
+  owned: readonly { name: string; status: string | null }[] | undefined,
+): ToggleChipOption[] {
+  return options.map((option) => {
+    const same = (owned ?? []).filter(
+      (item) => item.name.toLowerCase() === option.value.toLowerCase(),
+    );
+    const status = same.every((item) => item.status) ? same[0]?.status : null;
+    return status ? { ...option, label: `${option.label} (${status})` } : option;
+  });
+}
+
+const pausedStatus = ({ enabled }: { enabled: boolean }) => (enabled ? null : "paused");
+
+function serverStatus(server: McpServer): string | null {
+  if (server.needsReauth) return "needs reconnecting";
+  if (server.authMode === "oauth" && !server.oauthConnected) return "not connected yet";
+  return pausedStatus(server);
 }
 
 export function AgentForm({
@@ -234,7 +256,10 @@ export function AgentForm({
         {integrationOptions.length > 0 ? (
           <ToggleChips
             aria-label="Integrations"
-            options={integrationOptions}
+            options={withStatus(
+              integrationOptions,
+              servers?.map((server) => ({ name: server.name, status: serverStatus(server) })),
+            )}
             selected={draft.tools.integrations}
             onToggle={(value) =>
               setDraft({
@@ -263,7 +288,13 @@ export function AgentForm({
         {skillOptions.length > 0 ? (
           <ToggleChips
             aria-label="Skills"
-            options={skillOptions}
+            options={withStatus(
+              skillOptions,
+              [...(installedSkills ?? []), ...(customSkills ?? [])].map((skill) => ({
+                name: skill.name,
+                status: pausedStatus(skill),
+              })),
+            )}
             selected={draft.skills}
             onToggle={(value) =>
               setDraft({ ...draft, skills: toggle(draft.skills, value) })
