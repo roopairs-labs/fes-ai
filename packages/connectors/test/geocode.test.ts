@@ -1,0 +1,69 @@
+import { describe, expect, test } from "bun:test";
+import { zippopotamGeocoder, zippopotamPlaceGeocoder } from "../src/core/geocode";
+import { PoliteHttp } from "../src/core/http";
+import { createConnectorClient, InvalidQueryError } from "../src/search";
+
+/* Zippopotam spells cities out ("Saint Louis") and answers 404 with {} for a place it does not
+   know: 00000, "st. louis" and "st louis" did, and "saint louis" did not, on 2026-12-27. */
+
+const PLACES: Record<string, { "post code": string; latitude: string; longitude: string }> = {
+  "/us/63101": { "post code": "63101", latitude: "38.6346", longitude: "-90.1913" },
+  "/us/mo/saint louis": { "post code": "63101", latitude: "38.6346", longitude: "-90.1913" },
+  "/us/fl/port saint lucie": { "post code": "34952", latitude: "27.2889", longitude: "-80.298" },
+  "/us/tx/fort worth": { "post code": "76102", latitude: "32.7582", longitude: "-97.328" },
+  "/us/ny/mount vernon": { "post code": "10550", latitude: "40.9079", longitude: "-73.8379" },
+};
+
+function zippopotam() {
+  const asked: string[] = [];
+  const http = new PoliteHttp({
+    sleep: async () => undefined,
+    transport: async (raw) => {
+      const path = decodeURIComponent(new URL(raw).pathname);
+      if (path === "/robots.txt") return new Response("", { status: 404 });
+      asked.push(path);
+      const place = PLACES[path];
+      return place ? Response.json({ places: [place] }) : new Response("{}", { status: 404 });
+    },
+  });
+  return { http, asked };
+}
+
+describe("a ZIP nobody has", () => {
+  test("is not found, rather than a failed lookup", async () => {
+    const { http } = zippopotam();
+    expect(await zippopotamGeocoder(http)("00000")).toBeNull();
+    expect(await zippopotamGeocoder(http)("63101")).toEqual({ lat: 38.6346, lng: -90.1913 });
+  });
+
+  test("tells the caller of search which ZIP could not be located", async () => {
+    const { http } = zippopotam();
+    const search = createConnectorClient({ http, connectors: [] }).search({ zip: "00000" });
+    await expect(search).rejects.toThrow(InvalidQueryError);
+    await expect(search).rejects.toThrow("ZIP 00000 could not be located");
+  });
+});
+
+describe("a city written short", () => {
+  const cases: Array<[city: string, state: string, zip: string]> = [
+    ["St. Louis", "MO", "63101"],
+    ["st louis", "MO", "63101"],
+    ["Port St. Lucie", "FL", "34952"],
+    ["Ft. Worth", "TX", "76102"],
+    ["Mt Vernon", "NY", "10550"],
+  ];
+  for (const [city, state, zip] of cases) {
+    test(`${city}, ${state} is found under its full name`, async () => {
+      const { http } = zippopotam();
+      expect((await zippopotamPlaceGeocoder(http)(city, state))?.zip).toBe(zip);
+    });
+  }
+
+  test("is asked as typed first, and a full name is asked once", async () => {
+    const { http, asked } = zippopotam();
+    await zippopotamPlaceGeocoder(http)("St. Louis", "MO");
+    expect(asked).toEqual(["/us/mo/st. louis", "/us/mo/saint louis"]);
+    expect(await zippopotamPlaceGeocoder(http)("Nowhere", "MO")).toBeNull();
+    expect(asked).toHaveLength(3);
+  });
+});

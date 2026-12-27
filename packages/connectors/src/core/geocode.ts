@@ -21,7 +21,20 @@ export function parseZippopotam(data: unknown): GeoPoint {
 
 /** Default ZIP centroid lookup through the same polite client. Callers can inject their own. */
 export function zippopotamGeocoder(http: PoliteHttp): ZipGeocoder {
-  return async (zip) => parseZippopotam(await http.json(zippopotamUrl(zip)));
+  return async (zip) => {
+    const data = await lookUp(http, zippopotamUrl(zip));
+    return data === null ? null : parseZippopotam(data);
+  };
+}
+
+/** Zippopotam answers 404 for a ZIP or city it does not know. */
+async function lookUp(http: PoliteHttp, url: string): Promise<unknown> {
+  try {
+    return await http.json(url);
+  } catch (error) {
+    if (error instanceof SourceHttpError && error.status === 404) return null;
+    throw error;
+  }
 }
 
 export type PlaceZip = { zip: string; point: GeoPoint };
@@ -46,14 +59,23 @@ export function parseZippopotamPlace(data: unknown): PlaceZip {
   };
 }
 
-/** "Fresno, CA" style lookup through the polite client. A 404 means no such city. */
+/** "Fresno, CA" style lookup through the polite client: the city as typed, then spelled out. */
 export function zippopotamPlaceGeocoder(http: PoliteHttp): PlaceGeocoder {
   return async (city, state) => {
-    try {
-      return parseZippopotamPlace(await http.json(zippopotamPlaceUrl(city, state)));
-    } catch (error) {
-      if (error instanceof SourceHttpError && error.status === 404) return null;
-      throw error;
+    for (const name of new Set([city.toLowerCase(), spelledOut(city)])) {
+      const data = await lookUp(http, zippopotamPlaceUrl(name, state));
+      if (data !== null) return parseZippopotamPlace(data);
     }
+    return null;
   };
+}
+
+const SHORT_WORDS: Readonly<Record<string, string>> = { st: "saint", ft: "fort", mt: "mount" };
+
+/** "St. Louis" as "saint louis", the way Zippopotam lists it. */
+function spelledOut(city: string): string {
+  return city
+    .toLowerCase()
+    .replace(/\b(st|ft|mt)\b\.?\s*/g, (_, word: string) => `${SHORT_WORDS[word]} `)
+    .trim();
 }
