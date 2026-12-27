@@ -101,15 +101,28 @@ describe("a chat too long to send whole", () => {
     expect(text.length).toBeLessThan(900_000);
   });
 
-  test("cards take room even though they hold no text", async () => {
+  test.each([[300, 10], [1_000, 1]])("cards take room even though they hold no text (%i replies, %i each)", async (replies, cards) => {
     const t = setup();
     const card = { kind: "mcp" as const, server: "Mail", tool: "search", ok: true };
-    await chat(t, [question("the start"), ...Array<Row>(200).fill({ ...answer("Done."), phases: Array(10).fill(card) }), question("which fuse is it?")], "Basic");
+    await chat(t, [question("the start"), ...Array<Row>(replies).fill({ ...answer("Done."), phases: Array(cards).fill(card) }), question("which fuse is it?")], "Basic");
 
     const text = await sent(t);
 
     expect(text).toContain("which fuse is it?");
     expect(text).toContain(START_IS_MISSING);
+  });
+
+  test("replies with many steps don't push out what was typed", async () => {
+    const t = setup();
+    const thought = { kind: "thought" as const, durationMs: 900, text: "Checking the parts list first." };
+    const lookup = { kind: "mcp" as const, server: "Mail", tool: "search", ok: true };
+    const turn = [{ ...answer("It is in stock."), phases: Array(6).fill([thought, lookup]).flat() }, question("And this one?")];
+    await chat(t, [question("the start"), ...Array<Row[]>(150).fill(turn).flat()], "Basic");
+
+    const text = await sent(t);
+
+    expect(text).toContain("the start");
+    expect(text).not.toContain(START_IS_MISSING);
   });
 
   const photo = (name: string) => ({ id: name, name, size: 1, type: "image/jpeg", data: "data:image/jpeg;base64,AA==" });
@@ -124,7 +137,8 @@ describe("a chat too long to send whole", () => {
 
     expect(JSON.stringify(parts)).toContain("Attachment omitted: first.jpg");
     expect(JSON.stringify(parts)).not.toContain("Attachment omitted: last.jpg");
-    expect(parts.filter((part) => part.type === "image").length).toBeLessThan(120);
+    // A square one takes 3,136 tokens, and this model takes 262,144 in all.
+    expect(parts.filter((part) => part.type === "image").length * 3_136).toBeLessThan(240_000);
   });
 
   test("naming files takes room too", async () => {

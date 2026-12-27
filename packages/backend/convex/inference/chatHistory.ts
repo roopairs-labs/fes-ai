@@ -2,7 +2,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
 import type { StreamModelConfig } from "../models";
 import { leaveOutFilesOver } from "../uploads/storedSize";
-import type { AttachmentForPrompt } from "./attachments";
+import { assistantHistoryEvents, type AttachmentForPrompt } from "./attachments";
 import type { ModelKey } from "./modelTiers";
 import { wholeText } from "./wholeText";
 
@@ -37,9 +37,10 @@ const CUT_PARTS = 8;
 /** Most bytes read before the messages stop. A query may read 16 MiB in all. */
 const MAX_BYTES_READ = 8 * 1024 * 1024;
 
-/** About what a picture, or a file sent as it is, takes. */
-const FILE_TOKENS = 1_500;
-/** About what the fixed words around one card or file take. */
+/** About what a picture, or a file sent as it is, takes. A phone photo takes
+ *  2,350 on paid Fast and 2,200 on Free, the two models with the least room. */
+const FILE_TOKENS = 2_500;
+/** About what the fixed words around one file, or around a reply's lines, take. */
 const LABEL_TOKENS = 100;
 
 export const START_LEFT_OUT =
@@ -82,15 +83,15 @@ function startOf(text: string, room: number): string {
   return text;
 }
 
-/** About what a message takes without what is in its files. A card goes as a
- *  line of text, with a picture's whole prompt or an action's arguments in it. */
-function ownTokens({ content, attachments = [], phases = [] }: Doc<"messages">): number {
-  let tokens = estimateTokens(content) + LABEL_TOKENS * (attachments.length + phases.length);
-  for (const phase of phases) {
-    if (phase.kind === "image") tokens += estimateTokens(phase.prompt ?? "");
-    if (phase.kind === "approval") tokens += estimateTokens(phase.arguments ?? "");
-  }
-  return tokens;
+/** About what a message takes without what is in its files. What a reply's
+ *  tools did goes to the model as lines of text, so those lines count and its
+ *  steps don't: a thought is never sent. */
+function ownTokens(message: Doc<"messages">): number {
+  const { role, content, attachments = [] } = message;
+  // What a lookup found isn't counted: only the newest few in a chat are sent.
+  const lines = role === "assistant" ? assistantHistoryEvents(message, { lookups: new Set() }) : [];
+  const labels = attachments.length + (lines.length > 0 ? 1 : 0);
+  return estimateTokens([content, ...lines].join("\n")) + LABEL_TOKENS * labels;
 }
 
 const onlyNamed = (file: AttachmentForPrompt) => ({ ...file, text: undefined, skippedReason: FILE_LEFT_OUT });

@@ -5,6 +5,7 @@ import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 
 import { api } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
+import { PAID_PRODUCT_IDS } from "../inference/billing";
 import schema from "../schema";
 
 /* A turn reads the chat before it knows which model runs: the free tier has
@@ -19,6 +20,10 @@ const ANN = { subject: "ann", issuer: ISSUER, tokenIdentifier: `${ISSUER}|ann` }
 type Sent = { model: string; messages: { role: string; content: unknown }[] };
 /** What the model was asked. The title job doesn't stream. */
 let asked: Sent[] = [];
+/** What the billing host answers for Ann, with room left on her meter. */
+const FREE = { id: "ann", products: [], features: { messages: { balance: 5 } } };
+const PAID = { id: "ann", products: [{ id: PAID_PRODUCT_IDS[0], status: "active" }], features: { usage: { balance: 5 } } };
+let customer: typeof FREE | typeof PAID = FREE;
 /** Runs when the turn asks about the plan, which is between the two reads. */
 let onPlanCheck = async () => {};
 
@@ -40,6 +45,7 @@ beforeAll(async () => {
 
 beforeEach(() => {
   asked = [];
+  customer = FREE;
   onPlanCheck = async () => {};
   vi.useFakeTimers();
   vi.stubEnv("FES_ACCESS_MODE", "public");
@@ -49,7 +55,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     if (String(input instanceof Request ? input.url : input).startsWith("https://api.useautumn.com/")) {
       await onPlanCheck();
-      return Response.json({ id: "ann", products: [], features: { messages: { balance: 5 } } });
+      return Response.json(customer);
     }
     const body = JSON.parse(String(init?.body ?? "{}")) as Sent & { stream?: boolean };
     if (body.stream !== true) return new Response("not expected", { status: 400 });
@@ -91,7 +97,7 @@ async function longChat() {
   return { t, threadId };
 }
 
-async function ask({ t, threadId }: Awaited<ReturnType<typeof longChat>>, picked: "Auto" | "Image" = "Auto") {
+async function ask({ t, threadId }: Awaited<ReturnType<typeof longChat>>, picked: "Auto" | "Image" | "Fast" = "Auto") {
   await t.withIdentity(ANN).mutation(api.messages.sendUserMessage, { threadId, content: "which unit?", options: { model: picked, search: false, thinking: false } });
   await t.finishAllScheduledFunctions(() => vi.advanceTimersByTime(1));
   expect(asked).toHaveLength(1);
@@ -107,6 +113,22 @@ test.each(["Auto", "Image"] as const)("a free turn sends what the free tier's mo
   expect(chat).toContain("which unit?");
   expect(chat).toContain("cut here");
   expect(chat.length).toBeLessThan(110_000);
+});
+
+test("on a paid plan, the second read keeps a file that is too big for a free one", async () => {
+  const chatRow = await longChat();
+  await chatRow.t.run(async (ctx) => {
+    // Free as it is, with more room than the paid Fast that runs in its place.
+    for (const model of await ctx.db.query("models").collect()) await ctx.db.delete(model._id);
+    const message = (await ctx.db.query("messages").collect()).find(({ attachments }) => attachments);
+    await ctx.db.patch(message!._id, { attachments: message!.attachments!.map((file) => ({ ...file, size: 2_000_000 })) });
+  });
+  customer = PAID;
+
+  const { model, chat } = await ask(chatRow, "Fast");
+
+  expect(model).toBe("moonshotai/kimi-k2.6");
+  expect(chat).toContain("BEGIN ATTACHMENT: manual.txt");
 });
 
 test("a summary saved between the two reads comes with its messages", async () => {
