@@ -12,6 +12,8 @@ const ME: FunctionReturnType<typeof api.membership.access.me> = {
   platformAdmin: false,
   member: null,
   pendingRequest: null,
+  email: null,
+  invites: [],
 };
 
 /** Makes the visitor signed out on the invite-only site, with no Clerk and no
