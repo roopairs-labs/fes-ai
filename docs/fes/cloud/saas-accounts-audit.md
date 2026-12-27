@@ -15,58 +15,50 @@ Web paths below start at `apps/v2/`. Backend paths start at `packages/backend/co
 | **Sign-up** | Google or email, the password rule up front, their name, links to terms and privacy | Name, email, password and a 6-digit code. The form says how long a password must be, and /sign-up opens it. It links to no terms. `components/auth/sign-up-panel.tsx`, `lib/site.ts` | Terms: [decision](decisions/terms-and-privacy.md) |
 | **Sign-in** | Google or a password, an emailed code as the way out, an address they can bookmark | A password, plus an emailed code on a new device. /sign-in and /login open the form. Clerk would let people sign in with a code alone, but the form doesn't offer it. The Google button is built and stays hidden because Google is off in Clerk. `components/auth/sign-in-panel.tsx`, `components/auth/auth-strategies.ts` | "Email me a code" is in progress. Google: [decision](decisions/google-sign-in.md) |
 | **Password reset** | An emailed code, a way to get another one, the rule up front | All of that since fes-ai#167. The code is checked once, a refused password can be changed and tried again, and other devices are signed out. Someone whose password is in a known leak is told how to reset it. `components/auth/sign-in-panel.tsx` | Nothing left |
-| **Email change** | Change it in settings, confirm with a code, see it everywhere | Clerk's window does this, and our copy follows through its webhook. So do the Team list, a waiting beta request and our staff's list of workspaces, and the old address is free for someone else. `membership/access.ts`, `membership/guard.ts`, `membership/admin.ts` | Nothing left |
+| **Email change** | Change it in settings, confirm with a code, see it everywhere | Clerk's window does this, and our copy follows through its webhook. So do the list of members, a waiting beta request and our staff's list of workspaces, and the old address is free for someone else. `membership/access.ts`, `membership/guard.ts`, `membership/admin.ts` | Nothing left |
 | **Sessions** | Stay signed in for weeks, see their devices, sign any of them out | Clerk's window lists devices, behind the row "Sign-in & security". Clerk's free plan signs everyone out after 7 days, and production may be on that plan. `components/settings/account-section.tsx` | Longer sessions: [decision](decisions/clerk-pro.md) |
-| **Invites** | An email with one button, and a pending row with resend and cancel | Invited people are in the Team list since fes-ai#222. Each row says where the invite stands, and an admin can change its role, copy the link or cancel it. The email is built but switched off, so the admin sends the link. Resend shows once the email is on. Someone who signs in without the link is offered their invite. `membership/invites.ts`, `components/team/invited-list.tsx`, `components/team/invite-offer.tsx` | Switch the email on: [settings](invite-email-settings.md) |
+| **Invites** | An email with one button, and a pending row with resend and cancel | Invited people are in the list of members since fes-ai#222. Each row says where the invite stands, and an admin can change its role, copy the link or cancel it. The email is built but switched off, so the admin sends the link. Resend shows once the email is on. Someone who signs in without the link is offered their invite. `membership/invites.ts`, `components/team/invited-list.tsx`, `components/team/invite-offer.tsx` | Switch the email on: [settings](invite-email-settings.md) |
 | **Members and roles** | Current names, and what each role can do | One list with owner, admin and member. Names are the ones people use now, and someone who never gave one shows as the first part of their email. The role picker says in one line what each role can do. `membership/members.ts`, `components/team/members-list.tsx`, `components/team/role-picker.tsx` | Who may do what can stay, apart from Requests: [decision](decisions/who-can-do-what.md) |
 | **Removing people** | Access ends at once, and the person isn't treated as a stranger | Access ends at once. The person then sees the beta request form, as if they were new. Someone who was refused once, then invited, then removed sees "Request not approved" instead. `membership/members.ts`, `components/team/access-gate.tsx` | A screen that says which workspace they lost, and who to ask, is in progress. It is meant to come before that refusal, so it covers that case too. Their chats: [decision](decisions/leaving-and-deletion.md) |
-| **Ownership transfer** | An owner hands over, then leaves | The Team page has the buttons. Someone alone in a workspace can leave it, and then nobody can open it. They can't close it. `membership/members.ts`, `membership/guard.ts` | Belonging to several workspaces: [decision](decisions/several-workspaces.md). Closing a workspace: [decision](decisions/leaving-and-deletion.md) |
-| **Workspace settings** | A page with the name, members and plan, for owners and admins | None. The server lets owners and admins change the name, but no page does. `membership/workspaceSettings.ts`, `lib/settings-sections.ts` | In progress: [settings layout](#settings-layout) |
-| **Personal settings** | Name, photo, appearance, notifications, security | Name, photo, appearance and chat options, spread over General, Personalization and Account. Someone without a workspace can open Clerk's window and sign out from the request screen. `components/settings/account-section.tsx`, `components/team/account-line.tsx` | In progress: [settings layout](#settings-layout) |
+| **Ownership transfer** | An owner hands over, then leaves | Settings > Members has the buttons. Someone alone in a workspace can leave it, and then nobody can open it. They can't close it. `membership/members.ts`, `membership/guard.ts` | Belonging to several workspaces: [decision](decisions/several-workspaces.md). Closing a workspace: [decision](decisions/leaving-and-deletion.md) |
+| **Workspace settings** | A page with the name, members and plan, for owners and admins | Two pages in Settings. General has the name, for owners and admins, and Members has the people. The plan isn't there, because it belongs to a person. `membership/workspaceSettings.ts`, `components/settings/workspace-section.tsx`, `components/team/members-section.tsx` | Billing, once a plan belongs to the workspace |
+| **Personal settings** | Name, photo, appearance, notifications, security | Name, photo and security are on Account. Appearance, the menu, chat options and your instructions are on Preferences. Someone without a workspace can open Clerk's window and sign out from the request screen. `components/settings/account-section.tsx`, `components/settings/preferences-section.tsx`, `components/team/account-line.tsx` | Nothing left |
 | **Notifications** | An email when something needs them, and a page to turn emails off | None from us. Clerk sends the sign-in codes and, by its docs, a notice about a new device. People who ask for access are told to check back. `email.ts`, `components/team/access-gate.tsx` | Approvals go out with the invite emails. The rest: [decision](decisions/notifications.md) |
 | **Billing** | One plan per workspace, managed by its owners | Plans belong to a person. Billing is off in production, and the pricing pages offer paid plans only while it is on. `autumn.ts`, `lib/public-offer.ts` | Move the plan to the workspace before billing goes on |
 | **Deleting an account** | A clear warning, owners hand over first, the seat is freed | Clerk's window offers it. The person's seat ends, the same as when an admin removes them, and nothing they made is erased. If they were the only owner, nobody takes over automatically, and our staff can appoint a new owner with a command. Accounts deleted before fes-ai#168 keep their seat until an owner removes it. `membership/accountEvents.ts`, `membership/members.ts` | The one-time cleanup of those older seats waits for David in fes-ai#186. Chats and sole owners: [decision](decisions/leaving-and-deletion.md) |
 
 ## Settings layout
 
-The settings menu gets two groups, **Personal** and **Workspace**, as in Linear. Linear shows everyone their own settings, and its workspace pages only to admins and owners ([Linear: workspaces](https://linear.app/docs/workspaces)).
+The settings menu has two groups, **Personal** and **Workspace**, as in Linear. Linear shows everyone their own settings, and its workspace pages only to admins and owners ([Linear: workspaces](https://linear.app/docs/workspaces)). Our own staff have a third group. `lib/settings-sections.ts` lists the pages, and `lib/settings-menu.ts` decides who sees which.
 
-| Group | Page | What is on it | Who sees it | Change from today |
-|---|---|---|---|---|
-| **Personal** | Preferences, /settings | Theme, colors, units, sidebar tabs, chat options, your instructions, home suggestions, and Reset personalization | Everyone | General and Personalization become one page. /settings/personalization redirects here |
-| | Account, /settings/account | Photo, name, email, sign-in and security, log out | Everyone | Moves up to second |
-| | Memory, /settings/memory | What FES AI remembers about you | Everyone, when memory is on | None |
-| | Models, /settings/models | The models in your quick picker, and your own key | Everyone | None |
-| | Usage, /settings/usage | Your own use, and how many free messages your team has left | Everyone | None |
-| | Billing and Extra usage | Your plan | Everyone, when billing is on | None yet. A plan belongs to one person today. When it belongs to the workspace, both pages move there |
-| **Workspace** | General, /settings/workspace | The workspace's name, which can be edited | Owners and admins | New |
-| | Members, /settings/members | Today's Team page: people, roles, what each person can use, invites, leaving and handing over | Everyone in the workspace. Only owners and admins can change other people | Moves here. /team redirects |
-| **FES AI staff** | Access requests, /settings/access-requests | Beta requests waiting for a decision | Our own staff | Moves off the Team page, because it isn't about one customer's workspace |
+| Group | Page | What is on it | Who sees it |
+|---|---|---|---|
+| **Personal** | Preferences, /settings | Theme, colors, units, what's in the menu, chat options, your instructions and home suggestions | Everyone |
+| | Account, /settings/account | Photo, name, email, sign-in and security, log out | Everyone |
+| | Skills, /settings/skills | The skills chats can use, and your own | Everyone |
+| | Memory, /settings/memory | What FES AI remembers about you | Everyone, when memory is on |
+| | Models, /settings/models | The models in your quick picker, and your own key | Everyone |
+| | Usage, /settings/usage | Your own use, and how many free messages your team has left | Everyone |
+| | Billing and Extra usage | Your plan | Everyone, when billing is on. When a plan belongs to the workspace, both pages move there |
+| **Workspace** | General, /settings/workspace | The workspace's name | Owners and admins |
+| | Members, /settings/members | People, roles, what each person can use, invites, leaving and handing over | Everyone in the workspace. Only owners and admins can change other people |
+| **FES AI staff** | Access requests, /settings/access-requests | Beta requests waiting for a decision | Our own staff. It isn't about one customer's workspace |
 
 "Everyone" means everyone with a place in a workspace. People without one still get the request form.
 
 **Around the pages**
 
-- **Team leaves the main sidebar.** The account menu gets "Invite people" for owners and admins, which opens Members.
-- **On a phone, More keeps an entry for Members.** The account menu there is only on History, and the Members chip would start off screen.
-- **The phone's pages stay a row of chips,** Personal first. Chips have no group names, so Workspace > General reads "Workspace" there.
-- **A page that isn't in someone's menu opens Preferences instead.** Today a hidden page such as Billing still opens from its address.
-- **Integrations and Connectors leave Settings** when they become one page at /integrations. Until then they stay under Personal, because each person connects their own accounts. Skills are personal too. When they move, their old addresses redirect. Redirects don't run for buttons inside the app, so the ones that open these two pages change too (`orders-view.tsx`, `integrations-view.tsx`).
+- **Team isn't in the main sidebar.** The account menu has "Invite people" for owners and admins, which opens Members.
+- **On a phone, More has an entry for Members.** The account menu there is only on History, and the Members chip starts off screen.
+- **The phone's pages are a row of chips,** Personal first. Chips have no group names, so Workspace > General reads "Workspace" there.
+- **A page that isn't in someone's menu opens Preferences instead.** Billing and Extra usage still open from their address, and say that billing is off.
+- **Older addresses still work.** `next.config.ts` sends /team to Members, and the old Integrations and Connectors pages to /integrations. /settings/personalization opens Preferences, like any address Settings doesn't know. Redirects don't run for buttons inside the app, so a button needs the new address.
 
 **What is missing**
 
-- **Changing the workspace name.** The server can do it since fes-ai#50. Every screen reads the name live, so only the page is left to build.
-- **Words that stop being true:** "Team stays put" (`sidebar-modules-card.tsx`, `module-setup-offer.tsx`) and "Check Team" (`member-access-saves.ts`).
 - **Plan and usage for the whole workspace.** Only the free messages are shared so far (fes-ai#196). The plan and the rest of Usage are still personal.
 - **Closing a workspace:** [decision](decisions/leaving-and-deletion.md).
 - **Notifications:** [decision](decisions/notifications.md). There is no page until there is something to switch off.
-
-**Order of work**
-
-1. Done: the account menu loads without waiting for a plan (fes-ai#51). On a computer it is the only menu with a Settings entry, so Team would have been out of reach without it.
-2. Done: invited people are in the Team list, where a link can be copied again (fes-ai#222). Before that a new link was shown once, and leaving Settings for a chat would have lost it.
-3. Then the two groups, the new names, the redirects and the words above.
-4. General can follow, now that the rename function is there.
 
 ## Where Clerk already does the job
 

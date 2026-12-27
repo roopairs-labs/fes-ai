@@ -94,6 +94,7 @@ export const releaseCacheLease = internalMutation({
   },
 });
 
+/** Longer than LOCATOR_LOOKUP_LIMIT_MS, so the lease a lookup gives back is always its own. */
 const LEASE_MS = 60_000;
 
 const leaseKey = (key: string) => `lease:${key}`;

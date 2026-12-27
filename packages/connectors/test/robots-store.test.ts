@@ -70,6 +70,17 @@ describe("robots.txt kept for the next client", () => {
     expect(asked).toEqual(["/robots.txt", "/list", "/list"]);
   });
 
+  test.each([
+    ["a 410", () => new Response("", { status: 410 })],
+    ["an empty file", () => new Response("\n")],
+    ["a file without rules for us", () => new Response("\uFEFFSitemap: https://a.test/sitemap.xml")],
+  ])("%s is an answer too, and isn't asked for again", async (_name, robots) => {
+    const { asked, client } = site(robots);
+    await client().text("https://a.test/list");
+    await client().text("https://a.test/list");
+    expect(asked).toEqual(["/robots.txt", "/list", "/list"]);
+  });
+
   test.each([429, 500, 503])("one that answered %i is asked for again", async (status) => {
     let down = true;
     const { asked, client } = site(() => new Response("", { status: down ? status : 404 }));
@@ -82,6 +93,7 @@ describe("robots.txt kept for the next client", () => {
   test.each([
     ["a 403", () => new Response("", { status: 403 })],
     ["a page in its place", () => new Response("<h1>One moment</h1>", { headers: { "content-type": "text/html" } })],
+    ["a page in its place, sent as plain text,", () => new Response("Access denied.\nYour request: 18.2f")],
   ])("%s isn't kept, so the site's own rules count as soon as they can be read", async (_name, passing) => {
     let answer: () => Response = passing;
     const { asked, client } = site(() => answer());

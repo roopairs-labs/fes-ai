@@ -2,7 +2,7 @@
 
 import { useId, useState, type ReactNode } from "react";
 
-import { SettingsCard, SettingsGroupHeader } from "@/components/settings/settings-rows";
+import { SettingsCard } from "@/components/settings/settings-rows";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { AccessRequestRow, Placement, WorkspaceOption } from "@/lib/team-api";
@@ -10,10 +10,11 @@ import { INVITE_ROLES } from "@/lib/team-list";
 import { usePlaceInList } from "@/lib/use-place-in-list";
 import { RolePicker, SELECT } from "./role-picker";
 
-/* The Team page's pieces, presentational so tests render them directly.
-   team-view.tsx wires them to Convex. Workspaces are per Service Company:
-   owners and admins manage their own people here; access requests from new
-   people are the platform admin's call. */
+/* Pieces of Settings > Members and > Access requests, presentational so tests
+   render them directly. members-section.tsx and access-requests-section.tsx
+   wire them to Convex. Workspaces are per Service Company: owners and admins
+   manage their own people; access requests from new people are the platform
+   admin's call. */
 
 export const OWNER_RULES =
   "Owners and admins can invite people and change roles. Only an owner can change or remove another owner. Nobody can change their own role here.";
@@ -156,31 +157,25 @@ export function AccessRequestsPanel({
 }) {
   const place = usePlaceInList<HTMLDivElement>();
   return (
-    <section>
-      <SettingsGroupHeader
-        title="Access requests"
-        description="New people asking to join the beta. Approve as a new company (they become its owner) or add them to an existing workspace."
-      />
-      <SettingsCard>
-        <div {...place} className="divide-y divide-border">
-          {!requests?.length ? (
-            <div tabIndex={-1} className="p-4 text-[13px] text-muted-foreground outline-none">
-              <p>{requests ? "No requests waiting." : "Loading requests"}</p>
-            </div>
-          ) : (
-            requests.map((request) => (
-              <AccessRequestCard
-                key={request.requestId}
-                request={request}
-                workspaces={workspaces}
-                onLoadMoreWorkspaces={onLoadMoreWorkspaces}
-                onDecide={(decision, placement) => onDecide(request, decision, placement)}
-              />
-            ))
-          )}
-        </div>
-      </SettingsCard>
-    </section>
+    <SettingsCard>
+      <div {...place} className="divide-y divide-border">
+        {!requests?.length ? (
+          <div tabIndex={-1} className="p-4 text-[13px] text-muted-foreground outline-none">
+            <p>{requests ? "No requests waiting." : "Loading requests"}</p>
+          </div>
+        ) : (
+          requests.map((request) => (
+            <AccessRequestCard
+              key={request.requestId}
+              request={request}
+              workspaces={workspaces}
+              onLoadMoreWorkspaces={onLoadMoreWorkspaces}
+              onDecide={(decision, placement) => onDecide(request, decision, placement)}
+            />
+          ))
+        )}
+      </div>
+    </SettingsCard>
   );
 }
 

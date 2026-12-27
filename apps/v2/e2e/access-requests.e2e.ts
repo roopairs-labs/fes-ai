@@ -3,6 +3,8 @@ import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./support/fixtures";
 import type { Person } from "./support/people";
 
+const REQUESTS = "/settings/access-requests";
+
 /** Asks for access as whoever is signed in. */
 async function ask(page: Page, fields: Record<string, string>) {
   await page.goto("/");
@@ -38,7 +40,7 @@ test("an address reads as it's written, next to a name in any alphabet", async (
   const { email } = await signIn({ seat: "none", firstName: "24dana", lastName: "Ortiz" });
   await ask(page, { Name: "דנה אורטיז" });
   await signIn({ seat: "platform-admin" });
-  await page.goto("/team");
+  await page.goto(REQUESTS);
   const card = page.locator(`[data-request="${email}"]`);
   await expect(card).toBeVisible();
   expect(await asDrawn(card)).toContain(email);
@@ -50,7 +52,7 @@ test("deciding by keyboard moves on to the next request, named for the person", 
   const dee = await signIn({ seat: "none", firstName: "Dee", lastName: "Cruz" });
   await ask(page, { Company: "Dee Foods" });
   await signIn({ seat: "platform-admin" });
-  await page.goto("/team");
+  await page.goto(REQUESTS);
   const from = ({ firstName, lastName, email }: Person) =>
     page.getByRole("group", { name: `${firstName} ${lastName} ${email}`, exact: true });
 

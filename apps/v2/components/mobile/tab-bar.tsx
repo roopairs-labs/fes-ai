@@ -55,10 +55,8 @@ const TABS: Tab[] = [
 export function MobileTabBar() {
   const {
     agentsOpen,
-    teamOpen,
     requestsOpen,
     openAgents,
-    openTeam,
     openRequests,
     ordersOpen,
     openOrders,
@@ -78,17 +76,18 @@ export function MobileTabBar() {
   const { enabled: incognito } = useIncognitoState();
   const { tabs, more } = mobileSections(nav, incognito);
 
-  /* The same names and glyphs the sidebar rows wear. */
+  /* The same names and glyphs the sidebar rows wear. Members is a page in
+     Settings, but its chip there starts off screen on a phone. */
   const moreRows: Record<MoreItem, { label: string; icon: Icon; onClick: () => void }> = {
     agents: { label: MODULES.agents.label, icon: IconRobotFace, onClick: openAgents },
     requests: { label: MODULES.requests.label, icon: IconClipboardList, onClick: openRequests },
-    team: { label: "Team", icon: IconUsersGroup, onClick: openTeam },
+    members: { label: "Members", icon: IconUsersGroup, onClick: () => openSettings("members") },
     settings: { label: "Settings", icon: IconSettingsFilled, onClick: () => openSettings() },
   };
 
   const active: TabKey = ordersOpen
     ? "orders"
-    : settingsOpen || agentsOpen || teamOpen || requestsOpen
+    : settingsOpen || agentsOpen || requestsOpen
       ? "more"
       : integrationsOpen
         ? "integrations"

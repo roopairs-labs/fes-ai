@@ -80,10 +80,13 @@ function recordedAnswer(tool: string, args: Args): unknown {
   return null;
 }
 
-/** The real MCP client over the recordings, and every request it was sent. */
-export function recordedDirectory(): { client: FesClient; requests: DirectoryRequest[] } {
+/** FES Directory's address in a recorded run. */
+export const DIRECTORY_URL = "https://directory.recorded/mcp/fes";
+
+/** The recordings behind a fetch, the real MCP client over it, and every request it was sent. */
+export function recordedDirectory(): { fetch: typeof fetch; client: FesClient; requests: DirectoryRequest[] } {
   const requests: DirectoryRequest[] = [];
-  const serve = async (_url: unknown, init?: RequestInit) => {
+  const serve = (async (_url: unknown, init?: RequestInit) => {
     const message = JSON.parse(String(init?.body));
     const reply = (result: unknown) => Response.json({ jsonrpc: "2.0", id: message.id ?? null, result });
     if (message.method !== "tools/call") return reply({});
@@ -92,9 +95,6 @@ export function recordedDirectory(): { client: FesClient; requests: DirectoryReq
     const answer = refused ? null : recordedAnswer(name, args);
     requests.push({ tool: name, args, refused, answered: answer !== null });
     return reply(answer ? { content: [], structuredContent: answer } : { content: [], isError: true });
-  };
-  return {
-    client: createFesClient({ url: "https://directory.recorded/mcp/fes", fetch: serve as typeof fetch }),
-    requests,
-  };
+  }) as typeof fetch;
+  return { fetch: serve, client: createFesClient({ url: DIRECTORY_URL, fetch: serve }), requests };
 }
