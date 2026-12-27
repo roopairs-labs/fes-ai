@@ -19,7 +19,7 @@ const SIGNED_IN = [
   "/orders",
   "/requests",
   "/team",
-  /* Memory is off, as in production, and its page shows an error for that. */
+  /* Memory is switched off here, as it is in production. */
   ...SETTINGS_SECTIONS.filter((section) => section !== "memory").map(settingsPath),
 ];
 
