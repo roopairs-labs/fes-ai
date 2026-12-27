@@ -281,3 +281,23 @@ describe("a brand's owner", () => {
     expect(text(card({ ...page, output: unowned }))).toContain("Hobart Owner not on file · Also Hobart Corp");
   });
 });
+
+describe("a brand answer says what it leaves out", () => {
+  const page = recordedFes("get_brand");
+  const tiles = recordedFes("list_brands");
+
+  test("a brand page shows the directory's note", () => {
+    expect(text(card(page))).toContain("No Hobart service list is on file");
+  });
+
+  test("a brand page for one state says which", () => {
+    expect(text(card(page))).toContain("Only companies in CA are shown.");
+    expect(text(card({ ...page, input: { slug: "hobart" } }))).not.toContain("Only companies in");
+  });
+
+  test("brand tiles say when more match", () => {
+    expect(text(card(tiles))).not.toContain("More brands match");
+    const cut = { ...tiles, output: { ...tiles.output, hasMore: true } };
+    expect(text(card(cut))).toContain("More brands match. Ask to narrow it down.");
+  });
+});

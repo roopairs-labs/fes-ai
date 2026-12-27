@@ -6,11 +6,12 @@ import type { BrandCompany, FesResultFor } from "@whirl/backend/convex/fes/schem
 import { openCompanyPanel } from "@/lib/artifact-panel";
 import { rise } from "@/lib/motion";
 import { cn } from "@/lib/utils";
-import { EMPTY_BRANDS } from "./empty-copy";
+import { EMPTY_BRANDS, MORE_BRANDS } from "./empty-copy";
 import { plural } from "./fes-format";
-import { SectionHead, WELL } from "./fes-ui";
+import { Notes, SectionHead, WELL } from "./fes-ui";
 
 type BrandsResult = FesResultFor<"fes_brands">;
+type BrandPageResult = Extract<BrandsResult, { tool: "get_brand" }>;
 
 /** Null when the brand is its own company: "Hobart, owned by Hobart" says nothing. */
 function ownerLine(brand: string, owner: string | null | undefined): string | null {
@@ -33,9 +34,15 @@ export function BrandResults({
       className="mb-2 flex w-full max-w-xl flex-col gap-2"
     >
       {result.tool === "list_brands" ? (
-        <BrandTiles brands={result.output.brands} />
+        <>
+          <BrandTiles brands={result.output.brands} />
+          <Notes notes={result.output.hasMore ? [MORE_BRANDS] : []} />
+        </>
       ) : (
-        <BrandPage output={result.output} />
+        <>
+          <BrandPage output={result.output} />
+          <Notes notes={pageNotes(result)} />
+        </>
       )}
     </motion.section>
   );
@@ -71,11 +78,13 @@ function BrandTiles({
   );
 }
 
-function BrandPage({
-  output,
-}: {
-  output: Extract<BrandsResult, { tool: "get_brand" }>["output"];
-}) {
+/** What the page leaves out: other states when one was asked for, then what the directory says. */
+function pageNotes({ input, output }: BrandPageResult): string[] {
+  const oneState = typeof input.state === "string" ? [`Only companies in ${input.state} are shown.`] : [];
+  return [...oneState, ...output.notes];
+}
+
+function BrandPage({ output }: { output: BrandPageResult["output"] }) {
   const about = [
     ownerLine(output.brand.name, output.owner?.name),
     output.aliases.length ? `Also ${output.aliases.join(", ")}` : null,
