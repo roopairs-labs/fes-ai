@@ -586,9 +586,10 @@ export const insertListing = internalMutation({
 });
 
 /**
- * Remove a Composio extension: the Composio-side server + auth config, then
- * the listing itself. If Composio can't delete one of them, the listing stays
- * so the admin can try again. Existing user installs keep their (now dead)
+ * Remove a Composio extension: off the storefront, then the Composio-side
+ * server + auth config, then the listing itself. If Composio can't delete one
+ * of them, the listing stays, switched off, so nobody connects to half an app
+ * and the admin can try again. Existing user installs keep their (now dead)
  * server rows, exactly like deleting any other listing — users tidy those
  * from their own integrations page.
  */
@@ -596,21 +597,29 @@ export const removeToolkit = action({
   args: { id: v.id("integrations") },
   handler: async (ctx, args): Promise<null> => {
     await requireAdmin(ctx);
-    const row: Doc<"integrations"> | null = await ctx.runQuery(
-      internal.composio.getListing,
-      { id: args.id },
-    );
-    if (!row?.composio) {
-      throw new ConvexError("That listing isn't a Composio extension.");
-    }
-    await composioFetch(mcpServerPath(row.composio.mcpServerId), {
+    const composio: NonNullable<Doc<"integrations">["composio"]> =
+      await ctx.runMutation(internal.composio.takeOffStorefront, { id: args.id });
+    await composioFetch(mcpServerPath(composio.mcpServerId), {
       method: "DELETE",
     });
-    await composioFetch(authConfigPath(row.composio.authConfigId), {
+    await composioFetch(authConfigPath(composio.authConfigId), {
       method: "DELETE",
     });
     await ctx.runMutation(internal.composio.removeListing, { id: args.id });
     return null;
+  },
+});
+
+export const takeOffStorefront = internalMutation({
+  args: { id: v.id("integrations") },
+  handler: async (ctx, args) => {
+    await requireAdmin(ctx);
+    const row = await ctx.db.get(args.id);
+    if (!row?.composio) {
+      throw new ConvexError("That listing isn't a Composio extension.");
+    }
+    await ctx.db.patch(args.id, { enabled: false, updatedAt: Date.now() });
+    return row.composio;
   },
 });
 

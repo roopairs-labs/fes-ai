@@ -74,7 +74,12 @@ type T = ReturnType<typeof setup>;
 
 const add = (t: T, who = ada) => t.withIdentity(who).action(api.composio.addToolkit, { slug: "gmail" });
 const remove = (t: T, id: Id<"integrations">, who = ada) => t.withIdentity(who).action(api.composio.removeToolkit, { id });
+const putLive = (t: T, id: Id<"integrations">, who = ada) =>
+  t.withIdentity(who).mutation(api.integrations.setEnabled, { id, enabled: true });
 const listings = (t: T) => t.run((ctx) => ctx.db.query("integrations").collect());
+/** What people find in the store. */
+const inStore = async (t: T) =>
+  (await t.withIdentity(bob).query(api.integrationStore.listStore, {})).map((app) => app.name);
 
 /** What the console can show for a refusal. In production Convex sends it a
  *  ConvexError's data, and only "Server Error" for any other error. */
@@ -215,8 +220,6 @@ describe("adding an app", () => {
 });
 
 describe("putting an app live", () => {
-  const putLive = (t: T, id: Id<"integrations">, who: ReturnType<typeof person>) =>
-    t.withIdentity(who).mutation(api.integrations.setEnabled, { id, enabled: true });
   const isLive = async (t: T) => (await listings(t))[0].enabled;
 
   test("works for the admin who added it", async () => {
@@ -259,8 +262,9 @@ describe("removing an app", () => {
   test("is for admins only", async () => {
     const t = setup();
     const { id } = await add(t);
+    await putLive(t, id);
     expect(await refusal(remove(t, id, bob))).toBe("Admin access required");
-    expect(await listings(t)).toHaveLength(1);
+    expect(await listings(t)).toMatchObject([{ enabled: true }]);
     expect([...held.keys()]).toEqual(["ac_1", "mcp_1"]);
   });
 
@@ -268,20 +272,23 @@ describe("removing an app", () => {
     const t = setup();
     const id = await insertListing(t, {});
     expect(await refusal(remove(t, id))).toBe("That listing isn't a Composio extension.");
-    expect(await listings(t)).toHaveLength(1);
+    expect(await listings(t)).toMatchObject([{ enabled: true }]);
   });
 
   test.each(["/mcp/mcp_1", "/auth_configs/ac_1"])(
-    "keeps it when Composio can't delete %s, so it can be tried again",
+    "switches it off but keeps it when Composio can't delete %s, so it can be tried again",
     async (path) => {
       const t = setup();
       const { id } = await add(t);
+      await putLive(t, id);
+      expect(await inStore(t)).toEqual(["Gmail"]);
       wrong[`DELETE ${path}`] = noAnswer;
-      expect(await refusal(remove(t, id))).toBe(UNREACHABLE);
-      expect(await listings(t)).toHaveLength(1);
+      expect(await refusal(remove(t, id, ben))).toBe(UNREACHABLE);
+      expect(await inStore(t)).toEqual([]);
+      expect(await listings(t)).toMatchObject([{ name: "Gmail", enabled: false }]);
 
       wrong = {};
-      await remove(t, id);
+      await remove(t, id, ben);
       expect(await listings(t)).toEqual([]);
       expect(held).toEqual(new Map());
     },
