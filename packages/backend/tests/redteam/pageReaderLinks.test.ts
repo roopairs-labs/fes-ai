@@ -145,16 +145,42 @@ describe("links written in a message", () => {
     ["braces", "https://shop.example.com/a{b}c"],
     ["a pipe", "https://shop.example.com/a|b"],
     ["an apostrophe", "https://shop.example.com/o'brien"],
+    ["a dash from another language", "https://example.com/wiki/Michelson–Morley"],
+    ["another link inside it", "https://archive.example.com/2020/https://example.com/page"],
   ])("a pasted link with %s is kept whole", (_what, link) => {
-    // Recognised as one page (not truncated at the special character). URL
-    // parsing may percent-encode it, so the whole link matching is the point.
-    expect(linkMatcher(linksInText(`please read ${link} thanks`))(link)).not.toBeNull();
+    expect(linkMatcher(linksInText(`please read ${link} thanks`))(link)).toBe(new URL(link).href);
   });
 
-  test("both links in a comma-joined pair without spaces are kept", () => {
+  test.each([
+    ["curly quotes", "“https://example.com/guide”"],
+    ["a long dash", "https://example.com/guide—then call them"],
+    ["Chinese punctuation", "链接：https://example.com/guide。"],
+    ["an invisible space", "https://example.com/guide\u200bthen more"],
+    ["curly quotes and no https", "“example.com/guide”"],
+  ])("a link with %s right against it is read", (_what, message) => {
+    expect(linkMatcher(linksInText(message))("https://example.com/guide")).toBe("https://example.com/guide");
+  });
+
+  test("links joined without a space are both read", () => {
     const open = linkMatcher(linksInText("https://a.example.com/x,https://b.example.com/y"));
     expect(open("https://a.example.com/x")).toBe("https://a.example.com/x");
     expect(open("https://b.example.com/y")).toBe("https://b.example.com/y");
+  });
+
+  test("nothing is listed that the text doesn't contain", () => {
+    const messages = [
+      "Read https://example.com/a), then [this](https://example.com/b?c[d]=e).",
+      "https://a.example.com/x,https://b.example.com/y;example.org/z",
+      "“https://example.com/guide”，example.com/other—and https://example.com/{id}|x",
+      "https://archive.example.com/2020/https://example.com/page\u200b.",
+    ];
+    for (const message of messages) {
+      const links = linksInText(message);
+      expect(links.length).toBeGreaterThan(0);
+      for (const link of links) {
+        expect(message.includes(link) || message.includes(link.replace("https://", "")), link).toBe(true);
+      }
+    }
   });
 
   test("a very long message is searched quickly", () => {

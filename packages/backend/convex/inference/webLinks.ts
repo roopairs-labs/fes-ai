@@ -8,30 +8,37 @@ import { isFesPhaseKind } from "../fes/kinds";
 import { canUseThread } from "../sharing/threadAccess";
 
 /* The links fetchUrl (webFetch.ts) may open in a chat: the ones the person
-   wrote in their own messages, and the ones a web search or a directory
-   lookup returned. They are read from saved rows. A link that appears only
-   in a page, an attached file, an integration's result or the assistant's
-   own words has to be pasted by the person first. */
+   wrote in it or saved in Settings, the ones a web search or a directory
+   lookup returned, and the manufacturer pages in our own playbooks. They are
+   read from saved rows. A link that appears only in a page, an attached file,
+   an integration's result or the assistant's own words has to be pasted by
+   the person first. */
 
 /** The newest messages searched for links. */
 const MAX_MESSAGES = 100;
 /** How far a branch of a branch is followed back to the chat it began in. */
 const MAX_BRANCH_HOPS = 10;
-/** The links kept, newest first. Convex refuses an array of more than 8,192 values. */
+/** The links kept. Convex refuses an array of more than 8,192 values. */
 const MAX_LINKS = 8_000;
 
-const LINK_END = "[^\\s<>\"'`[\\]{}|\\\\^]";
-const FULL_LINK = new RegExp(`https?://${LINK_END}+`, "gi");
-/** A link that carries brackets, braces, a pipe or a quote: stop only at a
- *  space, an angle bracket or a double quote. */
-const FULL_LINK_LOOSE = /https?:\/\/[^\s<>"]+/gi;
-/** Each link in a run written with no space between them (a,b,c). */
-const SPLIT_LINK = /https?:\/\/(?:(?!https?:\/\/)[^\s<>"])+/gi;
+/* A pasted link rarely stands alone: a bracket, a quote, another link or the
+   next sentence touches it. So each one is read a few ways and every reading
+   is listed. A reading is always a piece of the text itself. */
+const LINK_CHAR = "[^\\s<>\"'`[\\]{}|\\\\^]";
+/** Stops at brackets and quotes, for [text](link). */
+const LINK_IN_MARKUP = new RegExp(`https?://${LINK_CHAR}+`, "gi");
+/** Keeps them, for /parts?filter[brand]=Hobart. */
+const WHOLE_LINK = /https?:\/\/[^\s<>"]+/gi;
+/** Links joined without a space: link,link. */
+const JOINED_LINK = /https?:\/\/(?:(?!https?:\/\/)[^\s<>"])+/gi;
 /** "example.com/support", but not the domain of an email address. */
 const BARE_LINK = new RegExp(
-  `(?<![\\w@./:-])(?:[a-z0-9-]+\\.)+[a-z]{2,}(?![\\w@-])(?::\\d+)?(?:[/?#]${LINK_END}*)?`,
+  `(?<![\\w@./:-])(?:[a-z0-9-]+\\.)+[a-z]{2,}(?![\\w@-])(?::\\d+)?(?:[/?#]${LINK_CHAR}*)?`,
   "gi",
 );
+/** Marks written right against a link that aren't part of it: curly quotes,
+ *  Chinese and Japanese punctuation, long dashes and invisible spaces. */
+const TOUCHING = /[“”‘’«»‹›、。，！？；：（）【】「」—–\u200b-\u200d\u2060\ufeff]/;
 const SENTENCE_END = ").,;:!?*_~…";
 
 /** A link without the punctuation of the sentence it ends. A closing bracket
@@ -46,16 +53,13 @@ function withoutSentenceEnd(link: string): string {
   return link.slice(0, end);
 }
 
-/** Every link in a piece of text, listed without the punctuation after it
- *  and as written. */
+/** Every link in a piece of text, listed as written and without what
+ *  touches it. */
 export function linksInText(text: string): string[] {
-  const found = [
-    ...(text.match(FULL_LINK) ?? []),
-    ...(text.match(FULL_LINK_LOOSE) ?? []),
-    ...(text.match(SPLIT_LINK) ?? []),
-    ...(text.match(BARE_LINK) ?? []).map((link) => `https://${link}`),
-  ];
-  return [...new Set(found.flatMap((link) => [withoutSentenceEnd(link), link]))];
+  const full = [LINK_IN_MARKUP, WHOLE_LINK, JOINED_LINK].flatMap((pattern) => text.match(pattern) ?? []);
+  const bare = (text.match(BARE_LINK) ?? []).map((link) => `https://${link}`);
+  const readings = [...full, ...bare].flatMap((link) => [link, link.split(TOUCHING, 1)[0]]);
+  return [...new Set(readings.flatMap((link) => [withoutSentenceEnd(link), link]))];
 }
 
 function parseLink(raw: string): URL | null {
@@ -161,26 +165,25 @@ export async function ownWordsSince(ctx: QueryCtx, thread: Doc<"threads">): Prom
   return first.createdAt;
 }
 
-/** The first-party brand pages the playbooks cite, and links in the person's
- *  own saved text: their preferences, the chat's agent, and their hand-written
- *  skills. None of the model's tools can write these, and store-installed
- *  skills (written by someone else) are left out on purpose. */
-async function savedLinks(
-  ctx: QueryCtx,
-  thread: Doc<"threads">,
-  userId: string,
-): Promise<string[]> {
-  const [preferences, customSkills, agent] = await Promise.all([
-    ctx.db.query("userPreferences").withIndex("by_user", (q) => q.eq("userId", userId)).unique(),
-    ctx.db.query("customSkills").withIndex("by_user", (q) => q.eq("userId", userId)).collect(),
+/** Links in what the person saved for their chats: their preferences, this
+ *  chat's agent and the skills they wrote. Only their own settings write
+ *  these. A skill installed from the store is somebody else's words. */
+async function savedLinks(ctx: QueryCtx, thread: Doc<"threads">, userId: string): Promise<string[]> {
+  const [preferences, skills, agent] = await Promise.all([
+    ctx.db
+      .query("userPreferences")
+      .withIndex("by_user", (q) => q.eq("userId", userId))
+      .unique(),
+    // Capped at 20 a person where they are added (customSkills.ts).
+    ctx.db
+      .query("customSkills")
+      .withIndex("by_user", (q) => q.eq("userId", userId))
+      .collect(),
     resolveAgentForUser(ctx, userId, thread.agentId),
   ]);
-  const authored = [
-    preferences?.text ?? "",
-    agent?.instructions ?? "",
-    ...customSkills.map((skill) => skill.instructions),
-  ];
-  return [...brandResourceUrls(), ...authored.flatMap(linksInText)];
+  return [preferences?.text, agent?.instructions, ...skills.map((skill) => skill.instructions)].flatMap(
+    (text) => linksInText(text ?? ""),
+  );
 }
 
 /** The links the reply being written may open, results from this same reply
@@ -199,8 +202,9 @@ export const forReply = internalQuery({
       )
       .order("desc")
       .take(MAX_MESSAGES);
-    const saved = await savedLinks(ctx, thread, userId);
-    const links = linksInChat(newest.reverse(), await ownWordsSince(ctx, thread));
-    return [...new Set([...saved, ...links.reverse()])].slice(0, MAX_LINKS);
+    const inChat = linksInChat(newest.reverse(), await ownWordsSince(ctx, thread));
+    // The chat's newest links come before saved text, which can hold thousands.
+    const known = [...brandResourceUrls(), ...inChat.reverse(), ...(await savedLinks(ctx, thread, userId))];
+    return [...new Set(known)].slice(0, MAX_LINKS);
   },
 });

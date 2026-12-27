@@ -54,7 +54,7 @@ function statusErrorMessage(status: NonNullable<ExaContentsResponse["statuses"]>
 }
 
 const NOT_A_KNOWN_LINK =
-  "Not opened. The user hasn't written this link and no search or directory result returned it. Ask them to paste it if this page matters.";
+  "Not opened. This link isn't from the user, a playbook, or a search or directory result. If the user gave you this page, use their link exactly as they wrote it. Ask them to paste it if this page matters.";
 
 /** The known link to open for one asked-for URL, or why it can't be opened. */
 function resolveLink(
@@ -105,7 +105,7 @@ export function createWebFetchTool({
   let callIndex = 0;
   return tool({
     description:
-      "Read the text of up to five web pages. Opens only links the user wrote in this chat or that a search or directory result returned. For any other page, ask the user to paste the link.",
+      "Read the text of up to five web pages. Opens only links the user wrote or saved, the manufacturer pages in your playbooks, and links a search or directory result returned. For any other page, ask the user to paste the link.",
     inputSchema: jsonSchema<{ urls: string[] }>({
       type: "object",
       properties: {

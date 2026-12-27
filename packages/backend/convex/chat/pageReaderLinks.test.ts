@@ -202,6 +202,21 @@ describe("a chat turn that reads pages", () => {
     expect(reply.content).toContain("Done reading.");
   });
 
+  test("opens a manufacturer page the app's own playbooks list", async () => {
+    const t = setup();
+    await seat(t, "ann");
+    const page = brandResourceUrls()[0]!;
+    const { opened } = fakeNetwork([
+      () => callStep("fetchUrl", { urls: [page] }),
+      () => textStep("Here is what their page says."),
+    ]);
+
+    const reply = await send(t, "My fryer died after eight months. Is it under warranty?");
+
+    expect(opened).toEqual([[new URL(page).href]]);
+    expect(reply.content).toContain("Here is what their page says.");
+  });
+
   test("a link from an earlier message in the chat still opens", async () => {
     const t = setup();
     await seat(t, "ann");
@@ -455,15 +470,16 @@ describe("which links a reply may open", () => {
     for (const link of [PERSON, "https://example.com/newest", pasted.at(-1)!]) expect(open(link), link).toBe(link);
   });
 
-  test("brand pages, the person's preferences, their agent and their custom skills all count", async () => {
-    const t = setup();
-    await seat(t, "ann");
-    const AGENT = "https://acme.example.com/policy";
-    const PREFS = "https://ann.example.com/handbook";
-    const SKILL = "https://ann.example.com/parts-guide";
-    const BRAND = brandResourceUrls()[0]!;
-    const replyId = await t.run(async (ctx) => {
+  const AGENT = "https://acme.example.com/policy";
+  const PREFERENCES = "https://ann.example.com/handbook";
+
+  /** Ann's own agent for this chat, her preferences and the skills she wrote,
+   *  plus a store skill that somebody else wrote. */
+  async function saveText(t: T, threadId: Id<"threads">, ownSkills: string[]) {
+    await t.run(async (ctx) => {
+      const at = { createdAt: 1, updatedAt: 1 };
       const agentId = await ctx.db.insert("agents", {
+        ...at,
         userId: "ann",
         version: 1,
         name: "Policy",
@@ -472,35 +488,46 @@ describe("which links a reply may open", () => {
         skills: [],
         permissions: { mode: "read_only" },
         trigger: { kind: "chat" },
-        createdAt: 1,
-        updatedAt: 1,
       });
-      await ctx.db.insert("userPreferences", { userId: "ann", text: `My handbook is ${PREFS}`, updatedAt: 1 });
-      await ctx.db.insert("customSkills", {
-        userId: "ann",
-        name: "Parts",
-        instructions: `See ${SKILL} for part numbers.`,
+      await ctx.db.patch(threadId, { agentId });
+      await ctx.db.insert("userPreferences", { userId: "ann", text: `My handbook is ${PREFERENCES}`, updatedAt: 1 });
+      for (const [i, instructions] of ownSkills.entries()) {
+        await ctx.db.insert("customSkills", { ...at, userId: "ann", name: `Skill ${i}`, instructions, enabled: true });
+      }
+      const skillId = await ctx.db.insert("skills", {
+        ...at,
+        userId: "dev",
+        name: "Store skill",
+        instructions: `Read ${other("store-skill")}`,
         enabled: true,
-        createdAt: 1,
-        updatedAt: 1,
+        status: "approved",
       });
-      const threadId = await ctx.db.insert("threads", {
-        userId: "ann",
-        title: "Chat",
-        titleStatus: "ready",
-        createdAt: 1_000,
-        updatedAt: 1_000,
-        model: "Auto",
-        agentId,
-      });
-      await ctx.db.insert("messages", { threadId, userId: "ann", role: "user", content: "Help", createdAt: 1_001, updatedAt: 1_001 });
-      return await ctx.db.insert("messages", { threadId, userId: "ann", role: "assistant", content: "", createdAt: 1_002, updatedAt: 1_002 });
+      await ctx.db.insert("skillInstalls", { ...at, userId: "ann", skillId, enabled: true });
     });
+  }
+
+  test("links the person saved count; a store skill's links don't", async () => {
+    const t = setup();
+    const { threadId, replyId } = await chat(t, [{ role: "user", content: "Help me order parts." }]);
+    const parts = "https://ann.example.com/parts-guide";
+    await saveText(t, threadId, [`See ${parts} for part numbers.`]);
     const open = await opener(t, replyId);
 
-    for (const link of [AGENT, PREFS, SKILL, BRAND]) expect(open(link), link).not.toBeNull();
-    // A store-installed skill is written by someone else, so its links don't count; nor does an unrelated page.
-    expect(open("https://elsewhere.example.org/x")).toBeNull();
+    for (const link of [AGENT, PREFERENCES, parts]) expect(open(link), link).toBe(link);
+    expect(open(other("store-skill"))).toBeNull();
+  });
+
+  test("long saved skills never crowd out the chat's own links or the playbooks' pages", async () => {
+    const t = setup();
+    const { threadId, replyId } = await chat(t, [{ role: "user", content: `Read ${PERSON}` }]);
+    const skill = (n: number) => Array.from({ length: 3_000 }, (_, i) => `https://example.com/${n}/${i}`).join("\n");
+    await saveText(t, threadId, [skill(1), skill(2), skill(3)]);
+    const links = await t.query(internal.inference.webLinks.forReply, { assistantId: replyId, userId: "ann" });
+
+    expect(links.length).toBeLessThanOrEqual(8_192);
+    const open = linkMatcher(links);
+    expect(open(PERSON)).toBe(PERSON);
+    for (const page of brandResourceUrls()) expect(open(page), page).toBe(new URL(page).href);
   });
 
   test("nobody else's reply lists any links", async () => {
@@ -508,7 +535,6 @@ describe("which links a reply may open", () => {
     const { replyId } = await chat(t, [{ role: "user", content: `Read ${PERSON}` }]);
     await seat(t, "gus");
     expect(await t.query(internal.inference.webLinks.forReply, { assistantId: replyId, userId: "gus" })).toEqual([]);
-    // ann's own link is listed (alongside the always-present first-party brand pages); gus gets nothing.
     expect(await t.query(internal.inference.webLinks.forReply, { assistantId: replyId, userId: "ann" })).toContain(PERSON);
   });
 });
