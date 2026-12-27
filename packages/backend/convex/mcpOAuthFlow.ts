@@ -2,10 +2,11 @@ import { Autumn } from "autumn-js";
 import { ConvexError, v } from "convex/values";
 
 import { internal } from "./_generated/api";
-import type { Doc } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import {
   httpAction as publicHttpAction,
   internalMutation,
+  type MutationCtx,
 } from "./_generated/server";
 import { decryptSecret, encryptSecret } from "./inference/crypto";
 import { isPaidCustomer } from "./inference/billing";
@@ -27,10 +28,22 @@ import { action, isStillAllowed, mutation } from "./membership/guard";
 // inference/mcpOAuth.ts respectively); this file is just the Convex functions
 // that drive the flow against the `mcpServers` / `mcpOAuthFlows` tables.
 
-/** Persist the registered client + endpoints and open a fresh PKCE flow row. */
+/** Close a server's open sign-ins. Finishing one afterwards stores nothing. */
+export async function closeOAuthFlows(ctx: MutationCtx, serverId: Id<"mcpServers">) {
+  const open = await ctx.db
+    .query("mcpOAuthFlows")
+    .withIndex("by_server", (q) => q.eq("serverId", serverId))
+    .collect();
+  await Promise.all(open.map((row) => ctx.db.delete(row._id)));
+}
+
+/** Persist the registered client + endpoints and open a fresh PKCE flow row.
+ *  `serverUrl` is the address discovery ran against: when the server has moved
+ *  since, the sign-in is refused. */
 export const beginOAuthFlow = internalMutation({
   args: {
     serverId: v.id("mcpServers"),
+    serverUrl: v.string(),
     state: v.string(),
     codeVerifier: v.string(),
     redirectUri: v.string(),
@@ -45,6 +58,11 @@ export const beginOAuthFlow = internalMutation({
   handler: async (ctx, args) => {
     const server = await ctx.db.get(args.serverId);
     if (!server) throw new Error("Server not found");
+    if (server.url !== args.serverUrl) {
+      throw new ConvexError(
+        "Try connecting again. The server's address changed while the sign-in was starting.",
+      );
+    }
 
     await ctx.db.patch(args.serverId, {
       authMode: "oauth",
@@ -63,11 +81,7 @@ export const beginOAuthFlow = internalMutation({
     });
 
     // Drop any prior in-flight flows for this server before opening a new one.
-    const stale = await ctx.db
-      .query("mcpOAuthFlows")
-      .withIndex("by_server", (q) => q.eq("serverId", args.serverId))
-      .collect();
-    await Promise.all(stale.map((row) => ctx.db.delete(row._id)));
+    await closeOAuthFlows(ctx, args.serverId);
 
     await ctx.db.insert("mcpOAuthFlows", {
       userId: server.userId,
@@ -288,6 +302,7 @@ export const startOAuth = action({
 
     await ctx.runMutation(internal.mcpOAuthFlow.beginOAuthFlow, {
       serverId: id,
+      serverUrl: server.url,
       state,
       codeVerifier,
       redirectUri,
