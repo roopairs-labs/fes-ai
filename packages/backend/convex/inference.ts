@@ -9,7 +9,7 @@ import {
   registerServerFiles,
   storeServerFile,
 } from "./uploads/ownership";
-import { hasFileOver, leaveOutFilesOver } from "./uploads/storedSize";
+import { hasFileOver } from "./uploads/storedSize";
 import type { Doc, Id } from "./_generated/dataModel";
 import { readDocumentBody, readHtmlBody } from "./artifactContent";
 import { PAINT_CHECK_MS } from "./imageWorker";
@@ -127,8 +127,11 @@ export const getRequestForStream = internalQuery({
     // For a free plan: files over its cap read as a note. The plan is only
     // known after this first runs (inference/stream.ts).
     freePlan: v.optional(v.boolean()),
+    // How much of the chat to send, when the model that runs isn't the one
+    // picked (inference/chatHistory.ts). Known at the same late point.
+    room: v.optional(v.number()),
   },
-  handler: async (ctx, { streamId, userId, userName, freePlan }) => {
+  handler: async (ctx, { streamId, userId, userName, freePlan, room: roomToUse }) => {
     const assistant = await ctx.db
       .query("messages")
       .withIndex("by_stream_id", (q) => q.eq("streamId", streamId))
@@ -155,11 +158,14 @@ export const getRequestForStream = internalQuery({
     const modelOverride =
       (await readCustomModel(ctx.db, assistant.model)) ??
       (await readTierOverride(ctx.db, requestModelKey));
+    const room =
+      roomToUse ?? roomForChat(requestModelKey, modelOverride?.capabilities.contextLength);
     const { messages, startLeftOut } = await readChatHistory(ctx, {
       threadId: assistant.threadId,
       after: compactionBoundaryCreatedAt,
       before: assistant.createdAt,
-      room: roomForChat(requestModelKey, modelOverride?.capabilities.contextLength),
+      room,
+      ...(freePlan ? { maxFileBytes: FREE_MAX_FILE_BYTES } : {}),
     });
 
     // These reads are independent once the thread history is loaded. Launch
@@ -448,12 +454,7 @@ export const getRequestForStream = internalQuery({
     const attachmentStorage = ctx.storage as unknown as AttachmentStorage;
     const history = messages.map(async (message) => ({
       ...message,
-      attachments: await hydrateAttachmentUrls(
-        attachmentStorage,
-        freePlan && message.role === "user"
-          ? await leaveOutFilesOver(ctx, message.attachments, FREE_MAX_FILE_BYTES)
-          : message.attachments,
-      ),
+      attachments: await hydrateAttachmentUrls(attachmentStorage, message.attachments),
     }));
 
     const hydratedHistory = await Promise.all(history);
@@ -628,6 +629,7 @@ export const getRequestForStream = internalQuery({
       approvalContinuation,
       hasOversizedAttachment,
       hasOversizedHistory,
+      room,
       compactionSummary: await readCompactionSummary(ctx, thread),
       userPreferences: preferences?.text,
       userName,

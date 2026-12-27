@@ -1,5 +1,7 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
+import { leaveOutFilesOver } from "../uploads/storedSize";
+import type { AttachmentForPrompt } from "./attachments";
 import type { ModelKey } from "./billing";
 
 /* Which part of a chat a turn sends to the model. Every turn sends the messages
@@ -8,11 +10,10 @@ import type { ModelKey } from "./billing";
    what is missing. */
 
 /** What each tier's model takes, in tokens (openrouter.ai, December 2026).
- *  Auto picks a model for each request and a paid Fast turn runs on Basic, so
- *  those two get the smallest. */
+ *  Auto picks a model for each request, so it gets the smallest. */
 const CONTEXT_TOKENS: Record<ModelKey, number> = {
   Auto: 262_000,
-  Fast: 262_000,
+  Fast: 400_000,
   Basic: 262_000,
   Max: 500_000,
   Image: 262_000,
@@ -31,65 +32,93 @@ const FILE_TOKENS = 1_500;
 const CARD_TOKENS = 100;
 
 export const START_LEFT_OUT =
-  "[The start of this chat is left out here because the chat is too long. If the user asks about something from before this point, say you can't see it any more and ask them to send it again.]";
+  "[Earlier messages in this chat are left out here because it is too long. If the user asks about something you can't find, say you can't see that part of the chat any more and ask them to send it again.]";
 const FILE_CUT = "\n\n...[cut here: the rest of this file is left out because the chat is too long]";
 const FILE_LEFT_OUT = "It is left out because the chat is too long.";
 
-/** How many tokens of chat a turn may send. `contextLength` is what a model
- *  picked in the console takes. */
+/** How many tokens of chat a turn on this model may send. `contextLength` is
+ *  what a model set in the console takes. */
 export function roomForChat(modelKey: ModelKey, contextLength?: number): number {
   return Math.floor((contextLength || CONTEXT_TOKENS[modelKey]) * CHAT_SHARE);
 }
 
-/** About how many tokens a model counts in `text`. Characters alone won't do:
- *  a token holds four of ordinary prose, and one and a half of a spreadsheet
- *  full of numbers. */
+/** About what a model counts as one token. Characters alone won't do: a token
+ *  holds four of ordinary prose, and one and a half of a spreadsheet full of
+ *  numbers. */
+const TOKEN = /[a-z]{1,6}|\d{1,3}|[^\sa-z\d]/gi;
+
 export function estimateTokens(text: string): number {
   let tokens = 0;
-  for (const _ of text.matchAll(/[a-z]{1,6}|\d{1,3}|[^\sa-z\d]/gi)) tokens += 1;
+  for (const _ of text.matchAll(TOKEN)) tokens += 1;
   return tokens;
 }
 
-/** The message with as much of its files as fits in `room`, first file first. */
-function fitFiles(message: Doc<"messages">, room: number) {
+/** The start of `text`, as far as `room` tokens go. */
+function startOf(text: string, room: number): string {
   let left = room;
-  const attachments = message.attachments?.map((file) => {
-    const tokens = file.text === undefined ? FILE_TOKENS : estimateTokens(file.text);
-    const share = left / tokens;
-    left -= tokens;
-    if (file.text === undefined || share >= 1) return file;
-    if (share <= 0) return { ...file, text: undefined, skippedReason: FILE_LEFT_OUT };
-    return { ...file, text: file.text.slice(0, Math.floor(file.text.length * share)) + FILE_CUT };
-  });
-  return { message: attachments ? { ...message, attachments } : message, left };
+  for (const { index } of text.matchAll(TOKEN)) {
+    if (left < 1) return text.slice(0, index);
+    left -= 1;
+  }
+  return text;
 }
+
+/** As much of a message's files as fits in `room` tokens, first file first. */
+function fitFiles(files: AttachmentForPrompt[] | undefined, room: number) {
+  let left = room;
+  const fitted = files?.map((file) => {
+    const free = left;
+    const tokens = file.text === undefined ? FILE_TOKENS : estimateTokens(file.text);
+    left -= tokens;
+    if (file.text === undefined || tokens <= free) return file;
+    if (free <= 0) return { ...file, text: undefined, skippedReason: FILE_LEFT_OUT };
+    return { ...file, text: startOf(file.text, free) + FILE_CUT };
+  });
+  return { files: fitted, left };
+}
+
+type ChatMessage = Omit<Doc<"messages">, "attachments"> & { attachments?: AttachmentForPrompt[] };
 
 /**
  * The newest messages between two times that fit in `room` tokens, oldest
- * first. The newest one always goes, since the reply is to it. `startLeftOut`
- * says that older ones didn't fit.
+ * first. The newest question always goes, since the reply is to it.
+ * `maxFileBytes` is a free plan's cap: a bigger file is only named.
+ * `startLeftOut` says that older messages didn't fit.
  */
 export async function readChatHistory(
   ctx: QueryCtx,
-  { threadId, after, before, room }: { threadId: Id<"threads">; after: number; before: number; room: number },
-): Promise<{ messages: Doc<"messages">[]; startLeftOut: boolean }> {
+  { threadId, after, before, room, maxFileBytes }: {
+    threadId: Id<"threads">;
+    after: number;
+    before: number;
+    room: number;
+    maxFileBytes?: number;
+  },
+): Promise<{ messages: ChatMessage[]; startLeftOut: boolean }> {
   const newestFirst = ctx.db
     .query("messages")
     .withIndex("by_thread_created_at", (q) =>
       q.eq("threadId", threadId).gt("createdAt", after).lt("createdAt", before),
     )
     .order("desc");
-  const messages: Doc<"messages">[] = [];
+  const messages: ChatMessage[] = [];
   let left = room;
+  let hasQuestion = false;
   for await (const next of newestFirst) {
     const own = estimateTokens(next.content) + CARD_TOKENS * (next.phases?.length ?? 0);
     const { bytesRead } = await ctx.meta.getTransactionMetrics();
-    if (messages.length > 0 && (own > left || bytesRead.used > MAX_BYTES_READ)) {
+    if ((hasQuestion && own > left) || bytesRead.used > MAX_BYTES_READ) {
       return { messages: messages.reverse(), startLeftOut: true };
     }
-    const fitted = fitFiles(next, left - own);
-    messages.push(fitted.message);
+    const files =
+      maxFileBytes !== undefined && next.role === "user"
+        ? await leaveOutFilesOver(ctx, next.attachments, maxFileBytes)
+        : next.attachments;
+    const fitted = fitFiles(files, left - own);
+    messages.push({ ...next, attachments: fitted.files });
     left = fitted.left;
+    // An approved action adds a user message of its own after the question.
+    hasQuestion ||= next.role === "user" && !next.approvalContinuation;
   }
   return { messages: messages.reverse(), startLeftOut: false };
 }

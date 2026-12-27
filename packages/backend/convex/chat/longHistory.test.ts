@@ -33,8 +33,9 @@ async function chat(t: T, rows: Row[], model = "Auto") {
   return threadId;
 }
 
-const requestFor = (t: T) => t.query(internal.inference.getRequestForStream, { streamId: "next", userId: "ann" });
-const sent = async (t: T) => JSON.stringify((await requestFor(t)).messages);
+const requestFor = (t: T, freePlan?: boolean) =>
+  t.query(internal.inference.getRequestForStream, { streamId: "next", userId: "ann", freePlan });
+const sent = async (t: T, freePlan?: boolean) => JSON.stringify((await requestFor(t, freePlan)).messages);
 
 const question = (content: string, ...attachments: ReturnType<typeof file>[]): Row => ({
   role: "user",
@@ -42,6 +43,8 @@ const question = (content: string, ...attachments: ReturnType<typeof file>[]): R
   ...(attachments.length > 0 ? { attachments } : {}),
 });
 const answer = (content: string): Row => ({ role: "assistant", content, status: "complete" });
+
+const START_IS_MISSING = "Earlier messages in this chat are left out";
 
 describe("a chat too long to send whole", () => {
   test("17 messages of a megabyte still get a reply, to the newest one", async () => {
@@ -73,7 +76,7 @@ describe("a chat too long to send whole", () => {
 
     const text = await sent(t);
 
-    expect(text).toContain("The start of this chat is left out");
+    expect(text).toContain(START_IS_MISSING);
     expect(text).not.toContain("the start\"");
   });
 
@@ -88,7 +91,18 @@ describe("a chat too long to send whole", () => {
     expect(text).toContain("cut here");
     // Numbers take far more of the model's room than words do.
     expect(text.length).toBeLessThan(300_000);
-    expect(text).not.toContain("The start of this chat is left out");
+    expect(text).not.toContain(START_IS_MISSING);
+  });
+
+  test("a file is cut where the room ends, even when its numbers come first", async () => {
+    const t = setup();
+    await chat(t, [question("what does this say?", file("workbook.csv", numbers(300_000) + words(600_000)))], "Basic");
+
+    const text = await sent(t);
+
+    // The numbers alone fill the room.
+    expect(text).toContain("cut here");
+    expect(text).not.toContain("check the fan motor");
   });
 
   test("a file with no room left is still named", async () => {
@@ -108,7 +122,48 @@ describe("a chat too long to send whole", () => {
     const text = await sent(t);
 
     expect(text).toContain(words(900_000));
-    expect(text).toContain("The start of this chat is left out");
+    expect(text).toContain(START_IS_MISSING);
+  });
+
+  test("the newest question goes even when an approved action came after it", async () => {
+    const t = setup();
+    const threadId = await chat(t, [question("the start"), answer("Hello."), question(words(900_000)), answer("May I send it?"), question("Approved.")]);
+    await t.run(async (ctx) => {
+      const rows = await ctx.db.query("messages").collect();
+      const approvalContinuation = await ctx.db.insert("agentApprovals", {
+        userId: "ann",
+        threadId,
+        assistantId: rows[3]!._id,
+        agentKey: "chat:plain",
+        agentName: "FES AI",
+        integration: "Mail",
+        tool: "send",
+        arguments: "{}",
+        status: "approved",
+        createdAt: 1,
+      });
+      await ctx.db.patch(rows[4]!._id, { approvalContinuation });
+    });
+
+    const text = await sent(t);
+
+    expect(text).toContain(words(900_000));
+    expect(text).toContain("Approved.");
+    expect(text).not.toContain("Hello.");
+  });
+
+  test("on a free plan, a file over the cap takes no room from what came before it", async () => {
+    const t = setup();
+    const manual = { ...file("manual.pdf", words(900_000)), size: 3 * MB };
+    await chat(t, [question("unit 4 is on the north roof"), answer("Noted."), question("read this", manual), answer("Read it."), question("which unit?")]);
+
+    // The first read doesn't know the plan. This is what asks for the second.
+    expect((await requestFor(t)).hasOversizedHistory).toBe(true);
+    const text = await sent(t, true);
+
+    expect(text).toContain("unit 4 is on the north roof");
+    expect(text).toContain("Free plan attachments are limited to 1 MB");
+    expect(text).not.toContain(START_IS_MISSING);
   });
 
   test("a model picked in the console goes by its own limit", async () => {

@@ -14,6 +14,7 @@ import { ACCESS_ENDED_NOTICE } from "../membership/guard";
 import { guardToolsWithAccess } from "./accessGuard";
 import { createMutationQueue } from "./mutationQueue";
 import { routesPerRequest, stripEncryptedReasoning } from "./reasoningReplay";
+import { roomForChat } from "./chatHistory";
 import { isOpenAttempt, isReplyEnded, type ReplyAttempt } from "./replyAttempt";
 import { EMPTY_REPLY_FAILURE, repairFinalReply } from "./replyRepair";
 import { createTurnUsageMeter } from "./turnUsage";
@@ -586,16 +587,23 @@ export async function runAssistantTurn(
   }
   // One from earlier in the chat doesn't end it (someone who left a paid plan
   // keeps their chats): the model reads a note in its place.
-  if (!isPaid && requestInfo.hasOversizedHistory) {
-    const withoutBigFiles = await retryTransient(() =>
+  const leaveOutBigFiles = !isPaid && requestInfo.hasOversizedHistory;
+  // The model that runs isn't always the one picked, and may take less of the
+  // chat (inference/chatHistory.ts).
+  const room = roomForChat(modelKey, modelOverride?.capabilities.contextLength);
+  if (leaveOutBigFiles || room < requestInfo.room) {
+    const { messages, compactionSummary } = await retryTransient(() =>
       ctx.runQuery(internal.inference.getRequestForStream, {
         streamId,
         userId,
         userName,
-        freePlan: true,
+        freePlan: leaveOutBigFiles,
+        room,
       }),
     );
-    requestInfo.messages = withoutBigFiles.messages;
+    requestInfo.messages = messages;
+    // The messages start where the summary ends, so the two go together.
+    requestInfo.compactionSummary = compactionSummary;
   }
 
   // Image turns never think or search — the composer forces both toggles off,
