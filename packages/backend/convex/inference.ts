@@ -658,7 +658,7 @@ export const getAssistantStatus = internalQuery({
   handler: async (ctx, { assistantId, streamId }) => {
     const message = await ctx.db.get(assistantId);
     // Whatever ended the reply, to its turn that reads as stopped.
-    if (message && !isOpenAttempt(message, streamId)) return "stopped";
+    if (!isOpenAttempt(message, streamId)) return "stopped";
     return message?.status ?? null;
   },
 });
@@ -675,7 +675,7 @@ export const setAssistantStatus = internalMutation({
   returns: v.boolean(),
   handler: async (ctx, { assistantId, streamId, status, content }) => {
     const reply = await ctx.db.get(assistantId);
-    if (reply && !isOpenAttempt(reply, streamId)) return false;
+    if (!isOpenAttempt(reply, streamId)) return false;
     const patch: Record<string, unknown> = {
       status,
       updatedAt: Date.now(),
@@ -846,7 +846,7 @@ export const setAssistantStats = internalMutation({
     },
   ) => {
     const reply = await ctx.db.get(assistantId);
-    if (reply && !isCurrentAttempt(reply, streamId)) return;
+    if (!reply || !isCurrentAttempt(reply, streamId)) return;
     const patch: Record<string, unknown> = { updatedAt: Date.now() };
     if (typeof outputTokens === "number") patch.outputTokens = outputTokens;
     if (typeof durationMs === "number") patch.durationMs = durationMs;

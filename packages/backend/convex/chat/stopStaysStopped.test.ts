@@ -242,8 +242,9 @@ const tryAgain = (chat: Chat) =>
     messageId: chat.assistantId,
   });
 
-/** Runs every scheduled function, moving the fake clock when one waits on it. */
-const settle = (t: T) => t.finishAllScheduledFunctions(() => vi.advanceTimersByTime(20));
+/** Runs every scheduled function, moving the fake clock when one waits on it.
+ *  With a smaller step, the same work takes less of the clock's time. */
+const settle = (t: T, step = 20) => t.finishAllScheduledFunctions(() => vi.advanceTimersByTime(step));
 
 /**
  * Runs the turn once for each write it makes, with `act` right before that
@@ -362,6 +363,65 @@ describe.each(Object.entries(TURNS))("%s", (_name, turn) => {
     expect(mixed).toEqual([]);
   }, 60_000);
 });
+
+/* ---- the model's answer --------------------------------------------- */
+
+test("a save that finds the Stop first cuts the model off too", async () => {
+  const input = JSON.stringify({ title: "Walk-in checklist", content: ADVICE });
+  const pieces = (input.match(/.{1,4}/g) ?? []).map((piece) => ({ tool_calls: [{ index: 0, function: { arguments: piece } }] }));
+  let writing: ModelRequest | undefined;
+  const chat = await sent({
+    answer: (request) => {
+      writing = request;
+      const call = { index: 0, id: "call_1", type: "function", function: { name: "createDocument", arguments: "" } };
+      return streamed([{ tool_calls: [call] }, ...pieces], "tool_calls", request.signal);
+    },
+    ends: "complete",
+  });
+  // The turn looks for a Stop every 400 ms. This one lands before the save
+  // that opens the document, and that save is back before the next look.
+  let pressed = false;
+  turnWrites.before = async () => {
+    if (!writing || pressed) return;
+    pressed = true;
+    await pressStop(chat);
+  };
+  await settle(chat.t, 5);
+  expect((await replyOf(chat)).status).toBe("stopped");
+  expect(writing?.signal?.aborted).toBe(true);
+}, 60_000);
+
+/* ---- a reply deleted right after Stop ------------------------------- */
+
+test("deleting a reply right after Stop ends its turn the way Stop alone does", async () => {
+  /** Whether each turn got its closing job, for Stop before every write. */
+  const closed = async (thenDelete: boolean) => {
+    const turns: boolean[] = [];
+    await atEveryWrite(
+      () => sent(TURNS["a reply that uses a tool"]!),
+      async (chat) => {
+        await pressStop(chat);
+        if (!thenDelete) return;
+        const { threadId } = chat;
+        const asked = await chat.t.run((ctx) =>
+          ctx.db
+            .query("messages")
+            .withIndex("by_thread_role", (q) => q.eq("threadId", threadId).eq("role", "user"))
+            .first(),
+        );
+        await chat.t.withIdentity(BOB).mutation(api.threads.rollbackToMessage, { threadId, messageId: asked!._id });
+      },
+      async ({ t }) => {
+        const jobs = await t.run((ctx) => ctx.db.system.query("_scheduled_functions").collect());
+        turns.push(jobs.some((job) => job.name.includes("finalizeAssistantTurn")));
+      },
+    );
+    return turns;
+  };
+  const afterStop = await closed(false);
+  expect(afterStop).toContain(true);
+  expect(await closed(true)).toEqual(afterStop);
+}, 60_000);
 
 /* ---- an action the person approved ---------------------------------- */
 
