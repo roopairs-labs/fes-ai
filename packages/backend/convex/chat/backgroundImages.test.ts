@@ -26,7 +26,7 @@ function setup() {
 }
 type T = ReturnType<typeof setup>;
 
-/** A finished reply that is about to ask for images. */
+/** A reply that is still being written and is about to ask for images. */
 async function reply(t: T) {
   return await t.run(async (ctx) => {
     const now = Date.now();
@@ -37,7 +37,7 @@ async function reply(t: T) {
       ...row,
       role: "assistant",
       content: "Here it is.",
-      status: "complete",
+      status: "streaming",
       streamId: "stream_1",
       createdAt: now + 1,
     });
@@ -66,7 +66,9 @@ const kill = (t: T, prompt: string) =>
     await ctx.scheduler.cancel(job!._id);
   });
 
-async function lockChat(t: T, { threadId }: Reply) {
+/** Stops the reply, which a lock waits for, and locks the chat. */
+async function lockChat(t: T, { threadId, assistantId }: Reply) {
+  await t.run((ctx) => ctx.db.patch(assistantId, { status: "stopped" }));
   const rows = await t.run((ctx) => ctx.db.query("messages").collect());
   await t.withIdentity(BOB).mutation(api.lockedThreads.lockThread, {
     threadId,
