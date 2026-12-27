@@ -5,11 +5,9 @@ import { IconKeyFilled } from "@tabler/icons-react";
 import {
   type ActiveFreeTier,
   freeMessagesLeftLabel,
-  freeResetAt,
   modelLabelFromSlug,
-  resetTimeLabel,
 } from "@/lib/free-tier";
-import { useClock } from "@/lib/use-clock";
+import { useFreeResetLabel } from "@/lib/use-free-tier";
 
 /* The model picker's free-tier footer: which model every reply runs on,
    what's left, when the count resets, and the way out (your own key). */
@@ -26,7 +24,7 @@ export function FreeTierNote({
   onAddKey: () => void;
 }) {
   const name = modelName ?? modelLabelFromSlug(freeTier.slug);
-  const resets = useClock((now) => resetTimeLabel(freeResetAt(now), now));
+  const resets = useFreeResetLabel();
   return (
     <>
       <div className="px-2 py-1.5 text-xs/4 text-muted-foreground">

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useSyncExternalStore } from "react";
+import { useEffect, useMemo } from "react";
 
 import {
   PAID_PLAN_IDS,
@@ -8,6 +8,7 @@ import {
   type CustomerLike,
   type PlanId,
 } from "@/lib/plan";
+import { useStoredString } from "@/lib/use-stored-string";
 
 /* Autumn answers noticeably later than Clerk, so the plan badge used to pop
    in after the rest of the user row. Cache the last known plan per user in
@@ -17,16 +18,6 @@ import {
 export type PlanSummary = { planId: PlanId | null; planName: string };
 
 const cacheKey = (userId: string) => `plan-summary:${userId}`;
-
-const neverChanges = () => () => {};
-
-function readStored(userId: string): string | null {
-  try {
-    return localStorage.getItem(cacheKey(userId));
-  } catch {
-    return null; // private mode etc.
-  }
-}
 
 function parsePlan(raw: string | null): PlanSummary | null {
   if (!raw) return null;
@@ -58,13 +49,7 @@ export function useCachedPlan(
   customer: CustomerLike,
   customerUnsettled: boolean,
 ): PlanSummary | null {
-  /* SSR and hydration never touch storage, and a remembered plan is there in
-     the first paint after them. The raw string, so React compares by value. */
-  const stored = useSyncExternalStore(
-    neverChanges,
-    () => (userId ? readStored(userId) : null),
-    () => null,
-  );
+  const stored = useStoredString(userId ? cacheKey(userId) : null);
   const cached = useMemo(() => parsePlan(stored), [stored]);
 
   useEffect(() => {
