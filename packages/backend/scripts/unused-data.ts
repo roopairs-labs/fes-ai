@@ -2,14 +2,15 @@
 /* Counts stored data nothing reads any more, and clears it when asked.
    convex/unusedData.ts says what that is.
 
-     bun scripts/unused-data.ts                  count, change nothing
-     bun scripts/unused-data.ts --clear locked   clear it in locked chats
-     bun scripts/unused-data.ts --clear all      clear that, and the reply
-                                                 streams no reply names
+     bun scripts/unused-data.ts --deployment <name>
 
-   Anything else, such as --prod, goes to `convex run`. The count uses its
-   read-only inline queries, so it works before unusedData.ts is deployed.
-   It fetches ids, never text. */
+   This counts and changes nothing. Add `--clear locked` to clear what it finds
+   in locked chats, or `--clear all` to clear the reply streams no reply names
+   as well. It asks before it clears anything.
+
+   Every other flag goes to `convex run`. Name the deployment: --prod is ignored
+   in a checkout linked to a local one. The count uses read-only inline queries,
+   so it works before unusedData.ts is deployed. It fetches ids, never text. */
 
 import { join } from "node:path";
 
@@ -23,8 +24,8 @@ if (clear !== null && clear !== "locked" && clear !== "all") {
   process.exit(2);
 }
 
-/** Ids one call takes. */
-const BATCH = 200;
+/** Ids one call takes. It reads each reply's whole row, and may read 16 MiB. */
+const BATCH = 50;
 const batches = (ids: string[]) =>
   Array.from({ length: Math.ceil(ids.length / BATCH) }, (_, n) => ids.slice(n * BATCH, (n + 1) * BATCH));
 
@@ -61,6 +62,11 @@ async function readAll<T>(rows: string, pick: string, ...args: string[]): Promis
   }
 }
 
+const deployment = await convexRun<string>(
+  "--inline-query",
+  "export default query({ handler: async () => process.env.CONVEX_CLOUD_URL })",
+);
+
 // Streams first: one made after this is not in the list, so it can't be
 // mistaken for an old one.
 const all = await readAll<string>('query("streams")', "row._id", "--component", "persistentTextStreaming");
@@ -82,6 +88,7 @@ const chatOf = new Map(named.map(({ streamId, lockedChat }) => [streamId, locked
 const inLockedChats = all.filter((id) => chatOf.get(id));
 const unnamed = all.filter((id) => !chatOf.has(id));
 
+console.log(`Deployment: ${deployment}`);
 console.log(`${all.length} reply streams in the store:`);
 console.log(`  ${all.length - inLockedChats.length - unnamed.length} belong to replies in chats that aren't locked. They stay.`);
 console.log(`  ${inLockedChats.length} belong to replies in locked chats.`);
@@ -91,6 +98,11 @@ console.log(`  ${lockedChats.filter((chat) => chat.name).length} with a stored n
 console.log(`  ${lockedChats.filter((chat) => chat.summary).length} with a stored summary to clear.`);
 
 if (clear) {
+  if (prompt(`This can't be undone. Type yes to clear it from ${deployment}:`) !== "yes") {
+    console.log("Nothing was cleared.");
+    process.exit(1);
+  }
+
   let deleted = 0;
   let kept = 0;
   for (const streamIds of batches(clear === "all" ? [...inLockedChats, ...unnamed] : inLockedChats)) {
