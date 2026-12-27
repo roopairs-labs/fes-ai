@@ -55,7 +55,7 @@ function FieldLabel({
     <span className="flex flex-col gap-0.5">
       <span className="text-xs font-medium text-muted-foreground">{children}</span>
       {hint && (
-        <span className="text-[11.5px] text-muted-foreground/70">{hint}</span>
+        <span className="text-[11.5px] text-muted-foreground">{hint}</span>
       )}
     </span>
   );
