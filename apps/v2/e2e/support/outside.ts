@@ -11,7 +11,7 @@ import { clerkScript } from "./clerk-browser";
 import { answerDirectory } from "./directory";
 import { answerLimble } from "./limble";
 import { answerModel, setReply } from "./model";
-import { createPerson } from "./people";
+import { createPerson, deleteAccount } from "./people";
 import { CLERK_HOST, OUTSIDE_URL } from "./server";
 import { answerStores } from "./stores";
 import { answerWeather } from "./weather";
@@ -90,7 +90,11 @@ async function answerPageOrTest(request: Request): Promise<Response> {
       return new Response(sessionToken(url.searchParams.get("user") ?? ""));
     case "POST /people":
       return Response.json(await createPerson(await request.json()));
+    case "DELETE /people":
+      await deleteAccount(url.searchParams.get("id") ?? "");
+      return new Response(null, { status: 204 });
     case "POST /names":
+    case "POST /sign-out":
       return new Response(null, { status: 204 });
     case "PUT /replies":
       setReply(await request.json());

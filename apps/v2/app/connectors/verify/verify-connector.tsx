@@ -4,24 +4,30 @@ import { IconCircleCheckFilled, IconLoader2 } from "@tabler/icons-react";
 import { api } from "@whirl/backend/convex/_generated/api";
 import { useAction, useConvexAuth } from "convex/react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
+import { safeReturnTo } from "@/components/auth/return-to";
 import { FesLogo } from "@/components/fes-logo";
 import { GREEN_TEXT } from "@/components/thread/fes/fes-ui";
-import { errorText } from "@/lib/integrations-data";
+import { errorText, takeLeftFrom } from "@/lib/integrations-data";
 import { readSignInReturn, type SignInReturn } from "@/lib/sign-in-return";
+import { showToast } from "@/lib/toasts";
 
 type Result = { ok: true; name: string } | { ok: false; error: string };
 
 /* Finishes the sign-in once auth is ready, tells the window that opened this
    one (the same `mcp-oauth` message the other sign-in popups send), and
-   closes. Without an opener it offers the way back instead. A tool scan comes
-   from the console, a site of its own that this message doesn't reach. It
-   notices a finished sign-in by itself, but it may not know why one failed, so
-   that window stays open and says so. */
+   closes. Without an opener it offers the way back instead, and a tab that
+   went to sign in itself, because its popup was blocked, goes straight back to
+   the page it left. A tool scan comes from the console, a site of its own that
+   this message doesn't reach. It notices a finished sign-in by itself, but it
+   may not know why one failed, so that window stays open and says so. */
 export function VerifyConnector() {
   const { isAuthenticated, isLoading } = useConvexAuth();
+  const router = useRouter();
   const finishConnector = useAction(api.connectors.flow.completeVerifiedAuth);
+  const finishPastedKey = useAction(api.connectors.finish.finishConnection);
   const finishServer = useAction(api.mcpOAuthFlow.finishOAuth);
   const finishScan = useAction(api.integrationScan.finishScanSignIn);
   /** Null while the sign-in is being finished. */
@@ -32,24 +38,31 @@ export function VerifyConnector() {
     if (isLoading || started.current) return;
     started.current = true;
 
+    const leftFrom = takeLeftFrom();
     const signIn = readSignInReturn(window.location);
     const flow = signIn?.flow;
     const isScan = flow === "scan";
-    // The code works once, so it shouldn't stay in the address or the history.
-    if (isScan || flow === "server") {
+    // What our callbacks send works once, so it shouldn't stay in the address
+    // or the history.
+    if (flow && flow !== "composio") {
       window.history.replaceState(null, "", window.location.pathname);
     }
 
     const finish = (result: Result) => {
+      if (leftFrom && result.ok) {
+        showToast(`${result.name} connected.`);
+        router.replace(safeReturnTo(leftFrom, window.location.origin));
+        return;
+      }
       setOutcome({ ...result, flow });
-      if (!window.opener || (isScan && !result.ok)) return;
+      if (leftFrom || !window.opener || (isScan && !result.ok)) return;
       window.opener.postMessage({ type: "mcp-oauth", ...result }, window.location.origin);
       window.close();
     };
     if (!signIn) {
       finish({
         ok: false,
-        error: "This link was already used or is incomplete. Check the connection in Settings.",
+        error: "This link was already used or is incomplete. Check the connection in Integrations.",
       });
       return;
     }
@@ -60,11 +73,13 @@ export function VerifyConnector() {
     const finishing =
       signIn.flow === "composio"
         ? finishConnector({ sessionUri: signIn.sessionUri })
-        : (isScan ? finishScan : finishServer)({
-            state: signIn.state,
-            code: signIn.code,
-            iss: signIn.iss,
-          });
+        : signIn.flow === "connector"
+          ? finishPastedKey({ serverId: signIn.server, attemptId: signIn.attempt })
+          : (isScan ? finishScan : finishServer)({
+              state: signIn.state,
+              code: signIn.code,
+              iss: signIn.iss,
+            });
     finishing
       .then(({ name }) => finish({ ok: true, name }))
       .catch((error: unknown) =>
@@ -72,11 +87,19 @@ export function VerifyConnector() {
           ok: false,
           error: errorText(
             error,
-            `Couldn't finish connecting. Try again from ${isScan ? "the console" : "Settings"}.`,
+            `Couldn't finish connecting. Try again from ${isScan ? "the console" : "Integrations"}.`,
           ),
         }),
       );
-  }, [finishConnector, finishScan, finishServer, isAuthenticated, isLoading]);
+  }, [
+    finishConnector,
+    finishPastedKey,
+    finishScan,
+    finishServer,
+    isAuthenticated,
+    isLoading,
+    router,
+  ]);
 
   const isScan = outcome?.flow === "scan";
 
@@ -107,12 +130,10 @@ export function VerifyConnector() {
             {outcome.ok && <IconCircleCheckFilled size={20} className={GREEN_TEXT} />}
             {!isScan && (
               <Link
-                href={
-                  outcome.flow === "composio" ? "/settings/connectors" : "/settings/integrations"
-                }
+                href="/integrations"
                 className="text-sm font-medium underline-offset-4 hover:underline"
               >
-                Back to Settings
+                Back to Integrations
               </Link>
             )}
           </>

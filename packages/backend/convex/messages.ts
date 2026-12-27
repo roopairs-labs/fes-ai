@@ -820,7 +820,7 @@ export const sendUserMessage = mutationGeneric({
     );
 
     if (scheduleTitleFor !== null) {
-      const job = await ctx.scheduler.runAfter(0, internal.inference.generateThreadTitle, {
+      const job = await ctx.scheduler.runAfter(0, internal.replyJobs.generateThreadTitle, {
         threadId: resolvedThreadId,
         prompt: scheduleTitleFor,
       });
@@ -921,7 +921,7 @@ export const updateUserMessage = mutationGeneric({
         titleStatus: "generating",
         updatedAt: now,
       });
-      const job = await ctx.scheduler.runAfter(0, internal.inference.generateThreadTitle, {
+      const job = await ctx.scheduler.runAfter(0, internal.replyJobs.generateThreadTitle, {
         threadId,
         prompt: titlePrompt,
       });

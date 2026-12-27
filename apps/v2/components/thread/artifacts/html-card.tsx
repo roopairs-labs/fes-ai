@@ -60,30 +60,27 @@ export function HtmlCard({
   const { icon, verbs } = htmlWorkingLook(phase, live);
   const mode = phase.mode ?? live?.kind;
   const isEdit = (phase.op ?? "create") === "edit";
-  /* Only completed inline cards compete for who shows the visual — full
+  /* Only finished inline cards compete for who shows the visual — full
      pages are rows into the panel and never register. */
+  const finished = state === "complete" || state === "loading";
   const latest = useIsLatestVisualCard(
-    mode === "inline" && state === "complete" ? phase.htmlId : undefined,
+    mode === "inline" && finished ? phase.htmlId : undefined,
     order,
   );
   useReportArtifactWorking(working);
 
   /* A full page streaming in opens its panel once, so the wait happens
-     somewhere the result will actually appear. A card is also working while
-     its row loads, as every finished page is when its chat opens, so until
-     the row is read this goes by whether the reply is still writing it. */
-  const beingWritten =
-    working && (live !== undefined || (phase.pending === true && !messageTerminal));
+     somewhere the result will actually appear. */
   useEffect(() => {
-    if (beingWritten && mode === "full" && !isEdit && phase.htmlId) {
+    if (working && mode === "full" && !isEdit && phase.htmlId) {
       autoOpenStreamingHtml(phase.htmlId);
     }
-  }, [beingWritten, mode, isEdit, phase.htmlId]);
+  }, [working, mode, isEdit, phase.htmlId]);
 
   if (state === "hidden") return null;
 
   const title = phase.title?.trim() || live?.title?.trim() || "Visualization";
-  const wide = state === "complete" && mode === "inline" && latest;
+  const wide = finished && mode === "inline" && latest;
 
   return (
     <ArtifactCardShell className={wide ? "w-full" : "w-95 max-w-full"}>
@@ -115,7 +112,8 @@ export function HtmlCard({
   );
 }
 
-/* An inline visualization: title bar + the sandboxed iframe. */
+/* An inline visualization: title bar + the sandboxed iframe, once its
+   content is here. */
 function InlineBody({
   live,
   title,
@@ -129,9 +127,6 @@ function InlineBody({
      here, so the failure reads as a message in the card's own chrome rather
      than an empty frame. */
   const [frameError, setFrameError] = useState<string | null>(null);
-
-  if (!live?.content) return null;
-
   const bound = readsLiveData(live);
 
   return (
@@ -152,13 +147,15 @@ function InlineBody({
       {/* The iframe waits out the card's entrance choreography — painting
           under an animating ancestor is how it freezes as a ghost (see
           HtmlFrameView). */}
-      <ArtifactFrameView
-        artifact={live}
-        htmlId={htmlId}
-        title={title}
-        mountDelayMs={ARTIFACT_SETTLE_MS}
-        onErrorChange={setFrameError}
-      />
+      {live?.content ? (
+        <ArtifactFrameView
+          artifact={live}
+          htmlId={htmlId}
+          title={title}
+          mountDelayMs={ARTIFACT_SETTLE_MS}
+          onErrorChange={setFrameError}
+        />
+      ) : null}
       {frameError ? (
         <div className="border-t border-black/[0.05] px-3 py-2 text-[11.5px]/4 text-muted-foreground dark:border-white/[0.05]">
           {frameError}
@@ -166,7 +163,7 @@ function InlineBody({
       ) : null}
       {bound ? (
         <div className="border-t border-black/[0.05] px-3 py-2 dark:border-white/[0.05]">
-          <ArtifactDataSources bindings={live.bindings ?? []} />
+          <ArtifactDataSources bindings={live?.bindings ?? []} />
         </div>
       ) : null}
     </>
@@ -248,9 +245,11 @@ function FullPageRow({
   const isReact = live?.runtime === "react";
   const subtitle = isEdit
     ? `Updated${phase.editCount ? ` · ${phase.editCount} change${phase.editCount === 1 ? "" : "s"}` : ""}`
-    : isReact
-      ? "Interactive app"
-      : "HTML page";
+    : !live
+      ? "\u00a0"
+      : isReact
+        ? "Interactive app"
+        : "HTML page";
 
   return (
     <button

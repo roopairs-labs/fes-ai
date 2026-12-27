@@ -32,9 +32,10 @@ import { NotAvailable } from "./not-available";
 /* The public face of a shared conversation: the real thread view, wearing
    its read-only manners. The unauthenticated getSharedThread query hands
    back a trimmed payload (messages plus completed documents and
-   visualizations — never reasoning, sources, or attachments); the artifact
-   bodies ride in through the fixture provider, so the same cards and side
-   panel work without auth and without touching Convex per-artifact.
+   visualizations — never reasoning or sources, and only a label for a photo
+   or file the owner sent); the artifact bodies ride in through the fixture
+   provider, so the same cards and side panel work without auth and without
+   touching Convex per-artifact.
 
    It's live: revoking the link drops the page to "not available" in
    place, and new turns appear as the owner keeps chatting. */
@@ -125,6 +126,7 @@ export function SharedThread({ shareId }: { shareId: string }) {
         role: message.role,
         content: message.content,
         createdAt: message.createdAt,
+        attachments: message.attachments,
         ...(message.role === "assistant"
           ? { status: "complete" as const }
           : {}),

@@ -1,9 +1,9 @@
 import type { UserContent } from "ai";
 
-import { MCP_LIST_TOOLS_NAME } from "./mcp";
+import { MCP_LIST_TOOLS_NAME } from "./mcpToolListing";
 import type { Id } from "../_generated/dataModel";
 import { isFesPhaseKind } from "../fes/kinds";
-import { summarizeLocatorForModel } from "../fes/locator";
+import { summarizeLocatorForModel } from "../fes/locatorSummary";
 import { LOCATOR_TOOL_NAME, type LocatorResult } from "../fes/locatorTypes";
 import type { FesResult } from "../fes/schemas";
 import { summarizeForModel } from "../fes/summary";
@@ -110,9 +110,11 @@ const TEXT_STORAGE_EXTENSIONS = new Set([
   "yml",
 ]);
 
-function formatAttachmentNote(attachment: AttachmentForPrompt) {
+/** A file the model can't be given, in words. One from a shared chat has no size to tell. */
+export function formatAttachmentNote(attachment: AttachmentForPrompt) {
   if (attachment.skippedReason) {
-    return `[Attachment omitted: ${attachment.name} (${attachment.type || "unknown type"}, ${attachment.size} bytes). ${attachment.skippedReason}]`;
+    const about = attachment.size ? ` (${attachment.type || "unknown type"}, ${attachment.size} bytes)` : "";
+    return `[Attachment omitted: ${attachment.name}${about}. ${attachment.skippedReason}]`;
   }
   if (!attachment.data && !attachment.text && !attachment.url) {
     return `[Attachment unavailable: ${attachment.name} (${attachment.type || "unknown type"}, ${attachment.size} bytes).]`;

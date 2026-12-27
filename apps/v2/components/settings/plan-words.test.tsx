@@ -29,13 +29,13 @@ mock.module("@clerk/nextjs", () => ({
   ...clerk,
   useUser: () => (active ? { isLoaded: true, isSignedIn: true, user: { id: "user_olivia" } } : clerk.useUser()),
 }));
-const autumn = { ...(await import("autumn-js/react")) };
-mock.module("autumn-js/react", () => ({
-  ...autumn,
+const billing = { ...(await import("@/lib/billing")) };
+mock.module("@/lib/billing", () => ({
+  ...billing,
   useCustomer: () =>
     active
       ? { customer: null, isLoading: false, error: new Error("Billing is off, skipping Autumn call") }
-      : autumn.useCustomer(),
+      : billing.useCustomer(),
 }));
 const catalog = { ...(await import("@/lib/model-catalog")) };
 mock.module("@/lib/model-catalog", () => ({
