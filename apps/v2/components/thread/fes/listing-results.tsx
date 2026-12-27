@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo } from "react";
 import { motion } from "motion/react";
+import { plainNotes } from "@whirl/backend/convex/fes/plainNotes";
 import { askedBrand, countsTheList } from "@whirl/backend/convex/fes/provenance";
 import type { FesResultFor } from "@whirl/backend/convex/fes/schemas";
 
@@ -47,7 +48,8 @@ export function ListingResults({
   /** The reply is still streaming, so this result just arrived. */
   live?: boolean;
 }) {
-  const { cards, heading, notes, hasMore } = summarizeListings(result);
+  const { cards, heading, hasMore, ...summary } = summarizeListings(result);
+  const notes = plainNotes(summary.notes, cards.length);
   const view = useMemo(() => mapViewFromListings(result, mapId), [result, mapId]);
   const points = useCompanyPoints(view);
   const selection = useMapSelection();
