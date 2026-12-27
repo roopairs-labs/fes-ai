@@ -65,8 +65,11 @@ export const appointOwner = internalMutation({
  * Clerk won't tell us about those again, so someone runs this by hand. A dry
  * run gives the same answer and changes nothing:
  *
- *   npx convex run --prod membership/accountEvents:endDeletedSeats '{"dryRun": true}'
- *   npx convex run --prod membership/accountEvents:endDeletedSeats
+ *   npx convex run --deployment <name> membership/accountEvents:endDeletedSeats '{"dryRun": true}'
+ *   npx convex run --deployment <name> membership/accountEvents:endDeletedSeats
+ *
+ * Give production's full name. In a checkout linked to a local database, --prod
+ * runs against that one without saying so.
  *
  * If people are left without an owner, the last owner's seat stays for now and
  * the answer lists the workspace. Appoint an owner in each and run this again.

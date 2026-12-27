@@ -322,8 +322,10 @@ describe("accounts deleted before their seat ended with them", () => {
     const t = setup();
     await company(t, { ann: "owner", olga: "owner", cat: "member" });
     await company(t, { kim: "owner", lee: "admin" });
-    for (const who of ["olga", "cat", "kim"]) await deletedEarlier(t, who);
+    // To the address cat had stopped using, because one with a seat can't be invited.
+    await mirror(t, "cat", { email: "cat@new.test" });
     await invite(t, "ann", "cat@acme.test");
+    for (const who of ["olga", "cat", "kim"]) await deletedEarlier(t, who);
     const everything = () =>
       t.run(async (ctx) => [
         await ctx.db.query("memberships").collect(),
@@ -359,18 +361,18 @@ describe("accounts deleted before their seat ended with them", () => {
 
   test("open invites to them are withdrawn, unless they were sent after the deletion", async () => {
     const t = setup();
-    const { workspaceId } = await company(t, { ann: "owner", cat: "member" });
-    await mirror(t, "cat", { email: "cat@new.test" });
-    for (const email of ["cat@acme.test", "cat@new.test", "dee@acme.test"]) await invite(t, "ann", email);
-    await deletedEarlier(t, "cat");
-    // They signed up again and are stuck with an invite they can't use yet.
-    await mirror(t, "cat_again", { email: "cat@acme.test" });
+    const { workspaceId } = await company(t, { ann: "owner", cat: "member", eve: "member" });
+    // Each address is invited while nobody with a seat uses it, or it would be refused.
+    await invite(t, "ann", "cat@new.test");
+    for (const who of ["cat", "eve"]) await mirror(t, who, { email: `${who}@new.test` });
+    for (const email of ["cat@acme.test", "dee@acme.test"]) await invite(t, "ann", email);
+    for (const who of ["cat", "eve"]) await deletedEarlier(t, who);
     vi.setSystemTime(Date.now() + 60_000);
-    const newer = await invite(t, "ann", "cat@acme.test");
-    expect(await accept(t, "cat_again", newer)).toBe("EMAIL_SEAT_TAKEN");
+    await mirror(t, "eve_again", { email: "eve@new.test" });
+    const newer = await invite(t, "ann", "eve@new.test");
     await cleanup(t);
-    expect(await accept(t, "cat_again", newer)).toBe("ok");
-    expect(await openInvites(t)).toEqual([[workspaceId, "dee@acme.test"], [workspaceId, "cat@acme.test"]]);
+    expect(await accept(t, "eve_again", newer)).toBe("ok");
+    expect(await openInvites(t)).toEqual([[workspaceId, "dee@acme.test"], [workspaceId, "eve@new.test"]]);
   });
 });
 
