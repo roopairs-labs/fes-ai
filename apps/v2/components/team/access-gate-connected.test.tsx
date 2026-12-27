@@ -1,10 +1,11 @@
 // @ts-expect-error Bun provides this module to its test runner; the Next app
 // intentionally does not include Bun's ambient types in its client tsconfig.
-import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
-import type { ComponentProps } from "react";
+import { afterAll, beforeAll, describe, expect, jest, mock, test } from "bun:test";
+import { act, type ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
-import type { AccessMe } from "@/lib/team-access";
+import { ME_TIMEOUT_MS, type AccessMe } from "@/lib/team-access";
+import { mountInTest } from "./mount-in-test";
 
 /* The gate as someone without a seat sees it. The gate and its screens run
    for real; only the Convex and Clerk hooks are stood in for, and only while
@@ -101,5 +102,31 @@ describe("the account line", () => {
 
   test("a signed-out visitor doesn't get one", () => {
     expect(gate({ signedIn: false }).text).not.toContain("Signed in as");
+  });
+});
+
+describe("a wait that goes on too long", () => {
+  test("signing out after a while on the page waits its own time before the error", async () => {
+    jest.useFakeTimers();
+    const pass = (ms: number) => act(async () => jest.advanceTimersByTime(ms));
+    const screen = () => (
+      <AccessGate pathname="/request-access">
+        <p>CHAT APP</p>
+      </AccessGate>
+    );
+    me = { signedIn: true, mode: "invite_only", member: null, pendingRequest: { status: "pending", createdAt: 1 } };
+    const page = await mountInTest(screen());
+    await pass(ME_TIMEOUT_MS * 2);
+    expect(page.text()).toContain("Request received");
+
+    me = undefined;
+    await page.render(screen());
+    await pass(ME_TIMEOUT_MS - 1);
+    expect(page.text()).toBe("");
+    await pass(1);
+    expect(page.text()).toContain("Couldn't check your access");
+
+    await page.unmount();
+    jest.useRealTimers();
   });
 });

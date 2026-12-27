@@ -67,11 +67,18 @@ export function AccessGate({
   const result = useQueries(requests).me as AccessMe | Error | undefined;
   const failed = result instanceof Error;
   const me = failed ? undefined : result;
+  /* Every wait gets the full limit. Signing out starts a new one, often long
+     after the page opened, and must not begin on the error screen. */
+  const waiting = isLoading || me === undefined;
   const [timedOut, setTimedOut] = useState(false);
   useEffect(() => {
+    if (!waiting) return;
     const id = setTimeout(() => setTimedOut(true), ME_TIMEOUT_MS);
-    return () => clearTimeout(id);
-  }, []);
+    return () => {
+      clearTimeout(id);
+      setTimedOut(false);
+    };
+  }, [waiting]);
   /* Fails closed: loading, then "Couldn't check your access" on an error
      or timeout. The shell mounts only once this fresh answer says public
      or member; nothing cached from an earlier visit counts. */
