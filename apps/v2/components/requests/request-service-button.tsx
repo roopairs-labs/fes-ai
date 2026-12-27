@@ -13,6 +13,7 @@ import { api } from "@whirl/backend/convex/_generated/api";
 import { ICON_ACTION } from "@/components/thread/fes/listing-row";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { holdArtifactPanel } from "@/lib/artifact-panel";
 import { threadIdFromPath } from "@/lib/team-access";
 import { useWorkspaceModules } from "@/lib/workspace-modules";
 import { useTeamMember } from "@/lib/team-context";
@@ -159,6 +160,7 @@ function CardDialog(props: DialogProps & { creator: string }) {
   const save = useSyncExternalStore(subscribeToSaves, () => saveFor(card), () => undefined);
   const attempt = save ? attemptAfter(save) : savedCard ? recovered : ephemeral;
   useEffect(() => showingCard(card), [card]);
+  useEffect(holdArtifactPanel, []);
   const close = () => {
     forgetSave(card);
     onClose();

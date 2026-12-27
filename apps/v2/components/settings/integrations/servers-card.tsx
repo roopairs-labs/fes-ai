@@ -32,6 +32,9 @@ import { McpServerForm } from "./mcp-server-form";
    though both share the same slot pool. Add and edit unfold in place, no
    dialogs. */
 
+const REMOVED_NOTICE =
+  "This server was removed while you were editing it. Add it again, or cancel.";
+
 function hostOf(url: string) {
   try {
     return new URL(url).host;
@@ -91,11 +94,17 @@ export function statusLine(server: McpServer): React.ReactNode {
   return <>{host} · Not tested yet</>;
 }
 
+/** The server whose form is open, as it was then, and its place in the list. */
+type Editing = { server: McpServer; index: number };
+
 export function ServersCard({
   hide,
+  hideWhenEmpty = false,
 }: {
   /** Servers shown somewhere else on the page. */
   hide?: (server: McpServer) => boolean;
+  /** Show nothing at all without a server or an open form. */
+  hideWhenEmpty?: boolean;
 }) {
   const {
     servers,
@@ -108,11 +117,25 @@ export function ServersCard({
     disconnectOAuth,
   } = useMcpServers();
 
-  // null = no editor; "new" = add form; otherwise the id being edited.
-  const [editing, setEditing] = useState<string | null>(null);
+  // null = no editor; "new" = add form; otherwise the server being edited.
+  const [editing, setEditing] = useState<"new" | Editing | null>(null);
+  const edited = editing === "new" ? null : editing;
 
   // Store installs are integrations, not servers — they have their own cards.
   const ownServers = servers?.filter((server) => !server.fromStore && !hide?.(server));
+  // A server that's removed elsewhere while its form is open keeps its row
+  // until the form closes, so nothing typed there is lost.
+  const removed =
+    edited !== null &&
+    ownServers !== undefined &&
+    !ownServers.some(({ id }) => id === edited.server.id);
+  const rows = removed
+    ? [
+        ...ownServers.slice(0, edited.index),
+        edited.server,
+        ...ownServers.slice(edited.index),
+      ]
+    : ownServers;
 
   const connect = (server: McpServer) => {
     openAuthPopup(
@@ -122,13 +145,14 @@ export function ServersCard({
     );
   };
 
+  if (hideWhenEmpty && !rows?.length && editing === null) return null;
   return (
     <section>
       <SettingsGroupHeader
         title="Custom MCP servers"
         description="Point FES AI at any remote (HTTP) MCP server. Its tools join every chat."
         control={
-          editing === "new" ? undefined : (
+          editing === "new" || removed ? undefined : (
             <Button
               variant="secondary"
               size="sm"
@@ -152,26 +176,27 @@ export function ServersCard({
             />
           </div>
         )}
-        {ownServers === undefined ? (
+        {rows === undefined ? (
           <RowSkeletons rows={2} />
-        ) : ownServers.length === 0 ? (
+        ) : rows.length === 0 ? (
           editing !== "new" && (
             <p className="p-4 text-sm text-muted-foreground">
               No servers yet. Add one to give FES AI your own tools.
             </p>
           )
         ) : (
-          ownServers.map((server) => {
+          rows.map((server, index) => {
             const isOAuth = server.authMode === "oauth";
             const needsConnect = isOAuth && !server.oauthConnected;
             const needsReconnect = isOAuth && server.needsReauth;
-            const open = editing === server.id;
+            const open = edited?.server.id === server.id;
+            const gone = open && removed;
             return (
               <SettingsRow
                 key={server.id}
                 icon={IconServer2}
                 title={server.name}
-                description={statusLine(server)}
+                description={gone ? "Removed" : statusLine(server)}
                 stackOnPhone
                 control={
                   open ? undefined : (
@@ -203,7 +228,7 @@ export function ServersCard({
                         size="icon-sm"
                         aria-label={`Edit ${server.name}`}
                         className="text-muted-foreground"
-                        onClick={() => setEditing(server.id)}
+                        onClick={() => setEditing({ server, index })}
                       >
                         <IconPencil size={15} stroke={2} />
                       </Button>
@@ -246,8 +271,13 @@ export function ServersCard({
               >
                 {open && (
                   <McpServerForm
-                    server={server}
+                    server={gone ? undefined : server}
+                    notice={gone ? REMOVED_NOTICE : undefined}
                     onSave={async (args) => {
+                      if (gone) {
+                        await addServer(args);
+                        return;
+                      }
                       await updateServer({
                         id: server.id,
                         name: args.name,
@@ -256,7 +286,7 @@ export function ServersCard({
                       });
                     }}
                     onTest={(args) =>
-                      testConnection({ id: server.id, ...args })
+                      testConnection(gone ? args : { id: server.id, ...args })
                     }
                     onConnect={() => connect(server)}
                     onDisconnect={() => {

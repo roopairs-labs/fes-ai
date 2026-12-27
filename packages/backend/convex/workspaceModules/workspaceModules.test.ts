@@ -16,7 +16,7 @@ const who = (subject: string) => ({
   emailVerified: true,
 });
 
-const FULL = { orders: true, requests: true };
+const FULL = { agents: true, orders: true, requests: true };
 
 type T = ReturnType<typeof convexTest>;
 type Client = ReturnType<T["withIdentity"]>;
@@ -214,7 +214,7 @@ describe("workspace module access", () => {
   test("turning Orders off denies every Orders read and write, deep links included", async () => {
     const { orderId, requestId } = await aliceRecords();
     const result = await as("admin").mutation(api.workspaceModules.setMember, setArgs(s, "admin", "alice", "orders", false));
-    expect(result).toEqual({ workspaceId: s.acme, userId: "alice", orders: false, requests: true });
+    expect(result).toEqual({ workspaceId: s.acme, userId: "alice", ...FULL, orders: false });
     expect(await as("alice").query(api.workspaceModules.mine, {})).toMatchObject({ orders: false, requests: true });
     expect(await ordersCodes(as("alice"), s, orderId)).toEqual(ALL_DENIED_ORDERS);
     // Requests stay on, and so does bob, and so do owners and admins.
@@ -312,7 +312,7 @@ describe("workspace module access", () => {
     expect(await code(as("admin").mutation(api.workspaceModules.setMember, setArgs(s, "admin", "admin", "orders", false))))
       .toBe("FULL_ACCESS_ROLE");
     await expect(as("owner").mutation(api.workspaceModules.setMember, setArgs(s, "owner", "admin", "orders", false)))
-      .rejects.toThrow("Owners and admins always have Orders and Service requests.");
+      .rejects.toThrow("Owners and admins always have Agents, Orders and Service requests.");
     expect(await as("owner").query(api.workspaceModules.member, { membershipId: s.seats.admin })).toMatchObject({
       workspaceId: s.acme,
       userId: "owner",

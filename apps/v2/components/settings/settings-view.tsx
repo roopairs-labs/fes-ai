@@ -3,9 +3,9 @@
 import { useEffect, useRef } from "react";
 import { AnimatePresence, motion } from "motion/react";
 
-import { useDeploymentFeatures } from "@/lib/deployment-features";
 import { paneFlip } from "@/lib/motion";
 import { overlayOpen } from "@/lib/open-overlay";
+import { sectionToOpen, useSettingsMenu } from "@/lib/settings-menu";
 import { settingsPath } from "@/lib/settings-sections";
 import { useView } from "@/lib/view";
 import { AccountSection } from "./account-section";
@@ -17,7 +17,10 @@ import { PreferencesSection } from "./preferences-section";
 import { SectionStrip } from "./section-strip";
 import { SkillsSection } from "./skills/skills-section";
 import { UsageSection } from "./usage/usage-section";
+import { WorkspaceSection } from "./workspace-section";
 import { SectionErrorBoundary } from "../errors/section-error-boundary";
+import { AccessRequestsSection } from "../team/access-requests-section";
+import { MembersSection } from "../team/members-section";
 
 const SECTION_VIEWS = {
   preferences: PreferencesSection,
@@ -28,6 +31,9 @@ const SECTION_VIEWS = {
   usage: UsageSection,
   billing: BillingSection,
   "extra-usage": ExtraUsageSection,
+  workspace: WorkspaceSection,
+  members: MembersSection,
+  "access-requests": AccessRequestsSection,
 } as const;
 
 /** Moves the cursor out of a box in `pane`, if it's in one. */
@@ -49,14 +55,13 @@ export function SettingsView() {
   const { settingsOpen, section, closeSettings } = useView();
   const pane = useRef<HTMLDivElement>(null);
 
-  /* Memory still has an address where this deployment has it switched off.
-     Opening it lands on Preferences, where the menu starts. */
-  const memoryOff = !useDeploymentFeatures().memory && section === "memory";
-  const shown = memoryOff ? "preferences" : section;
+  /* A link can lead to a page this person doesn't have, and a page can go
+     away while it's open: an admin becomes a member, say. */
+  const shown = sectionToOpen(section, useSettingsMenu());
   useEffect(() => {
-    if (settingsOpen && memoryOff)
-      window.history.replaceState(null, "", settingsPath("preferences"));
-  }, [settingsOpen, memoryOff]);
+    if (settingsOpen && shown !== section)
+      window.history.replaceState(null, "", settingsPath(shown));
+  }, [settingsOpen, shown, section]);
 
   /* Escape leaves the box you're typing in, and from anywhere else backs out
      to chats — unless a dialog or menu is up, which owns the key, or a form

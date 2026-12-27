@@ -72,6 +72,8 @@ export const PARTS_SKILL: BuiltinSkill = {
   instructions: [
     "Help an operator get the right part from the manufacturer's own resources, without guessing part numbers.",
     "",
+    "When they ask to find, price or buy a part they name, such as \"find a Vulcan fryer thermostat\", start with step 6 and the words they typed. Then ask your one question, from step 1 or 2, under the results.",
+    "",
     "Steps:",
     "1. Ask for the data plate: brand, model and serial (a photo is best). The serial matters because parts change between production runs.",
     "2. Once you have the data plate, or they can't get it, ask one question if you still can't tell which part they need: can they send a photo of the old part that shows any number printed on it? If they can't, ask what the part does.",

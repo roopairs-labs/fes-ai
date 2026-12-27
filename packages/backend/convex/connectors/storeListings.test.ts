@@ -3,7 +3,7 @@ import { convexTest } from "convex-test";
 import { ConvexError } from "convex/values";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-import { api } from "../_generated/api";
+import { api, internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import schema from "../schema";
 
@@ -34,7 +34,7 @@ const TOOLS = [
 let held: Map<string, string>;
 let calls: string[];
 /** Answers for the calls that should go wrong, such as "POST /mcp/servers". */
-let wrong: Record<string, (body: Json) => Response | Promise<Response> | undefined>;
+let wrong: Record<string, (body: Json) => Response | undefined | Promise<Response | undefined>>;
 
 type Json = Record<string, unknown>;
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
@@ -77,6 +77,15 @@ const remove = (t: T, id: Id<"integrations">, who = ada) => t.withIdentity(who).
 const putLive = (t: T, id: Id<"integrations">, who = ada) =>
   t.withIdentity(who).mutation(api.integrations.setEnabled, { id, enabled: true });
 const listings = (t: T) => t.run((ctx) => ctx.db.query("integrations").collect());
+/** Lets everything in the background run, retries included. */
+const settle = (t: T) => t.finishAllScheduledFunctions(() => vi.runAllTimers());
+/** Lets what is due within this time run. */
+async function wait(t: T, minutes: number) {
+  vi.advanceTimersByTime(minutes * 60_000);
+  await t.finishInProgressScheduledFunctions();
+}
+const waiting = (t: T) =>
+  t.run(async (ctx) => (await ctx.db.system.query("_scheduled_functions").collect()).filter((job) => job.state.kind === "pending").length);
 /** What people find in the store. */
 const inStore = async (t: T) =>
   (await t.withIdentity(bob).query(api.integrationStore.listStore, {})).map((app) => app.name);
@@ -108,6 +117,7 @@ async function insertListing(t: T, fields: Partial<Doc<"integrations">>) {
 }
 
 beforeEach(() => {
+  vi.useFakeTimers();
   held = new Map();
   calls = [];
   wrong = {};
@@ -116,6 +126,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
 });
@@ -166,10 +177,46 @@ describe("adding an app", () => {
       return json({ id: "mcp_late", mcp_url: "https://backend.composio.dev/v3/mcp/mcp_late/mcp" });
     };
     expect(await refusal(add(t))).toBe(ALREADY_ADDED);
+    await settle(t);
     const [kept, ...more] = await listings(t);
     expect(more).toEqual([]);
     expect(kept.userId).toBe("ben");
     expect([...held.keys()].sort()).toEqual([kept.composio!.authConfigId, kept.composio!.mcpServerId].sort());
+  });
+
+  test("tells one of two admins who add it at the same moment that it's there", async () => {
+    const t = setup();
+    const answers = await Promise.all([refusal(add(t)), refusal(add(t, ben))]);
+    await settle(t);
+    expect(answers.sort()).toEqual(["no error", ALREADY_ADDED].sort());
+    const [kept, ...more] = await listings(t);
+    expect(more).toEqual([]);
+    expect([...held.keys()].sort()).toEqual([kept.composio!.authConfigId, kept.composio!.mcpServerId].sort());
+  });
+
+  test("saves nothing for an admin whose access ended while Composio was answering", async () => {
+    const t = setup();
+    vi.stubEnv("FES_ACCESS_MODE", "invite_only");
+    const seat = await t.run(async (ctx) => {
+      const workspaceId = await ctx.db.insert("workspaces", { name: "Roopairs", ownerUserId: "ada", createdAt: 1 });
+      return await ctx.db.insert("memberships", {
+        workspaceId,
+        userId: "ada",
+        email: "ada@team.test",
+        role: "member",
+        status: "active",
+        createdAt: 1,
+        updatedAt: 1,
+      });
+    });
+    wrong["POST /mcp/servers"] = async () => {
+      await t.run((ctx) => ctx.db.patch(seat, { status: "removed" }));
+      return undefined;
+    };
+    expect(await refusal(add(t))).toMatchObject({ code: "NOT_A_MEMBER" });
+    await settle(t);
+    expect(await listings(t)).toEqual([]);
+    expect(held).toEqual(new Map());
   });
 
   test("passes on Composio's reason for a refusal", async () => {
@@ -194,8 +241,21 @@ describe("adding an app", () => {
     const t = setup();
     wrong["POST /mcp/servers"] = refuse(400, "Server limit reached");
     expect(await refusal(add(t))).toBe("Composio said no: Server limit reached");
+    await settle(t);
     expect(held).toEqual(new Map());
     expect(await listings(t)).toEqual([]);
+  });
+
+  test("leaves nothing there either when Composio can't delete it right away", async () => {
+    const t = setup();
+    wrong["POST /mcp/servers"] = refuse(400, "Server limit reached");
+    wrong["DELETE /auth_configs/ac_1"] = noAnswer;
+    await refusal(add(t));
+    await wait(t, 0);
+    expect([...held.keys()]).toEqual(["ac_1"]);
+    wrong = {};
+    await settle(t);
+    expect(held).toEqual(new Map());
   });
 
   test("leaves out the tools Composio turns down", async () => {
@@ -246,9 +306,27 @@ describe("removing an app", () => {
     const { id } = await add(t);
     await remove(t, id, ben);
     expect(await listings(t)).toEqual([]);
+    await settle(t);
     expect(held).toEqual(new Map());
     await add(t);
     expect(await listings(t)).toHaveLength(1);
+  });
+
+  test("does the same from My Integrations", async () => {
+    const t = setup();
+    const { id } = await add(t);
+    await t.withIdentity(ada).mutation(api.integrations.remove, { id });
+    await settle(t);
+    expect(held).toEqual(new Map());
+    await add(t);
+    expect(await listings(t)).toHaveLength(1);
+  });
+
+  test("is done already when another admin was first", async () => {
+    const t = setup();
+    const { id } = await add(t);
+    await remove(t, id, ben);
+    expect(await refusal(remove(t, id))).toBe("no error");
   });
 
   test("works when Composio no longer has it", async () => {
@@ -256,7 +334,9 @@ describe("removing an app", () => {
     const { id } = await add(t);
     held.clear();
     await remove(t, id);
+    await wait(t, 0);
     expect(await listings(t)).toEqual([]);
+    expect(await waiting(t)).toBe(0);
   });
 
   test("is for admins only", async () => {
@@ -272,27 +352,89 @@ describe("removing an app", () => {
     const t = setup();
     const id = await insertListing(t, {});
     expect(await refusal(remove(t, id))).toBe("That listing isn't a Composio extension.");
+    expect(await refusal(remove(t, id, bob))).toBe("Admin access required");
     expect(await listings(t)).toMatchObject([{ enabled: true }]);
   });
 
   test.each(["/mcp/mcp_1", "/auth_configs/ac_1"])(
-    "switches it off but keeps it when Composio can't delete %s, so it can be tried again",
+    "takes it out of the store at once when Composio can't delete %s, and out of Composio later",
     async (path) => {
       const t = setup();
       const { id } = await add(t);
       await putLive(t, id);
       expect(await inStore(t)).toEqual(["Gmail"]);
       wrong[`DELETE ${path}`] = noAnswer;
-      expect(await refusal(remove(t, id, ben))).toBe(UNREACHABLE);
-      expect(await inStore(t)).toEqual([]);
-      expect(await listings(t)).toMatchObject([{ name: "Gmail", enabled: false }]);
-
-      wrong = {};
       await remove(t, id, ben);
+      await wait(t, 0);
+      expect(await inStore(t)).toEqual([]);
       expect(await listings(t)).toEqual([]);
-      expect(held).toEqual(new Map());
+      expect([...held.keys()]).toContain(path.split("/").at(-1));
+
+      // It can be added again before the old one is gone.
+      const { id: again } = await add(t);
+      wrong = {};
+      await settle(t);
+      const [kept] = await listings(t);
+      expect(kept._id).toBe(again);
+      expect([...held.keys()].sort()).toEqual([kept.composio!.authConfigId, kept.composio!.mcpServerId].sort());
     },
   );
+
+  test("has the next try waiting before it asks Composio, in case this one dies", async () => {
+    const t = setup();
+    const { id } = await add(t);
+    let during = 0;
+    wrong["DELETE /mcp/mcp_1"] = async () => {
+      during = await waiting(t);
+      return undefined;
+    };
+    await remove(t, id);
+    await wait(t, 0);
+    expect(during).toBe(1);
+    expect(held).toEqual(new Map());
+    expect(await waiting(t)).toBe(0);
+  });
+
+  test("keeps trying for a day, then says in the log what is left", async () => {
+    const t = setup();
+    const { id } = await add(t);
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    wrong["DELETE /mcp/mcp_1"] = refuse(503, "upstream connect error");
+    const tries = () => calls.filter((call) => call === "DELETE /mcp/mcp_1").length;
+    await remove(t, id);
+    for (const minutes of [0, 1, 10, 60, 6 * 60]) await wait(t, minutes);
+    expect(tries()).toBe(5);
+    expect(log).not.toHaveBeenCalled();
+    await wait(t, 24 * 60);
+    expect(tries()).toBe(6);
+    expect(await waiting(t)).toBe(0);
+    expect(log).toHaveBeenCalledOnce();
+    expect(JSON.stringify(log.mock.calls[0])).toMatch(/mcp_1.*ac_1|ac_1.*mcp_1/);
+    log.mockRestore();
+  });
+});
+
+describe("the two steps that write", () => {
+  test("are for admins only", async () => {
+    const t = setup();
+    const { id } = await add(t);
+    const asBob = t.withIdentity(bob);
+    expect(await refusal(asBob.mutation(internal.composio.removeListing, { id }))).toBe("Admin access required");
+    expect(
+      await refusal(
+        asBob.mutation(internal.composio.insertListing, {
+          slug: "slack",
+          name: "Slack",
+          mcpUrl: "https://backend.composio.dev/v3/mcp/mcp_9/mcp",
+          tools: [],
+          authConfigId: "ac_9",
+          mcpServerId: "mcp_9",
+          noAuth: false,
+        }),
+      ),
+    ).toBe("Admin access required");
+    expect(await listings(t)).toHaveLength(1);
+  });
 });
 
 describe("the apps in the store", () => {

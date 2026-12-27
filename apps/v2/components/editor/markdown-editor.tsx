@@ -18,6 +18,7 @@ import { GatedImage } from "@/components/editor/gated-image";
 import { BlockMath, InlineMath } from "@/components/editor/math-extension";
 import { MarkdownToolbar } from "@/components/editor/markdown-toolbar";
 import { TableMenu } from "@/components/editor/table-menu";
+import { LinkGuard } from "@/components/thread/link-guard";
 import { normalizeMathDelimiters } from "@/lib/normalize-math";
 
 /* Lives in its own module so consumers that only need the accessor (the
@@ -41,7 +42,13 @@ function insertedSpan(prev: string, next: string): string {
 }
 
 /** A floating "add to chat" button anchored to the current text selection. */
-type SelectionAnchor = { top: number; left: number; text: string };
+type SelectionAnchor = {
+  top: number;
+  left: number;
+  /** Under the text, because there was no room above it. */
+  below: boolean;
+  text: string;
+};
 
 /**
  * A TipTap rich-text editor that reads and writes Markdown. Hand it a
@@ -88,7 +95,8 @@ export function MarkdownEditor({
   const [selection, setSelection] = useState<SelectionAnchor | null>(null);
 
   /* Position the floating button just above the end of the current
-     selection, in coordinates relative to the editor container. Cleared
+     selection, or just below it when the top of the editor would cut the
+     button off, in coordinates relative to the editor container. Cleared
      when the selection collapses. */
   const refreshSelection = useCallback(
     (editor: Editor) => {
@@ -106,9 +114,12 @@ export function MarkdownEditor({
       }
       const end = editor.view.coordsAtPos(to);
       const box = container.getBoundingClientRect();
+      const above = end.top - box.top - 40;
+      const below = above < 0;
       setSelection({
-        top: end.top - box.top + container.scrollTop - 40,
+        top: container.scrollTop + (below ? end.bottom - box.top + 10 : above),
         left: Math.min(Math.max(end.left - box.left, 12), box.width - 140),
+        below,
         text,
       });
     },
@@ -123,7 +134,8 @@ export function MarkdownEditor({
   const editor = useEditor({
     editable,
     extensions: [
-      StarterKit,
+      /* LinkGuard below opens links, in both views. */
+      StarterKit.configure({ link: { openOnClick: false } }),
       /* Markdown `![alt](url)` images round-trip through tiptap-markdown
          once the node is registered. */
       GatedImage,
@@ -234,14 +246,14 @@ export function MarkdownEditor({
       {editable && editor && <TableMenu editor={editor} />}
       <div
         ref={containerRef}
-        className="relative min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable_both-edges]"
+        /* contain: what a document draws stays inside it. */
+        className="relative min-h-0 flex-1 overflow-y-auto [contain:paint] [scrollbar-gutter:stable_both-edges]"
       >
         {/* Cap the text column for readability — no effect in the narrow
             docked panel, keeps it from sprawling in fullscreen. */}
-        <EditorContent
-          editor={editor}
-          className="mx-auto h-full w-full max-w-3xl"
-        />
+        <LinkGuard className="mx-auto h-full w-full max-w-3xl">
+          <EditorContent editor={editor} className="h-full" />
+        </LinkGuard>
 
         {/* Edit couldn't be pinned to a region: a soft sweep so it registers. */}
         <AnimatePresence>
@@ -266,9 +278,9 @@ export function MarkdownEditor({
           {selection && onAddSelectionToChat ? (
             <motion.button
               type="button"
-              initial={{ opacity: 0, y: 4, scale: 0.96 }}
+              initial={{ opacity: 0, y: selection.below ? -4 : 4, scale: 0.96 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 4, scale: 0.96 }}
+              exit={{ opacity: 0, y: selection.below ? -4 : 4, scale: 0.96 }}
               transition={{ duration: 0.16, ease: [0.22, 0.61, 0.36, 1] }}
               style={{ top: selection.top, left: selection.left }}
               onMouseDown={(e) => e.preventDefault()}

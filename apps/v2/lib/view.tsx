@@ -48,9 +48,7 @@ export function useView() {
   const ordersOpen = pathname === "/orders";
   const agentsOpen = pathname === "/agents";
 
-  /* The team beta's two pages: Team (members, invites, access requests)
-     and Requests (service requests the team recorded). */
-  const teamOpen = pathname === "/team";
+  /* Service requests the team recorded. */
   const requestsOpen = pathname === "/requests";
 
   /* The chat face's current thread; null on home. Junk like
@@ -86,10 +84,6 @@ export function useView() {
     window.history.pushState(null, "", "/orders");
   }, []);
 
-  const openTeam = useCallback(() => {
-    window.history.pushState(null, "", "/team");
-  }, []);
-
   const openRequests = useCallback(() => {
     window.history.pushState(null, "", "/requests");
   }, []);
@@ -119,7 +113,6 @@ export function useView() {
     historyOpen,
     ordersOpen,
     agentsOpen,
-    teamOpen,
     requestsOpen,
     section,
     threadId,
@@ -129,7 +122,6 @@ export function useView() {
     openIntegrations,
     openOrders,
     openAgents,
-    openTeam,
     openRequests,
     openHistory,
     openThread,

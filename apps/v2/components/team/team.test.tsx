@@ -1,13 +1,17 @@
 // @ts-expect-error Bun provides this module to its test runner; the Next app
 // intentionally does not include Bun's ambient types in its client tsconfig.
-import { describe, expect, test } from "bun:test";
+import { describe, expect, jest, test } from "bun:test";
+import { act } from "react";
 import type { Id } from "@whirl/backend/convex/_generated/dataModel";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import type { InvitePreview, InviteState, TeamMemberRow } from "@/lib/team-access";
+import type { AccessRequestRow } from "@/lib/team-api";
+import { MOVE_AFTER_MS } from "@/lib/use-place-in-list";
 import { InviteCard } from "./invite-card";
 import { InviteForm, InviteLinkResult } from "./invite-form";
 import { MembersList } from "./members-list";
+import { mountInTest } from "./mount-in-test";
 import { AccessRequestCard, AccessRequestsPanel } from "./team-parts";
 
 const text = (markup: string) =>
@@ -134,6 +138,31 @@ describe("invites and access requests", () => {
     expect(panel([])).toContain("No requests waiting.");
   });
 
+  test("each request is named for the person, and deciding on one leaves you on the next", async () => {
+    const from = (name: string) =>
+      ({ requestId: name, name, email: `${name.toLowerCase()}@bayco.com`, company: null, role: null, note: null }) as AccessRequestRow & { requestId: string };
+    const panel = (...names: string[]) => <AccessRequestsPanel requests={names.map(from)} workspaces={[]} onDecide={noop} />;
+    expect(renderToStaticMarkup(panel("Nia"))).toMatch(
+      /role="group" aria-labelledby="([^"]+)" tabindex="-1"[^>]*><div id="\1"[^>]*><bdi>Nia<\/bdi> <bdi[^>]*>nia@bayco\.com<\/bdi><\/div>/,
+    );
+
+    expect(renderToStaticMarkup(panel())).toMatch(/tabindex="-1"[^>]*><p>No requests waiting\./);
+
+    jest.useFakeTimers();
+    const page = await mountInTest(panel("Nia", "Omar"));
+    const decide = async (next: ReturnType<typeof panel>) => {
+      await page.focus("Deny");
+      await page.render(next);
+      await act(async () => jest.advanceTimersByTime(MOVE_AFTER_MS));
+    };
+    await decide(panel("Omar"));
+    expect(page.focused()).toStartWith("Omar omar@bayco.com");
+    await decide(panel());
+    expect(page.focused()).toBe("No requests waiting.");
+    await page.unmount();
+    jest.useRealTimers();
+  });
+
   test("an access request offers new company (prefilled), existing workspace and deny", () => {
     const markup = renderToStaticMarkup(
       <AccessRequestCard
@@ -153,6 +182,7 @@ describe("invites and access requests", () => {
             workspaceId: "w1" as never,
             name: "Acme Kitchens",
             kind: "company",
+            hasOwner: true,
             ownerEmail: null,
             memberCount: 1,
             memberCountCapped: false,

@@ -91,6 +91,7 @@ const RULES: readonly Rule[] = [
     functions: [
       "membership/access:decideRequest",
       "membership/access:listRequests",
+      "membership/admin:listWithoutOwnerPage",
       "membership/admin:listWorkspaces",
       "membership/admin:listWorkspacesPage",
     ],
@@ -113,6 +114,7 @@ const RULES: readonly Rule[] = [
       "membership/workspaceSettings:rename",
       "serviceRequests/requests:cancel",
       "workspaceModules:member",
+      "workspaceModules:setMember",
     ],
   },
   {

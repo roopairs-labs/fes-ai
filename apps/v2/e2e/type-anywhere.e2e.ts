@@ -40,7 +40,7 @@ test("an open menu or search keeps what you type", async ({ page, signIn }) => {
 
   const search = page.getByRole("dialog", { name: "Search chats" });
   await page.keyboard.press("ControlOrMeta+k");
-  await expect(search).toBeVisible();
+  await expect(search.getByRole("textbox")).toBeFocused();
   await page.keyboard.type("fryer");
   await expect(search.getByRole("textbox")).toHaveValue("fryer");
   await page.keyboard.press("Escape");

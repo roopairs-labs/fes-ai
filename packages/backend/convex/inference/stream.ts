@@ -13,6 +13,7 @@ import {
 import { ACCESS_ENDED_NOTICE } from "../membership/guard";
 import { guardToolsWithAccess } from "./accessGuard";
 import { createMutationQueue } from "./mutationQueue";
+import { createToolStarts } from "./toolStarts";
 import { routesPerRequest, stripEncryptedReasoning } from "./reasoningReplay";
 import { isOpenAttempt, isReplyEnded, type ReplyAttempt } from "./replyAttempt";
 import { EMPTY_REPLY_FAILURE, repairFinalReply } from "./replyRepair";
@@ -95,7 +96,7 @@ import {
   type HtmlPhasePayload,
 } from "./html";
 import { createReactArtifactTool } from "./reactArtifact";
-import type { ArtifactBinding } from "../validators";
+import type { ArtifactBinding, MessagePhase } from "../validators";
 import { createGenerateImageTool } from "./generateImage";
 import {
   ASK_QUESTION_TOOL_NAME,
@@ -144,6 +145,7 @@ import { createFesTools } from "../fes/tools";
 import { withToolDeadline, withToolDeadlines } from "./toolDeadline";
 import { retryTransient } from "./transient";
 import {
+  endedCutShort,
   errorForLog,
   providerStreamError,
   ReplyCutShortError,
@@ -154,6 +156,7 @@ import { wholeText } from "./wholeText";
 import { createLocatorTool } from "../fes/locator";
 import { LOCATOR_TOOL_NAME } from "../fes/locatorTypes";
 import { convexLocatorDeps } from "../fes/locatorStore";
+import { productAskedFor } from "../storeSearch/askedFor";
 import { chatStoreSearch } from "../storeSearch/tool";
 import { STORE_SEARCH_TOOL_NAME } from "../storeSearch/types";
 import {
@@ -162,6 +165,7 @@ import {
   decideToolStep,
   FINAL_RESPONSE_SYSTEM_INSTRUCTION,
 } from "./toolPolicy";
+import { fireReply } from "./fireGuard";
 import { createPlainDashes } from "./plainDashes";
 import { StepOutputBuffer } from "./stepOutput";
 import {
@@ -194,22 +198,6 @@ const LOCATOR_TOOL_DEADLINE_MS = 45_000;
 // Longest silence allowed between stream parts, tool time included.
 const MODEL_STALL_MS = 120_000;
 
-const STREAM_CORS_HEADERS = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, content-type",
-  "Access-Control-Allow-Methods": "POST, OPTIONS",
-  "Cache-Control": "no-cache, no-transform",
-  "Content-Type": "text/plain; charset=utf-8",
-  Vary: "Origin",
-} as const;
-
-function addStreamCorsHeaders(response: Response) {
-  for (const [key, value] of Object.entries(STREAM_CORS_HEADERS)) {
-    response.headers.set(key, value);
-  }
-  return response;
-}
-
 // --- Server-driven stream plumbing -----------------------------------------
 // The component's stream() helper needs a live HTTP Response to pump; these
 // replicate its database half (the status state machine + batched chunk
@@ -232,8 +220,13 @@ async function claimAssistantStream(ctx: ActionCtx, streamId: string) {
   return true;
 }
 
+/** How often the opening words of a step land, until its first sentence ends. */
+const OPENING_WRITE_MS = 150;
+
 function createChunkAppender(ctx: ActionCtx, streamId: string) {
   let pending = "";
+  let opening = true;
+  let lastWriteAt = 0;
   const write = (text: string, final: boolean) =>
     ctx.runMutation(components.persistentTextStreaming.lib.addChunk, {
       streamId,
@@ -243,16 +236,27 @@ function createChunkAppender(ctx: ActionCtx, streamId: string) {
   return {
     // Buffer deltas and land them as each sentence or line ends. Lines count
     // too because a list or a table can have no full stop in it, and readers
-    // see nothing until it lands. Half an emoji at the end waits for the rest.
+    // see nothing until it lands. The opening words don't wait for their
+    // sentence, because until then there is nothing to read at all. Doing that
+    // for a whole reply would cost too much: every write makes each open page
+    // read all of it again. Half an emoji at the end waits for the rest.
     append: async (text: string) => {
       pending += text;
-      const end = /[.!?]/.test(text)
-        ? pending.replace(/\p{Surrogate}$/u, "").length
-        : pending.lastIndexOf("\n") + 1;
+      const whole = pending.replace(/\p{Surrogate}$/u, "").length;
+      const ended = /[.!?]/.test(text) ? whole : pending.lastIndexOf("\n") + 1;
+      const early = opening && Date.now() - lastWriteAt >= OPENING_WRITE_MS;
+      const end = early ? whole : ended;
       const chunk = pending.slice(0, end);
       if (!chunk.trim()) return;
+      if (pending.slice(0, ended).trim()) opening = false;
       pending = pending.slice(end);
+      lastWriteAt = Date.now();
       await write(chunk, false);
+    },
+    // The text after a tool card has opening words of its own.
+    startStep: () => {
+      opening = true;
+      lastWriteAt = 0;
     },
     // Flush the tail and mark the stream done.
     finish: async () => {
@@ -333,6 +337,16 @@ async function rejectGatedRequest({
   });
 }
 
+// Whether the picked model makes pictures: the Image tier, or a catalog model
+// that does. Only a catalog slug has a "/".
+async function makesPictures(ctx: ActionCtx, wireModel: string): Promise<boolean> {
+  if (!wireModel.includes("/")) return wireModel === "Image";
+  const { custom } = await retryTransient(() =>
+    ctx.runQuery(internal.models.streamModelConfigInternal, { modelKey: resolveModelKey(wireModel), wireModel }),
+  );
+  return custom?.capabilities.imageOutput === true;
+}
+
 // Reject a free user's send because the server-overload cap has been hit. Writes
 // the overload sentinel as the assistant message so the client shows the vague
 // "servers under extra load" notice instead of a hard error. Mirrors
@@ -350,18 +364,6 @@ async function rejectOverloadedRequest({
     status: "error",
     content: OVERLOAD_SENTINEL,
   });
-}
-
-// Legacy HTTP entry. Generation is server-driven now — the send/retry
-// mutations schedule runAssistantTurn directly, so a POST landing here is a
-// stale tab from before the switch. 205 is the "someone else is driving"
-// signal those clients have always answered by falling back to the reactive
-// stream query, which is what carries every turn these days.
-export async function handleStreamAssistant(
-  _ctx: ActionCtx,
-  _request: Request,
-) {
-  return addStreamCorsHeaders(new Response("", { status: 205 }));
 }
 
 // Run one assistant turn to completion, writing chunks into the streaming
@@ -420,6 +422,20 @@ export async function runAssistantTurn(
   // Stopped before the turn got going: there is nothing to ask the model.
   if (!isOpenAttempt(requestInfo, streamId)) return;
   const attempt: ReplyAttempt = { assistantId: requestInfo.assistantId, streamId };
+  // Smoke or fire gets our own words and no model (inference/fireGuard.ts),
+  // ahead of the key, plan and limit checks below. A model that makes pictures
+  // may have been asked for one of a fire. That turn waits until its model is
+  // known, since a free message goes to the chat model whatever was picked.
+  const emergency = fireReply(requestInfo.said.at(-1) ?? "");
+  const answerEmergency = async (content: string) => {
+    console.warn("assistant_turn_fire_reply", { streamId });
+    await retryTransient(() =>
+      ctx.runMutation(internal.inference.setAssistantStatus, { ...attempt, status: "complete", content }),
+    );
+  };
+  if (emergency && !(await makesPictures(ctx, requestInfo.model))) {
+    return await answerEmergency(emergency);
+  }
   const runMutation = createMutationQueue(ctx);
   timings.mark("requestInfo");
   const {
@@ -525,6 +541,9 @@ export async function runAssistantTurn(
     internal.models.streamModelConfigInternal,
     { modelKey, wireModel },
   );
+  if (emergency && modelKey !== "Image" && !modelConfig.custom?.capabilities.imageOutput) {
+    return await answerEmergency(emergency);
+  }
   const modelOverride = modelConfig.custom ?? modelConfig.override;
   const modelSlug = modelOverride?.slug ?? MODEL_IDS[modelKey];
   // Auto is a router, not a model: every request inside this turn can be served
@@ -1578,12 +1597,13 @@ export async function runAssistantTurn(
           gatewayTool: string;
         }
       >();
-      // HTML creates whose execute() already finalized. The trailing
-      // `tool-call` stream part often arrives AFTER execute finished (the part
-      // loop lags behind on awaited mutations), and finalize deletes the map
-      // entry — without this guard that late part reopened the stream, adding
-      // a second pending phase (a stray "working" card until turn end) and an
-      // orphaned row. Mirrors the doc path's finishedDocCreates.
+      const toolStarts = createToolStarts();
+      // The phase each tool call opened, to take it off if the call is refused.
+      const openedPhases = new Map<string, MessagePhase>();
+      // HTML creates that are finalized, so nothing opens one again. Finalize
+      // deletes the map entry, and reopening it would add a second pending
+      // phase (a stray "working" card until turn end) and an orphaned row.
+      // Mirrors the doc path's finishedDocCreates.
       const finishedHtmlCreates = new Set<string>();
 
       const flushHtmlStream = async (s: HtmlStream) => {
@@ -1975,7 +1995,7 @@ export async function runAssistantTurn(
           }
           await ctx.scheduler.runAfter(
             0,
-            internal.inference.finalizeAssistantTurn,
+            internal.replyJobs.finalizeAssistantTurn,
             {
               assistantId: requestInfo.assistantId,
               threadId: requestInfo.threadId,
@@ -2307,7 +2327,7 @@ export async function runAssistantTurn(
               ...(error ? { error } : {}),
             }),
           onToolResult: persistMcp,
-          onServerResult: async ({ id, ok, error, authExpired }) => {
+          onServerResult: async ({ id, revision, ok, error, authExpired }) => {
             if (!id) return;
             await runMutation(
               internal.mcpServers.recordConnectionResult,
@@ -2317,6 +2337,7 @@ export async function runAssistantTurn(
                 ...(error ? { error } : {}),
                 ...(authExpired ? { authExpired } : {}),
                 at: Date.now(),
+                expectedServerRevision: revision,
               },
             );
           },
@@ -2449,6 +2470,18 @@ export async function runAssistantTurn(
       // total is correct for a turn that ran sixteen tool steps AND available
       // the moment a user hits stop.
       const meter = createTurnUsageMeter();
+      const turnUsage = () => {
+        const usage = meter.snapshot();
+        // Custom catalog models bill a premium over the provider's reported
+        // cost (whirl's own tiers keep their negotiated rates) — except on
+        // Platinum, which pays the provider's own rate. Marked up BEFORE
+        // finalize, same as the Image tier, so the deduction, the persisted
+        // usageCost and the LLM analytics all agree on one number.
+        const cost = modelConfig.custom
+          ? usage.costUsd * customModelMarkupFor(isPlatinum)
+          : usage.costUsd;
+        return { ...usage, cost };
+      };
 
       // Hand the turn's bookkeeping — LLM analytics, the usage deduction, the
       // memory write and auto-compaction — to a scheduled action so this one
@@ -2461,15 +2494,7 @@ export async function runAssistantTurn(
       // spent every token it spent — the partial reply is kept and shown —
       // so it settles the same way a completed one does.
       const scheduleFinalize = async (latencyMs: number) => {
-        const usage = meter.snapshot();
-        // Custom catalog models bill a premium over the provider's reported
-        // cost (whirl's own tiers keep their negotiated rates) — except on
-        // Platinum, which pays the provider's own rate. Marked up BEFORE
-        // finalize, same as the Image tier, so the deduction, the persisted
-        // usageCost and the LLM analytics all agree on one number.
-        const cost = modelConfig.custom
-          ? usage.costUsd * customModelMarkupFor(isPlatinum)
-          : usage.costUsd;
+        const { cost, ...usage } = turnUsage();
         // A step that finished without a price is a step we ate. Rare, and
         // invisible until now — worth a line in the logs when it happens.
         if (usage.unpricedSteps > 0) {
@@ -2484,7 +2509,7 @@ export async function runAssistantTurn(
         try {
           await ctx.scheduler.runAfter(
             0,
-            internal.inference.finalizeAssistantTurn,
+            internal.replyJobs.finalizeAssistantTurn,
             {
               assistantId: requestInfo.assistantId,
               threadId: requestInfo.threadId,
@@ -2652,6 +2677,9 @@ export async function runAssistantTurn(
               units: resolveWeatherUnits(ctxUnitsSystem, ctxLocale),
               locale: ctxLocale,
               onResult: persistWeather,
+              onNoResult: async () => {
+                await runMutation(internal.inference.dropLastPendingWeather, attempt);
+              },
             }),
             ...fesTools,
             [LOCATOR_TOOL_NAME]: locatorTool,
@@ -2834,17 +2862,7 @@ export async function runAssistantTurn(
                         threadId: requestInfo.threadId,
                         edits,
                       }),
-                    onResult: async (payload) => {
-                      await persistHtml(payload);
-                      // The pending phase opened on tool-input-start can commit
-                      // AFTER the result for a tiny input, leaving a stray
-                      // working card; sweep it (a no-op when finalize already
-                      // consumed the phase).
-                      await runMutation(
-                        internal.inference.dropPendingHtmlPhase,
-                        { ...attempt, op: "edit" },
-                      );
-                    },
+                    onResult: persistHtml,
                     onNoChange: async () => {
                       await runMutation(
                         internal.inference.dropPendingHtmlPhase,
@@ -2959,6 +2977,9 @@ export async function runAssistantTurn(
             check: () => access.allowed(),
             onDenied: () => access.deny(),
           }),
+          // A tool runs once the loop below has read its call.
+          onToolExecutionStart: ({ toolCall }) =>
+            toolStarts.wait(toolCall.toolCallId),
           prepareStep: ({ steps, messages }) => {
             // Auto picks a model per request, so the encrypted reasoning the
             // last step produced can't be replayed into this one — the
@@ -3058,15 +3079,13 @@ export async function runAssistantTurn(
             case "start-step":
               stepOutput.start();
               plainDashes = createPlainDashes();
+              chunks.startStep();
               break;
             case "finish-step": {
               // Each step is its own priced request to OpenRouter — this is
               // the only place the per-step cost is ever visible.
               meter.recordStep(part);
-              // OpenRouter gives every finished answer a reason of its own.
-              cutShort =
-                part.finishReason === "other" &&
-                (part.rawFinishReason ?? "error") === "error";
+              cutShort = endedCutShort(part);
               if (!protectStepText) break;
               await appendVisibleText(stepOutput.finish(part.finishReason));
               break;
@@ -3231,11 +3250,7 @@ export async function runAssistantTurn(
                               contentOffset: text.length,
                               pending: true,
                             })
-                          : // editHtml's input is tiny, so execute() can finish
-                            // before this add commits; the onResult sweep in the
-                            // tool wiring (and clearPendingPhases at turn end)
-                            // drops the stray phase when that happens.
-                            part.toolName === "editHtml"
+                          : part.toolName === "editHtml"
                             ? ({
                                 kind: "html" as const,
                                 op: "edit" as const,
@@ -3256,6 +3271,7 @@ export async function runAssistantTurn(
                                   })
                                 : null;
               if (toolPhase) {
+                openedPhases.set(part.id, toolPhase);
                 await runMutation(internal.inference.addAssistantPhase, {
                   ...attempt,
                   phase: toolPhase,
@@ -3472,6 +3488,7 @@ export async function runAssistantTurn(
                   );
                 }
               }
+              toolStarts.release(part.toolCallId);
               break;
             }
             case "text-delta": {
@@ -3532,6 +3549,14 @@ export async function runAssistantTurn(
                     contentOffset: text.length,
                   },
                 );
+                break;
+              }
+              const opened = openedPhases.get(part.toolCallId);
+              if (opened) {
+                await runMutation(internal.inference.dropPendingToolPhase, {
+                  ...attempt,
+                  opened,
+                });
               }
               break;
             }
@@ -3744,6 +3769,21 @@ export async function runAssistantTurn(
           await appendVisibleText(repair.text);
         }
 
+        // Someone who asked for a product gets the stores, even from a model
+        // that only asked something back. Agents don't have the store search.
+        const product = activeAgent ? null : productAskedFor(requestInfo.imageRequest.prompt);
+        if (product) {
+          await bestEffort(
+            "store search offer",
+            runMutation(internal.storeSearch.claim.offer, {
+              ...attempt,
+              userId: customerId,
+              contentOffset: text.length,
+              product,
+            }),
+          );
+        }
+
         // Persist the terminal chat state before usage, analytics, memory, or
         // compaction. Those are useful side effects, but they must never keep
         // the composer or message row in a live state after text has finished.
@@ -3853,6 +3893,21 @@ export async function runAssistantTurn(
           written: error instanceof ReplyCutShortError ? text : undefined,
         });
         timings.mark("error");
+        // Nobody is charged for it, but someone's own key still paid for the
+        // steps that finished. With billing on, Usage lists only charges.
+        const { cost, inputTokens, outputTokens } = turnUsage();
+        if (!autumn && cost > 0) {
+          await bestEffort(
+            "failed reply usage",
+            runMutation(internal.inference.setAssistantStats, {
+              ...attempt,
+              usageCost: cost,
+              inputTokens,
+              outputTokens,
+              promptContentTokens,
+            }),
+          );
+        }
         await captureGeneration({ isError: true });
         timings.log("error", true);
         throw turnFailure(error, privacy);
@@ -3876,13 +3931,6 @@ export async function runAssistantTurn(
     // error.
     await flushBraintrust();
   }
-}
-
-export function streamAssistantOptionsResponse() {
-  return new Response(null, {
-    status: 204,
-    headers: STREAM_CORS_HEADERS,
-  });
 }
 
 /**

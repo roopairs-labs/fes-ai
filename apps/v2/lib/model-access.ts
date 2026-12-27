@@ -2,10 +2,10 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useUser } from "@clerk/nextjs";
-import { useCustomer } from "autumn-js/react";
 import { useConvexAuth } from "convex/react";
 
 import { api } from "@whirl/backend/convex/_generated/api";
+import { useCustomer } from "@/lib/billing";
 import { useDeploymentFeatures } from "@/lib/deployment-features";
 import { isCustomModelKey } from "@/lib/models";
 import { useCachedPlan } from "@/lib/plan-cache";
