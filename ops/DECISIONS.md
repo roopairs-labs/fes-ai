@@ -641,3 +641,15 @@ One line each: when, who, what, why.
 - 2026-12-27 FESA-40 (fes-ai#353): Chat titles also run on the shared key without a limit. They cost about a hundredth of a cent each, and they come in the next PR.
 - 2026-12-27 FESA-43 (fes-ai#262): An unknown kind of account is refused. The kinds that need no provider are listed in `connectors/composioApi.ts`. If Composio adds one, it has to be added there. Bill.com and Google service accounts aren't on the list, because Composio's types give them an address to send the person to.
 - 2026-12-27 FESA-43 (fes-ai#262): The functions go live a few minutes before the page. In between, a pasted key ends with "This link was already used or is incomplete." These apps can't connect today either.
+- 2026-12-27 FESA-63 (fes-ai#319): Choosing a product always replaces the name, even one somebody typed. Otherwise an approver could see one product's name next to another product's link.
+- 2026-12-27 FESA-63 (fes-ai#319): It asks all three stores at once, like the chat does, so people can compare prices without searching three times.
+- 2026-12-27 FESA-45 (fes-ai#328): Autumn's library is dropped instead of loading later. Later would still cost 73 KB, and a plan would show even later than today.
+- 2026-12-27 FESA-45 (fes-ai#328): PostHog waits until the page has finished loading, so it never competes with the page. The cost is the early leavers above.
+- 2026-12-27 FESA-58 (fes-ai#396): The row is saved at most once a reply while the server works: a chat can call a tool many times, and one "Connected" is enough. Every failure is saved.
+- 2026-12-27 FESA-58 (fes-ai#396): When the list of tools can't be read, the tool still isn't run: that rule is as before. Only the reason is new.
+- 2026-12-27 FESA-44 (fes-ai#395): The email is locked, not just filled in. Another account can't take this invite, so signing in with one only led to the "Wrong account" screen.
+- 2026-12-27 FESA-39 (fes-ai#382): Fades and color changes stay. The setting is about movement, and a fade still shows that something changed.
+- 2026-12-27 FESA-39 (fes-ai#382): Loading spinners keep turning, so people can see that something is happening.
+- 2026-12-27 FESA-39 (fes-ai#382): The chat still follows a reply while it's being written, one line at a time.
+- 2026-12-27 FESA-58 (fes-ai#362): The new details wait with the sign-in, not on the server's row: chats read the server's row, so nothing there may change until the sign-in works.
+- 2026-12-27 FESA-58 (fes-ai#362): Nothing on the page says a sign-in is open: the app works as before, so there is nothing to do about it.
