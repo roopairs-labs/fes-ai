@@ -90,6 +90,40 @@ describe("a host that turns us away", () => {
     expect(calls.filter((path) => path === "/list")).toHaveLength(1);
   });
 
+  test("a shorter refusal does not cut a longer one short", async () => {
+    const { store, now, sleep, advance } = world();
+    let sent = 0;
+    // Both requests are on their way before either is refused; the longer refusal lands first.
+    const transport: Transport = async (raw) => {
+      if (raw.endsWith("/robots.txt")) return new Response("", { status: 404 });
+      const second = ++sent === 2;
+      while (sent < 2) await new Promise((resolve) => setTimeout(resolve, 1));
+      if (second) await new Promise((resolve) => setTimeout(resolve, 5));
+      return new Response("", { status: 429, headers: second ? {} : { "retry-after": "7200" } });
+    };
+    const ask = () => statusOf(new PoliteHttp({ transport, now, sleep, store }).text("https://a.test/list"));
+    await Promise.all([ask(), ask()]);
+    advance(2 * HOUR - MINUTE);
+    expect(await ask()).toBe(429);
+    expect(sent).toBe(2);
+  });
+
+  test("a busy host that only keeps another site's robots.txt is the one left alone", async () => {
+    const { store, now, sleep } = world();
+    const asked: string[] = [];
+    const transport: Transport = async (raw) => {
+      asked.push(raw);
+      return raw === "https://a.test/robots.txt"
+        ? new Response("", { status: 301, headers: { location: "https://b.test/robots.txt" } })
+        : new Response("", { status: 429 });
+    };
+    const ask = (url: string) => statusOf(new PoliteHttp({ transport, now, sleep, store }).text(url));
+    await ask("https://a.test/list");
+    expect(asked).toEqual(["https://a.test/robots.txt", "https://b.test/robots.txt"]);
+    expect(await ask("https://b.test/list")).toBe(429);
+    expect(asked).toHaveLength(2);
+  });
+
   test("Retry-After sets the time instead of the hour, and other hosts are not held up", async () => {
     const { store, now, sleep, advance } = world();
     let busy = true;
