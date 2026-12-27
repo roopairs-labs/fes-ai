@@ -294,9 +294,15 @@ export function createFesTools({
            new, so a parallel twin finds it and waits for our answer. */
         const run = lookup(input, toolCallId, abortSignal);
         answers.set(key, run);
-        const { ok, text } = await run;
-        if (!ok) answers.delete(key);
-        return text;
+        let answered = false;
+        try {
+          const { ok, text } = await run;
+          answered = ok;
+          return text;
+        } finally {
+          /* It also throws, when neither the card nor its error could be saved. */
+          if (!answered) answers.delete(key);
+        }
       },
     });
     return [name, fesTool] as const;

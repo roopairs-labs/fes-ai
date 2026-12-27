@@ -117,15 +117,18 @@ function answer(
 }
 
 /** One turn's tools over the recorded directory. `failures` turns that many
- *  lookups away with HTTP 429 before it recovers. */
+ *  lookups away with HTTP 429 before it recovers, and `failedSaves` that many
+ *  saves to the message. */
 export function recordedDirectory({
   failures = 0,
+  failedSaves = 0,
   geo,
   ...changes
-}: Changes & { failures?: number; geo?: typeof fetch } = {}) {
+}: Changes & { failures?: number; failedSaves?: number; geo?: typeof fetch } = {}) {
   const requests: { tool: string; args: JsonObject }[] = [];
   const writes: FesPhaseWrite[] = [];
   let failuresLeft = failures;
+  let failedSavesLeft = failedSaves;
 
   const fetchDouble = (async (_url: string, init: RequestInit) => {
     const { method, params } = JSON.parse(String(init.body));
@@ -146,6 +149,10 @@ export function recordedDirectory({
   const tools = createFesTools({
     client: createFesClient({ url: "https://directory.example.invalid/mcp/fes", fetch: fetchDouble }),
     onPhase: async (write) => {
+      if (failedSavesLeft > 0) {
+        failedSavesLeft -= 1;
+        throw new Error("The save didn't go through.");
+      }
       writes.push(write);
     },
     geo: { fetch: geo ?? ((async () => Response.json({ results: [] })) as unknown as typeof fetch) },
