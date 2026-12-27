@@ -493,3 +493,20 @@ One line each: when, who, what, why.
 - 2026-12-27 FESA-28 (fes-ai#256): This differs from the fix suggested in review in one way: an unanswered check no longer refreshes "checked just now" on a working key, because nothing was checked.
 - 2026-12-27 FESA-28 (fes-ai#256): The person's own refused message still says "We couldn't check your OpenRouter key yet", even if another check has just answered. Sending it again works.
 - 2026-12-27 crew (fes-ai#198): With billing on, this changes what is charged. A reply deleted while it's being written now closes the way a stopped one does, so the steps that had finished are charged. The same goes for a Stop or a delete that lands just as the model fails. It never costs more than a Stop at the same moment, and nobody is charged twice. FESA-19 measured this in its review. It follows the rule already in the code that stopping doesn't refund.
+- 2026-12-27 crew (fes-ai#264): Text is cleaned where it leaves, not at each cut: a cut that someone adds later is covered too.
+- 2026-12-27 crew (fes-ai#264): Half an emoji whose other half never comes is left out: a replacement mark would only show that something broke.
+- 2026-12-27 FESA-21 (fes-ai#300): Someone who left keeps the chats they wrote. That is how the app works today, so the tests accept it. Who should keep a chat when its writer leaves is still open (section 10 of `docs/fes/workspaces-sharing-onboarding.md`).
+- 2026-12-27 FESA-21 (fes-ai#279): Taking back someone else's message does nothing, instead of giving an error: taking back one that was just sent does nothing too, and the two should look the same.
+- 2026-12-27 FESA-59 (fes-ai#267): Stop takes away only cards that are still loading. Companies already on screen stay.
+- 2026-12-27 FESA-59 (fes-ai#267): The cards take up to a second to go because a running reply looks for Stop every 0.4 seconds. I left that as it is.
+- 2026-12-27 FESA-24 (fes-ai#265): Use the shared check, not a special case for skills: the model hears about a wrong input the same way from every tool that has the check.
+- 2026-12-27 FESA-28 (fes-ai#260): On a phone the field comes into view but doesn't open the keyboard. That's how #107 set it up: most people have to go and get a key first.
+- 2026-12-27 FESA-28 (fes-ai#257): Discard at "Transcribing…" doesn't stop the server, because a page can't call off an action that's running. It finishes, counts towards usage and deletes the clip as before. The app ignores the answer.
+- 2026-12-27 FESA-28 (fes-ai#257): If Discard lands just as an upload finishes, the clip never gets transcribed, and the existing clean-up of unused uploads deletes it after about a day.
+- 2026-12-27 FESA-28 (fes-ai#257): Leaving the page during an upload now stops it too. Before, the clip was transcribed for nobody.
+- 2026-12-27 FESA-59 (fes-ai#255): 90 seconds for voice typing. OpenRouter says it gives up on the provider behind it [after 60 seconds](https://openrouter.ai/docs/guides/overview/multimodal/stt). Ours is longer, so its own answer still gets through.
+- 2026-12-27 FESA-59 (fes-ai#255): 5 minutes for a picture. OpenRouter states no limit. [Its example](https://openrouter.ai/docs/guides/overview/multimodal/image-generation) of a high quality picture took 94 seconds.
+- 2026-12-27 FESA-59 (fes-ai#255): No automatic second try. Both requests cost money, and OpenRouter may still finish the first one after we stop waiting.
+- 2026-12-27 FESA-59 (fes-ai#255): The list at the top of `connector-reliability.md` still names these two as open. fes-ai#232 edits the same lines, so I'll update them once it has merged.
+- 2026-12-27 FESA-19 (fes-ai#275): Next pick: a company's own AI key (gap 3). It was order history, which is done. Gap 3 is the only open gap that waits for nothing, and the order in which keys are used is already decided.
+- 2026-12-27 FESA-33 (fes-ai#258): The commands are removed, not repaired. They need a link that a terminal can read without signing in, and the private beta doesn't allow that.

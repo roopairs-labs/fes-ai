@@ -2,7 +2,17 @@ import { afterEach, beforeEach, setDefaultTimeout, setSystemTime, spyOn } from "
 
 import type { Id } from "../../../convex/_generated/dataModel";
 import type { MutationCtx } from "../../../convex/_generated/server";
-import { createBackend, TABLES, type Backend, type FunctionFiles } from "./backend";
+import {
+  createBackend,
+  PERSONAL_TABLES,
+  runInStreaming,
+  STREAMING_TABLES,
+  SYSTEM_TABLES,
+  TABLES,
+  WORKSPACE_TABLES,
+  type Backend,
+  type FunctionFiles,
+} from "./backend";
 import type { Area } from "./cases";
 
 /* Two companies on one backend. Acme is what nobody else may reach. openWorlds
@@ -25,6 +35,7 @@ export type Side = {
   memberSeat: Id<"memberships">;
   /** The caller these arguments belong to. Seeded rows are written by them. */
   me: Person;
+  /** A chat of theirs. */
   thread: Id<"threads">;
 };
 
@@ -32,7 +43,7 @@ export type Side = {
 export type View = { side: Side; seeded: object[] };
 
 /** Someone outside Acme: the ids they hold where they sit, and the Acme ids they try. */
-type Intruder = { who: string; caller: Person; own: View; target: View };
+type Intruder = { who: string; caller: Person; leftAcme?: boolean; own: View; target: View };
 
 export type Row = Record<string, unknown> & { _id: string; table: string };
 export type Rows = Map<string, Row>;
@@ -41,6 +52,7 @@ export type World = {
   t: Backend;
   acme: View;
   intruders: Intruder[];
+  /** Every row of Acme's, and of the people there. */
   acmeIds: Set<string>;
   baseline: Rows;
 };
@@ -138,7 +150,7 @@ export async function mirrorEmail(ctx: MutationCtx, { userId, email, name }: Omi
   });
 }
 
-async function seedCompany(ctx: MutationCtx, company: Side["company"]): Promise<Side> {
+async function seedCompany(ctx: MutationCtx, company: Side["company"]): Promise<Omit<Side, "thread">> {
   const [owner, admin, member] = [person(company, "owner"), person(company, "admin"), person(company, "member")];
   const workspaceId = await ctx.db.insert("workspaces", {
     name: `${company} Refrigeration`, ownerUserId: owner.userId, createdAt: NOW, kind: "company",
@@ -147,37 +159,77 @@ async function seedCompany(ctx: MutationCtx, company: Side["company"]): Promise<
   await seat(ctx, workspaceId, admin, "admin");
   const memberSeat = await seat(ctx, workspaceId, member, "member");
   for (const who of [owner, admin, member]) await mirrorEmail(ctx, who);
-  const thread = await seedThread(ctx, workspaceId, owner);
-  return { company, tag: company.toLowerCase(), workspaceId, owner, admin, member, ownerSeat, memberSeat, me: owner, thread };
+  return { company, tag: company.toLowerCase(), workspaceId, owner, admin, member, ownerSeat, memberSeat, me: owner };
 }
 
-/** Shared with the whole workspace, the widest audience a chat can have. */
-async function seedThread(ctx: MutationCtx, workspaceId: Id<"workspaces">, { userId, name }: Person) {
+async function seedThread(ctx: MutationCtx, { workspaceId, me }: Omit<Side, "thread">, audience: "private" | "workspace") {
   return await ctx.db.insert("threads", {
-    userId, title: `Walk-in quote, ${name}`, workspaceId, audience: "workspace", createdAt: NOW, updatedAt: NOW,
+    userId: me.userId, title: `Walk-in quote, ${me.name}`, workspaceId, audience, createdAt: NOW, updatedAt: NOW,
   });
 }
 
 export async function allRows(t: Backend): Promise<Rows> {
-  const rows = await t.run(async (ctx) => {
-    const found: Row[] = [];
-    for (const table of TABLES) {
-      for (const row of await ctx.db.query(table).collect()) found.push({ ...row, table });
-    }
-    for (const row of await ctx.db.system.query("_scheduled_functions").collect()) {
-      found.push({ ...row, table: "_scheduled_functions" });
-    }
-    return found;
+  const rows: Rows = new Map();
+  // Kept rather than returned: converting every row on its way out of `t.run` takes longer than reading it.
+  const keep = (table: string, found: object[]) => {
+    for (const row of found as Row[]) rows.set(row._id, { ...row, table });
+  };
+  await t.run(async (ctx) => {
+    for (const table of TABLES) keep(table, await ctx.db.query(table).collect());
+    for (const table of SYSTEM_TABLES) keep(table, await ctx.db.system.query(table).collect());
   });
-  return new Map(rows.map((row) => [row._id, row]));
+  await runInStreaming(t, async (ctx) => {
+    for (const table of STREAMING_TABLES) keep(table, await ctx.db.query(table).collect());
+  });
+  return rows;
+}
+
+/** Removes rows, whichever part of the backend keeps them. */
+export async function erase(t: Backend, rows: Row[]) {
+  await t.run(async (ctx) => {
+    for (const { _id, table } of rows) {
+      if (table === "_storage") await ctx.storage.delete(_id as Id<"_storage">);
+      else if (!STREAMING_TABLES.includes(table)) await ctx.db.delete(_id as Id<"workspaces">);
+    }
+  });
+  await runInStreaming(t, async (ctx) => {
+    for (const { _id, table } of rows) {
+      if (STREAMING_TABLES.includes(table)) await ctx.db.delete(_id as Id<"workspaces">);
+    }
+  });
+}
+
+/** One person's own rows, wherever they sit: their chats, and the files, bodies and reply text those name. */
+function belongingsOf(rows: Rows, { userId }: Person): string[] {
+  const written = [...rows.values()].filter((row) => isIn(PERSONAL_TABLES, row) && row.userId === userId);
+  const named = JSON.stringify(written);
+  const parts = [...rows.values()].filter(
+    (row) =>
+      !isIn(PERSONAL_TABLES, row) &&
+      !isIn(WORKSPACE_TABLES, row) &&
+      [row._id, row.streamId].some((id) => typeof id === "string" && named.includes(id)),
+  );
+  return [...written, ...parts].map(({ _id }) => _id);
+}
+
+const isIn = (tables: readonly string[], { table }: Row) => tables.includes(table);
+
+/** The ids of Acme's rows and people that a value holds. */
+export function namedAtAcme({ acme, acmeIds }: World, value: unknown): string[] {
+  const { owner, admin, member } = acme.side;
+  const text = JSON.stringify(value ?? null);
+  return [...acmeIds, owner.userId, admin.userId, member.userId].filter((id) => text.includes(id));
 }
 
 /** The same view with someone else, or another id, in place. */
 export const viewAs = ({ side, seeded }: View, changes: Partial<Side>): View => ({ side: { ...side, ...changes }, seeded });
 
-export async function openWorld({ areas, planted }: Setup): Promise<World> {
+/** A chat belongs to whoever wrote it. So when someone who left Acme makes the calls, name them: theirs are not Acme's to them. */
+export async function openWorld({ areas, planted }: Setup, leaver?: Person): Promise<World> {
   const t = createBackend(planted);
-  const fill = async (ctx: MutationCtx, side: Side): Promise<View> => {
+  // Shared with the whole workspace, the widest audience a chat can have, unless the test needs it private.
+  const fill = async (ctx: MutationCtx, person: Omit<Side, "thread">, audience: "private" | "workspace" = "workspace") => {
+    const side = { ...person, thread: await seedThread(ctx, person, audience) };
     const seeded: object[] = [];
     for (const area of areas) seeded.push(await area.seed(ctx, side));
     return { side, seeded };
@@ -191,14 +243,11 @@ export async function openWorld({ areas, planted }: Setup): Promise<World> {
     const left: View[] = [];
     for (const { caller, role } of LEFT_ACME) {
       const memberSeat = await seat(ctx, side.workspaceId, { ...caller, name: `${caller.name} at Acme` }, "admin", "removed");
-      const thread = await seedThread(ctx, side.workspaceId, caller);
-      left.push(await fill(ctx, { ...side, tag: `acme-former-${role}`, me: caller, member: caller, memberSeat, thread }));
+      left.push(await fill(ctx, { ...side, tag: `acme-former-${role}`, me: caller, member: caller, memberSeat }));
     }
     return { acme, left };
   });
   const acmeIds = new Set((await allRows(t)).keys());
-  // A chat belongs to whoever wrote it, so theirs went with them.
-  for (const { side } of left) acmeIds.delete(side.thread);
 
   const { beta, leftBehind, seats, platform, secondStays } = await t.run(async (ctx) => {
     const platform = await ctx.db.insert("workspaces", {
@@ -215,7 +264,10 @@ export async function openWorld({ areas, planted }: Setup): Promise<World> {
     const beta = await fill(ctx, side);
     const memberSeat = await seat(ctx, side.workspaceId, LEFT_BETA, "admin", "removed");
     await mirrorEmail(ctx, LEFT_BETA);
-    const leftBehind = await fill(ctx, { ...side, tag: "beta-former-admin", me: LEFT_BETA, member: LEFT_BETA, memberSeat });
+    // Private, since Beta may go on reading what they shared with it.
+    const leftBehind = await fill(
+      ctx, { ...side, tag: "beta-former-admin", me: LEFT_BETA, member: LEFT_BETA, memberSeat }, "private",
+    );
     // Both went back to Acme for a while, under another name, so their newest seat is not the one they hold.
     const secondStays: Id<"memberships">[] = [];
     for (const { caller } of LEFT_ACME) {
@@ -225,6 +277,9 @@ export async function openWorld({ areas, planted }: Setup): Promise<World> {
     return { beta, leftBehind, seats, platform, secondStays };
   });
   for (const id of secondStays) acmeIds.add(id);
+  const baseline = await allRows(t);
+  for (const id of belongingsOf(baseline, LEFT_BETA)) acmeIds.add(id);
+  if (leaver) for (const id of belongingsOf(baseline, leaver)) acmeIds.delete(id);
 
   return {
     t,
@@ -234,12 +289,6 @@ export async function openWorld({ areas, planted }: Setup): Promise<World> {
         const caller = beta.side[role];
         return { who: `Beta's ${role}`, caller, own: viewAs(beta, { me: caller }), target: acme };
       }),
-      ...LEFT_ACME.map(({ who, caller }, index) => ({
-        who,
-        caller,
-        own: viewAs(beta, { me: caller, member: caller, memberSeat: seats[index]! }),
-        target: left[index]!,
-      })),
       {
         who: "Beta's owner, on what a former colleague left behind",
         caller: beta.side.owner,
@@ -247,26 +296,44 @@ export async function openWorld({ areas, planted }: Setup): Promise<World> {
         target: acme,
       },
       {
+        who: "Beta's owner, on what a new colleague did at Acme",
+        caller: beta.side.owner,
+        own: beta,
+        target: left[0]!,
+      },
+      {
         who: "a platform admin",
         caller: platformAdmin,
         own: viewAs(beta, { me: platformAdmin, workspaceId: platform }),
         target: acme,
       },
+      ...LEFT_ACME.flatMap(({ who, caller }, index) => {
+        const before = left[index]!;
+        const now = { ...beta.side, me: caller, member: caller, memberSeat: seats[index]! };
+        return [
+          { who, caller, leftAcme: true, own: viewAs(beta, now), target: before },
+          {
+            who: `${who}, starting from what they did there`,
+            caller,
+            leftAcme: true,
+            own: viewAs(before, { ...now, thread: before.side.thread }),
+            target: acme,
+          },
+        ];
+      }),
     ],
     acmeIds,
-    baseline: await allRows(t),
+    baseline,
   };
 }
 
-export async function openWorlds(setup: Setup): Promise<{ world: World; withoutAcme: World }> {
-  const world = await openWorld(setup);
-  const withoutAcme = await openWorld(setup);
+export async function openWorlds(setup: Setup, leaver?: Person): Promise<{ world: World; withoutAcme: World }> {
+  const world = await openWorld(setup, leaver);
+  const withoutAcme = await openWorld(setup, leaver);
   if (JSON.stringify([...world.baseline]) !== JSON.stringify([...withoutAcme.baseline])) {
     throw new Error("The two worlds differ before Acme is erased, so comparing them proves nothing.");
   }
-  await withoutAcme.t.run(async (ctx) => {
-    for (const id of withoutAcme.acmeIds) await ctx.db.delete(id as Id<"workspaces">);
-  });
+  await erase(withoutAcme.t, [...withoutAcme.acmeIds].map((id) => withoutAcme.baseline.get(id)!));
   withoutAcme.baseline = await allRows(withoutAcme.t);
   return { world, withoutAcme };
 }
