@@ -49,15 +49,6 @@ type Upload = {
 /** Why a send was called off when its files changed under it. */
 const TAKEN_OUT = new Error("An attachment was taken out.");
 
-/** `work`, or a rejection the moment `signal` aborts. Some stages (reading a
- *  document) can't be cancelled, and nobody should wait for them. */
-function untilStopped<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
-  return new Promise((resolve, reject) => {
-    signal.addEventListener("abort", () => reject(signal.reason), { once: true });
-    work.then(resolve, reject);
-  });
-}
-
 export function useAttachments({
   /* Locked chats have nowhere to upload to: their files go from this tab
      straight into the turn, so there's no storage round trip and no
@@ -119,28 +110,25 @@ export function useAttachments({
 
         const controller = new AbortController();
         const { signal } = controller;
-        const result = untilStopped(
-          direct
-            ? prepareDirectAttachment(file)
-            : prepareAttachment({
-                file,
-                signal,
-                getUploadUrl: () => generateUploadUrl(),
-                /* The converter is also the stage boundary: it only ever
-                   runs once the bytes have landed, so flipping the chip
-                   here saves threading a second callback through
-                   prepareAttachment. */
-                convertDocument: ({ storageId, name }) => {
-                  patch(id, { status: "reading", progress: 1 });
-                  return convertDocument({
-                    storageId: storageId as Id<"_storage">,
-                    name,
-                  });
-                },
-                onProgress: (fraction) => patch(id, { progress: fraction }),
-              }),
-          signal,
-        );
+        const result = direct
+          ? prepareDirectAttachment(file)
+          : prepareAttachment({
+              file,
+              signal,
+              getUploadUrl: () => generateUploadUrl(),
+              /* The converter is also the stage boundary: it only ever
+                 runs once the bytes have landed, so flipping the chip
+                 here saves threading a second callback through
+                 prepareAttachment. */
+              convertDocument: ({ storageId, name }) => {
+                patch(id, { status: "reading", progress: 1 });
+                return convertDocument({
+                  storageId: storageId as Id<"_storage">,
+                  name,
+                });
+              },
+              onProgress: (fraction) => patch(id, { progress: fraction }),
+            });
         uploadsRef.current.set(id, { result, controller });
         result.then(
           /* Compression can shrink and rename an image — keep the chip
