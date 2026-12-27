@@ -851,55 +851,26 @@ export const unshareThread = mutationGeneric({
 });
 
 /**
- * Remap a source message's document/HTML phases onto the freshly-copied
- * artifacts for a fork — same shape the live chat renders, pointing at the new
- * owned rows. Every other phase kind (reasoning, search, tools, weather) is
- * dropped, mirroring exactly what a public share exposes.
+ * The share page's cards for one message, pointed at the fork's own copies. A
+ * card takes its title and mode from the copied file, as the page does. One
+ * whose file was not copied is dropped.
  */
-function forkArtifactPhases(
-  phases: any[] | undefined,
-  docIdMap: Map<string, any>,
-  htmlIdMap: Map<string, any>,
-) {
-  if (!phases?.length) return [];
+function forkArtifactPhases(phases: any[] | undefined, copies: Map<string, any>) {
   const out: any[] = [];
-  for (const phase of phases) {
-    if (phase.kind === "document" && phase.documentId && phase.ok !== false) {
-      const mapped = docIdMap.get(phase.documentId as string);
-      if (!mapped) continue;
-      out.push({
-        kind: "document",
-        op: phase.op === "edit" ? "edit" : "create",
-        documentId: mapped,
-        ...(phase.title ? { title: phase.title } : {}),
-        ...(typeof phase.editCount === "number"
-          ? { editCount: phase.editCount }
-          : {}),
-        ok: true,
-        pending: false,
-        ...(typeof phase.contentOffset === "number"
-          ? { contentOffset: phase.contentOffset }
-          : {}),
-      });
-    } else if (phase.kind === "html" && phase.htmlId && phase.ok !== false) {
-      const mapped = htmlIdMap.get(phase.htmlId as string);
-      if (!mapped) continue;
-      out.push({
-        kind: "html",
-        op: phase.op === "edit" ? "edit" : "create",
-        ...(phase.mode ? { mode: phase.mode } : {}),
-        htmlId: mapped,
-        ...(phase.title ? { title: phase.title } : {}),
-        ...(typeof phase.editCount === "number"
-          ? { editCount: phase.editCount }
-          : {}),
-        ok: true,
-        pending: false,
-        ...(typeof phase.contentOffset === "number"
-          ? { contentOffset: phase.contentOffset }
-          : {}),
-      });
-    }
+  for (const card of publicArtifactPhases(phases)) {
+    const copy = copies.get(card.refId);
+    if (!copy) continue;
+    out.push({
+      kind: card.kind,
+      op: card.op,
+      ...copy,
+      ...(card.editCount !== null ? { editCount: card.editCount } : {}),
+      ok: true,
+      pending: false,
+      ...(card.contentOffset !== null
+        ? { contentOffset: card.contentOffset }
+        : {}),
+    });
   }
   return out;
 }
@@ -969,8 +940,8 @@ export const forkSharedThread = mutationGeneric({
     });
 
     // Deep-copy the artifacts into new owned rows so the forked thread's cards
-    // read live rows the user actually owns; remember the id remap for phases.
-    const docIdMap = new Map<string, any>();
+    // read live rows the user actually owns; remember what each card points at.
+    const copies = new Map<string, any>();
     for (const doc of docs) {
       if (!shownIds.has(doc._id as string)) continue;
       if (!hasArtifactBody(doc)) continue;
@@ -989,10 +960,9 @@ export const forkSharedThread = mutationGeneric({
         shortId: await uniqueDocumentShortId(ctx as any),
         updatedAt: now,
       });
-      docIdMap.set(doc._id as string, id);
+      copies.set(doc._id as string, { documentId: id, title: doc.title });
     }
 
-    const htmlIdMap = new Map<string, any>();
     for (const viz of html) {
       if (!shownIds.has(viz._id as string)) continue;
       // The page shows a locked card for one that reads live data, not its body.
@@ -1012,7 +982,11 @@ export const forkSharedThread = mutationGeneric({
         shortId: await uniqueHtmlShortId(ctx),
         updatedAt: now,
       });
-      htmlIdMap.set(viz._id as string, id);
+      copies.set(viz._id as string, {
+        htmlId: id,
+        title: viz.title,
+        mode: viz.kind,
+      });
     }
 
     // Copy the conversation, mirroring the share view: message text + the
@@ -1020,7 +994,7 @@ export const forkSharedThread = mutationGeneric({
     // history stays ordered and the visitor's seeded message lands after it.
     let copied = 0;
     for (const message of shown) {
-      const phases = forkArtifactPhases(message.phases, docIdMap, htmlIdMap);
+      const phases = forkArtifactPhases(message.phases, copies);
       const hasText = Boolean(message.content && message.content.trim());
       if (!hasText && phases.length === 0) continue;
       await ctx.db.insert("messages", {

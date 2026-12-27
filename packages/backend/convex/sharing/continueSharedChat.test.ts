@@ -132,6 +132,8 @@ const mixedChat = (t: T) =>
     await say("assistant", "Here is the page.", { phases: [await visual("Page", { shortId: "pagelink0001" })] });
     await say("assistant", "And one made after the link.", { phases: [await visual("Late page")] });
     await say("assistant", "A small app too.", { phases: [await visual("App", { runtime: "react" })] });
+    const renamed = await visual("Current name");
+    await say("assistant", "One more page.", { phases: [{ ...renamed, title: "Working name", mode: "inline" } as Phase] });
     await say("assistant", "I changed the plan.", { phases: [{ ...plan, op: "edit", editCount: 1 } as Phase] });
     await say("assistant", "Your jobs at a glance.", { phases: [await visual("Held back", LIVE_DATA)] });
     await say("assistant", "", { phases: [await visual("Held back alone", LIVE_DATA)] });
@@ -141,7 +143,7 @@ const mixedChat = (t: T) =>
     await visual("No card page");
   });
 
-type Card = { op?: string; title?: string; body: string | null; shownAs?: string };
+type Card = { op?: string; title?: string; body: string | null; shownAs?: string; mode?: string };
 
 /** The cards on the share page, message by message, without held-back ones. */
 async function pageCards(t: T) {
@@ -155,8 +157,8 @@ async function pageCards(t: T) {
         const { title, content: body, format: shownAs } = page.documents[refId]!;
         return [{ op, title, body, shownAs }];
       }
-      const { title, content: body, runtime: shownAs, dataLocked } = page.visualizations[refId]!;
-      return dataLocked ? [] : [{ op, title, body, shownAs }];
+      const { title, content: body, runtime: shownAs, kind: mode, dataLocked } = page.visualizations[refId]!;
+      return dataLocked ? [] : [{ op, title, body, shownAs, mode }];
     }),
   }));
 }
@@ -168,8 +170,8 @@ async function continueChat(t: T) {
   return threadId as Id<"threads">;
 }
 
-/** The copy as its new owner sees it: each message's cards, read from the
- *  copied rows, and the title of every document and visual the chat holds. */
+/** The copy as its new owner sees it: each message's cards, with what they
+ *  open, and the title of every document and visual the chat holds. */
 async function copyOf(t: T, threadId: Id<"threads">) {
   return await t.run(async (ctx) => {
     const inChat = <Row extends { threadId: Id<"threads"> }>(row: Row | null) =>
@@ -186,12 +188,12 @@ async function copyOf(t: T, threadId: Id<"threads">) {
             if (phase.kind === "document") {
               const row = inChat(await ctx.db.get(phase.documentId!));
               const body = row && (await readDocumentBody(ctx, row));
-              return { op: phase.op, title: row?.title, body, shownAs: row?.format };
+              return { op: phase.op, title: phase.title, body, shownAs: row?.format };
             }
             if (phase.kind !== "html") throw new Error(`Unexpected ${phase.kind} card`);
             const row = inChat(await ctx.db.get(phase.htmlId!));
             const body = row && (await readHtmlBody(ctx, row));
-            return { op: phase.op, title: row?.title, body, shownAs: row?.runtime ?? "html" };
+            return { op: phase.op, title: phase.title, body, shownAs: row?.runtime ?? "html", mode: phase.mode };
           }),
         ),
       })),
@@ -226,7 +228,7 @@ describe.each(["invite_only", "public"])("continuing a shared chat, %s mode", (m
 
     const copy = await copyOf(t, await continueChat(t));
 
-    expect(copy.titles).toEqual(["App", "Late page", "Page", "Plan"]);
+    expect(copy.titles).toEqual(["App", "Current name", "Late page", "Page", "Plan"]);
   });
 
   test("keeps every message the page shows, with the same cards", async () => {
@@ -245,6 +247,7 @@ describe.each(["invite_only", "public"])("continuing a shared chat, %s mode", (m
       "Here is the page.",
       "And one made after the link.",
       "A small app too.",
+      "One more page.",
       "I changed the plan.",
       "Your jobs at a glance.",
       "That did not work.",
@@ -264,8 +267,8 @@ describe.each(["invite_only", "public"])("continuing a shared chat, %s mode", (m
     expect(turn.messages.at(-1)?.role).toBe("user");
     expect(JSON.stringify(turn.messages.at(-1))).toContain("What should I do first?");
     expect(turn.threadDocuments.map(({ title }) => title)).toEqual(["Plan"]);
-    expect(turn.threadHtmlArtifacts.map(({ title }) => title).sort()).toEqual(["App", "Late page", "Page"]);
-    for (const title of ["Held back", "Failed draft", "Dropped", "No card"]) {
+    expect(turn.threadHtmlArtifacts.map(({ title }) => title).sort()).toEqual(["App", "Current name", "Late page", "Page"]);
+    for (const title of ["Held back", "Failed draft", "Dropped", "No card", "Working name"]) {
       expect(JSON.stringify(turn)).not.toContain(title);
     }
   });
