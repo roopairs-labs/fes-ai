@@ -13,7 +13,6 @@ import { useConvexAuth, useMutation, useQuery } from "convex/react";
 import { api } from "@whirl/backend/convex/_generated/api";
 
 import { Button } from "@/components/ui/button";
-import { TranscriptHandoffDialog } from "@/components/share/transcript-handoff-dialog";
 import { ArtifactPanel } from "@/components/thread/artifacts/artifact-panel";
 import { messageRows, ThreadView } from "@/components/thread/thread-view";
 import { Toaster } from "@/components/toaster";
@@ -25,6 +24,7 @@ import {
 } from "@/lib/live-artifacts";
 import type { ChatMessage, MessagePhase } from "@/lib/messages";
 import { useOnDemand } from "@/lib/on-demand";
+import { threadTranscriptPath } from "@/lib/share";
 import type { SharedThreadPayload } from "@/lib/thread-transcript";
 import { showToast } from "@/lib/toasts";
 import { NotAvailable } from "./not-available";
@@ -178,7 +178,6 @@ function SharedThreadHeader({
   title: string;
 }) {
   const [copied, setCopied] = useState(false);
-  const [transcriptOpen, setTranscriptOpen] = useState(false);
 
   const copyLink = () => {
     navigator.clipboard
@@ -187,7 +186,9 @@ function SharedThreadHeader({
         setCopied(true);
         setTimeout(() => setCopied(false), COPY_FLASH_MS);
       })
-      .catch(() => {});
+      .catch(() => {
+        showToast("Copying is blocked. Copy the address instead.");
+      });
   };
 
   return (
@@ -214,16 +215,12 @@ function SharedThreadHeader({
         variant="ghost"
         size="sm"
         aria-label="Transcript"
-        onClick={() => setTranscriptOpen(true)}
+        nativeButton={false}
+        render={<a href={threadTranscriptPath(shareId)} />}
       >
         <IconMarkdown size={14} stroke={2} />
         <span className="max-md:hidden">Transcript</span>
       </Button>
-      <TranscriptHandoffDialog
-        shareId={shareId}
-        open={transcriptOpen}
-        onOpenChange={setTranscriptOpen}
-      />
       <Button
         variant="ghost"
         size="sm"
