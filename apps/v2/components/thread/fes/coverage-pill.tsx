@@ -1,6 +1,6 @@
 import type { Coverage } from "@whirl/backend/convex/fes/schemas";
 
-import { COVERAGE_COPY } from "./fes-format";
+import { coverageText } from "./fes-format";
 import { FesPill } from "./fes-ui";
 
 /* One coverage answer as a pill. Covered reads green, edge warm, and
@@ -12,11 +12,9 @@ export function CoveragePill({ coverage }: { coverage: Coverage }) {
       : coverage.state === "edge"
         ? "warm"
         : "muted";
-  const text =
-    coverage.state === "unknown" ? COVERAGE_COPY.unknown : coverage.reason;
   return (
     <FesPill tone={tone} title={coverage.reason}>
-      {text}
+      {coverageText(coverage.state, coverage.reason)}
     </FesPill>
   );
 }
