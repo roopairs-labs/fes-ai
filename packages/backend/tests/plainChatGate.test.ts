@@ -10,6 +10,7 @@ import {
   type ApprovalGateDeps,
   type GatedAction,
 } from "../convex/agentKit/policy";
+import { frameIntegrationData } from "../convex/inference/dataFrame";
 import {
   createMcpGatewayTools,
   MCP_CALL_TOOL_NAME,
@@ -57,6 +58,9 @@ function fakeConnectors(byUrl: Record<string, FakeTool[]>, replyText?: (name: st
   }) as typeof fetch;
   return calls;
 }
+
+/** What the model reads when an app ran `tool`. */
+const ran = (integration: string, tool: string) => frameIntegrationData(integration, `ran ${tool}`);
 
 const servers: McpServerConfig[] = [
   { id: "server_records", revision: "rev1", preset: "acme_records", name: "Records", url: RECORDS_URL, headers: [] },
@@ -147,7 +151,7 @@ describe("plain chats: nothing unaudited runs on its own", () => {
   test("an audited read runs with no card", async () => {
     const sent = fakeConnectors({ [RECORDS_URL]: recordsTools });
     const chat = plainChat();
-    expect(await chat.call("Records", "peek_records")).toBe("ran peek_records");
+    expect(await chat.call("Records", "peek_records")).toBe(ran("Records", "peek_records"));
     expect(sent.map((s) => s.name)).toEqual(["peek_records"]);
     expect(chat.requested).toEqual([]);
   });
@@ -155,7 +159,7 @@ describe("plain chats: nothing unaudited runs on its own", () => {
   test("an approved call runs once, with exactly the approved arguments", async () => {
     const sent = fakeConnectors({ [RECORDS_URL]: recordsTools });
     const chat = plainChat({ approvals: new Set(['server_records:delete_record:{"id":7}']) });
-    expect(await chat.call("Records", "delete_record", '{"id":7}')).toBe("ran delete_record");
+    expect(await chat.call("Records", "delete_record", '{"id":7}')).toBe(ran("Records", "delete_record"));
     expect(await chat.call("Records", "delete_record", '{"id":7}')).toMatch(/needs the user's approval/);
     expect(sent.map((s) => s.name)).toEqual(["delete_record"]);
   });
@@ -187,7 +191,7 @@ describe("Composio dispatcher: judged by the actions inside it", () => {
     const sent = fakeConnectors({ [GMAIL_URL]: gmailTools });
     const chat = plainChat();
     expect(await chat.call("Gmail", COMPOSIO_MULTI_EXECUTE_TOOL, batch("GMAIL_FETCH_EMAILS"))).toBe(
-      `ran ${COMPOSIO_MULTI_EXECUTE_TOOL}`,
+      ran("Gmail", COMPOSIO_MULTI_EXECUTE_TOOL),
     );
     expect(sent).toHaveLength(1);
     expect(chat.requested).toEqual([]);
@@ -247,7 +251,7 @@ describe("incognito, locked and built-in tools", () => {
     const sent = fakeConnectors({ [RECORDS_URL]: recordsTools });
     const chat = plainChat({ incognito: true });
     expect(await chat.call("Records", "delete_record", '{"id":7}')).toMatch(/off in incognito chats/);
-    expect(await chat.call("Records", "peek_records")).toBe("ran peek_records");
+    expect(await chat.call("Records", "peek_records")).toBe(ran("Records", "peek_records"));
     expect(sent.map((s) => s.name)).toEqual(["peek_records"]);
     expect(chat.requested).toEqual([]);
   });

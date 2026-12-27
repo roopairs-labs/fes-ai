@@ -174,7 +174,6 @@ runs on `OPENROUTER_API_KEY` (`convex/modelKeys/resolve.ts`). Verify both Convex
    models the app calls on the shared key:
    - `openai/gpt-5.4-nano` (the Fast chat tier)
    - `google/gemini-2.5-flash-lite` (titles, store categorization)
-   - `google/gemini-3.5-flash-lite` (home suggestions)
    - `google/gemini-3.5-flash` (compaction)
    - `openai/whisper-large-v3-turbo` (voice input)
 3. Known gap: the chat default is `Auto` (`openrouter/auto`), and Basic, Max
