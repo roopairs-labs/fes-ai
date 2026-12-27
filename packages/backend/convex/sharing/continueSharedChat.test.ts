@@ -124,8 +124,12 @@ const LIVE_DATA = { runtime: "react" as const, bindings: [{ id: "jobs", integrat
 const mixedChat = (t: T) =>
   sharedChat(t, async ({ say, document, visual }) => {
     const plan = await document("Plan");
-    await say("user", "What does this cooler need?");
-    await say("assistant", "Here is the plan.", { phases: [{ ...plan, contentOffset: 4 } as Phase] });
+    await say("user", "What does this cooler need?", {
+      attachments: [{ id: "photo", name: "cooler.jpg", size: 1, type: "image/jpeg" }],
+    });
+    await say("assistant", "Here is the plan.", {
+      phases: [{ kind: "thought", durationMs: 5, text: "Thinking" }, { ...plan, contentOffset: 4 } as Phase],
+    });
     const script = await document("Timer", { format: "code", fileName: "timer.py", language: "python" });
     await say("assistant", "Here is the script.", { phases: [script] });
     await say("assistant", "Here is the page.", { phases: [await visual("Page", { shortId: "pagelink0001" })] });
@@ -200,10 +204,11 @@ async function continuedChat(t: T, threadId: Id<"threads">) {
     return { ...card, content, runtime, mode };
   };
   return await Promise.all(
-    messages.map(async ({ role, content, createdAt, phases = [] }) => ({
+    messages.map(async ({ role, content, createdAt, attachments, phases = [] }) => ({
       role,
       content,
       createdAt,
+      ...(attachments ? { attachments } : {}),
       cards: await Promise.all(phases.map(open)),
     })),
   );
@@ -275,6 +280,16 @@ describe.each(["invite_only", "public"])("continuing a shared chat, %s mode", (m
       "This page is not done.",
       "That did not work.",
     ]);
+  });
+
+  test("starts on the default model, whichever one the shared chat used", async () => {
+    const t = setup();
+    const source = await mixedChat(t);
+    await t.run((ctx) => ctx.db.patch(source, { model: "Pro" }));
+
+    const threadId = await continueChat(t);
+
+    expect((await t.run((ctx) => ctx.db.get(threadId)))?.model).toBe("Auto");
   });
 
   test("the copy takes a new message, and the model gets only what was copied", async () => {
