@@ -331,7 +331,8 @@ export function ChatView({
   const [isGenerating, setIsGenerating] = useState(false);
   /* The newest unanswered askUserQuestion form, if the thread's latest
      reply raised one — the composer morphs into it. Keyed by message so
-     re-renders (and streamed phase patches) never reset the form. */
+     re-renders (and streamed phase patches) never reset the form, and by
+     stream because a retry asks a new question in the same message. */
   const [pendingQuestion, setPendingQuestion] = useState<{
     key: string;
     threadId: string;
@@ -353,7 +354,7 @@ export function ChatView({
       setPendingQuestion((current) => {
         const next = question
           ? {
-              key: `${forThreadId}:${question.messageId}`,
+              key: `${forThreadId}:${question.messageId}:${question.streamId ?? ""}`,
               threadId: forThreadId,
               messageId: question.messageId,
               questions: question.questions,

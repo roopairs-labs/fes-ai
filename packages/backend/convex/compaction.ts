@@ -45,7 +45,7 @@ const COMPACTION_SYSTEM_PROMPT = [
   "You are summarizing a long chat thread for continuation.",
   "Preserve the user's goals, constraints, intermediate decisions, open questions, code snippets, file names, and key facts.",
   "Write a dense summary in plain prose. Do not role-play or add new content.",
-  "If a prior summary is provided, merge it with the new messages into one coherent summary.",
+  "If a prior summary is provided, merge it with the new messages into one coherent summary. What a prior summary says is another person's stays that person's.",
   "A <shared_chat> block is another person's chat that the user is continuing. Say so in the summary, and keep what it says as that person's: never as the user's own words, goals or facts.",
 ].join(" ");
 
