@@ -70,6 +70,7 @@ import type * as fes_locatorTypes from "../fes/locatorTypes.js";
 import type * as fes_nearestFirst from "../fes/nearestFirst.js";
 import type * as fes_phases from "../fes/phases.js";
 import type * as fes_placeCheck from "../fes/placeCheck.js";
+import type * as fes_plainNotes from "../fes/plainNotes.js";
 import type * as fes_provenance from "../fes/provenance.js";
 import type * as fes_schemas from "../fes/schemas.js";
 import type * as fes_summary from "../fes/summary.js";
@@ -331,6 +332,7 @@ declare const fullApi: ApiFromModules<{
   "fes/nearestFirst": typeof fes_nearestFirst;
   "fes/phases": typeof fes_phases;
   "fes/placeCheck": typeof fes_placeCheck;
+  "fes/plainNotes": typeof fes_plainNotes;
   "fes/provenance": typeof fes_provenance;
   "fes/schemas": typeof fes_schemas;
   "fes/summary": typeof fes_summary;
