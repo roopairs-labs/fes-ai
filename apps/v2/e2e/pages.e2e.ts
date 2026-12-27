@@ -31,14 +31,14 @@ for (const { who, paths } of [
   { who: "our own staff", paths: [settingsPath("access-requests")] },
 ]) {
   for (const path of paths) {
-    test(`${path} opens for ${who}`, async ({ page, signIn, signInAsStaff }) => {
+    test(`${path} opens for ${who}`, async ({ page, signIn }) => {
       const errors: string[] = [];
       page.on("pageerror", (error) => errors.push(error.message));
       page.on("console", (message) => {
         if (message.type() === "error" && message.text() !== HARMLESS) errors.push(message.text());
       });
       if (who === "an owner") await signIn();
-      if (who === "our own staff") await signInAsStaff();
+      if (who === "our own staff") await signIn({ seat: "platform-admin" });
 
       await page.goto(path);
 

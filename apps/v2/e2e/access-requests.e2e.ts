@@ -41,13 +41,12 @@ test("someone waiting is offered their invite once our staff approve, and joins 
   browser,
   page,
   signIn,
-  signInAsStaff,
 }) => {
+  await signIn({ seat: "platform-admin" });
+  const office = await browser.newContext({ baseURL, storageState: await page.context().storageState() });
   const { email } = await signIn({ seat: "none", firstName: "Dana", lastName: "Ortiz" });
   await ask(page, { Company: "Dana's Diner" });
 
-  const office = await browser.newContext({ baseURL });
-  await signInAsStaff(office);
   const requests = await office.newPage();
   await requests.goto(REQUESTS);
   const card = requests.locator(`[data-request="${email}"]`);
@@ -71,22 +70,22 @@ test("someone waiting is offered their invite once our staff approve, and joins 
   await office.close();
 });
 
-test("an address reads as it's written, next to a name in any alphabet", async ({ page, signIn, signInAsStaff }) => {
+test("an address reads as it's written, next to a name in any alphabet", async ({ page, signIn }) => {
   const { email } = await signIn({ seat: "none", firstName: "24dana", lastName: "Ortiz" });
   await ask(page, { Name: "דנה אורטיז" });
-  await signInAsStaff();
+  await signIn({ seat: "platform-admin" });
   await page.goto(REQUESTS);
   const card = page.locator(`[data-request="${email}"]`);
   await expect(card).toBeVisible();
   expect(await asDrawn(card)).toContain(email);
 });
 
-test("deciding by keyboard moves on to the next request, named for the person", async ({ page, signIn, signInAsStaff }) => {
+test("deciding by keyboard moves on to the next request, named for the person", async ({ page, signIn }) => {
   const bea = await signIn({ seat: "none", firstName: "Bea", lastName: "Kim" });
   await ask(page, { Company: "Bea Foods" });
   const dee = await signIn({ seat: "none", firstName: "Dee", lastName: "Cruz" });
   await ask(page, { Company: "Dee Foods" });
-  await signInAsStaff();
+  await signIn({ seat: "platform-admin" });
   await page.goto(REQUESTS);
   const from = ({ firstName, lastName, email }: Person) =>
     page.getByRole("group", { name: `${firstName} ${lastName} ${email}`, exact: true });

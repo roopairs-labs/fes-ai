@@ -51,6 +51,10 @@ class PageNode {
     this.listeners.get("submit")?.({ type: "submit", target, preventDefault() {} });
     this.parentNode?.submit(target);
   }
+  press(target: PageNode = this) {
+    this.listeners.get("click")?.({ type: "click", target, button: 0 });
+    this.parentNode?.press(target);
+  }
   setAttribute() {}
   removeAttribute() {}
   addEventListener(type: string, listener: (event: object) => void, capture?: unknown) {
@@ -61,10 +65,6 @@ class PageNode {
     focused = target;
     this.listeners.get("focusin")?.({ type: "focusin", target });
     this.parentNode?.focus(target);
-  }
-  click(target: PageNode = this) {
-    this.listeners.get("click")?.({ type: "click", target });
-    this.parentNode?.click(target);
   }
   /** The innermost element with this text in it. */
   find(text: string): PageNode | undefined {
@@ -96,6 +96,8 @@ const GLOBALS = {
   IS_REACT_ACT_ENVIRONMENT: true,
 };
 
+const plain = (node: PageNode) => node.textContent.replace(/\s+/g, " ").trim();
+
 export async function mountInTest(element: ReactNode, address = "/") {
   const location = new URL(address, "https://fes.test");
   const history = {
@@ -113,14 +115,18 @@ export async function mountInTest(element: ReactNode, address = "/") {
   const root = createRoot(container as unknown as Element);
   await act(async () => root.render(element));
   return {
-    text: () => container.textContent.replace(/\s+/g, " ").trim(),
+    text: () => plain(container),
     address: () => location.pathname + location.search + location.hash,
     focus: (text: string) => act(async () => container.find(text)?.focus()),
     /** The text of whatever has the focus. */
-    focused: () => (page.activeElement === page.body ? null : page.activeElement.textContent.trim()),
-    /** Presses what this text is in, in a browser that doesn't focus it. */
-    click: (text: string) => act(async () => container.find(text)?.click()),
+    focused: () => (page.activeElement === page.body ? null : plain(page.activeElement)),
+    /** Leaves nothing with the focus, as pressing an empty part of the page does. */
+    blur() {
+      focused = null;
+    },
     render: (next: ReactNode) => act(async () => root.render(next)),
+    /** Presses what this text is in, without giving it the focus, as Safari does. */
+    press: (text: string) => act(async () => container.find(text)?.press()),
     /** Sends the form this text is in, as its button would. */
     submit: (text: string) => act(async () => container.find(text)?.submit()),
     async unmount() {
