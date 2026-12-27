@@ -37,7 +37,7 @@ const ENDS = listed(`
   online today tomorrow tonight now asap immediately anywhere somewhere again near nearby around by at in through
   under below over less than is are was were has have had can could will would should may might do does did don't
   i we you it they there here then what where how why off out up down into onto about per via using also only
-  cost costs run go sell worth within without
+  cost costs run go sell worth within without comparing choosing
 `);
 /** Words a name can go on after: "a gasket for a True T-49 with a magnet". */
 const LINKS = listed("for with on from");
@@ -99,7 +99,8 @@ export function productAtStart(text: string): string | null {
   const words = text.trim().split(/\s+/);
   const parts: string[][] = [[]];
   for (const word of words.slice(0, endOfName(words))) {
-    if (LINKS.has(word.toLowerCase())) parts.push([word]);
+    // A dash or an emoji is no part of a name either.
+    if (LINKS.has(word.toLowerCase()) || !plain(word)) parts.push([word]);
     else parts.at(-1)!.push(word);
   }
   const [product, ...uses] = parts;

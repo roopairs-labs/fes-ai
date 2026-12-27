@@ -45,7 +45,7 @@ test("a reply that only asks something back ends with the search, one press away
   await ask(page, question);
   await expect(page.getByText(answer)).toBeVisible();
   const search = page.getByRole("search", { name: "Store search" });
-  await expect(search.getByLabel("Product name or model number")).toHaveValue("Vulcan fryer thermostat");
+  await expect(search.getByLabel("Product or model number")).toHaveValue("Vulcan fryer thermostat");
   await search.getByRole("button", { name: "Search" }).click();
   await expect(page.getByText(found("Vulcan fryer thermostat"))).toBeVisible();
 });
