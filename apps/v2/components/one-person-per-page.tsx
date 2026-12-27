@@ -2,6 +2,7 @@
 
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useAuth, useClerk } from "@clerk/nextjs";
+import { useConvex } from "convex/react";
 
 import { getComposerDraft } from "@/lib/composer-draft";
 import { stashComposerPrefill } from "@/lib/composer-prefill";
@@ -17,21 +18,22 @@ import { SignOutContext, type Leaving } from "@/lib/team-context";
 export function OnePersonPerPage({ children }: { children: ReactNode }) {
   const { isLoaded, userId } = useAuth();
   const clerk = useClerk();
+  const convex = useConvex();
   const [leaving, setLeaving] = useState<Leaving>("no");
   /** Whose things are in memory. */
   const [person, setPerson] = useState<string | null>(null);
   if (isLoaded && userId && !person) setPerson(userId);
   const someoneNew = Boolean(isLoaded && userId && person && userId !== person);
-  /** Whether this page has been signed out since that person was here. */
-  const left = useRef(false);
+  /** Whether nobody has been signed in on this page since them. */
+  const gone = useRef(false);
 
   useLayoutEffect(() => {
     if (!isLoaded) return;
     if (userId) {
-      if (!someoneNew) left.current = false;
+      if (!someoneNew) gone.current = false;
       /* They signed in through another tab. That one emptied the browser, and
          this one can have saved more since. */
-      else if (!left.current) forgetSaved();
+      else if (!gone.current) forgetSaved();
       forgetLastPerson(userId);
       if (someoneNew) window.location.reload();
       return;
@@ -39,17 +41,17 @@ export function OnePersonPerPage({ children }: { children: ReactNode }) {
     /* Clerk takes someone off the page before it knows whether signing out
        worked, and when it didn't, nothing of theirs may be gone. */
     if (leaving !== "no") return;
-    left.current = true;
+    gone.current = true;
     forgetAllKeys();
     /* They may have left in another tab. That one emptied the browser, and this
        one can have saved more since. */
     if (person) forgetSaved();
-    forgetLastPerson(null);
+    forgetLastPerson(null, person);
   }, [isLoaded, userId, someoneNew, leaving, person]);
 
   const signOut = (address: string) => {
     setLeaving("asking");
-    void logOut(clerk, address).catch(() => setLeaving("refused"));
+    void logOut(clerk, convex, address).catch(() => setLeaving("refused"));
   };
 
   const stay = () => {

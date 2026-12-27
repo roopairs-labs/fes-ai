@@ -68,3 +68,34 @@ test("after a session runs out, only the same person finds their unsent message"
   await expect(menuOf(page, OMAR)).toBeVisible();
   await expect(messageBox(page)).toHaveValue("");
 });
+
+/** Our server hears what the page sends this much later, in the same order. */
+async function delayConvex(page: Page) {
+  let delay = 0;
+  await page.routeWebSocket(/\/api\/[^/]+\/sync$/, (socket) => {
+    const convex = socket.connectToServer();
+    socket.onMessage((message) => {
+      if (delay) setTimeout(() => convex.send(message), delay);
+      else convex.send(message);
+    });
+  });
+  return (ms: number) => void (delay = ms);
+}
+
+test("a message sent right before Log out still arrives", async ({ page, signIn, setReply }, { project }) => {
+  const delayBy = await delayConvex(page);
+  const dana = await signIn(DANA);
+  const question = `Is the walk-in safe at 45F? (${project.name})`;
+  await setReply({ to: question, title: "Warm walk-in", steps: [{ text: "Not for long." }] });
+  await page.goto("/");
+  await messageBox(page).fill(question);
+  delayBy(2_000);
+  await messageBox(page).press("Enter");
+
+  await menuOf(page, DANA).click();
+  await page.getByRole("menuitem", { name: "Log out" }).click();
+  await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
+  delayBy(0);
+  await useSignInForm(page, dana);
+  await expect(page.getByRole("button", { name: "Warm walk-in", exact: true })).toBeVisible();
+});

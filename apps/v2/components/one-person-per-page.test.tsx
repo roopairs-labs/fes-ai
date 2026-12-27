@@ -1,6 +1,6 @@
 // @ts-expect-error Bun provides this module to its test runner; the Next app
 // intentionally does not include Bun's ambient types in its client tsconfig.
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, jest, mock, test } from "bun:test";
 import { act, useContext, useEffect, type ReactNode } from "react";
 import { getFunctionName } from "convex/server";
 
@@ -36,7 +36,16 @@ const answer = (query: unknown, args: unknown) => {
   return here === "dana" ? ["auto", "acme/danas-model"] : null;
 };
 
-const connection = {};
+/** Whether our server still has to answer something, and who waits for that. */
+let busy: boolean;
+const waiting = new Set<(state: { hasInflightRequests: boolean }) => void>();
+const connection = {
+  connectionState: () => ({ hasInflightRequests: busy }),
+  subscribeToConnectionState(hear: (state: { hasInflightRequests: boolean }) => void) {
+    waiting.add(hear);
+    return () => waiting.delete(hear);
+  },
+};
 const convex = { ...(await import("convex/react")) };
 mock.module("convex/react", () => ({
   ...convex,
@@ -169,6 +178,8 @@ beforeEach(() => {
   };
   asked = [];
   sent = [];
+  busy = false;
+  waiting.clear();
 });
 afterEach(async () => {
   await page?.unmount();
@@ -281,6 +292,15 @@ describe("someone who signed in through another tab", () => {
   });
 });
 
+test("a tab that hears late that someone left keeps the name of whoever came next", async () => {
+  await open("dana");
+  saved.local.setItem(LAST_PERSON, "omar");
+  await leaveThings();
+  await become(null);
+  expect(saved.local.keys()).toEqual(["theme", LAST_PERSON]);
+  expect(saved.local.getItem(LAST_PERSON)).toBe("omar");
+});
+
 describe("a visitor", () => {
   test("keeps what they typed when they sign in for the first time", async () => {
     mode = "public";
@@ -337,6 +357,49 @@ describe("Log out", () => {
     saved.local.setItem("integrations-installed", "[]");
     await open(null);
     expect(saved.local.keys()).toEqual(["theme"]);
+  });
+
+  test("waits for our server to have what was sent right before", async () => {
+    await open("dana");
+    await leaveThings();
+    busy = true;
+    await press();
+    expect(asked).toEqual([["signOut"]]);
+    expect(saved.local.keys()).toEqual(["theme", LAST_PERSON]);
+
+    busy = false;
+    await act(async () => [...waiting].forEach((hear) => hear(connection.connectionState())));
+    expect(asked).toEqual([["signOut"], ["open", "/"]]);
+    expect(waiting.size).toBe(0);
+  });
+
+  test("doesn't wait for a server that never answers", async () => {
+    await open("dana");
+    busy = true;
+    jest.useFakeTimers();
+    try {
+      await press();
+      await act(async () => void jest.advanceTimersByTime(4_999));
+      expect(asked).toEqual([["signOut"]]);
+      await act(async () => void jest.advanceTimersByTime(1));
+      expect(asked).toEqual([["signOut"], ["open", "/"]]);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test("works when the connection has closed already", async () => {
+    await open("dana");
+    const { connectionState } = connection;
+    connection.connectionState = () => {
+      throw new Error("ConvexReactClient has already been closed.");
+    };
+    try {
+      await press();
+    } finally {
+      connection.connectionState = connectionState;
+    }
+    expect(asked).toEqual([["signOut"], ["open", "/"]]);
   });
 
   test("loads the page they left again if Back brings it out of the browser's memory", async () => {
