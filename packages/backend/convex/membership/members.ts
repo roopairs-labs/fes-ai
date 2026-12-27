@@ -14,6 +14,7 @@ import {
 } from "./guard";
 import { deactivateTeamMembershipsFor } from "../sharing/teams";
 import { recordWorkspaceEvent } from "../workspaceEvents/record";
+import { PERMISSIONS } from "./permissions";
 import { roleValidator } from "./validators";
 
 /* Workspace roster. Owners can change anything; admins manage members and
@@ -77,7 +78,7 @@ export const ROSTER_LIMIT = 1000;
 export const list = query({
   args: {},
   handler: async (ctx) => {
-    const member = await requireMember(ctx);
+    const member = await requireMember(ctx, { minRole: PERMISSIONS.team.view });
     const rows = await ctx.db
       .query("memberships")
       .withIndex("by_workspace_status_role", (q) =>
@@ -116,9 +117,12 @@ export const list = query({
 export const setRole = mutation({
   args: { membershipId: v.id("memberships"), role: roleValidator },
   handler: async (ctx, { membershipId, role }) => {
-    const actor = await requireMember(ctx, { minRole: "admin" });
+    const actor = await requireMember(ctx, { minRole: PERMISSIONS.team.changeRole });
     const target = await loadTarget(ctx, actor, membershipId);
-    if (actor.role !== "owner" && (target.role === "owner" || role === "owner")) {
+    if (
+      (target.role === "owner" || role === "owner") &&
+      !roleAtLeast(actor.role, PERMISSIONS.team.manageOwners)
+    ) {
       throw membershipError("FORBIDDEN");
     }
     if (target.role === role) return null;
@@ -140,12 +144,8 @@ export const remove = mutation({
     const actor = await requireMember(ctx);
     const target = await loadTarget(ctx, actor, membershipId);
     const self = target.userId === actor.userId;
-    if (!self) {
-      if (actor.role === "member") throw membershipError("FORBIDDEN");
-      if (actor.role !== "owner" && target.role === "owner") {
-        throw membershipError("FORBIDDEN");
-      }
-    }
+    const action = self ? "leave" : target.role === "owner" ? "manageOwners" : "remove";
+    if (!roleAtLeast(actor.role, PERMISSIONS.team[action])) throw membershipError("FORBIDDEN");
     if (target.role === "owner" && (await activeOwnerCount(ctx, target)) <= 1) {
       throw appError("LAST_OWNER", "A workspace needs at least one owner.");
     }
