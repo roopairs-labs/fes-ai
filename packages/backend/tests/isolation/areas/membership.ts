@@ -1,0 +1,92 @@
+import { api, internal } from "../../../convex/_generated/api";
+import type { Doc } from "../../../convex/_generated/dataModel";
+import { hashInviteToken } from "../../../convex/membership/invites";
+import { defineArea } from "../lib/cases";
+import { NOW } from "../lib/world";
+
+const CONSOLE = "Platform admins decide who gets into the beta, for every company.";
+const DAY = 24 * 60 * 60 * 1000;
+
+/** Seats, invites and access requests. */
+export const membership = defineArea({
+  files: [
+    "membership/access", "membership/admin", "membership/guard", "membership/invites", "membership/members",
+    "membership/workspaceSettings", "membership/accountEvents",
+  ],
+
+  async seed(ctx, { company, tag, workspaceId, member, me }) {
+    const add = async (link: string, fields: Partial<Doc<"invites">> = {}) =>
+      ctx.db.insert("invites", {
+        workspaceId, email: member.email, role: "member", tokenHash: await hashInviteToken(`${link}-to-${tag}`),
+        invitedBy: me.userId, expiresAt: NOW + 7 * DAY, createdAt: NOW, ...fields,
+      });
+    const invite = await add("invite");
+    const ownerInvite = await add("owner-invite", { role: "owner" });
+    const usedInvite = await add("used-invite", { acceptedAt: NOW, acceptedBy: member.userId });
+    const accessRequest = await ctx.db.insert("accessRequests", {
+      email: `newcomer@${tag}.test`, name: `${tag} newcomer`, company, note: "We run six kitchens.",
+      status: "pending", createdAt: NOW,
+    });
+    return { invite, ownerInvite, usedInvite, accessRequest };
+  },
+
+  cases: (on) => [
+    on.query(api.membership.access.me, () => ({})),
+    on.query(internal.membership.guard.resolveForAction, () => ({})),
+    on.mutation(internal.membership.guard.bootstrapSelfForAction, () => ({})),
+    on.query(api.membership.access.listRequests, () => ({}), { as: "platformAdmin", platformAdminMay: CONSOLE }),
+    on.query(
+      api.membership.access.listRequests,
+      () => ({ status: "pending" }),
+      { when: "by status", as: "platformAdmin", platformAdminMay: CONSOLE },
+    ),
+    on.mutation(
+      api.membership.access.decideRequest,
+      (side) => ({
+        requestId: side.accessRequest,
+        decision: "approve",
+        placement: { kind: "existing_workspace", workspaceId: side.workspaceId, role: "admin" },
+      }),
+      { as: "platformAdmin", platformAdminMay: CONSOLE },
+    ),
+    on.mutation(
+      api.membership.access.decideRequest,
+      (side) => ({ requestId: side.accessRequest, decision: "approve" }),
+      { when: "into a new workspace", as: "platformAdmin", platformAdminMay: CONSOLE },
+    ),
+    on.query(api.membership.admin.listWorkspaces, () => ({}), { as: "platformAdmin", platformAdminMay: CONSOLE }),
+    on.query(
+      api.membership.admin.listWorkspacesPage,
+      () => ({ paginationOpts: { numItems: 10, cursor: null } }),
+      { as: "platformAdmin", platformAdminMay: CONSOLE },
+    ),
+    on.mutation(api.membership.workspaceSettings.rename, (side) => ({
+      expectedWorkspaceId: side.workspaceId, name: "Night Shift Refrigeration",
+    })),
+    on.query(api.membership.members.list, () => ({})),
+    on.mutation(api.membership.members.setRole, (side) => ({ membershipId: side.memberSeat, role: "admin" })),
+    on.mutation(
+      api.membership.members.setRole,
+      (side) => ({ membershipId: side.ownerSeat, role: "member" }),
+      { when: "the last owner", acmeIsRefused: "LAST_OWNER" },
+    ),
+    on.mutation(api.membership.members.remove, (side) => ({ membershipId: side.memberSeat })),
+    on.query(api.membership.invites.list, () => ({})),
+    on.mutation(api.membership.invites.create, (side) => ({ email: side.member.email, role: "owner" })),
+    on.mutation(api.membership.invites.revoke, (side) => ({ inviteId: side.invite })),
+    on.mutation(api.membership.invites.revoke, (side) => ({ inviteId: side.ownerInvite }), { when: "for an owner" }),
+    on.mutation(
+      api.membership.invites.revoke,
+      (side) => ({ inviteId: side.usedInvite }),
+      { when: "already used", acmeGets: (answer) => answer === null },
+    ),
+  ],
+
+  exempt: {
+    "membership/members:bootstrapOwner": "Internal. It seats people on the platform admin list, in the platform workspace only.",
+    "membership/accountEvents:appointOwner": "Internal. An operator runs it by hand, and it refuses while the workspace has an owner.",
+    "membership/access:requestAccess": "Names no workspace. It files a request under the caller's own verified email.",
+    "membership/invites:preview": "Made for people outside the workspace: whoever holds the link sees what it is for.",
+    "membership/invites:accept": "Made for people outside the workspace. inviteLinks.test.ts shows it never moves anyone between two.",
+  },
+});

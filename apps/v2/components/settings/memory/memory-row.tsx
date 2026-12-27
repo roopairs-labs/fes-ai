@@ -55,7 +55,7 @@ export function MemoryRow({
 
   const forget = () => {
     onForget(memory.id).catch((error: unknown) =>
-      showToast(errorText(error, "Couldn't forget that memory. Try again.")),
+      showToast(errorText(error, "Couldn't delete that memory. Try again.")),
     );
   };
 
@@ -118,7 +118,7 @@ export function MemoryRow({
         </Button>
         <ArmRemoveButton
           label="this memory"
-          confirmLabel="Forget?"
+          verb="Delete"
           onRemove={forget}
         />
       </div>

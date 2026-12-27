@@ -7,7 +7,7 @@ import {
   internalMutation,
   internalQuery,
 } from "../_generated/server";
-import { activeMembershipFor } from "../membership/guard";
+import { activeMembershipFor, signedInIdentity } from "../membership/guard";
 import { decideThreadAccess, threadAudiencesEnabled } from "./threadAccess";
 
 /* What a chat looks like to someone who is not its owner (an audience
@@ -228,7 +228,7 @@ export const downloadCaller = internalQuery({
   args: {},
   returns: v.union(v.literal("signed_out"), v.literal("no_seat"), v.literal("ok")),
   handler: async (ctx) => {
-    const identity = await ctx.auth.getUserIdentity();
+    const identity = await signedInIdentity(ctx);
     if (!identity) return "signed_out";
     return (await activeMembershipFor(ctx, identity.subject)) ? "ok" : "no_seat";
   },

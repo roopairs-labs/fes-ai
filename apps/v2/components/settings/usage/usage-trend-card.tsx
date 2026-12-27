@@ -106,9 +106,9 @@ function buildTrend(
   let projection: Trend["projection"] = null;
   let verdict: string;
   if (used >= limit) {
-    verdict = "Limit hit. The reset takes it from here.";
+    verdict = "You've reached your limit for this period.";
   } else if (rate <= 0) {
-    verdict = isFree ? "No messages used lately." : "No spend lately.";
+    verdict = "Nothing used this period.";
   } else {
     const hitTime = now + (limit - used) / rate;
     if (hitTime <= domainEnd) {
@@ -124,7 +124,7 @@ function buildTrend(
         ? isFree
           ? `On pace to use ${formatMessageCount(Math.ceil(endAmount))} by the reset.`
           : `On pace for ${formatPlanPct(endAmount)} by the reset.`
-        : "Cruising well under the limit.";
+        : "Well under the limit.";
     }
   }
 
@@ -145,7 +145,7 @@ function buildTrend(
    recent pace carried to the reset. The scale is labeled, so the zoom is
    never a secret. */
 export function UsageTrendCard({ rows }: { rows: UsageRow[] | undefined }) {
-  const { customer, isLoading } = useCustomer();
+  const { customer } = useCustomer();
   /* One mount-time clock keeps the geometry and copy in agreement (and the
      render pure — Date.now() belongs in an effect, not the render pass). */
   const [now, setNow] = useState<number | null>(null);
@@ -160,7 +160,7 @@ export function UsageTrendCard({ rows }: { rows: UsageRow[] | undefined }) {
     [rows, customer, now],
   );
 
-  if (rows === undefined || (!customer && isLoading) || now === null) {
+  if (rows === undefined || !customer || now === null) {
     return (
       <SettingsCard>
         <div className="p-4">
@@ -176,9 +176,9 @@ export function UsageTrendCard({ rows }: { rows: UsageRow[] | undefined }) {
     return (
       <SettingsCard>
         <div className="p-4">
-          <span className="text-sm font-medium">The pace</span>
+          <span className="text-sm font-medium">Forecast</span>
           <p className="mt-1 text-[13px]/[18px] text-muted-foreground">
-            Unlimited plan. Nothing to pace.
+            Your plan has no limit.
           </p>
         </div>
       </SettingsCard>
@@ -217,7 +217,7 @@ export function UsageTrendCard({ rows }: { rows: UsageRow[] | undefined }) {
   return (
     <SettingsCard>
       <div className="p-4">
-        <span className="text-sm font-medium">The pace</span>
+        <span className="text-sm font-medium">Forecast</span>
         <p className="mt-1 truncate text-[13px]/[18px] text-muted-foreground">
           {verdict}
         </p>
