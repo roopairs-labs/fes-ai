@@ -1,8 +1,9 @@
 "use client";
 
 import { useMemo } from "react";
-import { useConvexAuth, useQuery } from "convex/react";
 import { api } from "@whirl/backend/convex/_generated/api";
+
+import { useMemberQuery } from "@/lib/use-member-query";
 
 /* Client bindings for the integration store, v2 edition. Mirrors the main
    app's useMentionableIntegrations (apps/legacy/app/components/
@@ -22,10 +23,10 @@ export type MentionTarget = {
  * ones) actually signed in. Empty while signed out or still loading.
  */
 export function useMentionableIntegrations(): MentionTarget[] {
-  const { isAuthenticated } = useConvexAuth();
-  const installed = useQuery(
+  const installed = useMemberQuery(
     api.integrationStore.listInstalled,
-    isAuthenticated ? {} : "skip",
+    {},
+    "mentionable integrations",
   );
   return useMemo(() => {
     if (!installed) return [];

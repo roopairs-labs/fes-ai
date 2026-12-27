@@ -1,11 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useSyncExternalStore } from "react";
-import { useConvexAuth, useMutation, useQuery } from "convex/react";
+import { useMutation } from "convex/react";
 
 import { api } from "@whirl/backend/convex/_generated/api";
 import type { ComposerModel, ThinkingLevel } from "@/lib/models";
 import { showToast } from "@/lib/toasts";
+import { useHasSeat, useMemberQueryResult } from "@/lib/use-member-query";
 
 /* The composer's search/thinking gates, remembered like the model pick —
    but synced (modelFavorites pattern): localStorage paints instantly and
@@ -27,6 +28,9 @@ const CHANGE_EVENT = "whirl:composer-gates";
 export type ComposerGates = { search: boolean; thinking: ThinkingLevel };
 
 const DEFAULT_GATES: ComposerGates = { search: false, thinking: "low" };
+
+const NOT_SYNCED =
+  "Couldn't sync that toggle. It'll stay on this device for now.";
 
 const THINKING_LEVELS: readonly ThinkingLevel[] = [
   "none",
@@ -103,8 +107,12 @@ let migrationPushed = false;
 let inFlight = 0;
 
 function useSyncedGates() {
-  const { isAuthenticated } = useConvexAuth();
-  const server = useQuery(api.composerGates.get, isAuthenticated ? {} : "skip");
+  const hasSeat = useHasSeat();
+  const { data: server, failed } = useMemberQueryResult(
+    api.composerGates.get,
+    {},
+    "composer toggles",
+  );
   /* Deliberately not optimistic: the local store is already the instant
      paint, and patching the query cache too would make a *failed* save
      roll the cache back to the pre-toggle row — which then arrives as a
@@ -147,19 +155,21 @@ function useSyncedGates() {
   const set = useCallback(
     (next: ComposerGates) => {
       setLocal(next);
-      if (!isAuthenticated) return;
+      if (!hasSeat) return;
+      /* The saved pair never loaded, so the half that wasn't toggled may be
+         stale here: saving would write it over the real one. */
+      if (failed) {
+        showToast(NOT_SYNCED);
+        return;
+      }
       inFlight++;
       save(next)
-        .catch(() =>
-          showToast(
-            "Couldn't sync that toggle. It'll stay on this device for now.",
-          ),
-        )
+        .catch(() => showToast(NOT_SYNCED))
         .finally(() => {
           inFlight--;
         });
     },
-    [isAuthenticated, save],
+    [hasSeat, failed, save],
   );
 
   return set;
