@@ -7,7 +7,7 @@ import {
   type MutationCtx,
   type QueryCtx,
 } from "../_generated/server";
-import { confirmedEmailFor } from "./emailVerification";
+import { confirmedEmailFor, confirmedEmailOrNull } from "./emailVerification";
 import {
   accessMode,
   activateSeat,
@@ -24,7 +24,7 @@ import {
   resolveIdentity,
   signedInIdentity,
 } from "./guard";
-import { createInviteRow, withdrawSpareInvites } from "./invites";
+import { createInviteRow, openInvitesFor, withdrawSpareInvites } from "./invites";
 import {
   accessRequestStatusValidator,
   decisionValidator,
@@ -89,7 +89,7 @@ async function requesterEmail(
   return current ?? request.email;
 }
 
-/** The seat of theirs that ended last, until they ask for access again. */
+/** The seat of theirs that ended last, until they ask for access again or our staff answer them. */
 async function endedSeat(
   ctx: QueryCtx | MutationCtx,
   userId: string,
@@ -102,12 +102,12 @@ async function endedSeat(
   // Nothing changes a seat after it ends, so updatedAt is when it did.
   const [last] = seats.sort((a, b) => b.updatedAt - a.updatedAt);
   if (!last) return null;
-  const request = await ctx.db
+  const requests = await ctx.db
     .query("accessRequests")
     .withIndex("by_user", (q) => q.eq("userId", userId))
     .order("desc")
-    .first();
-  if (request && request.createdAt >= last.updatedAt) return null;
+    .take(50);
+  if (requests.some((row) => (row.decidedAt ?? row.createdAt) >= last.updatedAt)) return null;
   const workspace = await ctx.db.get(last.workspaceId);
   return workspace && { workspaceName: workspace.name, endedAt: last.updatedAt };
 }
@@ -126,6 +126,8 @@ export const me = query({
         member: null,
         endedSeat: null,
         pendingRequest: null,
+        email: null,
+        invites: [],
       };
     }
     const resolved = await resolveIdentity(ctx, identity);
@@ -146,18 +148,9 @@ export const me = query({
         email: resolved.email ?? "",
       };
     }
-    // The address comes from the webhook row, not the token (the plain
-    // Clerk session token has no email). A token email that disagrees with
-    // the row means a stale token: show no request rather than a guess.
-    const rowEmail = member ? null : await mirroredPrimaryEmail(ctx, identity.subject);
-    const tokenEmail =
-      typeof identity.email === "string" && identity.email.trim() !== ""
-        ? normalizeEmail(identity.email)
-        : null;
-    const request =
-      member || !rowEmail || (tokenEmail !== null && tokenEmail !== rowEmail)
-        ? null
-        : await latestRequest(ctx, identity.subject, rowEmail);
+    // Without a confirmed address: show no request rather than a guess.
+    const confirmed = await confirmedEmailOrNull(ctx, identity.subject, identity.email);
+    const request = member ? null : await latestRequest(ctx, identity.subject, confirmed);
     return {
       signedIn: true,
       mode,
@@ -167,6 +160,10 @@ export const me = query({
       pendingRequest: request
         ? { status: request.status, createdAt: request.createdAt }
         : null,
+      // Null until Clerk's webhook has confirmed an address.
+      email: confirmed,
+      // Someone with a seat can't take another, so they are offered nothing.
+      invites: member || !confirmed ? [] : await openInvitesFor(ctx, confirmed),
     };
   },
 });

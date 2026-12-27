@@ -1,7 +1,9 @@
 // @ts-expect-error Bun provides this module to its test runner; the Next app
 // intentionally does not include Bun's ambient types in its client tsconfig.
 import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
-import type { CaptureResult, PostHogConfig } from "posthog-js";
+import type { CaptureLogOptions, CaptureResult, PostHogConfig } from "posthog-js";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 
 /* What PostHog would receive. posthog-js needs a browser, so a stand-in
    records the config `init` was given and every explicit capture. Its
@@ -33,7 +35,7 @@ mock.module("posthog-js", () => ({
 }));
 
 const storage = new Map<string, string>();
-const BROWSER_GLOBALS = ["document", "sessionStorage"] as const;
+const BROWSER_GLOBALS = ["document", "location", "sessionStorage"] as const;
 const saved = BROWSER_GLOBALS.map((key) => Object.getOwnPropertyDescriptor(globalThis, key));
 afterAll(() => {
   // Other test files share this process, so put things back as they were.
@@ -45,6 +47,7 @@ afterAll(() => {
 });
 Object.assign(globalThis, {
   document: { referrer: "" },
+  location: { href: "" },
   sessionStorage: {
     getItem: (k: string) => storage.get(k) ?? null,
     setItem: (k: string, v: string) => void storage.set(k, v),
@@ -58,6 +61,7 @@ const posthogModule: string = "./posthog?with-token";
 const funnelModule: string = "./funnel?with-token";
 const { initializePostHog } = (await import(posthogModule)) as typeof import("./posthog");
 const { captureVisitorLanded } = (await import(funnelModule)) as typeof import("./funnel");
+const { TopicEvents, useTopicEvent } = await import("./topic-events");
 
 initializePostHog();
 const beforeSend = config?.before_send as (e: CaptureResult | null) => CaptureResult | null;
@@ -80,6 +84,11 @@ describe("PostHog setup", () => {
 
   test("asks for no feature flags, because that request skips the scrubber", () => {
     expect(config?.advanced_disable_feature_flags).toBe(true);
+  });
+
+  test("sends the events the app names, and nothing about what was clicked", () => {
+    expect(config?.autocapture).toBe(false);
+    expect(config?.capture_dead_clicks).toBe(false);
   });
 });
 
@@ -161,6 +170,29 @@ describe("automatic capture never carries an invitation token or order hash", ()
   });
 });
 
+describe("a recording of the browser's console, which skips before_send", () => {
+  const record = config?.logs?.beforeSend as (log: CaptureLogOptions) => CaptureLogOptions;
+
+  test("the message, its details and the page's address are scrubbed", () => {
+    location.href = `https://fes.ai/invite/${TOKEN}${ORDER_HASH}`;
+    const out = record({
+      level: "error",
+      body: `Failed to load https://fes.ai/join?__clerk_ticket=${TICKET}&x=1`,
+      attributes: { "log.source": "console.error", "arg.0": { from: `/invite/${TOKEN}` } },
+    });
+
+    expect(out).toEqual({
+      level: "error",
+      body: "Failed to load https://fes.ai/join?__clerk_ticket=[token]&x=1",
+      attributes: {
+        "url.full": "https://fes.ai/invite/[token]",
+        "log.source": "console.error",
+        "arg.0": { from: "/invite/[token]" },
+      },
+    });
+  });
+});
+
 describe("the explicit landing event", () => {
   test("reports the invitation route, never the link", () => {
     (globalThis as unknown as { document: { referrer: string } }).document.referrer =
@@ -177,5 +209,30 @@ describe("the explicit landing event", () => {
         },
       },
     ]);
+  });
+});
+
+describe("which integration came up in a chat", () => {
+  function Card() {
+    const captureTopic = useTopicEvent();
+    captureTopic("integration_suggestion_shown", { integrations: ["QuickBooks"], query: "compressor invoices" });
+    captureTopic("integration_suggestion_clicked", { integration: "QuickBooks" });
+    return null;
+  }
+  const card = createElement(Card);
+  const inChat = (ordinary: boolean) => createElement(TopicEvents.Provider, { value: ordinary }, card);
+  function reported(page: ReturnType<typeof createElement>) {
+    captured.length = 0;
+    renderToStaticMarkup(page);
+    return captured.map(({ event }) => event);
+  }
+
+  test("is reported from an ordinary chat", () => {
+    expect(reported(inChat(true))).toEqual(["integration_suggestion_shown", "integration_suggestion_clicked"]);
+  });
+
+  test("isn't reported from an incognito chat, or from one that doesn't say what it is", () => {
+    expect(reported(inChat(false))).toEqual([]);
+    expect(reported(card)).toEqual([]);
   });
 });

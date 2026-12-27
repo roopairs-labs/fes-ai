@@ -85,7 +85,7 @@ export function CheckpointMenu({
         open={confirming === "rollback"}
         onOpenChange={(open) => setConfirming(open ? "rollback" : null)}
         title="Delete everything after this?"
-        message="Every message after this one will be deleted from this chat. This can't be undone. To keep them, use Copy to a new chat instead."
+        message="All messages after this one will be deleted from this chat, along with any files made in them. This can't be undone. To keep them, use Copy to a new chat instead."
         confirmLabel="Delete"
         destructive
         onConfirm={() => onRollback?.()}

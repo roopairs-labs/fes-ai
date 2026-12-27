@@ -332,3 +332,41 @@ One line each: when, who, what, why.
 - 2026-12-27 FESA-58 (fes-ai#175): The service's own explanation wins when it sends one with a refusal.
 - 2026-12-27 FESA-58 (fes-ai#175): Being refused at registration (401 or 403) counts as "only approved apps": the next step is the same.
 - 2026-12-27 FESA-58 (fes-ai#175): "Add it again" rather than "edit it": a saved server can't switch between OAuth and Headers today.
+- 2026-12-27 FESA-33 (fes-ai#188): A copied file belongs to the first copied reply with a card for it. That is normally the reply that made it. A failed reply isn't copied, so a file it made goes to the next reply that shows the file.
+- 2026-12-27 FESA-33 (fes-ai#188): Chats copied before this still keep their files after a delete. Changing that would mean rewriting stored data. The new order applies to them too.
+- 2026-12-27 FESA-19 (fes-ai#187): No city name for a saved spot. The weather service we use has no way to turn coordinates into a name, and asking another service would send it the person's exact location.
+- 2026-12-27 FESA-19 (fes-ai#187): Dropping the spot clears its coordinates from that person's own row, and one press saves it again. It happens only when the clock really changes: a renamed time zone, or a device set to UTC, keeps the spot.
+- 2026-12-27 FESA-19 (fes-ai#187): A move within one time zone isn't noticed. That's why the card says where the weather comes from and can be updated.
+- 2026-12-27 FESA-19 (fes-ai#187): Cards already in chats keep the city they were saved with.
+- 2026-12-27 FESA-20 (fes-ai#183): The middle is the median of the positions, so one far-off ZIP can't pull it.
+- 2026-12-27 FESA-20 (fes-ai#183): The simplest way to find the middle: five others, tried on the same 30 lists, averaged between 1.6 and 2.2 miles, against 2.1 for this one.
+- 2026-12-27 FESA-20 (fes-ai#183): The city is asked as typed first, so a place that really is listed as "St." keeps working.
+- 2026-12-27 FESA-20 (fes-ai#183): Answers already saved are left alone: one can still show the extra CFESA line for up to a day.
+- 2026-12-27 FESA-55 (fes-ai#171): The screen should check `endedSeat` before `pendingRequest`. Someone who was let in through a request still has it on record, as approved or even waiting.
+- 2026-12-27 FESA-55 (fes-ai#171): They see the workspace's current name, and nothing else about it. If it was renamed after their access ended, they see the new name. Only the person who had the seat gets this answer.
+- 2026-12-27 FESA-32 (fes-ai#116): "25+" instead of an exact number. An exact one would mean reading every waiting request each time the screen opens. With exactly 25 waiting it also says "25+", until Load more finds no others.
+- 2026-12-27 FESA-32 (fes-ai#116): Only Needs approval gets its own list. It is the list an approver works from. In progress and Done still work through Load more.
+- 2026-12-27 FESA-32 (fes-ai#116): The two states ship before anything uses them. Most tabs will then already know how to show them when the next PR does.
+- 2026-12-27 FESA-32 (fes-ai#86): Owners and admins can correct, not only the buyer. The buyer may be away or may have left. These are the same people who can record an order.
+- 2026-12-27 FESA-32 (fes-ai#86): Only an owner can save a total over the approved limit. This is the rule for recording such a receipt today. The approved limit itself never changes.
+- 2026-12-27 FESA-32 (fes-ai#86): An order takes no more corrections once its history has 50 steps. This keeps a full page of orders within one database read. The order can still ship and be delivered.
+- 2026-12-27 FESA-32 (fes-ai#86): The status can't be corrected here. A way out for cancelled, lost or refunded orders is a separate change.
+- 2026-12-27 crew (fes-ai#201): Click capture is off everywhere, not only in chats: a menu or a window opened from a chat sits outside the chat on the page, so a rule for the chat area would miss it.
+- 2026-12-27 crew (fes-ai#201): A click nobody named isn't counted, and neither are repeated clicks on one spot: add a `captureEvent` for a click worth counting.
+- 2026-12-27 crew (fes-ai#201): Those two events are off unless the chat around them says it is an ordinary one: a new place that shows a chat then sends nothing until someone decides.
+- 2026-12-27 FESA-33 (fes-ai#204): The other person's part stays in the summary: it is the background for what you ask next, so leaving it out would lose the start of the chat.
+- 2026-12-27 FESA-36 (fes-ai#202): On a wide screen the company's name gives way, because the full name is one click away and how soon it's needed is what people scan for.
+- 2026-12-27 FESA-36 (fes-ai#194): Keep the text instead of asking "Discard what you typed?" It covers a stray click without giving people one more thing to answer.
+- 2026-12-27 FESA-36 (fes-ai#194): Cancel clears it, because that button says you don't want the request.
+- 2026-12-27 FESA-36 (fes-ai#194): In the open tab's memory only, for the last 20 cards. Contact details never go into the browser's storage, and a tab left open all day doesn't keep growing.
+- 2026-12-27 FESA-23 (fes-ai#135): Our own invite plus Resend, not Clerk's invitations. Clerk doesn't report whether its email went out, and it refuses an address that already has an account unless told not to. Resend, cancel, role changes and expiry would have to be kept in step in two systems.
+- 2026-12-27 FESA-23 (fes-ai#135): No reply-to on the email. A reply usually quotes the original, and would hand the proving link to the inviter. Their address is in the text instead.
+- 2026-12-27 FESA-23 (fes-ai#135): A valid link shows the full invited address. It was masked before. The account form needs it filled in and locked. A link that no longer works still shows it masked.
+- 2026-12-27 FESA-23 (fes-ai#135): Limits: 200 open invites per workspace, 100 invite emails per workspace in 24 hours, 5 in 24 hours to one address, and a minute between those. The email limits count the link rows we store anyway, so I didn't add the rate limiter component for them. With no email left, a new or expired invite still gets a link to copy.
+- 2026-12-27 FESA-23 (fes-ai#135): Each email is tried once. A retry could send it twice, so a failure shows on the invite and a person decides.
+- 2026-12-27 FESA-23 (fes-ai#135): Whoever resends an invite or changes its role becomes its sender. The invite then depends on that person's right to invite.
+- 2026-12-27 FESA-23 (fes-ai#135): `invites:list` isn't paginated. It returns at most 300 rows: every open invite, then the latest expired ones.
+- 2026-12-27 FESA-24 (fes-ai#95): The text moves to its own row instead of the name being hidden: the name is how you know who is answering, and long messages already use that layout.
+- 2026-12-27 FESA-39 (fes-ai#69): The look stays the same apart from strength. A thicker outline would be easier still to see, but 3:1 is what was asked for.
+- 2026-12-27 FESA-39 (fes-ai#69): The accents changed only in lightness, just far enough to pass.
+- 2026-12-27 FESA-34 (fes-ai#211): A link, not a copy: there's one file to edit, so the two names can't end up with different rules.
