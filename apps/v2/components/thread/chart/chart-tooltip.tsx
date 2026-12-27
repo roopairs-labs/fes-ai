@@ -74,7 +74,7 @@ export function ChartTooltip({
               className="size-1.5 shrink-0 rounded-full"
               style={{ backgroundColor: row.color }}
             />
-            <span className="max-w-28 wrap-anywhere text-muted-foreground">
+            <span className="max-w-[min(16rem,100cqw-10rem)] wrap-anywhere text-muted-foreground">
               {row.label}
             </span>
             <span className="ml-auto shrink-0 tabular-nums">{row.value}</span>

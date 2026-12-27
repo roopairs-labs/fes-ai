@@ -10,6 +10,8 @@ import type { ChartSpec } from "@/lib/chart-spec";
    list of values per series). */
 
 export const PLOT_HEIGHT = 244;
+/** The part of it under the plot, for one line of names. */
+export const X_AXIS_HEIGHT = 30;
 /** Pies read as a disc, not a field — they get their own shorter box. */
 export const PIE_HEIGHT = 200;
 export const HBAR_ROW = 30;
