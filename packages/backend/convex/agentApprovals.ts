@@ -21,6 +21,7 @@ import {
   appendUserTurn,
   displayNameFromIdentity,
   isThreadRunning,
+  LIVE_ASSISTANT_STATUSES,
 } from "./turns";
 import { assertStillAllowed, isStillAllowed, mutation } from "./membership/guard";
 
@@ -46,8 +47,10 @@ import { assertStillAllowed, isStillAllowed, mutation } from "./membership/guard
 
    An approval is used only by the continuation turn it started: the stream
    passes that turn's approvalContinuation id to consumeApproval, and any
-   other turn gets a fresh card. Switching the chat's agent (either way)
-   voids every open approval in it. */
+   other turn gets a fresh card. If that turn's reply ends without making
+   the call, the approval closes: its card says nothing was sent, and a
+   redone reply asks again. Switching the chat's agent (either way) voids
+   every open approval in it. */
 
 /** Whether this thread currently runs as an agent the owner may use. A
  *  deleted or unknown agent reads as plain, matching getRequestForStream. */
@@ -118,6 +121,13 @@ export async function approvalBindingProblem(
   return null;
 }
 
+/** Whether this reply still shows the approval's card. */
+function hasCard(message: Doc<"messages"> | null, approvalId: Id<"agentApprovals">) {
+  return (message?.phases ?? []).some(
+    (phase) => phase.kind === "approval" && phase.approvalId === approvalId,
+  );
+}
+
 /** Update this approval's card on its reply. */
 async function patchCard(
   ctx: MutationCtx,
@@ -151,7 +161,8 @@ async function revoke(
 }
 
 /** Record a pending action and swap the call's pending tool chip on the reply
- *  for an approval card. */
+ *  for an approval card. Returns the new approval or, when the approval this
+ *  reply was started for has been cancelled, that one: no card goes up. */
 export const requestApproval = internalMutation({
   args: {
     userId: v.string(),
@@ -168,22 +179,35 @@ export const requestApproval = internalMutation({
     idempotencyKey: v.optional(v.string()),
     // Plain-word lines for the card (agentKit/policy.ts describeGatedCall).
     actions: v.optional(v.array(v.string())),
+    /** The approval the asking reply was started to run, if any. */
+    approvalContinuation: v.optional(v.id("agentApprovals")),
   },
   handler: async (ctx, args): Promise<Id<"agentApprovals">> => {
     // Same transaction as the row it writes: a removed member gets no card.
     await assertStillAllowed(ctx, args.userId);
-    // A retried call returns the card it already raised.
+    // Cancelled while this reply was running: it was stopped, or its request
+    // was redone. The reply that takes over asks. A card from this one too
+    // could run the action twice.
+    if (args.approvalContinuation) {
+      const startedFor = await ctx.db.get(args.approvalContinuation);
+      if (startedFor?.status === "revoked") return startedFor._id;
+    }
+    // A retried call returns the card it already raised. Some models number
+    // their calls the same way in every reply, so a redone reply can repeat a
+    // key whose card went with the old one: that call needs a card of its own.
     if (args.idempotencyKey) {
       const existing = await ctx.db
         .query("agentApprovals")
         .withIndex("by_idempotency_key", (q) =>
           q.eq("idempotencyKey", args.idempotencyKey),
         )
+        .order("desc")
         .first();
       if (
         existing &&
         existing.userId === args.userId &&
-        existing.threadId === args.threadId
+        existing.threadId === args.threadId &&
+        hasCard(await ctx.db.get(existing.assistantId), existing._id)
       ) {
         return existing._id;
       }
@@ -505,9 +529,7 @@ export const decideApproval = mutation({
       !thread ||
       !message ||
       message.threadId !== row.threadId ||
-      !(message.phases ?? []).some(
-        (phase) => phase.kind === "approval" && phase.approvalId === row._id,
-      )
+      !hasCard(message, row._id)
     ) {
       throw new ConvexError("That approval request doesn't exist anymore.");
     }
@@ -540,9 +562,30 @@ export const decideApproval = mutation({
   },
 });
 
+/** Close every approval whose own reply ended without making the call. */
+async function closeUnusedApprovals(ctx: MutationCtx, threadId: Id<"threads">) {
+  const approved = await ctx.db
+    .query("agentApprovals")
+    .withIndex("by_thread_and_status", (q) =>
+      q.eq("threadId", threadId).eq("status", "approved"),
+    )
+    .collect();
+  for (const row of approved) {
+    const streamId = row.continuationStreamId;
+    if (!streamId) continue;
+    const reply = await ctx.db
+      .query("messages")
+      .withIndex("by_stream_id", (q) => q.eq("streamId", streamId))
+      .first();
+    if (LIVE_ASSISTANT_STATUSES.has(reply?.status ?? "")) continue;
+    await revoke(ctx, row, "cancelled");
+  }
+}
+
 /**
- * Start the continuation turn for an approved call, if one is queued and
- * the thread is idle. Called first by every settle (drainQueuedMessages).
+ * Close the approvals whose replies are over, then start the continuation
+ * turn for an approved call, if one is queued and the thread is idle. Called
+ * first by every settle (drainQueuedMessages).
  * An approval whose agent, server or chat changed, or that lapsed while
  * waiting, is voided here and never starts a turn. Returns whether a turn
  * started.
@@ -551,6 +594,7 @@ export async function drainApprovalContinuation(
   ctx: MutationCtx,
   threadId: Id<"threads">,
 ): Promise<boolean> {
+  await closeUnusedApprovals(ctx, threadId);
   const queued = await ctx.db
     .query("agentApprovals")
     .withIndex("by_thread_continuation", (q) =>

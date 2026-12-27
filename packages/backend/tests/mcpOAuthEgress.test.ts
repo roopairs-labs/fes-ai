@@ -83,7 +83,7 @@ describe("discovery redirects", () => {
         "https://mcp.example.com/.well-known/oauth-authorization-server": redirect(target),
         "https://mcp.example.com/.well-known/openid-configuration": redirect(target),
       });
-      await expect(discoverAuthServer(MCP)).rejects.toThrow(/doesn't advertise OAuth/);
+      await expect(discoverAuthServer(MCP)).rejects.toThrow(/doesn't offer OAuth/);
       expect(seen.every((s) => s.url.startsWith("https://mcp.example.com/"))).toBe(true);
     });
   }
@@ -99,7 +99,7 @@ describe("discovery redirects", () => {
     hops["https://auth.example.com/h3"] = redirect("https://auth.example.com/h4");
     hops["https://auth.example.com/h4"] = () => Response.json(META);
     const seen = serve(hops);
-    await expect(discoverAuthServer(MCP)).rejects.toThrow(/doesn't advertise OAuth/);
+    await expect(discoverAuthServer(MCP)).rejects.toThrow(/doesn't offer OAuth/);
     expect(seen.some((s) => s.url === "https://auth.example.com/h4")).toBe(false);
   });
 
@@ -122,7 +122,7 @@ describe("discovery redirects", () => {
       "https://auth.example.com/.well-known/oauth-authorization-server": () =>
         new Response("{}", { headers: { "content-length": String(2 * 1024 * 1024) } }),
     });
-    await expect(discoverAuthServer(MCP)).rejects.toThrow(/doesn't advertise OAuth/);
+    await expect(discoverAuthServer(MCP)).rejects.toThrow(/doesn't offer OAuth/);
   });
 });
 
