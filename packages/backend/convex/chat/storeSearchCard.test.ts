@@ -8,8 +8,9 @@ import schema from "../schema";
 import type { StoreSearchResult } from "../storeSearch/types";
 
 /* The store search a person runs by hand: from a card that waits in their
-   chat, or one store at a time. Zinc's product search is a stand-in, so what
-   it receives here is everything that would leave the app. */
+   chat, from a purchase request, or one store at a time. Zinc's product search
+   is a stand-in, so what it receives here is everything that would leave the
+   app. */
 
 const modules = import.meta.glob("/convex/**/*.ts");
 const ISSUER = "https://test.fes.ai";
@@ -307,6 +308,62 @@ describe("pressing Search on a waiting card", () => {
     vi.setSystemTime(Date.now() + 61_000);
     await press(t, fifth);
     expect(sent).toHaveLength(15);
+  });
+});
+
+describe("searching from a purchase request", () => {
+  const search = (t: T, term: string, who: string | null = "ann") =>
+    (who ? t.withIdentity(as(who)) : t).action(api.storeSearch.everyStore, { term });
+  const ok = (store: string) => ({ store, status: "ok", products: [found(store)] });
+
+  test("asks every store for the words in the box, and nothing more", async () => {
+    const t = setup();
+    await seat(t);
+    const sent = stores();
+    expect(await search(t, "  Vulcan   thermostat ")).toEqual([ok("homedepot"), ok("lowes"), ok("amazon")]);
+    expect(sent).toEqual(
+      ["homedepot", "lowes", "amazon"].map((store) => ({ query: "Vulcan thermostat", store })),
+    );
+  });
+
+  test("sends nothing for a link, an email, or someone without a seat", async () => {
+    const t = setup();
+    const sent = stores();
+    await expect(search(t, "Vulcan thermostat")).rejects.toThrow("does not have access");
+    await expect(search(t, "Vulcan thermostat", null)).rejects.toThrow("Sign in");
+    await seat(t);
+    for (const term of ["https://www.lowes.com/pd/1000", "ann@example.test", "x"]) {
+      await expect(search(t, term)).rejects.toThrow();
+    }
+    expect(sent).toEqual([]);
+  });
+
+  test("a store that fails is named as failed, and the others still count", async () => {
+    const t = setup();
+    await seat(t);
+    stores((store) => (store === "lowes" ? new Response("busy", { status: 503 }) : answers(store)));
+    expect(await search(t, "Vulcan thermostat")).toEqual([
+      ok("homedepot"),
+      { store: "lowes", status: "failed" },
+      ok("amazon"),
+    ]);
+  });
+
+  test("says so when no store answers", async () => {
+    const t = setup();
+    await seat(t);
+    stores(() => new Response("busy", { status: 503 }));
+    await expect(search(t, "Vulcan thermostat")).rejects.toThrow("None of the stores answered. Try again in a minute.");
+  });
+
+  test("counts one search for each store, against the same limit as the chat", async () => {
+    const t = setup();
+    await seat(t);
+    const sent = stores();
+    await press(t, await waitingChat(t));
+    for (let i = 0; i < 3; i += 1) await search(t, "Vulcan thermostat");
+    await expect(search(t, "Vulcan thermostat")).rejects.toThrow("Too many searches. Please wait a minute.");
+    expect(sent).toHaveLength(12);
   });
 });
 

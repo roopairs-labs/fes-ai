@@ -28,6 +28,7 @@ import {
   snapDocumentPanelWidth,
 } from "@/lib/document-panel";
 import { isFocusOutside, usePanelCoversChat, usePanelRowWidth, widestBesideChat } from "@/lib/panel-room";
+import { showToast } from "@/lib/toasts";
 import { cn } from "@/lib/utils";
 
 /* The right-hand artifact panel shell, shared by the document and HTML
@@ -349,7 +350,7 @@ export function CopyLinkButton({ url, label }: { url: string; label: string }) {
       setCopied(true);
       setTimeout(() => setCopied(false), 1600);
     } catch {
-      // Clipboard may be blocked; ignore.
+      showToast("Couldn't copy the link.");
     }
   };
 
