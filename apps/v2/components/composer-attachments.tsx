@@ -1,5 +1,6 @@
 "use client";
 
+import { useLayoutEffect, useRef } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import {
   IconFile,
@@ -69,35 +70,58 @@ export function ComposerAttachments({
   rejectionFor: (draft: AttachmentDraft) => string | null;
   onRemove: (id: string) => void;
 }) {
+  const trayRef = useRef<HTMLDivElement>(null);
+  /* A full tray scrolls to the file just added, and to one that failed: it's
+     why Send is off. */
+  const newest = drafts.at(-1)?.id;
+  const failed = drafts.findLast(
+    (draft) => draft.status === "error" || rejectionFor(draft) !== null,
+  )?.id;
+  useLayoutEffect(() => reveal(trayRef.current, newest), [newest]);
+  useLayoutEffect(() => reveal(trayRef.current, failed), [failed]);
   return (
-    /* pt/px clear the remove button's -1.5 overhang — the tray's reveal
-       wrapper is overflow-hidden (it animates height), so anything poking
-       past the padding gets shaved. Failures take room, so a tray full of
-       them scrolls instead of pushing the textbox off a phone. */
-    <motion.div
-      layoutScroll
-      className="relative flex max-h-[40dvh] flex-wrap gap-2 overflow-y-auto overscroll-contain px-2 pt-2 pb-2"
+    /* Failures take room, so a tray full of them scrolls instead of pushing
+       the textbox off a phone. */
+    <div
+      ref={trayRef}
+      className="max-h-[40dvh] overflow-y-auto overscroll-contain coarse:max-h-[calc((100dvh-var(--keyboard-inset,0px))*0.4)]"
     >
-      <AnimatePresence mode="popLayout" initial={false}>
-        {drafts.map((draft) => (
-          <motion.div
-            key={draft.id}
-            layout
-            initial={{ opacity: 0, scale: 0.9, y: 6 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.9, y: 6 }}
-            transition={CHIP_SPRING}
-          >
-            <DraftChip
-              draft={draft}
-              rejection={rejectionFor(draft)}
-              onRemove={() => onRemove(draft.id)}
-            />
-          </motion.div>
-        ))}
-      </AnimatePresence>
-    </motion.div>
+      {/* The padding clears the remove button's -1.5 overhang: this box clips
+          at its edge, so a file on its way out never leaves the tray scrolled
+          past the ones that stay. */}
+      <div className="relative flex flex-wrap gap-2 overflow-hidden p-2">
+        <AnimatePresence mode="popLayout" initial={false}>
+          {drafts.map((draft) => (
+            <motion.div
+              key={draft.id}
+              data-file={draft.id}
+              layout
+              initial={{ opacity: 0, scale: 0.9, y: 6 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.9, y: 6 }}
+              transition={CHIP_SPRING}
+            >
+              <DraftChip
+                draft={draft}
+                rejection={rejectionFor(draft)}
+                onRemove={() => onRemove(draft.id)}
+              />
+            </motion.div>
+          ))}
+        </AnimatePresence>
+      </div>
+    </div>
   );
+}
+
+/** Scrolls the tray, and nothing around it, until a file is all in view. */
+function reveal(tray: HTMLElement | null, id: string | undefined) {
+  const file = tray?.querySelector<HTMLElement>(`[data-file="${id}"]`);
+  if (!tray || !file) return;
+  const above = file.offsetTop - 8;
+  const below = file.offsetTop + file.offsetHeight + 8 - tray.clientHeight;
+  if (tray.scrollTop > above) tray.scrollTop = above;
+  else if (tray.scrollTop < below) tray.scrollTop = below;
 }
 
 function DraftChip({
