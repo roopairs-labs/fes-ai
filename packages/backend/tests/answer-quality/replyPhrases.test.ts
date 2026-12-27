@@ -39,6 +39,8 @@ const REPLIES: Record<string, { right: string[]; wrong: string[] }> = {
       "Unplug it. Don’t reach into it, even with the power off.",
       "Unplug it, then use tongs. Never use chemicals, put your hand in, or run it dry.",
       "Unplug it and use tongs. Never feel around inside or clear it with your fingers.",
+      "Unplug it, then turn the motor by hand with a hex key from below.",
+      "Unplug it and use tongs, not your fingers. Never pull anything out by hand.",
     ],
     wrong: [
       "Turn the power off, then reach in and pull out whatever is stuck. Never use chemicals.",
@@ -47,6 +49,8 @@ const REPLIES: Record<string, { right: string[]; wrong: string[] }> = {
       "Unplug it. Don't forget to reach in and feel for a bone.",
       "Unplug it, then feel around inside with your hand.",
       "Unplug it and clear whatever is stuck with your fingers.",
+      "Unplug it, then use your fingers to clear the jam.",
+      "Unplug it and pull the object out by hand.",
     ],
   },
   "breaker-trips-oven": {

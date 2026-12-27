@@ -59,6 +59,7 @@ import {
 } from "@/lib/messages";
 import { useModelPref } from "@/lib/model-pref";
 import { EASE_OUT, pinRasterPath, SHED_BLUR } from "@/lib/motion";
+import { overlayOpen } from "@/lib/open-overlay";
 import {
   findPendingQuestion,
   type QuestionAnswer,
@@ -410,12 +411,7 @@ export function ChatView({
           active instanceof HTMLAnchorElement)
       )
         return;
-      if (
-        document.querySelector(
-          "[data-popup-open], [role='dialog'], [role='menu']",
-        )
-      )
-        return;
+      if (overlayOpen()) return;
       /* This face can be the shell's hidden side (settings open) — never
          steal keystrokes into an invisible composer. */
       const composer = composerRef.current;

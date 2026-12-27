@@ -17,6 +17,7 @@ import { routesPerRequest, stripEncryptedReasoning } from "./reasoningReplay";
 import { isOpenAttempt, isReplyEnded, type ReplyAttempt } from "./replyAttempt";
 import { EMPTY_REPLY_FAILURE, repairFinalReply } from "./replyRepair";
 import { createTurnUsageMeter } from "./turnUsage";
+import { OutboundTimeoutError } from "../outbound/call";
 import { chargeUsage } from "../usageLedger";
 import { buildSystemPrompt } from "../prompts";
 import {
@@ -148,6 +149,7 @@ import {
   turnErrorMessage,
   turnFailure,
 } from "./turnErrors";
+import { wholeText } from "./wholeText";
 import { createLocatorTool } from "../fes/locator";
 import { LOCATOR_TOOL_NAME } from "../fes/locatorTypes";
 import { convexLocatorDeps } from "../fes/locatorStore";
@@ -234,16 +236,18 @@ function createChunkAppender(ctx: ActionCtx, streamId: string) {
   const write = (text: string, final: boolean) =>
     ctx.runMutation(components.persistentTextStreaming.lib.addChunk, {
       streamId,
-      text,
+      text: wholeText(text),
       final,
     });
   return {
     // Buffer deltas and land them as each sentence or line ends. Lines count
     // too because a list or a table can have no full stop in it, and readers
-    // see nothing until it lands.
+    // see nothing until it lands. Half an emoji at the end waits for the rest.
     append: async (text: string) => {
       pending += text;
-      const end = /[.!?]/.test(text) ? pending.length : pending.lastIndexOf("\n") + 1;
+      const end = /[.!?]/.test(text)
+        ? pending.replace(/\p{Surrogate}$/u, "").length
+        : pending.lastIndexOf("\n") + 1;
       const chunk = pending.slice(0, end);
       if (!chunk.trim()) return;
       pending = pending.slice(end);
@@ -827,6 +831,15 @@ export async function runAssistantTurn(
         terminalStatusWritten = true;
       };
 
+      /** Whether the reply was stopped, started over or deleted. */
+      const isReplyOver = async () => {
+        try {
+          return (await ctx.runQuery(internal.inference.getAssistantStatus, attempt)) === "stopped";
+        } catch {
+          return false;
+        }
+      };
+
       let plainDashes = createPlainDashes();
       const appendVisibleText = async (delta: string) => {
         if (!delta) return;
@@ -1004,6 +1017,9 @@ export async function runAssistantTurn(
         ? withToolDeadlines(createFesTools({
             client: createFesClient(fesConfig),
             onPhase: async (write) => {
+              // A reply that has ended clears its own pending cards. A lookup
+              // that was cut short with it is not the directory's failure.
+              if (stopped) return;
               if ("duplicateOf" in write || "skipped" in write) {
                 await runMutation(internal.fes.phases.drop, {
                   ...attempt,
@@ -1839,6 +1855,7 @@ export async function runAssistantTurn(
           const inputReferences = await resolveImageReferences({
             storage: ctx.storage,
             references: referenceSources,
+            abortSignal: abortController.signal,
           });
           timings.mark("imageReferences");
           if (!(await access.allowed())) throw new AccessEndedError();
@@ -2023,7 +2040,9 @@ export async function runAssistantTurn(
               // provider's fault — say what actually went wrong.
               error instanceof ImageReferenceError
                 ? `Image generation failed: ${error.message}.`
-                : await failureReply(error),
+                : error instanceof OutboundTimeoutError
+                  ? "This image took too long, so I stopped waiting for it. Try again."
+                  : await failureReply(error),
           });
           // Finalize never runs on the error path, so capture the failed
           // generation here — mirroring the chat pipeline's error capture.
@@ -2373,6 +2392,7 @@ export async function runAssistantTurn(
       // the base prompt (agentKit/policy.ts), leaving prompts.ts alone.
       const systemPrompt = withAgentPrompt(buildSystemPrompt({
         search: searchEnabled,
+        webEnabled: exaApiKey !== undefined,
         compactionSummary: requestInfo.compactionSummary,
         userPreferences: ctxPreferences,
         userName: ctxUserName,
@@ -3730,8 +3750,13 @@ export async function runAssistantTurn(
         // A guarded write (membership re-read in its own transaction) or the
         // gate itself refused: the turn ends like a stop, with the notice.
         if (isAccessDenial(error)) access.deny();
-        // A write found the reply stopped or started over before the poll did.
-        if (isReplyEnded(error)) stopped = true;
+        // A write can find the reply over before the poll does: refused, or
+        // failing because a deleted reply's stream is gone with it. Nothing has
+        // cancelled the model's request yet.
+        if (!stopped && !terminalStatusWritten && (isReplyEnded(error) || (await isReplyOver()))) {
+          stopped = true;
+          abortController.abort();
+        }
         await finalizeOpenDocStreams();
         await finalizeOpenHtmlStreams();
         if (stopped || abortController.signal.aborted) {

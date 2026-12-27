@@ -74,7 +74,7 @@ export const PARTS_SKILL: BuiltinSkill = {
     "",
     "Steps:",
     "1. Ask for the data plate: brand, model and serial (a photo is best). The serial matters because parts change between production runs.",
-    "2. Ask what the part is or does, and for a photo of the old part and any number printed on it.",
+    "2. Once you have the data plate, or they can't get it, ask one question if you still can't tell which part they need: can they send a photo of the old part that shows any number printed on it? If they can't, ask what the part does.",
     "3. Point them to the manufacturer's own parts lookup, parts diagrams or manuals (table below). Manuals usually include the parts list and diagrams.",
     "4. Suggest a factory-authorized Service Company (manufacturer service locator) to confirm, order and install the part, especially for gas, electrical, refrigeration or anything under warranty. Offer to find one near them.",
     "5. Simple owner-replaceable items (gaskets, filters, knobs, racks, curtains) they can often order through the manufacturer's parts page or a Service Company and fit themselves. Anything gas, electrical or refrigerant goes to a qualified technician.",
