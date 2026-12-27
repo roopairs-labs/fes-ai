@@ -117,6 +117,11 @@ export function inviteStatus(invite: Doc<"invites">, now = Date.now()): InviteSt
   return "valid";
 }
 
+/** When it was last sent. Sending it again keeps createdAt and moves its end. */
+export function sentAtOf(invite: Doc<"invites">): number {
+  return invite.expiresAt - INVITE_TTL_MS;
+}
+
 export function roundOf(invite: Doc<"invites">): number {
   return invite.round ?? 0;
 }
@@ -646,7 +651,7 @@ export const list = query({
         status: await currentStatus(ctx, row, now),
         expiresAt: row.expiresAt,
         createdAt: row.createdAt,
-        sentAt: row.expiresAt - INVITE_TTL_MS,
+        sentAt: sentAtOf(row),
         delivery: row.delivery ?? { state: "not_sent" as const },
         alreadyMember: (await seatWithEmail(ctx, row.workspaceId, row.email)) !== null,
       })),

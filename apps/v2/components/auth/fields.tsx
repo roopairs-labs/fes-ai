@@ -32,6 +32,7 @@ function Labelled({
 }
 
 export function IconField({
+  ref,
   icon,
   type,
   label,
@@ -43,6 +44,7 @@ export function IconField({
   readOnly,
   autoFocus,
 }: {
+  ref?: React.Ref<HTMLInputElement>;
   icon: TablerIcon;
   type: "email" | "text";
   label: string;
@@ -68,6 +70,7 @@ export function IconField({
           <Glyph size={15} />
         </span>
         <input
+          ref={ref}
           id={id}
           type={type}
           value={value}

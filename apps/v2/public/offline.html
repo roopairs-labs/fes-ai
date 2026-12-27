@@ -116,9 +116,20 @@
     <p>FES AI can't reach your chats from here. Everything's waiting once you're back online.</p>
     <button type="button" onclick="location.reload()">Try again</button>
     <script>
-      /* Reload the moment the connection returns, so nobody is left looking
-         at this page after the network has quietly come back. */
-      addEventListener("online", () => location.reload());
+      /* Reload once the app answers, so nobody is left looking at this page
+         after the network has quietly come back. "online" alone isn't enough:
+         a device often says it a few seconds before the connection works. */
+      const check = () =>
+        fetch("/offline.html", {
+          method: "HEAD",
+          cache: "no-store",
+          signal: AbortSignal.timeout(4000),
+        }).then(
+          ({ ok }) => ok && location.reload(),
+          () => {},
+        );
+      addEventListener("online", check);
+      setInterval(check, 5000);
     </script>
   </body>
 </html>
