@@ -25,6 +25,7 @@ import {
   profileFor,
   requireMember,
   roleAtLeast,
+  signedInIdentity,
   type MemberContext,
   type Role,
 } from "./guard";
@@ -644,7 +645,7 @@ export const revoke = mutation({
 /** How the person looking at an invite relates to it. "confirming" lasts
  *  until Clerk's webhook has told us their verified address. */
 async function viewerOf(ctx: QueryCtx, invite: Doc<"invites">) {
-  const identity = await ctx.auth.getUserIdentity();
+  const identity = await signedInIdentity(ctx);
   if (!identity) return "signed_out" as const;
   const email = await mirroredPrimaryEmail(ctx, identity.subject);
   if (!email) return "confirming" as const;
@@ -703,7 +704,7 @@ export const accept = mutation({
   args: { token: v.optional(v.string()), inviteId: v.optional(v.id("invites")) },
   returns: v.object({ workspaceId: v.id("workspaces"), role: roleValidator }),
   handler: async (ctx, { token, inviteId }) => {
-    const identity = await ctx.auth.getUserIdentity();
+    const identity = await signedInIdentity(ctx);
     if (!identity) throw membershipError("NOT_SIGNED_IN");
     const userId = identity.subject;
     const { name } = await profileFor(ctx, identity);
