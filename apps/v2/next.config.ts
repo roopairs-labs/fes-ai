@@ -1,6 +1,7 @@
 import type { NextConfig } from "next";
 
 import { assertNoDemoUserInProduction } from "./lib/demo-mode";
+import { framePolicy } from "./lib/frame-policy";
 
 /* Fail the build, so it never goes live, when the shared demo user is set on
    the production deployment. */
@@ -53,11 +54,44 @@ const nextConfig: NextConfig = {
     .split(",")
     .map((origin) => origin.trim())
     .filter(Boolean),
-  /* Pages that came with the template and are gone. Bookmarks, search results
-     and old emails still point at them. */
   redirects: async () => [
+    /* Pages that came with the template and are gone. Bookmarks, search results
+       and old emails still point at them. */
     { source: "/about/slots", destination: "/about", permanent: true },
     { source: "/platinum", destination: "/pricing", permanent: true },
+    /* Settings used to have a Connectors and an Integrations section. Both are
+       the Integrations page now, and Skills moved from there into Settings.
+       ?section=mcp-servers is where a vendor's sign-in comes back to when it
+       ran in the same tab. Temporary on purpose: browsers keep a permanent
+       redirect for good, which would strand people if a release is rolled
+       back. */
+    {
+      source: "/settings",
+      has: [{ type: "query", key: "section", value: "mcp-servers" }],
+      destination: "/integrations",
+      permanent: false,
+    },
+    { source: "/settings/connectors", destination: "/integrations", permanent: false },
+    { source: "/settings/integrations", destination: "/integrations", permanent: false },
+    {
+      source: "/integrations",
+      has: [{ type: "query", key: "s" }],
+      destination: "/settings/skills",
+      permanent: false,
+    },
+  ],
+  /* The pages' frame rules (lib/frame-policy.ts). Not on the two frame
+     documents, which send a policy of their own. */
+  headers: async () => [
+    {
+      source: "/((?!_next/|artifact-frame$|mermaid-frame$).*)",
+      headers: [
+        {
+          key: "Content-Security-Policy",
+          value: framePolicy(process.env.VERCEL_ENV),
+        },
+      ],
+    },
   ],
 };
 

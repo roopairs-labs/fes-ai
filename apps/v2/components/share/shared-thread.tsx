@@ -13,9 +13,8 @@ import { useConvexAuth, useMutation, useQuery } from "convex/react";
 import { api } from "@whirl/backend/convex/_generated/api";
 
 import { Button } from "@/components/ui/button";
-import { TranscriptHandoffDialog } from "@/components/share/transcript-handoff-dialog";
 import { ArtifactPanel } from "@/components/thread/artifacts/artifact-panel";
-import { ThreadView } from "@/components/thread/thread-view";
+import { messageRows, ThreadView } from "@/components/thread/thread-view";
 import { Toaster } from "@/components/toaster";
 import { FesLogo } from "@/components/fes-logo";
 import { closeArtifactPanel } from "@/lib/artifact-panel";
@@ -24,8 +23,11 @@ import {
   type FixtureArtifacts,
 } from "@/lib/live-artifacts";
 import type { ChatMessage, MessagePhase } from "@/lib/messages";
+import { useOnDemand } from "@/lib/on-demand";
+import { threadTranscriptPath } from "@/lib/share";
 import type { SharedThreadPayload } from "@/lib/thread-transcript";
 import { showToast } from "@/lib/toasts";
+import { NotAvailable } from "./not-available";
 
 /* The public face of a shared conversation: the real thread view, wearing
    its read-only manners. The unauthenticated getSharedThread query hands
@@ -44,6 +46,8 @@ export function SharedThread({ shareId }: { shareId: string }) {
     | SharedThreadPayload
     | null
     | undefined;
+  /* What draws the messages loads beside them; one spinner covers both. */
+  const rows = useOnDemand(messageRows);
 
   /* A stale panel target from an earlier in-app session must not greet
      the share page; and leaving shouldn't drag one back into the app. */
@@ -133,7 +137,7 @@ export function SharedThread({ shareId }: { shareId: string }) {
   return (
     <div className="flex h-dvh w-full flex-col bg-background p-2">
       <main className="raised relative flex min-h-0 flex-1 overflow-hidden rounded-lg border border-border bg-surface">
-        {view ? (
+        {view && rows ? (
           <FixtureArtifactsProvider value={view.fixtures}>
             {/* min-w-0 matters: without it a wide artifact card or code
                 block sets the column's intrinsic width and the whole page
@@ -150,7 +154,7 @@ export function SharedThread({ shareId }: { shareId: string }) {
             </div>
             <ArtifactPanel />
           </FixtureArtifactsProvider>
-        ) : thread === undefined ? (
+        ) : thread !== null ? (
           <div className="flex flex-1 items-center justify-center">
             <IconLoader2
               size={20}
@@ -174,7 +178,6 @@ function SharedThreadHeader({
   title: string;
 }) {
   const [copied, setCopied] = useState(false);
-  const [transcriptOpen, setTranscriptOpen] = useState(false);
 
   const copyLink = () => {
     navigator.clipboard
@@ -183,7 +186,9 @@ function SharedThreadHeader({
         setCopied(true);
         setTimeout(() => setCopied(false), COPY_FLASH_MS);
       })
-      .catch(() => {});
+      .catch(() => {
+        showToast("Copying is blocked. Copy the address instead.");
+      });
   };
 
   return (
@@ -210,16 +215,12 @@ function SharedThreadHeader({
         variant="ghost"
         size="sm"
         aria-label="Transcript"
-        onClick={() => setTranscriptOpen(true)}
+        nativeButton={false}
+        render={<a href={threadTranscriptPath(shareId)} />}
       >
         <IconMarkdown size={14} stroke={2} />
         <span className="max-md:hidden">Transcript</span>
       </Button>
-      <TranscriptHandoffDialog
-        shareId={shareId}
-        open={transcriptOpen}
-        onOpenChange={setTranscriptOpen}
-      />
       <Button
         variant="ghost"
         size="sm"
@@ -267,24 +268,5 @@ function ContinueButton({ shareId }: { shareId: string }) {
       <span className="max-sm:hidden">Continue this chat</span>
       <span className="sm:hidden">Continue</span>
     </Button>
-  );
-}
-
-export function NotAvailable() {
-  return (
-    <div className="flex flex-1 flex-col items-center justify-center gap-4 px-6 text-center">
-      <FesLogo size={32} />
-      <div>
-        <div className="text-[15px]/5 font-medium">
-          This conversation isn&apos;t available
-        </div>
-        <div className="mt-1 text-[13px]/5 text-muted-foreground">
-          The link may have been turned off by its owner.
-        </div>
-      </div>
-      <Button nativeButton={false} render={<a href="/" />}>
-        Start your own chat
-      </Button>
-    </div>
   );
 }

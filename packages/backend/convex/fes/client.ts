@@ -1,3 +1,4 @@
+import { readTextCapped, ResponseTooLargeError } from "../inference/urlSafety";
 import { callOutbound, isTransientStatus, OutboundTimeoutError } from "../outbound/call";
 import { FES_TOOLS, type FesToolName, type FesToolOutput } from "./schemas";
 
@@ -6,14 +7,16 @@ import { FES_TOOLS, type FesToolName, type FesToolOutput } from "./schemas";
    `initialize` + `tools/call` with fetch. The answer is parsed with the tool's
    zod schema here, at the boundary; everything past this file trusts the type.
    Every failure becomes a FesDirectoryError with a fixed message a person can
-   read. Upstream wording never reaches that message: it goes to the model and
-   into the saved phase, so raw diagnostics stay in the server log instead.
+   read. Upstream wording never reaches that message, which goes to the model
+   and into the saved phase. The directory's own errors are logged by code.
    Every tool only reads, so a lookup that hits a passing fault is asked once
    more, inside the same time limit. */
 
 const PROTOCOL_VERSION = "2025-06-18";
 /** For the whole lookup: the handshake, the answer and any second try. */
 const DEFAULT_TIMEOUT_MS = 10_000;
+/** The most of one answer we read, the same as for a connected app. */
+const MAX_ANSWER_BYTES = 4 * 1024 * 1024;
 
 export type FesErrorCode =
   | "not_configured"
@@ -23,6 +26,7 @@ export type FesErrorCode =
   | "unauthorized"
   | "server"
   | "tool"
+  | "not_found"
   | "bad_response";
 
 export class FesDirectoryError extends Error {
@@ -46,16 +50,18 @@ export type FesClientConfig = {
 };
 
 export type FesClient = {
+  /** `stop` ends the lookup early: the signal of the reply waiting for it. */
   call<T extends FesToolName>(
     tool: T,
     args: Record<string, unknown>,
+    stop?: AbortSignal,
   ): Promise<FesToolOutput<T>>;
 };
 
 type RpcMessage = {
   id?: number | string;
   result?: unknown;
-  error?: { code?: number; message?: string };
+  error?: { code?: number };
 };
 
 /** Read the env once per call site. Returns null when FES isn't set up. */
@@ -151,12 +157,18 @@ export function createFesClient(config: FesClientConfig): FesClient {
       /* Reading a body can stall or drop after the headers arrived, and the
          deadline aborts it too, so it fails the same way a fetch does. */
       if (error instanceof FesDirectoryError) throw error;
+      if (error instanceof ResponseTooLargeError) {
+        throw new FesDirectoryError(
+          "bad_response",
+          "FES Directory's answer was too long to read. Try again shortly.",
+        );
+      }
       throw transportError(error, signal);
     }
   };
 
   return {
-    async call(tool, args) {
+    async call(tool, args, stop) {
       try {
         return await callOutbound(
           "FES Directory",
@@ -164,6 +176,7 @@ export function createFesClient(config: FesClientConfig): FesClient {
           {
             timeoutMs,
             retryIf: (error) => error instanceof FesDirectoryError && error.transient,
+            signal: stop,
           },
         );
       } catch (error) {
@@ -191,11 +204,9 @@ export function parseToolResult<T extends FesToolName>(
     .trim();
 
   if (record.isError) {
-    if (text) logDetail(`${tool} tool error`, text);
-    throw new FesDirectoryError(
-      "tool",
-      `FES Directory couldn't run ${tool} with those details.`,
-    );
+    const code = TOOL_ERROR_CODE.exec(text)?.[0];
+    logDetail(`${tool} tool error`, code);
+    throw toolError(tool, code);
   }
 
   let payload = record.structuredContent;
@@ -209,7 +220,7 @@ export function parseToolResult<T extends FesToolName>(
   if (payload === undefined) {
     throw new FesDirectoryError(
       "bad_response",
-      `FES Directory answered ${tool} without any data.`,
+      "FES Directory sent an empty answer.",
     );
   }
 
@@ -222,10 +233,31 @@ export function parseToolResult<T extends FesToolName>(
     );
     throw new FesDirectoryError(
       "bad_response",
-      `FES Directory's ${tool} answer didn't match the expected shape.`,
+      "FES Directory sent an answer this app can't read yet. Try again later.",
     );
   }
   return parsed.data as FesToolOutput<T>;
+}
+
+/* The directory opens a tool error with its code ("NOT_FOUND: No published
+   company has the slug …"). Only the code is used, here and in the log. */
+const TOOL_ERROR_CODE = /^[A-Z]+(?:_[A-Z]+)*(?=:|$)/;
+
+function toolError(tool: FesToolName, code: string | undefined): FesDirectoryError {
+  if (code !== "NOT_FOUND") {
+    return new FesDirectoryError("tool", "FES Directory couldn't look that up with those details.");
+  }
+  switch (tool) {
+    case "get_company":
+      return new FesDirectoryError("not_found", "No exact match for that company in FES Directory.");
+    case "get_brand":
+      return new FesDirectoryError("not_found", "No exact match for that brand in FES Directory.");
+    default:
+      return new FesDirectoryError(
+        "not_found",
+        "FES Directory couldn't find one of those details. Check the name, ZIP or place.",
+      );
+  }
 }
 
 /** One JSON-RPC message by id, from a JSON body or an SSE stream. */
@@ -233,7 +265,7 @@ async function readRpcMessage(
   response: Response,
   id: number,
 ): Promise<RpcMessage | null> {
-  const body = await response.text();
+  const body = await readTextCapped(response, MAX_ANSWER_BYTES);
   if (!body.trim()) return null;
   const contentType = response.headers.get("content-type") ?? "";
   if (!contentType.includes("text/event-stream")) {
@@ -307,8 +339,8 @@ function httpError(status: number): FesDirectoryError {
   );
 }
 
-function rpcError(error: { code?: number; message?: string }) {
-  logDetail(`rpc error ${error.code ?? "?"}`, error.message ?? "");
+function rpcError(error: { code?: number }) {
+  logDetail(`rpc error ${error.code ?? "?"}`);
   return error.code === -32602
     ? new FesDirectoryError(
         "tool",
@@ -320,9 +352,9 @@ function rpcError(error: { code?: number; message?: string }) {
       );
 }
 
-/** Upstream detail for the server log only, with URLs and tokens masked. */
-function logDetail(what: string, detail: string) {
-  console.warn(`[fes] ${what}: ${clip(redact(detail), 300)}`);
+/** For the server log only, with URLs and tokens in the detail masked. */
+function logDetail(what: string, detail?: string) {
+  console.warn(`[fes] ${what}${detail ? `: ${clip(redact(detail), 300)}` : ""}`);
 }
 
 function redact(text: string): string {

@@ -748,6 +748,12 @@ export const unshareThread = mutationGeneric({
   },
 });
 
+/** Whether a document can leave its chat, on the share page or in a copy. One
+ *  that is still being written can't. */
+function isFinishedDocument(doc: any) {
+  return doc.status !== "streaming" && hasArtifactBody(doc);
+}
+
 /**
  * The share page's cards for one message, pointed at the fork's own copies. A
  * card takes its title and mode from the copied file, as the page does. One
@@ -834,6 +840,11 @@ export const forkSharedThread = mutationGeneric({
 
     const { shown, fileIds } = sharePageContents(messages);
 
+    // Marks what another person wrote or made. In a copy of the visitor's own
+    // chat, that is only what was already marked.
+    const mark = (row: any) =>
+      source.userId !== userId || row.fromSharedChat ? { fromSharedChat: true } : {};
+
     const newThreadId = await ctx.db.insert("threads", {
       userId,
       title: source.title?.trim() || "Shared conversation",
@@ -848,7 +859,7 @@ export const forkSharedThread = mutationGeneric({
     const copies = new Map<string, any>();
     for (const doc of docs) {
       if (!fileIds.has(doc._id as string)) continue;
-      if (!hasArtifactBody(doc)) continue;
+      if (!isFinishedDocument(doc)) continue;
       const body = await readDocumentBody(ctx, doc);
       if (!body.trim()) continue;
       const id = await ctx.db.insert("documents", {
@@ -863,6 +874,7 @@ export const forkSharedThread = mutationGeneric({
         status: "complete",
         shortId: await uniqueDocumentShortId(ctx as any),
         updatedAt: now,
+        ...mark(doc),
       });
       copies.set(doc._id as string, { documentId: id, title: doc.title });
     }
@@ -885,6 +897,7 @@ export const forkSharedThread = mutationGeneric({
         status: "complete",
         shortId: await uniqueHtmlShortId(ctx),
         updatedAt: now,
+        ...mark(viz),
       });
       copies.set(viz._id as string, {
         htmlId: id,
@@ -908,10 +921,7 @@ export const forkSharedThread = mutationGeneric({
         content: message.content,
         createdAt: message.createdAt,
         updatedAt: now,
-        // Marked unless the visitor is continuing a chat of their own.
-        ...(source.userId !== userId || message.fromSharedChat
-          ? { fromSharedChat: true }
-          : {}),
+        ...mark(message),
         ...(message.role === "assistant"
           ? { status: "complete" as const, phases }
           : {}),
@@ -1045,7 +1055,7 @@ export const branchThread = mutationGeneric({
     for (const docId of referencedDocIds) {
       const doc = await ctx.db.get(docId as any);
       if (!doc || doc.threadId !== threadId) continue;
-      if (!hasArtifactBody(doc)) continue;
+      if (!isFinishedDocument(doc)) continue;
       const body = await readDocumentBody(ctx, doc);
       if (!body.trim()) continue;
       const id = await ctx.db.insert("documents", {
@@ -1060,6 +1070,7 @@ export const branchThread = mutationGeneric({
         status: "complete",
         shortId: await uniqueDocumentShortId(ctx as any),
         updatedAt: now,
+        ...(doc.fromSharedChat ? { fromSharedChat: true } : {}),
       });
       docIdMap.set(docId, id);
     }
@@ -1083,6 +1094,7 @@ export const branchThread = mutationGeneric({
         status: "complete",
         shortId: await uniqueHtmlShortId(ctx),
         updatedAt: now,
+        ...(viz.fromSharedChat ? { fromSharedChat: true } : {}),
       });
       htmlIdMap.set(htmlId, id);
     }
@@ -1110,6 +1122,7 @@ export const branchThread = mutationGeneric({
         ...(message.integrations ? { integrations: message.integrations } : {}),
         ...(message.skills ? { skills: message.skills } : {}),
         ...(message.fromSharedChat ? { fromSharedChat: true } : {}),
+        ...(message.typed ? { typed: true } : {}),
         ...(message.role === "assistant"
           ? {
               // A stopped reply stays visibly cut short; everything else copied
@@ -1460,7 +1473,7 @@ export const getSharedThread = queryGeneric({
       }
     > = {};
     for (const d of docs) {
-      if (!fileIds.has(d._id as string) || !hasArtifactBody(d)) continue;
+      if (!fileIds.has(d._id as string) || !isFinishedDocument(d)) continue;
       const content = await readDocumentBody(ctx, d);
       if (!content.trim()) continue;
       documents[d._id as string] = {

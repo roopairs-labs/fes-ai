@@ -2,13 +2,11 @@
 
 import {
   IconAdjustmentsFilled,
-  IconAppsFilled,
   IconArrowLeft,
+  IconBulbFilled,
   IconChartPieFilled,
   IconCoinFilled,
   IconCreditCardFilled,
-  IconPaletteFilled,
-  IconPuzzleFilled,
   IconSparklesFilled,
   IconUserFilled,
   type Icon,
@@ -16,22 +14,20 @@ import {
 
 import { IconBrainFilled } from "@/components/icons/brain-filled";
 import { useSettingsSections } from "@/lib/deployment-features";
-import { useExpiredIntegrations } from "@/lib/integrations-data";
+import { SECTION_LABELS } from "@/lib/settings-sections";
 import { useView, type SettingsSection } from "@/lib/view";
 import { SidebarRow } from "../sidebar-row";
 
-const SECTIONS: { key: SettingsSection; label: string; icon: Icon }[] = [
-  { key: "general", label: "General", icon: IconAdjustmentsFilled },
-  { key: "personalization", label: "Personalization", icon: IconPaletteFilled },
-  { key: "memory", label: "Memory", icon: IconBrainFilled },
-  { key: "models", label: "Models", icon: IconSparklesFilled },
-  { key: "connectors", label: "Connectors", icon: IconAppsFilled },
-  { key: "integrations", label: "Integrations", icon: IconPuzzleFilled },
-  { key: "account", label: "Account", icon: IconUserFilled },
-  { key: "billing", label: "Billing", icon: IconCreditCardFilled },
-  { key: "usage", label: "Usage", icon: IconChartPieFilled },
-  { key: "extra-usage", label: "Extra usage", icon: IconCoinFilled },
-];
+const ICONS: Record<SettingsSection, Icon> = {
+  preferences: IconAdjustmentsFilled,
+  account: IconUserFilled,
+  skills: IconBulbFilled,
+  memory: IconBrainFilled,
+  models: IconSparklesFilled,
+  usage: IconChartPieFilled,
+  billing: IconCreditCardFilled,
+  "extra-usage": IconCoinFilled,
+};
 
 /* The sidebar's settings face: same rail, same pitch as the chats face —
    Back sits in the New pill's slot and the section rows tuck under it on
@@ -44,11 +40,7 @@ export function SettingsSidebar({
   onNavigate?: () => void;
 }) {
   const { section, setSection, closeSettings } = useView();
-  /* An expired integration is silent everywhere else in the app — the model
-     just stops being able to use it — so the nav carries the news. */
-  const expired = useExpiredIntegrations();
-  const visible = useSettingsSections();
-  const sections = SECTIONS.filter(({ key }) => visible.includes(key));
+  const sections = useSettingsSections();
 
   return (
     <>
@@ -62,13 +54,12 @@ export function SettingsSidebar({
         }}
       />
       <nav className="-mt-1.5 flex flex-col gap-0.5">
-        {sections.map(({ key, label, icon }, index) => (
+        {sections.map((key, index) => (
           <SidebarRow
             key={key}
-            icon={icon}
-            label={label}
+            icon={ICONS[key]}
+            label={SECTION_LABELS[key]}
             active={section === key}
-            alert={key === "integrations" && expired.length > 0}
             className={
               index === sections.length - 1
                 ? "before:-top-px before:-bottom-1"

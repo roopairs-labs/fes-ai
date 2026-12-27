@@ -1,4 +1,4 @@
-import type { ModelMessage } from "ai";
+import type { ModelMessage, UserContent } from "ai";
 
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
@@ -10,21 +10,27 @@ import {
   createOpenRouterChatModel,
   customModelMarkupFor,
   fetchBillingCustomer,
+  GATE_SENTINEL_PREFIX,
+  hasUsageBalance,
   isUnmeteredPlatinumTurn,
   MODEL_IDS,
   readPlanState,
   reasoningOffOptionsFor,
   resolveModelKey,
+  snapshotGateAllowed,
   snapshotPlanState,
   UNBILLED_PLAN_STATE,
+  USAGE_GATE,
 } from "./inference/billing";
+import { toContentParts } from "./inference/attachments";
 import { isFreeTierTurn } from "./freeTier/policy";
 import { isClearedForLockedThread } from "./lockedPolicy";
 import { LOCKED_PAGE_OUT_OF_DATE } from "./lockedThreads";
+import { createPlainDashes } from "./inference/plainDashes";
 import { errorForLog, providerStreamError } from "./inference/turnErrors";
 import { createTurnUsageMeter } from "./inference/turnUsage";
 import { buildLockedSystemPrompt } from "./prompts";
-import { chargeUsage } from "./usageLedger";
+import { recordCharge, sendCharge } from "./usageLedger";
 import { rejectedKeyProblem } from "./modelKeys/rejection";
 import {
   modelKeySentinel,
@@ -38,6 +44,7 @@ import {
   gatedFetch,
 } from "./membership/accessGate";
 import { retryTransient } from "./inference/transient";
+import { quoteCopiedMessages } from "./sharing/sharedHistory";
 import {
   inlineImagesRejection,
   jsonShapeProblem,
@@ -146,32 +153,40 @@ type WireMessage = {
   role: "user" | "assistant";
   content: string;
   images?: string[];
+  /** Copied from a chat another person shared (messages.fromSharedChat). */
+  fromSharedChat?: boolean;
 };
 
 /** The provider's messages. A user turn may be images with no text (a
  *  photo sent on its own); assistant turns are text only, and parseBody
- *  refuses images on one rather than drop them here. */
+ *  refuses images on one rather than drop them here. Another person's
+ *  messages go as a quote (sharing/sharedHistory.ts). It is a user turn, and
+ *  so is what follows it: two in a row are merged, as in any other chat. */
 export function toModelMessages(messages: WireMessage[]): ModelMessage[] {
-  return messages.map((message): ModelMessage => {
+  const history: WireMessage[] = quoteCopiedMessages(messages, { answering: true });
+  const turns: ModelMessage[] = [];
+  for (const message of history) {
     if (message.role === "assistant") {
-      return { role: "assistant", content: message.content };
+      turns.push({ role: "assistant", content: message.content });
+      continue;
     }
-    if (!message.images || message.images.length === 0) {
-      return { role: "user", content: message.content };
+    const content = userContent(message);
+    const previous = turns.at(-1);
+    if (previous?.role === "user") {
+      previous.content = [...toContentParts(previous.content), ...toContentParts(content)];
+    } else {
+      turns.push({ role: "user", content });
     }
-    return {
-      role: "user",
-      content: [
-        ...(message.content
-          ? [{ type: "text" as const, text: message.content }]
-          : []),
-        ...message.images.map((image) => ({
-          type: "image" as const,
-          image,
-        })),
-      ],
-    };
-  });
+  }
+  return turns;
+}
+
+function userContent({ content, images }: WireMessage): UserContent {
+  if (!images || images.length === 0) return content;
+  return [
+    ...toContentParts(content),
+    ...images.map((image) => ({ type: "image" as const, image })),
+  ];
 }
 
 /* ---- reading the request --------------------------------------------- */
@@ -265,6 +280,11 @@ function parseBody(raw: unknown) {
     // without the photo.
     body.messages.some(
       (message) => message?.images !== undefined && message?.role !== "user",
+    ) ||
+    // The mark is true or left out. Anything else under that name would be
+    // dropped without a word.
+    body.messages.some(
+      (message) => message?.fromSharedChat !== undefined && message.fromSharedChat !== true,
     )
   ) {
     return null;
@@ -389,9 +409,10 @@ export const streamLockedTurn = httpAction(async (ctx, request) => {
   // counts as paid and nothing is deducted.
   const customerId = identity.subject;
   const autumn = createBillingClient();
-  const customer = autumn
-    ? await fetchBillingCustomer({ autumn, customerId })
-    : null;
+  const [promotion, customer] = await Promise.all([
+    ctx.runQuery(internal.admin.getActiveMultiplierInternal, {}),
+    autumn ? fetchBillingCustomer({ autumn, customerId }) : null,
+  ]);
   const { isPaid, isPlatinum } = !autumn
     ? UNBILLED_PLAN_STATE
     : customer
@@ -489,6 +510,18 @@ export const streamLockedTurn = httpAction(async (ctx, request) => {
   });
   const markup = isCatalogModel ? customModelMarkupFor(isPlatinum) : 1;
 
+  // A metered turn needs plan or extra usage left to draw on, like any other
+  // reply (inference/stream.ts).
+  const hasUsageLeft =
+    !autumn ||
+    unmetered ||
+    (customer
+      ? snapshotGateAllowed(customer, USAGE_GATE)
+      : await hasUsageBalance({ autumn, customerId }));
+  if (!hasUsageLeft) {
+    return fail(`${GATE_SENTINEL_PREFIX}${USAGE_GATE.sentinel}`, 402);
+  }
+
   const meter = createTurnUsageMeter();
   const startedAt = Date.now();
   let produced = false;
@@ -553,6 +586,8 @@ export const streamLockedTurn = httpAction(async (ctx, request) => {
         .catch(() => {});
     }, HEARTBEAT_INTERVAL_MS);
     let lastAccessPollAt = Date.now();
+    /** The line that ends the turn. It goes out once the books are written. */
+    let ending: TurnEvent | null = null;
 
     try {
       const result = untracedStreamText({
@@ -579,6 +614,7 @@ export const streamLockedTurn = httpAction(async (ctx, request) => {
       });
 
       log("stream_opened", { thinking });
+      const plainDashes = createPlainDashes();
       for await (const part of result.fullStream) {
         if (accessEnded) throw new AccessEndedError();
         if (Date.now() - lastAccessPollAt >= ACCESS_POLL_INTERVAL_MS) {
@@ -598,7 +634,7 @@ export const streamLockedTurn = httpAction(async (ctx, request) => {
             break;
           case "text-delta":
             produced = true;
-            await emit({ t: "delta", v: part.text });
+            await emit({ t: "delta", v: plainDashes(part.text) });
             break;
           case "error":
             throw providerStreamError(part.error);
@@ -613,11 +649,11 @@ export const streamLockedTurn = httpAction(async (ctx, request) => {
         durationMs: Date.now() - startedAt,
         steps: meter.snapshot().steps,
       });
-      await emit({
+      ending = {
         t: "done",
         outputTokens: meter.snapshot().outputTokens,
         durationMs: Date.now() - startedAt,
-      });
+      };
     } catch (error) {
       if (clientGone) return;
       if (turnSettled) {
@@ -625,7 +661,7 @@ export const streamLockedTurn = httpAction(async (ctx, request) => {
         // watchdog reaped it, or a retry replaced it. Nothing to write; a
         // tab still reading is told so it writes nothing either (a plain
         // close would read as a finished reply and seal over the newer one).
-        await emit({ t: "settled" });
+        ending = { t: "settled" };
         return;
       }
       if (accessEnded || access.denied || error instanceof AccessEndedError) {
@@ -641,7 +677,7 @@ export const streamLockedTurn = httpAction(async (ctx, request) => {
             attemptId,
           })
           .catch(() => {});
-        await emit({ t: "error", message: ACCESS_ENDED_NOTICE });
+        ending = { t: "error", message: ACCESS_ENDED_NOTICE };
         return;
       }
       console.error("locked_turn_failed", {
@@ -660,7 +696,7 @@ export const streamLockedTurn = httpAction(async (ctx, request) => {
       // Text that already streamed is text the tab has already painted, so
       // this is a note rather than a wipe: the tab keeps what it has and
       // seals it as a reply that was cut short.
-      await emit({
+      ending = {
         t: "error",
         message: keyProblem
           ? modelKeySentinel(keyProblem)
@@ -669,47 +705,50 @@ export const streamLockedTurn = httpAction(async (ctx, request) => {
             : error instanceof Error
               ? error.message
               : "The model stopped.",
-      });
+      };
     } finally {
       clearTimeout(deadline);
       clearInterval(beat);
 
-      // Closed before the books are settled: the tab has everything it needs
-      // by now, and making it wait on an Autumn round trip would leave the
-      // reply sitting there finished but unsealed.
-      if (writer) {
-        try {
-          await writer.close();
-        } catch {
-          // The far end went away first; nothing left to close.
-        }
-        writer = null;
-      }
-
       // Billing is not best-effort and doesn't wait on the tab coming back:
       // whatever the provider charged us for goes on the books, even if the
-      // user closed the window mid-sentence.
+      // user closed the window mid-sentence. It is written before the line
+      // that ends the turn, because the tab hangs up at that line and the
+      // runtime ends this function with the response.
       const usage = meter.snapshot();
       const cost = unmetered ? 0 : usage.costUsd * markup;
-      if (cost > 0) {
-        await chargeUsage(ctx, {
-          customerId,
-          idempotencyKey: `${assistantId}:locked:ai`,
-          feature: AI_COST_FEATURE_ID,
-          amount: cost,
-          source: "locked_turn",
-          assistantId,
-          messageCost: cost,
-        });
-      }
+      const charge =
+        cost > 0
+          ? await recordCharge(ctx, {
+              customerId,
+              // One key per run: a retry, an edit or a repeated request is
+              // another answer paid for. The ledger keeps the key and resends
+              // the charge under it.
+              idempotencyKey: `${assistantId}:locked:${crypto.randomUUID()}:ai`,
+              feature: AI_COST_FEATURE_ID,
+              amount: cost * (promotion?.multiplier ?? 1),
+              source: "locked_turn",
+              assistantId,
+              messageCost: cost,
+            })
+          : null;
       if (usage.steps > 0) {
-        await ctx.runMutation(internal.lockedThreads.recordTurnCost, {
-          assistantId,
-          usageCost: cost,
-          inputTokens: usage.inputTokens,
-          outputTokens: usage.outputTokens,
-          totalTokens: usage.inputTokens + usage.outputTokens,
-        });
+        await ctx
+          .runMutation(internal.lockedThreads.recordTurnCost, {
+            assistantId,
+            usageCost: cost,
+            inputTokens: usage.inputTokens,
+            outputTokens: usage.outputTokens,
+            totalTokens: usage.inputTokens + usage.outputTokens,
+          })
+          .catch((error: unknown) => {
+            // The charge is safe in the ledger, and the tab still has to hear
+            // that the turn is over.
+            console.error("locked_turn_cost_not_recorded", {
+              assistantId,
+              error: error instanceof Error ? error.message : String(error),
+            });
+          });
       }
       if (!unmetered && produced && usage.costUsd <= 0) {
         // A turn that generated text and reported no cost is the shape of
@@ -720,6 +759,21 @@ export const streamLockedTurn = httpAction(async (ctx, request) => {
           model: modelSlug,
           steps: usage.steps,
         });
+      }
+
+      if (ending) await emit(ending);
+
+      // Sent after that line, so no tab waits on Autumn. If the function ends
+      // first, the ledger's sweeper sends the charge.
+      if (charge) await sendCharge(ctx, charge);
+
+      if (writer) {
+        try {
+          await writer.close();
+        } catch {
+          // The far end went away first; nothing left to close.
+        }
+        writer = null;
       }
     }
   };

@@ -8,15 +8,15 @@ import {
   BUILTIN_TOOL_GRANTS,
   builtinToolLabel,
   PERMISSION_LABELS,
-  TRIGGER_LABELS,
   type AgentPermissionMode,
 } from "@whirl/backend/convex/agentKit/spec";
 import { ChoiceCapsules } from "@/components/settings/choice-capsules";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
-import type { AgentInput } from "@/lib/agents";
+import { offeredGrants, type AgentInput } from "@/lib/agents";
 import { useCustomSkills } from "@/lib/custom-skills";
+import { useDeploymentFeatures } from "@/lib/deployment-features";
 import { errorText } from "@/lib/integrations-data";
 import { useMcpServers } from "@/lib/mcp-servers";
 import { useInstalledSkills } from "@/lib/skills-data";
@@ -35,6 +35,13 @@ export const EMPTY_AGENT: AgentInput = {
   skills: [],
   permissions: { mode: "read_only" },
   trigger: { kind: "chat" },
+};
+
+/* Every integration call needs an approval today, and a read-only agent never
+   asks for one (convex/agentKit/policy.ts). */
+const INTEGRATION_HINTS: Record<AgentPermissionMode, string> = {
+  read_only: `Read-only agents can't use integrations. Choose "Asks before actions" below.`,
+  ask_before_actions: "The agent asks you in the chat each time before it uses one of these.",
 };
 
 function FieldLabel({
@@ -96,6 +103,7 @@ export function AgentForm({
   const { servers } = useMcpServers();
   const installedSkills = useInstalledSkills();
   const { skills: customSkills } = useCustomSkills();
+  const { search: searchOn } = useDeploymentFeatures();
 
   const integrationOptions = useMemo(
     () =>
@@ -181,12 +189,12 @@ export function AgentForm({
       </label>
 
       <div className="flex flex-col gap-1.5">
-        <FieldLabel hint="Calculators and clarifying questions are always on.">
+        <FieldLabel hint="Calculators, clarifying questions and equipment playbooks are always on.">
           What it can use
         </FieldLabel>
         <ToggleChips
           aria-label="Built-in capabilities"
-          options={BUILTIN_TOOL_GRANTS.map((grant) => ({
+          options={offeredGrants(BUILTIN_TOOL_GRANTS, searchOn).map((grant) => ({
             value: grant,
             label: builtinToolLabel(grant, draft.permissions.mode).label,
             hint: builtinToolLabel(grant, draft.permissions.mode).description,
@@ -208,7 +216,15 @@ export function AgentForm({
       </div>
 
       <div className="flex flex-col gap-1.5">
-        <FieldLabel>Connected integrations</FieldLabel>
+        <FieldLabel
+          hint={
+            integrationOptions.length > 0
+              ? INTEGRATION_HINTS[draft.permissions.mode]
+              : undefined
+          }
+        >
+          Connected integrations
+        </FieldLabel>
         {integrationOptions.length > 0 ? (
           <ToggleChips
             aria-label="Integrations"
@@ -268,20 +284,6 @@ export function AgentForm({
               icon: IconHandStop,
             },
           ]}
-        />
-      </div>
-
-      <div className="flex flex-col gap-1.5">
-        <FieldLabel>Starts from</FieldLabel>
-        <ToggleChips
-          aria-label="Trigger"
-          options={(["chat", "text_message"] as const).map((kind) => ({
-            value: kind,
-            label: TRIGGER_LABELS[kind].label,
-            disabled: !TRIGGER_LABELS[kind].available,
-          }))}
-          selected={[draft.trigger.kind]}
-          onToggle={() => setDraft({ ...draft, trigger: { kind: "chat" } })}
         />
       </div>
 

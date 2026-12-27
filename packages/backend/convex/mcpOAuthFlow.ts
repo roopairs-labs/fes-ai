@@ -319,6 +319,17 @@ export const startOAuth = action({
     const { meta, client } = await discoverAndRegister({
       mcpUrl: server.url,
       redirectUri,
+      ownUrl: server.integrationId === undefined,
+    }).catch(async (error: unknown) => {
+      // The pop-up with the reason is gone in seconds. The row keeps it.
+      await ctx.runMutation(internal.mcpServers.recordConnectionResult, {
+        id,
+        ok: false,
+        error: error instanceof ConvexError ? String(error.data) : undefined,
+        at: Date.now(),
+        expectedServerRevision: await mcpServerRevision(server),
+      });
+      throw error;
     });
     // Ask for what registration actually granted, not what discovery advertised.
     const scope = client.scope;
@@ -367,10 +378,21 @@ const turnedDown = (code: string) =>
   `Try connecting again. The server turned this sign-in down (${code}).`;
 
 /** A failed code exchange, in words for the person who started the sign-in. */
-function exchangeFailure(error: unknown): unknown {
+export function exchangeFailure(error: unknown): unknown {
   if (error instanceof TokenRequestRejectedError) return new ConvexError(turnedDown(error.error));
   if (error instanceof TokenRequestUnknownError) return new ConvexError(UNFINISHED);
   return error;
+}
+
+/** Why a provider sent somebody back without a code, in words for that person. */
+export function noCodeReason(answer: URLSearchParams): string {
+  const refused = answer.get("error");
+  if (!refused) return UNFINISHED;
+  const reason =
+    refused === "access_denied"
+      ? "The sign-in was declined, so nothing was connected."
+      : turnedDown(refused);
+  return answer.get("error_description") || reason;
 }
 
 /**
@@ -516,7 +538,7 @@ export function finishInApp({
   iss,
   ...values
 }: {
-  flow: "server";
+  flow: "server" | "scan";
   state: string;
   code: string;
   iss: string[];
@@ -557,13 +579,6 @@ export const mcpOAuthCallback = publicHttpAction(async (ctx, request) => {
     await ctx.runMutation(internal.mcpOAuthFlow.closeOAuthFlow, { flowId: flow._id });
     return fail(UNCONFIRMED_ANSWER);
   }
-  if (refused) {
-    const reason =
-      refused === "access_denied"
-        ? "The sign-in was declined, so nothing was connected."
-        : turnedDown(refused);
-    return fail(answer.get("error_description") || reason);
-  }
-  if (!code) return fail(UNFINISHED);
+  if (refused || !code) return fail(noCodeReason(answer));
   return finishInApp({ flow: "server", state: flow.state, code, iss: answer.getAll("iss") });
 });

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import dynamic from "next/dynamic";
 import { AnimatePresence } from "motion/react";
 import { useMutation } from "convex/react";
@@ -51,6 +51,9 @@ import {
   useLiveHtmlArtifact,
 } from "@/lib/live-artifacts";
 import { documentUrl } from "@/lib/share";
+import { showToast } from "@/lib/toasts";
+import { useDocumentText } from "@/lib/use-document-text";
+import { Button } from "@/components/ui/button";
 import {
   CloseButton,
   CopyLinkButton,
@@ -161,7 +164,7 @@ function PanelLoading() {
   );
 }
 
-const SAVE_DEBOUNCE_MS = 600;
+const tellEditLost = () => showToast("Couldn't save your last changes.");
 
 /**
  * The panel contents for a whirl-authored document. Reads a live
@@ -181,11 +184,33 @@ function DocumentPanelBody({
   const fixtures = useIsFixtureArtifacts();
   const doc = useLiveDocument(documentId);
   const updateContent = useMutation(api.documents.updateDocumentContent);
+  const save = useCallback(
+    (content: string) =>
+      updateContent({ documentId: documentId as Id<"documents">, content }),
+    [updateContent, documentId],
+  );
   const ensureShareId = useMutation(api.documents.ensureDocumentShareId);
   const [editor, setEditor] = useState<Editor | null>(null);
 
   const streaming = doc?.status === "streaming";
   const isCode = doc?.format === "code";
+  const {
+    text: displayValue,
+    setText,
+    revision,
+    highlightEdits,
+    edit,
+    failed,
+    outdated,
+    saving,
+    retry,
+    showNewer,
+  } = useDocumentText({
+    content: doc === undefined ? undefined : (doc?.content ?? ""),
+    streaming,
+    save,
+    onLost: tellEditLost,
+  });
 
   /* New documents get their public share token at creation; rows from
      before tokens existed get one minted on first open, so the copy-link
@@ -198,71 +223,12 @@ function DocumentPanelBody({
     }).catch(() => {});
   }, [fixtures, doc, streaming, documentId, ensureShareId]);
 
-  /* The text the editor renders. Swapped on initial load, on every
-     streaming tick, and on a whirl edit — but never on the user's own save
-     echo, so a live query update can't yank text out from under someone
-     mid-edit. */
-  const [displayValue, setDisplayValue] = useState<string | null>(null);
-  /* Tells the editor to flash the changed region on the *next* swap. On
-     only for genuine whirl revisions — never during streaming or the swap
-     that lands the final body. */
-  const [highlightEdits, setHighlightEdits] = useState(false);
-  const prevContentRef = useRef("");
-  const lastLocalRef = useRef<string | null>(null);
-  const wasStreamingRef = useRef(false);
-  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-
   const title = doc?.title?.trim() || "Document";
   const fileName = doc?.fileName?.trim() || `${title}.txt`;
 
-  useEffect(() => {
-    if (doc === undefined) return; // still loading
-    const content = doc?.content ?? "";
-    if (displayValue === null) {
-      setDisplayValue(content);
-      prevContentRef.current = content;
-      wasStreamingRef.current = streaming;
-      return;
-    }
-    const justFinishedStreaming = wasStreamingRef.current && !streaming;
-    wasStreamingRef.current = streaming;
-    if (content === prevContentRef.current) return;
-    const isLocalEcho = content === lastLocalRef.current;
-    prevContentRef.current = content;
-    if (streaming) {
-      /* Mirror the body as it streams in; no flash, follow the tail. */
-      setHighlightEdits(false);
-      setDisplayValue(content);
-    } else if (!isLocalEcho) {
-      /* Whirl revised the doc out from under us — show it and flash the
-         changed region, unless this swap is just the stream settling. */
-      setHighlightEdits(!justFinishedStreaming);
-      setDisplayValue(content);
-    }
-  }, [doc, displayValue, streaming]);
-
-  useEffect(
-    () => () => {
-      if (saveTimer.current) clearTimeout(saveTimer.current);
-    },
-    [],
-  );
-
-  const handleChange = (next: string) => {
-    if (next === prevContentRef.current) return;
-    lastLocalRef.current = next;
-    if (saveTimer.current) clearTimeout(saveTimer.current);
-    saveTimer.current = setTimeout(() => {
-      void updateContent({
-        documentId: documentId as Id<"documents">,
-        content: next,
-      }).catch(() => {});
-    }, SAVE_DEBOUNCE_MS);
-  };
-
   const handleCodeChange = (next: string) => {
-    setDisplayValue(next);
-    handleChange(next);
+    setText(next);
+    edit(next);
   };
 
   const handleAddSelection = (selectedText: string) => {
@@ -286,7 +252,7 @@ function DocumentPanelBody({
                 {isCode
                   ? `${fileName}${doc?.language ? ` · ${doc.language}` : ""}`
                   : "Document"}
-                {displayValue !== null
+                {doc && displayValue !== null
                   ? ` · ${formatSize(new Blob([displayValue]).size)}`
                   : ""}
               </>
@@ -299,7 +265,7 @@ function DocumentPanelBody({
             label="Copy share link"
           />
         ) : null}
-        {isCode && displayValue !== null ? (
+        {doc === null ? null : isCode && displayValue !== null ? (
           <CodeDownloadButton fileName={fileName} content={displayValue} />
         ) : (
           <DocumentDownloadMenu editor={editor} name={`${title}.md`} />
@@ -329,7 +295,8 @@ function DocumentPanelBody({
             ) : (
               <MarkdownEditor
                 value={displayValue}
-                onChange={handleChange}
+                revision={revision}
+                onChange={edit}
                 editable={!streaming && !fixtures}
                 onEditorReady={setEditor}
                 stickToBottom={streaming}
@@ -342,6 +309,28 @@ function DocumentPanelBody({
           </div>
         )}
       </div>
+      {failed && doc ? (
+        <div
+          role="alert"
+          className="flex shrink-0 flex-wrap items-center justify-end gap-x-3 border-t border-border py-1.5 pr-2 pl-4 text-[12px]/5"
+        >
+          <span className="min-w-48 flex-1">
+            {outdated
+              ? "There's a newer version of this document. Your last changes aren't saved."
+              : "Your last changes aren't saved."}
+          </span>
+          <span className="flex">
+            {outdated ? (
+              <Button variant="ghost" size="sm" disabled={saving} onClick={showNewer}>
+                Use newer version
+              </Button>
+            ) : null}
+            <Button variant="ghost" size="sm" onClick={retry}>
+              {outdated ? "Keep mine" : "Try again"}
+            </Button>
+          </span>
+        </div>
+      ) : null}
     </>
   );
 }

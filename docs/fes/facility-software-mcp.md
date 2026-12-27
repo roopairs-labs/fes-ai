@@ -1,8 +1,8 @@
 # Facility software: official MCP endpoints and auth
 
-Checked 23 Dec 2026. Backs the "Facility software" entries in the integration
-registry, `packages/backend/convex/integrationRegistry/entries.ts` (Settings >
-Integrations).
+Checked 23 Dec 2026. Backs the facility software entries in the integration
+registry, `packages/backend/convex/integrationRegistry/entries.ts`, which the
+Integrations page shows.
 
 **How each row was checked.** An unauthenticated MCP `initialize` POST to the
 URL, then the discovery documents the server pointed at
@@ -50,8 +50,8 @@ same `resource` value, so no code change was needed.
   If the Convex site host ever changes (custom domain), the allowlist entries
   must change too.
 - **Needs keys from the customer, no vendor step:** Limble.
-- **No official MCP:** ServiceChannel, UpKeep, Toast. Composio's catalog doesn't
-  have them either (checked December 27, 2026).
+- **No official MCP:** ServiceChannel, Corrigo, UpKeep, Toast. Composio's
+  catalog doesn't have them either (checked December 27, 2026).
 
 ## Limits worth knowing
 

@@ -244,6 +244,79 @@ describe("OpenRouter refuses the person's saved key during a turn", () => {
   });
 });
 
+describe("a refused reply's own key check gets no answer, and a newer one is already saved", () => {
+  const nextMessage = async (t: T, openRouter: ReturnType<typeof fakeOpenRouter>, threadId: Id<"threads">) => {
+    openRouter.clear();
+    vi.setSystemTime(Date.now() + 5_000);
+    await t.withIdentity(BOB).mutation(api.messages.sendUserMessage, { threadId, content: "and now" });
+    await settle(t);
+  };
+
+  /** The reply is refused, and Check again gets its answer before the reply's own check gives up. */
+  async function checkAgainMeanwhile(answer: "valid" | "invalid") {
+    vi.stubEnv("OPENROUTER_API_KEY", SHARED_KEY);
+    const t = setup();
+    const openRouter = fakeOpenRouter(() => reply("Check the condenser fan."));
+    await saveKey(t, BOB_KEY);
+    openRouter.revoked.add(BOB_KEY);
+    let checkAgain: unknown;
+    openRouter.state.onKeyInfo = async () => {
+      openRouter.state.onKeyInfo = undefined;
+      vi.setSystemTime(Date.now() + 2_000);
+      if (answer === "valid") openRouter.revoked.clear();
+      checkAgain = await t.withIdentity(BOB).action(api.modelKeys.manage.recheck, PROVIDER);
+      vi.setSystemTime(Date.now() + 5_000);
+      openRouter.state.keyInfoDown = true;
+    };
+    const { threadId, assistantId } = await send(t, "why is the walk-in warm");
+    await settle(t);
+    expect(await getReply(t, assistantId)).toMatchObject({ status: "error", content: KEY_NOT_CHECKED });
+    expect(checkAgain).toMatchObject({ status: answer });
+    return { t, openRouter, threadId, checkAgain };
+  }
+
+  test("Check again said the key works: that stands, and the next message uses it", async () => {
+    const { t, openRouter, threadId, checkAgain } = await checkAgainMeanwhile("valid");
+    expect(await savedKey(t)).toEqual(checkAgain);
+
+    await nextMessage(t, openRouter, threadId);
+    expect(openRouter.keysUsed("/key")).toEqual([]);
+    expect(openRouter.keysUsed("/chat/completions")).toEqual([BOB_KEY]);
+  });
+
+  test("Check again said the key is refused: that stands, and the next message doesn't wait to ask", async () => {
+    const { t, openRouter, threadId } = await checkAgainMeanwhile("invalid");
+    expect(await savedKey(t)).toMatchObject({ status: "invalid" });
+
+    await nextMessage(t, openRouter, threadId);
+    expect(openRouter.keysUsed("/key")).toEqual([]);
+    expect(openRouter.keysUsed("/chat/completions")).toEqual([SHARED_KEY]);
+  });
+
+  test("another chat had already found the key refused: that stands too", async () => {
+    vi.stubEnv("OPENROUTER_API_KEY", SHARED_KEY);
+    const t = setup();
+    const openRouter = fakeOpenRouter(async ({ key }) => {
+      if (key === SHARED_KEY) return reply("Check the condenser fan.");
+      openRouter.revoked.add(BOB_KEY);
+      await send(t, "and the ice machine");
+      await vi.waitFor(async () => expect((await savedKey(t))?.status).toBe("invalid"));
+      openRouter.state.keyInfoDown = true;
+      return refusal(401, "User not found.");
+    });
+    await saveKey(t, BOB_KEY);
+
+    const { threadId, assistantId } = await send(t, "why is the walk-in warm");
+    await settle(t);
+    expect(await getReply(t, assistantId)).toMatchObject({ status: "error", content: KEY_NOT_CHECKED });
+    expect(await savedKey(t)).toMatchObject({ status: "invalid" });
+
+    await nextMessage(t, openRouter, threadId);
+    expect(openRouter.keysUsed("/key")).toEqual([]);
+    expect(openRouter.keysUsed("/chat/completions")).toEqual([SHARED_KEY]);
+  });
+});
+
 describe("the reply moves on while the key check waits", () => {
   const stop = (t: T, threadId: Id<"threads">, messageId: Id<"messages">) =>
     t.withIdentity(BOB).mutation(api.messages.updateAssistantMessage, { threadId, messageId, content: "", status: "stopped" });
@@ -299,6 +372,27 @@ describe("OpenRouter's own trouble", () => {
 
     expect(await getReply(t, assistantId)).toMatchObject({ status: "error", content: KEY_TURNED_DOWN });
     expect(await savedKey(t)).toMatchObject({ status: "invalid" });
+  });
+
+  test.each([
+    { name: "a rate limit", code: 429, message: "Rate limit exceeded." },
+    { name: "an outage", code: 503, message: "No provider is available." },
+  ])("$name ($code) is tried again, then shown, and the key is left alone", async ({ code, message }) => {
+    const t = setup();
+    const openRouter = fakeOpenRouter(() => refusal(code, message));
+    await saveKey(t, BOB_KEY);
+    openRouter.clear();
+
+    const { assistantId } = await send(t, "why is the walk-in warm");
+    await settle(t);
+
+    expect(await getReply(t, assistantId)).toMatchObject({
+      status: "error",
+      content: expect.stringContaining(message),
+    });
+    expect(openRouter.keysUsed("/chat/completions").length).toBeGreaterThan(1);
+    expect(openRouter.keysUsed("/key")).toEqual([]);
+    expect(await savedKey(t)).toMatchObject({ status: "valid" });
   });
 
   test("a good key turned down during an outage comes back on its own", async () => {

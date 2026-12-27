@@ -28,9 +28,9 @@ import { RowSkeletons } from "./installed-row";
 import { McpServerForm } from "./mcp-server-form";
 
 /* Bring-your-own MCP servers. Strictly the hand-added kind — store installs
-   are integrations and live in connected-integrations-card.tsx, though both
-   share the same slot pool (the meter below counts them together). Add and
-   edit unfold in place, no dialogs. */
+   are integrations and have cards of their own on the Integrations page,
+   though both share the same slot pool. Add and edit unfold in place, no
+   dialogs. */
 
 function hostOf(url: string) {
   try {
@@ -40,7 +40,7 @@ function hostOf(url: string) {
   }
 }
 
-function statusLine(server: McpServer): React.ReactNode {
+export function statusLine(server: McpServer): React.ReactNode {
   const host = (
     <span className="text-muted-foreground/70">{hostOf(server.url)}</span>
   );
@@ -54,7 +54,7 @@ function statusLine(server: McpServer): React.ReactNode {
           <IconAlertTriangleFilled size={11} className="mr-0.5 -mt-px inline" />
           {server.authMode === "oauth"
             ? "Sign-in expired. Reconnect"
-            : "Credentials stopped working"}
+            : (server.lastError ?? "The server refused your key. Enter a new one.")}
         </span>
       </>
     );
@@ -91,7 +91,12 @@ function statusLine(server: McpServer): React.ReactNode {
   return <>{host} · Not tested yet</>;
 }
 
-export function ServersCard() {
+export function ServersCard({
+  hide,
+}: {
+  /** Servers shown somewhere else on the page. */
+  hide?: (server: McpServer) => boolean;
+}) {
   const {
     servers,
     addServer,
@@ -106,8 +111,8 @@ export function ServersCard() {
   // null = no editor; "new" = add form; otherwise the id being edited.
   const [editing, setEditing] = useState<string | null>(null);
 
-  // Store installs are integrations, not servers — they show one card up.
-  const ownServers = servers?.filter((server) => !server.fromStore);
+  // Store installs are integrations, not servers — they have their own cards.
+  const ownServers = servers?.filter((server) => !server.fromStore && !hide?.(server));
 
   const connect = (server: McpServer) => {
     openAuthPopup(
