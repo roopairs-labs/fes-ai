@@ -1007,6 +1007,10 @@ body {
        own scrollbar-gutter utilities. */
     scrollbar-gutter: stable;
   }
+  /* The browser draws an open list itself, and draws it light unless told. */
+  .dark select {
+    color-scheme: dark;
+  }
 }
 
 /* For people who ask their device for less motion: colors and fades still
