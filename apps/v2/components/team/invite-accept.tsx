@@ -9,7 +9,7 @@ import { useConvexAuth, useMutation, useQueries, type RequestForQueries } from "
 import { AuthModal } from "@/components/auth/auth-modal";
 import { inviteState, inviteStateForAcceptError, type InvitePreview, type InviteState } from "@/lib/team-access";
 import { teamApi } from "@/lib/team-api";
-import { InviteCard } from "./invite-card";
+import { InviteCard, type AuthPanel } from "./invite-card";
 
 /** /invite/<token>: preview, sign in if needed, then an explicit Accept.
  *  The server checks the token, expiry and the verified email again. */
@@ -19,7 +19,10 @@ export function InviteAccept({ token }: { token: string }) {
 }
 
 function InviteForAccount({ token }: { token: string }) {
-  const { isAuthenticated, isLoading } = useConvexAuth();
+  /* Clerk says who is signed in. Convex confirms it a moment later, and until
+     then its own answer reads as signed out. */
+  const { isSignedIn, user } = useUser();
+  const { isAuthenticated } = useConvexAuth();
   const { signOut } = useClerk();
   const router = useRouter();
   const requests = useMemo<RequestForQueries>(
@@ -37,21 +40,32 @@ function InviteForAccount({ token }: { token: string }) {
   const [accepted, setAccepted] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [signingIn, setSigningIn] = useState(false);
+  /* Every opening is a new dialog, so it starts on the panel its button names
+     and not on the one the last visit ended on. */
+  const [auth, setAuth] = useState<{ opening: number; open: boolean; panel: AuthPanel }>({
+    opening: 0,
+    open: false,
+    panel: "sign-in",
+  });
   const [acceptFailure, setAcceptFailure] = useState<InviteState | null>(null);
 
-  const unavailable = result instanceof Error || slow;
-  const state =
-    isLoading && !unavailable
-      ? "loading"
-      : inviteState({ preview, signedIn: isAuthenticated, accepted, unavailable, acceptFailure });
+  const state = inviteState({
+    preview,
+    signedIn: isSignedIn,
+    confirmed: isAuthenticated,
+    accepted,
+    unavailable: result instanceof Error || slow,
+    acceptFailure,
+  });
 
   return (
     <>
       <InviteCard
         state={state}
         preview={preview}
-        signedIn={isAuthenticated}
+        signedIn={isSignedIn}
+        accountEmail={user?.primaryEmailAddress?.emailAddress}
+        confirmed={isAuthenticated}
         busy={busy}
         error={error}
         onAccept={() => {
@@ -67,11 +81,17 @@ function InviteForAccount({ token }: { token: string }) {
             })
             .finally(() => setBusy(false));
         }}
-        onSignIn={() => setSigningIn(true)}
+        onSignIn={(panel) => setAuth(({ opening }) => ({ opening: opening + 1, open: true, panel }))}
         onSignOut={() => void signOut({ redirectUrl: `/invite/${encodeURIComponent(token)}` })}
         onContinue={() => router.push("/")}
+        onRetry={() => window.location.reload()}
       />
-      <AuthModal open={signingIn} onOpenChange={setSigningIn} />
+      <AuthModal
+        key={auth.opening}
+        open={auth.open}
+        initialMode={auth.panel}
+        onOpenChange={(open) => setAuth((prev) => ({ ...prev, open }))}
+      />
     </>
   );
 }

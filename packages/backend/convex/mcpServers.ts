@@ -15,6 +15,7 @@ import {
   TokenRequestUnknownError,
 } from "./inference/mcpOAuth";
 import { assertSafeFetchUrl } from "./inference/urlSafety";
+import { closeOAuthFlows } from "./mcpOAuthFlow";
 import { accessGateFor, gatedFetch, isAccessDenial } from "./membership/accessGate";
 import { action, isStillAllowed, mutation, query } from "./membership/guard";
 import { removeRowWithProviderCleanup } from "./connectors/rows";
@@ -30,6 +31,17 @@ const MAX_NAME_LENGTH = 60;
 const MAX_URL_LENGTH = 2048;
 const MAX_HEADER_KEY_LENGTH = 120;
 const MAX_HEADER_VALUE_LENGTH = 4096;
+
+// A saved header value or sign-in belongs to the exact address it was saved
+// for. Testing or saving another address asks for it again.
+const retypeHeaderMessage = (key: string) =>
+  `Enter the value for "${key}" again. A saved value only goes to the address it was saved for.`;
+const RECONNECT_MESSAGE =
+  "Save the new address, then connect again. A sign-in only works at the address it was made for.";
+// A connector's URL is the session Composio minted and its key is attached at
+// call time; neither is the user's to edit or test here.
+const CONNECTOR_MESSAGE =
+  "Connectors manage their own address and sign-in. Reconnect it from Settings > Connectors instead.";
 
 /** A header as the client sends it: a value of `undefined` means "keep the
  * existing one" (used when editing without re-typing a masked secret). */
@@ -110,11 +122,13 @@ function normalizeName(raw: string): string {
 /**
  * Build the stored header rows from client input, encrypting any newly supplied
  * value and reusing the existing ciphertext (matched by key) when the value was
- * left blank — so editing a server without re-typing a secret keeps it.
+ * left blank — so editing a server without re-typing a secret keeps it. At a
+ * new address (`addressChanged`) a blank one is refused instead.
  */
 async function buildHeaderRows(
   input: HeaderInput[] | undefined,
   existing: Doc<"mcpServers">["headers"],
+  addressChanged = false,
 ): Promise<{ key: string; valueCipher: string }[]> {
   if (!input) return existing ?? [];
   const trimmed = input
@@ -135,6 +149,7 @@ async function buildHeaderRows(
       // Keep the existing secret for this key; skip the header entirely if it's
       // brand new with no value (nothing to store).
       const prior = existingByKey.get(h.key);
+      if (prior && addressChanged) throw new ConvexError(retypeHeaderMessage(h.key));
       if (prior) rows.push({ key: h.key, valueCipher: prior });
       continue;
     }
@@ -210,12 +225,8 @@ export const updateServer = mutation({
     const userId = await requireUserId(ctx);
     const row = await ctx.db.get(id);
     if (!row || row.userId !== userId) throw new Error("Server not found");
-    // A connector's URL is the session Composio minted and its key is
-    // attached at call time; neither is the user's to edit here.
     if (row.composio !== undefined && (url !== undefined || headers !== undefined)) {
-      throw new ConvexError(
-        "Connectors manage their own address and sign-in. Reconnect it from Settings > Connectors instead.",
-      );
+      throw new ConvexError(CONNECTOR_MESSAGE);
     }
 
     const nextUrl = url !== undefined ? normalizeUrl(url) : undefined;
@@ -225,12 +236,17 @@ export const updateServer = mutation({
     // would leak a bearer token. Drop the grant and force a reconnect.
     const clearGrant =
       urlChanged && row.authMode === "oauth" && row.oauth !== undefined;
+    // A sign-in still open is for the old address too.
+    if (urlChanged) await closeOAuthFlows(ctx, id);
+    // An address edit that leaves the headers out still has to settle them.
+    const headerInput =
+      headers ?? (urlChanged ? row.headers?.map(({ key }) => ({ key })) : undefined);
 
     await ctx.db.patch(id, {
       ...(name !== undefined ? { name: normalizeName(name) } : {}),
       ...(nextUrl !== undefined ? { url: nextUrl } : {}),
-      ...(headers !== undefined
-        ? { headers: await buildHeaderRows(headers, row.headers) }
+      ...(headerInput !== undefined
+        ? { headers: await buildHeaderRows(headerInput, row.headers, urlChanged) }
         : {}),
       ...(clearGrant
         ? {
@@ -284,6 +300,40 @@ export const getServerInternal = internalQuery({
   args: { id: v.id("mcpServers") },
   handler: async (ctx, { id }): Promise<Doc<"mcpServers"> | null> => {
     return await ctx.db.get(id);
+  },
+});
+
+/** Most servers connectorHeaderCount reads. */
+const HEADER_COUNT_SCAN_LIMIT = 5000;
+
+/**
+ * How many store installs still carry the connector header that
+ * connectors/migrate:legacyRows removes. Read-only, for operators, and it
+ * answers with a number only:
+ *
+ *   npx convex run mcpServers:connectorHeaderCount
+ *
+ * An `x-api-key` header a user typed for their own server or for a vendor's
+ * listing isn't counted. An install whose listing has been removed is, since
+ * nothing says which kind it was. `truncated` is true when there are more than
+ * HEADER_COUNT_SCAN_LIMIT servers: the count then covers only the first ones.
+ */
+export const connectorHeaderCount = internalQuery({
+  args: {},
+  returns: v.object({ count: v.number(), truncated: v.boolean() }),
+  handler: async (ctx) => {
+    const rows = await ctx.db.query("mcpServers").take(HEADER_COUNT_SCAN_LIMIT + 1);
+    let count = 0;
+    for (const row of rows.slice(0, HEADER_COUNT_SCAN_LIMIT)) {
+      if (!row.headers?.some((h) => h.key.toLowerCase() === "x-api-key")) continue;
+      if (row.composio === undefined) {
+        if (row.integrationId === undefined) continue;
+        const listing = await ctx.db.get(row.integrationId);
+        if (listing && !listing.composio) continue;
+      }
+      count += 1;
+    }
+    return { count, truncated: rows.length > HEADER_COUNT_SCAN_LIMIT };
   },
 });
 
@@ -373,7 +423,9 @@ export const markAuthExpired = internalMutation({
  * Test a connection to an MCP server and list its tools. Accepts the URL and
  * headers currently in the form: a header with no `value` reuses the saved
  * secret for that key (so a masked, un-retyped value still works) when `id` is
- * given. Persists `lastConnectedAt` / `lastError` when testing a saved server.
+ * given and the URL is the saved one. At another URL it has to be typed, and an
+ * OAuth server has to be saved and reconnected first. Persists
+ * `lastConnectedAt` / `lastError` when testing a saved server.
  * Paid-only — the feature is gated like web search / memory.
  */
 export const testConnection = action({
@@ -420,7 +472,12 @@ export const testConnection = action({
       if (!row || row.userId !== customerId) {
         throw new Error("Server not found");
       }
+      if (row.composio !== undefined) {
+        return { ok: false, toolCount: 0, tools: [], error: CONNECTOR_MESSAGE };
+      }
     }
+
+    const addressChanged = row !== null && normalizedUrl !== row.url;
 
     // Every outbound request below (the OAuth refresh POST and each MCP
     // request) asks the caller's access gate first. A member removed mid-test
@@ -437,6 +494,9 @@ export const testConnection = action({
 
     const resolved: McpHeader[] = [];
     if (row?.authMode === "oauth") {
+      if (addressChanged) {
+        return { ok: false, toolCount: 0, tools: [], error: RECONNECT_MESSAGE };
+      }
       // OAuth server: test with the stored grant, refreshing if it's stale.
       const o = row.oauth;
       // The grant generation this test starts from (folds in authRevision).
@@ -523,6 +583,9 @@ export const testConnection = action({
         if (h.value !== undefined && h.value !== "") {
           resolved.push({ key, value: h.value });
         } else if (savedByKey.has(key)) {
+          if (addressChanged) {
+            return { ok: false, toolCount: 0, tools: [], error: retypeHeaderMessage(key) };
+          }
           try {
             resolved.push({
               key,

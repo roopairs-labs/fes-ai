@@ -49,3 +49,12 @@ One line each: when, who, what, why.
 - 2026-12-27 FESA-60 (fes-ai#17): Validate with `z.fromJSONSchema` from the zod version already installed. Why: no new dependency.
 - 2026-12-27 FESA-60 (fes-ai#17): Build the answer variants from the contract file instead of listing them by hand. Why: a new value in the contract fails here until chat can read it.
 - 2026-12-27 FESA-60 (fes-ai#17): Leave `fesTranscripts.test.ts` as it is. Why: it already covers the recorded answers, so I did not repeat that check.
+- 2026-12-27 07:21 UTC, Captain: each connector has one source, picked in this order: built in, the vendor's official MCP, Composio, our own MCP server. It is recorded in the registry and never shown to users. Why: direct connections keep a third party from holding credentials, and a server of our own can be reused in other products (Aside's recommendation, FESA-CONN-1226-10).
+- 2026-12-27 07:21 UTC, Captain: a connector shows Connect only after a person has signed in to it end to end; until then it is listed as coming soon. Why: a button that fails at sign-in is worse than no button.
+- 2026-12-27 FESA-58 (fes-ai#37): Same address means the exact saved address, not the same host. One host can serve many servers.
+- 2026-12-27 FESA-58 (fes-ai#37): A blank saved value refuses the edit instead of being dropped. A server never loses its key without saying so.
+- 2026-12-27 FESA-58 (fes-ai#37): The new sign-in argument is required. A sign-in that is starting while this deploys fails once and works on the next click.
+- 2026-12-27 FESA-27 (fes-ai#31): Match the backend's library version, and keep `findLast`. The backend's own config allows ES2023, so rewriting this one call would leave the next one to break the console again.
+- 2026-12-27 FESA-27 (fes-ai#31): The CI guard goes in separately. A step that builds the console would have caught this for about 5 seconds. It has to merge after this PR, or `check` goes red.
+- 2026-12-27 crew (fes-ai#25): The switch is the fallback, not a newer copy of the rollback build. It stops the same deletes and needs no deploy.
+- 2026-12-27 crew (fes-ai#25): Files kept while the switch is off stay stored afterwards. The docs say so. Cleaning them up would need its own change.
