@@ -3,9 +3,7 @@
 import {
   IconAlertTriangle,
   IconAlertTriangleFilled,
-  IconBuildingStore,
   IconCheck,
-  IconClipboardList,
   IconDots,
   IconKey,
   IconLoader2,
@@ -14,10 +12,8 @@ import {
   IconPlug,
   IconPlugConnected,
   IconPlugConnectedX,
-  IconReceipt,
   IconShieldCheck,
   IconShieldX,
-  IconTool,
   type Icon,
 } from "@tabler/icons-react";
 import { AnimatePresence, motion } from "motion/react";
@@ -42,7 +38,7 @@ import {
   reminderWhen,
   type ConnectorStatusKind,
 } from "@/lib/connector-status";
-import type { IntegrationItem, ItemLogo } from "@/lib/integration-list";
+import type { IntegrationItem } from "@/lib/integration-list";
 import { EASE_OUT } from "@/lib/motion";
 import { VerifiedBadge } from "./verified-badge";
 
@@ -67,29 +63,6 @@ const STATUS_LOOK: Record<
   revoke_partial: { icon: IconAlertTriangle, className: "text-amber-600 dark:text-amber-400" },
   revoke_failed: { icon: IconAlertTriangle, className: "text-amber-600 dark:text-amber-400" },
 };
-
-const LOGO_ICONS: Record<Extract<ItemLogo, { kind: "icon" }>["icon"], Icon> = {
-  tool: IconTool,
-  clipboard: IconClipboardList,
-  building: IconBuildingStore,
-  receipt: IconReceipt,
-};
-
-export function ItemLogoTile({ name, logo, size }: { name: string; logo: ItemLogo; size: number }) {
-  if (logo.kind === "image") {
-    return <IntegrationLogo name={name} logoUrl={logo.url} iconSvg={logo.svg} size={size} />;
-  }
-  const LogoIcon = LOGO_ICONS[logo.icon];
-  return (
-    <span
-      aria-hidden
-      className="flex shrink-0 items-center justify-center bg-well text-foreground shadow-[inset_0_0_0_1px_var(--well-outline),inset_0_1px_0_0_var(--well-highlight)]"
-      style={{ width: size, height: size, borderRadius: Math.round(size * 0.22) }}
-    >
-      <LogoIcon size={Math.round(size * 0.5)} stroke={1.75} />
-    </span>
-  );
-}
 
 function StatusText({ kind, text }: { kind: ConnectorStatusKind; text: string }) {
   if (kind === "idle") return null;
@@ -156,7 +129,7 @@ export function IntegrationCard({
   busy: boolean;
   actions: CardActions;
 }) {
-  const { connection, reminders, name } = item;
+  const { connection, logo, reminders, name } = item;
   const line = connectorStatusLine({
     name,
     fallback: item.description,
@@ -170,7 +143,7 @@ export function IntegrationCard({
 
   return (
     <article className="flex h-full flex-wrap content-start items-start gap-x-3 gap-y-2.5 rounded-xl border border-border bg-surface p-3.5">
-      <ItemLogoTile name={name} logo={item.logo} size={40} />
+      <IntegrationLogo name={name} logoUrl={logo.url} iconSvg={logo.svg} tile={logo.tile} size={40} />
       <div className="flex min-w-0 flex-1 flex-col gap-0.5 self-center">
         <h3 className="flex min-w-0 items-center gap-1.5">
           <span className="min-w-0 text-[13.5px]/5 font-medium [overflow-wrap:anywhere]">{name}</span>

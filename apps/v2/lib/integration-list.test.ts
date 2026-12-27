@@ -90,7 +90,6 @@ const installed = (patch: Partial<InstalledIntegration> = {}): InstalledIntegrat
 
 const overview = (patch: Partial<Overview> = {}): Overview => ({
   configured: true,
-  curated: [],
   connections: [],
   revocations: [],
   ...patch,
@@ -244,6 +243,31 @@ describe("an approved listing", () => {
     const acme = card("Acme Parts", { installed: [installed()] });
     expect(acme.connect).toBeNull();
     expect(acme.connection?.serverId).toBe(serverId("acme-row"));
+  });
+});
+
+describe("logos", () => {
+  test("our own list shows the ones we bundle, on a tile", () => {
+    expect(card("Gmail").logo).toEqual({ url: "/logos/gmail.svg", tile: "#fff" });
+    expect(card("Limble").logo).toEqual({ url: "/logos/limble.svg", tile: "#040723" });
+    expect(list().soon.find(({ id }) => id === "square")?.logo).toEqual({
+      url: "/logos/square.svg",
+      tile: "#fff",
+    });
+  });
+
+  test("a listing's own picture fills its card", () => {
+    const { logo } = card("Acme Parts", { store: [listing({ logoUrl: "https://files.test/acme.png" })] });
+    expect(logo.url).toBe("https://files.test/acme.png");
+    expect(logo.tile).toBeUndefined();
+  });
+
+  test("an app from the wider catalog keeps its logo once connected", () => {
+    const connections = [composio("jira", { name: "Jira" })];
+    expect(card("Jira", { overview: overview({ connections }) }).logo).toEqual({
+      url: "https://logos.composio.dev/api/jira",
+      tile: "#fff",
+    });
   });
 });
 

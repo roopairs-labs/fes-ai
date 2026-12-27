@@ -17,12 +17,16 @@ export function IntegrationLogo({
   name,
   logoUrl,
   iconSvg,
+  tile,
   size = 18,
   className = "",
 }: {
   name: string;
   logoUrl: string | null;
   iconSvg?: string;
+  /** For a bare mark: the color to set it on, with room around it. Without
+   *  this the picture fills the shape. */
+  tile?: string;
   size?: number;
   className?: string;
 }) {
@@ -51,7 +55,7 @@ export function IntegrationLogo({
       <span
         title={name}
         className={`relative block shrink-0 overflow-hidden ring-1 ring-black/[0.06] dark:ring-white/[0.08] ${className}`}
-        style={{ width: size, height: size, borderRadius: radius }}
+        style={{ width: size, height: size, borderRadius: radius, backgroundColor: tile }}
       >
         {!loaded && (
           <span className="absolute inset-0 block animate-pulse bg-black/[0.05] dark:bg-white/[0.08]" />
@@ -70,9 +74,9 @@ export function IntegrationLogo({
           }}
           onLoad={(event) => settle(event.currentTarget)}
           onError={() => setFailed(true)}
-          className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-300 ${
-            loaded ? "opacity-100" : "opacity-0"
-          }`}
+          className={`absolute inset-0 h-full w-full transition-opacity duration-300 ${
+            tile ? "object-contain p-[19%]" : "object-cover"
+          } ${loaded ? "opacity-100" : "opacity-0"}`}
         />
       </span>
     );
