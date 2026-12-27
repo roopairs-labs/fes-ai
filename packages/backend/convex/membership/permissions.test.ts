@@ -249,6 +249,10 @@ const WAYS: Ways = {
       "a member": ({ me }) => me.mutation(invites.create, { email: "new@example.com", role: "member" }),
       "an admin": ({ me }) => me.mutation(invites.create, { email: "new@example.com", role: "admin" }),
       list: ({ me }) => me.query(invites.list, {}),
+      resend: async ({ me, invite }) => me.mutation(invites.resend, { inviteId: await invite("admin") }),
+      "change its role": async ({ me, invite }) =>
+        me.mutation(invites.setRole, { inviteId: await invite("member"), role: "admin" }),
+      "copy its link": async ({ me, invite }) => me.mutation(invites.copyLink, { inviteId: await invite("admin") }),
       withdraw: async ({ me, invite }) => me.mutation(invites.revoke, { inviteId: await invite("admin") }),
     },
     changeRole: {
@@ -268,6 +272,13 @@ const WAYS: Ways = {
     },
     manageOwners: {
       invite: ({ me }) => me.mutation(invites.create, { email: "new@example.com", role: "owner" }),
+      "resend an invite": async ({ me, invite }) => me.mutation(invites.resend, { inviteId: await invite("owner") }),
+      "raise an invite": async ({ me, invite }) =>
+        me.mutation(invites.setRole, { inviteId: await invite("admin"), role: "owner" }),
+      "lower an invite": async ({ me, invite }) =>
+        me.mutation(invites.setRole, { inviteId: await invite("owner"), role: "admin" }),
+      "copy an invite's link": async ({ me, invite }) =>
+        me.mutation(invites.copyLink, { inviteId: await invite("owner") }),
       withdraw: async ({ me, invite }) => me.mutation(invites.revoke, { inviteId: await invite("owner") }),
       promote: ({ me, seats }) => me.mutation(members.setRole, { membershipId: seats.sam, role: "owner" }),
       "promote an admin": ({ me, seats }) => me.mutation(members.setRole, { membershipId: seats.ada, role: "owner" }),
@@ -324,7 +335,14 @@ test.each(cells)("$cell: $role is $expected", async ({ role, expected, ways }) =
   expect(answers).toEqual(Object.fromEntries(Object.keys(ways).map((name) => [name, expected])));
 });
 
-const FILES = ["procurement", "serviceRequests/requests", "membership/members", "membership/workspaceSettings", "workspaceModules"];
+const FILES = [
+  "procurement",
+  "serviceRequests/requests",
+  "membership/members",
+  "membership/invites",
+  "membership/workspaceSettings",
+  "workspaceModules",
+];
 
 test("every public function in these files is tried above", async () => {
   for (const ways of Object.values(WAYS).flatMap((actions) => Object.values(actions))) {
@@ -336,6 +354,11 @@ test("every public function in these files is tried above", async () => {
       return exported.filter(([, fn]) => fn.isPublic).map(([name]) => `${file}:${name}`);
     }),
   );
-  // Anyone may read their own module switches, so that one has no row.
-  expect(names.flat().filter((name) => !called.has(name))).toEqual(["workspaceModules:mine"]);
+  // These have no row: whoever is invited may open and accept an invite, and
+  // anyone may read their own module switches.
+  expect(names.flat().filter((name) => !called.has(name)).sort()).toEqual([
+    "membership/invites:accept",
+    "membership/invites:preview",
+    "workspaceModules:mine",
+  ]);
 });

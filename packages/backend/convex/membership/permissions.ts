@@ -4,9 +4,7 @@
 
    Role checks read this table, so changing a value here changes what people
    can do. permissions.test.ts tries every cell through the public functions,
-   so the table can't say one thing while the server does another. One place
-   still names roles itself: membership/invites.ts, which the test holds to
-   the team rows below.
+   so the table can't say one thing while the server does another.
 
    Whether a member may use Orders or Requests at all is a separate switch
    (workspaceModules.ts). Plain data, so the web app can import it too. */
