@@ -21,6 +21,11 @@ const nextConfig: NextConfig = {
   experimental: {
     turbopackFileSystemCacheForDev: false,
   },
+  /* Set only by CI's browser jobs: the `check` job typechecks the same
+     commit, and doing it again adds about 20 seconds to each of them. */
+  typescript: {
+    ignoreBuildErrors: process.env.E2E_SKIP_TYPECHECK === "1",
+  },
   env: {
     NEXT_PUBLIC_APP_VERSION:
       process.env.VERCEL_GIT_COMMIT_SHA ??
