@@ -60,9 +60,10 @@ export function WithoutOwnerPanel({ workspaces }: { workspaces: WorkspaceWithout
 
 type PersonLeft = WorkspaceWithoutOwner["people"][number];
 
+/** The name comes last, so a long one can't push the address or role out of the picker. */
 export function personLabel({ name, email, role }: PersonLeft): string {
-  const who = name && email ? `${name} (${email})` : (name ?? email ?? "Name not known");
-  return `${who}, ${ROLE_LABELS[role]}`;
+  const person = `${email ?? "Email not known"}, ${ROLE_LABELS[role]}`;
+  return name ? `${person} (${name})` : person;
 }
 
 function WithoutOwnerRow({ workspace: { name, people } }: { workspace: WorkspaceWithoutOwner }) {

@@ -103,6 +103,15 @@ describe("a workspace that lost its only owner", () => {
     expect(await picker(t)).toMatchObject([{ name: "Pair", hasOwner: false }, { name: "Solo", hasOwner: false, memberCount: 0 }]);
   });
 
+  test("isn't listed when it's our own, which only seats platform admins", async () => {
+    const t = setup();
+    const { workspaceId } = await seedWorkspace(t, "Roopairs", [["ann", "owner"], ["bob", "admin"]]);
+    await t.run((ctx) => ctx.db.patch(workspaceId, { kind: "platform" }));
+    await deleteAccount(t, "ann");
+    expect(await picker(t)).toMatchObject([{ name: "Roopairs", hasOwner: false, memberCount: 1 }]);
+    expect(await listed(t)).toEqual([]);
+  });
+
   const leave = (t: T, membershipId: Id<"memberships">) =>
     as(t, "ann").mutation(api.membership.members.remove, { membershipId });
   test.each([

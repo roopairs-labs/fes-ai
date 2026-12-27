@@ -454,6 +454,18 @@ describe("appointing an owner", () => {
     expect(await roster(t, workspaceId)).toEqual({ ann: "removed", cat: "member", sue: "owner" });
   });
 
+  test("isn't for our own workspace, where a platform admin becomes an owner by using the app", async () => {
+    const t = setup();
+    const { workspaceId, seats } = await company(t, { ann: "owner", bob: "admin" });
+    await t.run((ctx) => ctx.db.patch(workspaceId, { kind: "platform" }));
+    await deleteAccount(t, "ann");
+    expect(await appoint(t, seats.bob!)).toBe("PLATFORM_WORKSPACE");
+    expect(await roster(t, workspaceId)).toEqual({ ann: "removed", bob: "admin" });
+
+    await invite(t, "ops", "new@fes.test");
+    expect(await roster(t, workspaceId)).toEqual({ ann: "removed", bob: "admin", ops: "owner" });
+  });
+
   test("needs an active seat and an account", async () => {
     const t = setup();
     const { seats } = await company(t, { ann: "owner", bob: "admin", cat: "member" });

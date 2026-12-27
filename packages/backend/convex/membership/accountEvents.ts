@@ -48,6 +48,8 @@ async function someoneIsLeft(ctx: MutationCtx, workspaceId: Id<"workspaces">): P
  * If the next owner has no seat yet, have them ask for access and approve them
  * into this workspace first. An invite from the old owner no longer works.
  *
+ * It isn't for our own workspace, whose owners are our platform admins.
+ *
  *   npx convex run --deployment <name> membership/accountEvents:appointOwner '{"membershipId": "<id>"}'
  *
  * Give production's full name. In a checkout linked to a local database, --prod
@@ -64,11 +66,17 @@ export const appointOwner = internalMutation({
     if (await hasOwner(ctx, seat.workspaceId)) {
       throw appError("HAS_OWNER", "This workspace has an owner, who can make someone else one too.");
     }
+    const workspace = await ctx.db.get(seat.workspaceId);
+    if (workspace?.kind === "platform") {
+      throw appError(
+        "PLATFORM_WORKSPACE",
+        "Only platform admins own this workspace. One without a seat gets it with the first thing they change in the app.",
+      );
+    }
     await ctx.db.patch(membershipId, { role: "owner", updatedAt: Date.now() });
     await recordWorkspaceEvent(ctx, { workspaceId: seat.workspaceId }, {
       kind: "role_changed", userId: seat.userId, from: seat.role, to: "owner",
     });
-    const workspace = await ctx.db.get(seat.workspaceId);
     return {
       workspace: workspace?.name ?? seat.workspaceId,
       owner: (await displayEmailFor(ctx, seat.userId, seat.email)) ?? seat.userId,
