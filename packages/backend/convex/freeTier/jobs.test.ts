@@ -114,6 +114,15 @@ async function summarizeMany(t: T, times: number) {
   for (let i = 0; i < times; i++) expect(await summarize(t)).toBe("ready");
 }
 
+/** A chat long enough to be summarized on its own after its next reply. */
+async function longChat(t: T) {
+  const threadId = await chat(t, { said: ["walk-in cooler readings ".repeat(20_000)] });
+  await t.run((ctx) => ctx.db.patch(threadId, { compactionStatus: "idle" }));
+  const afterReply = () =>
+    t.mutation(internal.compaction.maybeScheduleCompaction, { threadId, customerId: "bob" });
+  return { threadId, afterReply };
+}
+
 const addOwnKey = (t: T) =>
   as(t, "bob").action(api.modelKeys.manage.save, { provider: "openrouter", apiKey: OWN_KEY });
 
@@ -195,15 +204,23 @@ describe("chat summaries", () => {
     const t = setup();
     outside();
     await summarizeMany(t, SUMMARIES_A_DAY);
-    const threadId = await chat(t, { said: ["walk-in cooler readings ".repeat(20_000)] });
-    await t.run((ctx) => ctx.db.patch(threadId, { compactionStatus: "idle" }));
-    const afterReply = () =>
-      t.mutation(internal.compaction.maybeScheduleCompaction, { threadId, customerId: "bob" });
+    const { threadId, afterReply } = await longChat(t);
 
     expect(await afterReply()).toEqual({ scheduled: false });
     expect(await status(t, threadId)).toBe("idle");
 
     await addOwnKey(t);
+    expect(await afterReply()).toEqual({ scheduled: true });
+    await vi.waitFor(async () => expect(await status(t, threadId)).toBe("ready"), { timeout: 10_000 });
+  });
+
+  test("with billing on, a paid plan goes on past the limit", async () => {
+    vi.stubEnv("AUTUMN_SECRET_KEY", AUTUMN_KEY);
+    const t = setup();
+    outside({ paid: true });
+    await summarizeMany(t, SUMMARIES_A_DAY);
+    const { threadId, afterReply } = await longChat(t);
+
     expect(await afterReply()).toEqual({ scheduled: true });
     await vi.waitFor(async () => expect(await status(t, threadId)).toBe("ready"), { timeout: 10_000 });
   });
