@@ -261,7 +261,10 @@ describe("a card that can't run says why, and what to do", () => {
       "before its reply makes the call",
       (chat, card) => {
         chat.model = async ({ results }) => {
-          if (results.length > 0) return "It was cancelled.";
+          if (results.length > 0) {
+            expect(results[0]).toMatch(/Not run: .* Don't tell them to approve anything/);
+            return "It was cancelled.";
+          }
           await chat.pause();
           return [WARM];
         };

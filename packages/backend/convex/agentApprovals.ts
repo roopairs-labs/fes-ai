@@ -89,7 +89,7 @@ const AGENT_SWITCHED = `This chat's agent was changed. ${ASK_AGAIN}`;
 const REPLY_STOPPED = `The reply was stopped or started over before it ran. ${ASK_AGAIN}`;
 const REPLY_ENDED = `The reply ended before it ran. ${ASK_AGAIN}`;
 const ON_ANOTHER_CARD = "You already approved this on another card.";
-const ON_NEWER_CARD = "There is a newer card for this further down.";
+const ON_NEWER_CARD = "A newer card took its place.";
 const signInAgain = (integration: string) =>
   `${integration} needs you to sign in again. Reconnect it on the Integrations page, then ask again.`;
 
@@ -226,17 +226,18 @@ async function deadReason(ctx: QueryCtx | MutationCtx, row: Doc<"agentApprovals"
   }
   // A redone reply loses its cards, and they can't be answered any more.
   if (!cardOf(await ctx.db.get(row.assistantId), row._id)) return REPLY_STOPPED;
+  if (await ranOnAnotherCard(ctx, row)) return ON_ANOTHER_CARD;
   return await approvalBindingProblem(ctx, row);
 }
 
 /** This chat's approvals that ran this action, or tried to. */
-async function runsOf(ctx: MutationCtx, threadId: Id<"threads">, call: Call) {
+async function runsOf(ctx: QueryCtx | MutationCtx, threadId: Id<"threads">, call: Call) {
   return (await approvalsWith(ctx, threadId, "used")).filter((row) => sameAction(row, call));
 }
 
 /** Whether another card already ran this action. A card that warned about that
  *  (`repeat`) was asked for afterwards, so it may run it again. */
-async function ranOnAnotherCard(ctx: MutationCtx, row: Doc<"agentApprovals">) {
+async function ranOnAnotherCard(ctx: QueryCtx | MutationCtx, row: Doc<"agentApprovals">) {
   if (cardOf(await ctx.db.get(row.assistantId), row._id)?.repeat) return false;
   return (await runsOf(ctx, row.threadId, row)).some(
     (other) => other._id !== row._id && other.outcome !== "failed",
@@ -495,9 +496,7 @@ export const consumeApproval = internalMutation({
     ) {
       return null;
     }
-    const problem = (await ranOnAnotherCard(ctx, row))
-      ? ON_ANOTHER_CARD
-      : await approvalBindingProblem(ctx, row);
+    const problem = await deadReason(ctx, row);
     if (problem) {
       await revoke(ctx, row, "cancelled", problem);
       return null;
@@ -624,7 +623,9 @@ export const recordApprovalOutcome = internalMutation({
   },
   handler: async (ctx, { approvalId, ok, delivery }) => {
     const row = await ctx.db.get(approvalId);
-    if (!row) return null;
+    // The first answer stays. A second one comes from the reply failing
+    // afterwards, and says nothing about the action.
+    if (!row || row.outcome) return null;
     if (delivery === "not_sent") {
       const problem = row.bindingVoidedAt ? AGENT_SWITCHED : await approvalBindingProblem(ctx, row);
       await revoke(ctx, row, "cancelled", problem ?? REPLY_STOPPED);
@@ -682,9 +683,7 @@ export const decideApproval = mutation({
       await patchCard(ctx, row, { decision });
       return { status: "denied" };
     }
-    const problem = (await ranOnAnotherCard(ctx, row))
-      ? ON_ANOTHER_CARD
-      : await approvalBindingProblem(ctx, row);
+    const problem = await deadReason(ctx, row);
     if (problem) {
       await revoke(ctx, row, "cancelled", problem);
       return { status: "cancelled" };

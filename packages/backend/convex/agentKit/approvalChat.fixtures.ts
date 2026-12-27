@@ -218,6 +218,8 @@ export async function gmailChat(options: { agent?: boolean; ownKey?: boolean } =
     /** What goes wrong with the next call: Gmail answers with an error and does
      *  nothing, or does it and its answer is lost. */
     trouble: undefined as "error" | "no answer" | undefined,
+    /** Runs once, while Gmail is busy with the next call. */
+    meanwhile: undefined as (() => Promise<unknown>) | undefined,
     /** The prompts the image model was given. */
     painted: [] as string[],
     say: async (content: string) => {
@@ -286,8 +288,10 @@ export async function gmailChat(options: { agent?: boolean; ownKey?: boolean } =
     if (body.method === "initialize") return reply({});
     if (body.method === "tools/list") return reply({ tools: TOOLS });
     if (body.method === "tools/call") {
-      const { trouble } = chat;
+      const { trouble, meanwhile } = chat;
       chat.trouble = undefined;
+      chat.meanwhile = undefined;
+      await meanwhile?.();
       if (trouble === "error") {
         return reply({ isError: true, content: [{ type: "text", text: "mailbox full" }] });
       }

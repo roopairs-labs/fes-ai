@@ -182,6 +182,22 @@ describe("a reply that an approval started", () => {
     expect((await chat.cards()).map(shown)).toEqual(["failed"]);
   });
 
+  test("asked to send two emails once more, says the second one hasn't gone again", async () => {
+    const chat = await gmailChat();
+    for (const what of [WARM, ICE]) {
+      chat.model = alwaysSends(what);
+      await chat.say("Email ops.");
+      await approveEverything(chat);
+    }
+    chat.model = alwaysSends(WARM);
+    await chat.say("Nobody got them. Send both again.");
+    expect(await secondCall(chat, WARM, ICE)).toMatch(/say it hasn't run again and that they can ask for it by itself/);
+    chat.model = alwaysSends(ICE);
+    await chat.say("Send the ice machine one again.");
+    await approveEverything(chat);
+    expect(chat.sent).toEqual([WARM, ICE, WARM, ICE]);
+  });
+
   test("can ask again for an earlier action that failed", async () => {
     const chat = await gmailChat();
     const card = await asked(chat);
@@ -307,7 +323,7 @@ describe("a card that can't run any more makes way for a new one", () => {
     };
     await chat.say("Yes, go ahead and send it.");
     expect((await chat.cards()).map(shown)).toEqual(["cancelled", "executed"]);
-    expect((await chat.cards())[0].reason).toBe("There is a newer card for this further down.");
+    expect((await chat.cards())[0].reason).toBe("A newer card took its place.");
     expect(chat.sent).toEqual([WARM]);
   });
 });
@@ -347,6 +363,17 @@ describe("two cards for one action", () => {
       reason: "You already approved this on another card.",
     });
     expect(chat.sent).toEqual([]);
+  });
+
+  test("when one was sent before the update, asking again gets a card that can go out", async () => {
+    const chat = await gmailChat();
+    await twoCards(chat);
+    await changeApproval(chat, { status: "used", outcome: "executed", usedAt: Date.now() - MINUTE });
+    await chat.say("Send it once more.");
+    const card = (await chat.cards()).at(-1)!;
+    expect([shown(card), card.repeat]).toEqual(["open", true]);
+    await chat.approve(card);
+    expect(chat.sent).toEqual([WARM]);
   });
 
   test("when both were approved before the update, one runs", async () => {
@@ -453,6 +480,17 @@ describe("an email that already went out", () => {
     });
     await aDayLater(chat);
     await chat.say("Send it once more.");
+    expect((await chat.openCards()).map((open) => open.repeat)).toEqual([true]);
+  });
+
+  test("the chat was rolled back while it went out: the card for a second try warns", async () => {
+    const chat = await gmailChat();
+    await chat.say("Morning.");
+    const card = await asked(chat);
+    chat.meanwhile = () => rolledBack(chat);
+    await chat.approve(card);
+    expect(chat.sent).toEqual([WARM]);
+    await chat.say("Send it if it didn't go out.");
     expect((await chat.openCards()).map((open) => open.repeat)).toEqual([true]);
   });
 
