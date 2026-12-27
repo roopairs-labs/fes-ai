@@ -4,11 +4,12 @@
 const TOKENS = new RegExp(
   [
     /```[\s\S]*?(?:```|$)|`[^`\n]*`/,
-    /(\$\$(?:[^\n]|\n(?!\s*\n))+?\$\$+)/,
+    /(\$\$(?!\s+\$\$)(?:[^\n]|\n(?!\s*\n))+?\$\$+)/,
     /\]\((?:\\[\s\S]|[^\\)\s])*/,
-    /* \(...\) and \[...\], neither holding another of its own kind. */
+    /* \(...\) and \[...\], neither holding another of its own kind. The second
+       has no code or blank line in it: "[" and "]" used to be saved that way. */
     /\\\(((?:[^\\]|\\[^()])+?)\\\)/,
-    /\\\[((?:[^\\]|\\[^[\]])+?)\\\]/,
+    /\\\[((?:[^\\\n`]|\n(?!\s*\n)|\\[^[\]])+?)\\\]/,
     /* A character with a backslash before it, and dollar signs in a row, are words. */
     /\\[\s\S]|\$\$+/,
     /* A dollar sign with a digit after it starts a price, so it ends no formula. */
@@ -22,8 +23,9 @@ const TOKENS = new RegExp(
 /* "$$ to $$$" and "$$-$$$" are price ranges. */
 const PRICE_RANGE = /^\$\$+(?:[ ,/–—-]|to|or|and)+\$\$+$/;
 
-/* A command, a relation, a power, or a subscript on a single letter. */
-const MATH_SIGN = /\\[a-zA-Z]|[=^]|_\{|(?:^|[^a-zA-Z])[a-zA-Z]_/;
+/* A command, a relation, a power, or a subscript on a single letter. So is a line
+   of its own: a document never saved a typed "[" with a bare line break after it. */
+const MATH_SIGN = /^\s*\n|\\[a-zA-Z]|[=^]| [<>] |_\{|(?:^|[^a-zA-Z])[a-zA-Z]_/;
 
 /* What two prices have between them, and a formula doesn't: half a bracket or
    an operator at either end, a line break, the edge of a table cell, or a blank

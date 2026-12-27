@@ -11,13 +11,14 @@ import StarterKit from "@tiptap/starter-kit";
 
 /** The parts of the Markdown writer used here. The package ships no types. */
 type Writer = {
-  out: string;
   /** Nothing is written yet of the paragraph or list item. */
   atBlockStart: boolean;
   /** Inside "<https://…>", where a backslash is part of the address. */
   inAutolink?: boolean;
   write(text: string): void;
   text(text: string, escape: boolean): void;
+  renderInline(node: Node): void;
+  closeBlock(node: Node): void;
 };
 
 /** A web address typed out in full. A backslash in one is read as part of it. */
@@ -27,10 +28,14 @@ const isLetterOrDigit = (character = "") => /[^\W_]/.test(character);
 
 const isLink = (node: Node) => node.marks.some(({ type }) => type.name === "link");
 
-/** Whether only line breaks follow. At the end of a block they aren't saved. */
+/** Whether a mark is written before this text. An underline has none in Markdown. */
+const isStyled = (node: Node) => node.marks.some(({ type }) => type.name !== "underline");
+
+/** Whether only line breaks and spaces follow. At the end of a block they aren't saved. */
 function isLast(parent: Node, index: number): boolean {
   for (let i = index + 1; i < parent.childCount; i += 1) {
-    if (parent.child(i).type.name !== "hardBreak") return false;
+    const { type, text } = parent.child(i);
+    if (type.name !== "hardBreak" && text?.trim() !== "") return false;
   }
   return true;
 }
@@ -43,7 +48,7 @@ function bracketsAreText(text: string, next: Node | null): boolean {
     if (character === "[") open += 1;
     if (character === "]" && --open < 0) return false;
   }
-  return open === 0 && !/\][([:]/.test(text) && !(text.endsWith("]") && next?.isText);
+  return open === 0 && !/\][(:]/.test(text) && !(text.endsWith("]") && next?.isText);
 }
 
 /** At the start of a line: a heading, a list, a line under a heading or a
@@ -61,7 +66,7 @@ function writeText(state: Writer, node: Node, parent: Node, index: number) {
   if (state.inAutolink) return state.text(words, false);
 
   const inLink = isLink(node);
-  const keepBrackets = bracketsAreText(words, parent.maybeChild(index + 1));
+  const keepBrackets = bracketsAreText(words, inLink ? null : parent.maybeChild(index + 1));
   const escape = (part: string) => {
     const text = part
       .replace(/[`*\\~]|&(?=#?\w+;)/g, "\\$&")
@@ -79,13 +84,26 @@ function writeText(state: Writer, node: Node, parent: Node, index: number) {
         .split(ADDRESS)
         .map((part, i) => (i % 2 === 1 ? part : escape(part)))
         .join("");
-  const afterBreak = parent.maybeChild(index - 1)?.type.name === "hardBreak";
-  if (state.atBlockStart || afterBreak) text = escapeLineStart(text);
+  const startsLine = index === 0 || parent.child(index - 1).type.name === "hardBreak";
+  if (state.atBlockStart || (startsLine && !isStyled(node))) text = escapeLineStart(text);
   /* "## Serial #" is read as "Serial". */
   if (parent.type.name === "heading" && isLast(parent, index)) {
     text = text.replace(/(^|\s)(#+\s*)$/, "$1\\$2");
   }
   state.text(text, false);
+}
+
+/** Writes what a line begins with, such as "> " in a quote. tiptap-markdown looks
+ *  there for the bold or italic mark that follows, and would write over it. */
+const startLine = (state: Writer) => state.write("");
+
+/** Leaves out the spaces in front. They can turn a paragraph into code, or put
+ *  what's under it outside its list. */
+function writeParagraph(state: Writer, node: Node) {
+  const spaces = node.textBetween(0, node.content.size, "", ".").search(/\S|$/);
+  if (node.childCount > 0) startLine(state);
+  state.renderInline(node.cut(spaces));
+  state.closeBlock(node);
 }
 
 /** A heading in Markdown is one line, so there a line break becomes a space. */
@@ -96,14 +114,16 @@ function writeLineBreak(state: Writer, _node: Node, parent: Node, index: number)
   /* The space keeps the backslash out of an address. */
   const afterAddress = before?.text && !isLink(before) && before.text.split(ADDRESS).at(-1) === "";
   state.write(afterAddress ? " \\\n" : "\\\n");
-  /* Starts the next line, "> " in a quote included. tiptap-markdown looks there
-     for the bold or italic mark that follows, and would write over the "> ". */
-  state.write("");
+  startLine(state);
 }
 
-const WRITERS: Record<string, unknown> = { text: writeText, hardBreak: writeLineBreak };
+const WRITERS: Record<string, unknown> = {
+  text: writeText,
+  paragraph: writeParagraph,
+  hardBreak: writeLineBreak,
+};
 
-/** StarterKit, with text and line breaks saved as above. */
+/** StarterKit, with text, paragraphs and line breaks saved as above. */
 export const DocumentKit = StarterKit.extend({
   addExtensions() {
     return (this.parent?.() ?? []).map((extension) => {

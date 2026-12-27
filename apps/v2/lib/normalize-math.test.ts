@@ -43,13 +43,15 @@ test("square brackets a document saved with backslashes are words", () => {
     "- \\[ \\] Gasket checked\n- \\[x\\] Fan checked",
     "\\[Site 4, by the door\\]",
     "\\[unit_serial_number\\]",
+    "\\[set `FAN=1` first\\]",
+    "From \\[0, 5) at x = 2.\n\nFrom (0, 5\\] at y = 3.",
   ]) {
     expect(normalizeMathDelimiters(text)).toBe(text);
   }
 });
 
 test("a formula written with backslashes and brackets is still a formula", () => {
-  for (const formula of ["Q = m c \\Delta T", "\\frac{1}{2}", "x^2", "T_1", "\nP = V I\n"]) {
+  for (const formula of ["Q = m c \\Delta T", "\\frac{1}{2}", "x^2", "T_1", "a < b", "\nV / R\n"]) {
     expect(normalizeMathDelimiters(`So \\[${formula}\\] holds.`)).toBe(`So $$${formula}$$ holds.`);
     expect(normalizeMathDelimiters(`So \\(${formula}\\) holds.`)).toBe(`So $$${formula}$$ holds.`);
   }
@@ -74,6 +76,7 @@ test("a formula next to another keeps to itself, whatever is in it", () => {
     "$$\\text{if $x$ is 5}$$ or $$y$$",
     "$$\\text{see \\(x\\)}$$ - $$y$$",
     "2 x $45=$90, and $$P = V I$$",
+    "Rated $$ $$x^2$$ here",
     "$$\nP = V I\n$$\n\nand $$x$$",
   ]) {
     expect(normalizeMathDelimiters(text)).toBe(text);

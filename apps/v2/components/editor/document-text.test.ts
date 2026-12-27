@@ -71,6 +71,7 @@ const TYPED = [
   "Deposit: US$____, CA$____",
   "1) Turn the unit off",
   "1. Turn the unit off",
+  "2026. A good year",
   "# 4 cooler",
   "- 4 F",
   "+ 4 F",
@@ -92,6 +93,8 @@ const TYPED = [
   "<b>38 F</b>",
   "R&D &amp; &copy; &#39;",
   "[1]: see the manual",
+  "[Date]: 12/27",
+  "[x = 3]: the setting",
   "[Manual](page 4)",
   "![door](photo)",
   "Unit ]3[",
@@ -146,6 +149,7 @@ test("a typed formula becomes one, and prices beside it stay prices", () => {
 
 test("a link keeps its address and its words", () => {
   for (const [href, words] of [
+    ["https://web.test/watch", "Video [v=2]"],
     ["https://en.wiki.test/Valve_(mechanics)", "Valve"],
     ["https://en.wiki.test/Valve_(mechanics)", "[PDF] Valve [2]"],
     ["https://en.wiki.test/Valve_(mechanics)", "https://en.wiki.test/Valve_(mechanics)"],
@@ -167,17 +171,49 @@ test("an address typed without a link keeps every character", () => {
   }
 });
 
-test("bold, italic or crossed out words after a line break stay that way", () => {
+test("bold, italic or crossed out words at the start of a line stay that way", () => {
   const styles = { bold: "strong", italic: "em", strike: "s", code: "code" };
   for (const [mark, tag] of Object.entries(styles)) {
-    const signed = p("It keeps tripping.", lineBreak, text("Dana, site manager", mark), " said");
-    const html = `<p>It keeps tripping.<br><${tag}>Dana, site manager</${tag}> said</p>`;
-    expect(reopened(signed)).toBe(html);
-    expect(reopened(block("blockquote", signed))).toBe(`<blockquote>${html}</blockquote>`);
-    expect(reopened(block("blockquote", block("blockquote", signed)), p("Next"))).toBe(
-      `<blockquote><blockquote>${html}</blockquote></blockquote><p>Next</p>`,
-    );
+    const name = text("Dana, site manager", mark);
+    const said = `<${tag}>Dana, site manager</${tag}> said</p>`;
+    for (const [signed, html] of [
+      [[p("It keeps tripping.", lineBreak, name, " said")], `<p>It keeps tripping.<br>${said}`],
+      [[p("It keeps tripping."), p(name, " said")], `<p>It keeps tripping.</p><p>${said}`],
+    ] as const) {
+      expect(reopened(...signed)).toBe(html);
+      expect(reopened(block("blockquote", ...signed))).toBe(`<blockquote>${html}</blockquote>`);
+      expect(reopened(block("blockquote", block("blockquote", ...signed)), p("Next"))).toBe(
+        `<blockquote><blockquote>${html}</blockquote></blockquote><p>Next</p>`,
+      );
+    }
   }
+});
+
+test("spaces at the start or the end of a line aren't saved", () => {
+  const item = (...content: JSONContent[]) => block("bulletList", block("listItem", ...content));
+  for (const [typed, html] of [
+    [p("    Signed:"), "<p>Signed:</p>"],
+    [p(text("    Signed:", "bold")), "<p><strong>Signed:</strong></p>"],
+    [p("Signed:", lineBreak, "    Dana"), "<p>Signed:<br>Dana</p>"],
+    [p("Signed:", lineBreak, " "), "<p>Signed:</p>"],
+    [
+      item(p(text(" Cooler", "bold")), item(p("Gasket"))),
+      "<ul><li><strong>Cooler</strong><ul><li>Gasket</li></ul></li></ul>",
+    ],
+  ] as const) {
+    expect(reopened(typed).replace(/\n/g, "")).toBe(html);
+  }
+});
+
+test("a line that looks like a list or a table is words, whatever style it has", () => {
+  expect(reopened(p(text("1. Scope of work", "underline")))).toBe("<p>1. Scope of work</p>");
+  expect(reopened(p("Steps:", lineBreak, text("1. Turn", "bold"), " it off"))).toBe(
+    "<p>Steps:<br><strong>1. Turn</strong> it off</p>",
+  );
+  expect(reopened(p("Steps:", lineBreak, text("1.", "bold"), "Turn it off"))).toBe(
+    "<p>Steps:<br><strong>1</strong>.Turn it off</p>",
+  );
+  expect(reopened(p("Unit | Temp", lineBreak, "| --- | --- |"))).toBe("<p>Unit | Temp<br>| --- | --- |</p>");
 });
 
 test("a line break in a heading is saved as a space, and one at the end of a block isn't saved", () => {
