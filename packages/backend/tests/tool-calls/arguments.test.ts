@@ -122,12 +122,15 @@ describe("a brand lookup with a city and no ZIP", () => {
     expect(requests).toEqual([{ tool: "find_by_brand", args: { brand: "Hobart", state, limit: 25 } }]);
   });
 
-  test("says so when the state alone has more than the directory returns", async () => {
-    const { run, onScreen } = recordedDirectory({ listedInTexas: 30 });
-    await run("find_by_brand", { brand: "Hobart", place: "Houston, Texas" });
-    expect(cardsOf(onScreen()[0])).toHaveLength(25);
-    expect(JSON.stringify(onScreen()[0])).toContain("Only the first 25 companies in Texas, not sorted by distance.");
-  });
+  test.each([{ shown: 25 }, { limit: 5, shown: 5 }])(
+    "says so when the state alone has more than the directory returns: %j",
+    async ({ limit, shown }) => {
+      const { run, onScreen } = recordedDirectory({ listedInTexas: 30 });
+      await run("find_by_brand", { brand: "Hobart", place: "Houston, Texas", limit });
+      expect(cardsOf(onScreen()[0])).toHaveLength(shown);
+      expect(JSON.stringify(onScreen()[0])).toContain("Only some of the companies in Texas, not sorted by distance.");
+    },
+  );
 
   test("says which state it searched when nothing is there", async () => {
     const { run, onScreen } = recordedDirectory();

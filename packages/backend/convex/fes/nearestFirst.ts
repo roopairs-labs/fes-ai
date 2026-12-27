@@ -62,6 +62,6 @@ function distanceNote(found: number, close: number): string[] {
 function stateNote(state: string, { results, hasMore }: FesToolOutput<"find_by_brand">): string {
   const where = `in ${stateName(state)}`;
   if (results.length === 0) return `Only companies ${where} were searched. Share a ZIP to see the nearest.`;
-  const which = hasMore ? `the first ${results.length} companies` : "companies";
+  const which = hasMore ? "some of the companies" : "companies";
   return `Only ${which} ${where}, not sorted by distance. Share a ZIP to see the nearest first.`;
 }
