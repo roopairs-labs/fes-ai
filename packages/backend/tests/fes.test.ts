@@ -435,6 +435,37 @@ describe("FES upstream diagnostics", () => {
     }
   });
 
+  test.each([
+    [
+      "a refused lookup",
+      toolReply({
+        isError: true,
+        content: [{ type: "text", text: 'NOT_FOUND: No published company has the slug "no-such-company".' }],
+      }),
+      "[fes] get_company tool error: NOT_FOUND",
+    ],
+    [
+      "a tool error without a code",
+      toolReply({ isError: true, content: [{ type: "text", text: "Couldn't look up no-such-company." }] }),
+      "[fes] get_company tool error",
+    ],
+    [
+      "a JSON-RPC error",
+      () => Response.json({ jsonrpc: "2.0", id: 2, error: { code: -32602, message: "Bad slug: no-such-company" } }),
+      "[fes] rpc error -32602",
+    ],
+  ])("the log line for %s has no upstream wording", async (_label, reply, line) => {
+    const restore = quiet();
+    try {
+      const { fakeFetch } = fakeServer(reply);
+      const client = createFesClient({ url: "https://x", fetch: fakeFetch });
+      await expect(client.call("get_company", { slug: "no-such-company" })).rejects.toBeInstanceOf(FesDirectoryError);
+      expect(logs).toEqual([line]);
+    } finally {
+      restore();
+    }
+  });
+
   test("a network failure keeps its URL and token out of the message", async () => {
     const restore = quiet();
     try {
