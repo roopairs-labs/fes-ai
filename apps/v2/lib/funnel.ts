@@ -17,8 +17,6 @@ export type PaywallSource =
   | "upgrade_dialog"
   /** The public /about/pricing page — often the very first look. */
   | "marketing_pricing"
-  /** The Platinum page, which sells (or takes requests for) the premium line. */
-  | "platinum_page"
   /** The banner on a reply that never happened, after a gate said no. */
   | "thread_gate_banner";
 
