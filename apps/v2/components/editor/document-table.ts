@@ -179,6 +179,7 @@ const spans = {
   colspan: {
     default: 1,
     parseHTML: (cell: HTMLTableCellElement) => {
+      if (cell.colSpan === 1) return 1;
       const rows = Array.from(cell.closest("table")?.rows ?? []);
       return Math.min(cell.colSpan, Math.max(1, ...rows.map((row) => row.cells.length)));
     },

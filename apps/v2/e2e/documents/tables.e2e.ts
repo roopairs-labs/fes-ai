@@ -64,6 +64,23 @@ test("a document keeps its tables after they're edited", async ({ browserName, p
   await expect(cells).toHaveText(CELLS, { useInnerText: true });
 });
 
+test("a dialog covers a table's buttons", async ({ browserName, page, setReply, signIn }) => {
+  await signIn();
+  const editor = await openLog(page, setReply, `Start a walk-in temperature sheet for ${browserName}.`);
+  await editor.getByText("Cooler 1").click();
+  const place = await page.getByRole("button", { name: "Delete table" }).boundingBox();
+  const inFront = () =>
+    page.evaluate(
+      ({ x, y, width, height }) =>
+        document.elementFromPoint(x + width / 2, y + height / 2)?.closest("button")?.ariaLabel,
+      place!,
+    );
+  expect(await inFront()).toBe("Delete table");
+  await page.keyboard.press("ControlOrMeta+k");
+  await expect(page.getByRole("dialog")).toBeVisible();
+  expect(await inFront()).not.toBe("Delete table");
+});
+
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
