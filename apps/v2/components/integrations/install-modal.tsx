@@ -16,6 +16,7 @@ import {
   type StoreIntegration,
 } from "@/lib/integrations-data";
 import { useModelAccess } from "@/lib/model-access";
+import { ensureInstalled, needsSignInFlow } from "@/lib/store-install";
 import { useView } from "@/lib/view";
 import {
   CopyLinkButton,
@@ -48,6 +49,7 @@ export function IntegrationInstallModal({
   const install = useAction(api.integrationStore.install);
   const startOAuth = useAction(api.mcpOAuthFlow.startOAuth);
   const startComposio = useAction(api.integrationStore.startComposioConnect);
+  const reconnect = useAction(api.connectors.flow.reconnect);
   const { isPaid } = useModelAccess();
   const { openPricing } = useView();
 
@@ -116,12 +118,8 @@ export function IntegrationInstallModal({
     }
     setBusy(true);
     try {
-      // An install abandoned mid-sign-in resumes with its existing row
-      // instead of installing again.
-      const id =
-        listing.installedServerId ??
-        (await install({ id: listing.id })).serverId;
-      if (listing.authMode === "oauth" || listing.composioConnect) {
+      const id = await ensureInstalled(listing, { install, reconnect });
+      if (needsSignInFlow(listing)) {
         setServerId(id);
         setStep("oauth");
         // A failed launch surfaces on the waiting step, where retry lives.
@@ -165,11 +163,9 @@ export function IntegrationInstallModal({
   if (!listing) return null;
 
   const installed = listing.installedConnected;
-  // An OAuth install that never finished signing in: offer to pick it up.
+  // An install that never finished connecting: offer to pick it up.
   const pendingAuth = listing.installedServerId !== null && !installed;
   const locked = isPaid === false && !installed;
-  const needsSignInFlow =
-    listing.authMode === "oauth" || listing.composioConnect;
 
   return (
     <StoreModal
@@ -250,7 +246,7 @@ export function IntegrationInstallModal({
               <StepHint>Integrations are part of the paid plan.</StepHint>
             ) : installed ? (
               <StepHint>Mention it in any chat to put it to work.</StepHint>
-            ) : needsSignInFlow ? (
+            ) : needsSignInFlow(listing) ? (
               <StepHint>
                 The only window that opens is their own sign-in.
               </StepHint>
