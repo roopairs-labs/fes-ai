@@ -39,6 +39,9 @@ const named = (name: string, description = ""): ToolDef => ({
   inputSchema: { type: "object", properties: { id: { type: "string" } } },
 });
 
+/** An answer without the frame around it (tests/integrationData.test.ts covers the frame). */
+const unframed = (answer: string) => answer.split("\n").slice(2, -1).join("\n");
+
 const originalFetch = globalThis.fetch;
 afterEach(() => {
   globalThis.fetch = originalFetch;
@@ -68,10 +71,12 @@ function connect(offered: ToolDef[]) {
     onToolsListResult: async () => {},
     onToolResult: async () => {},
   });
-  const run = (tool: string) => (input: Record<string, unknown>) =>
-    (tools[tool].execute as (input: unknown, options: unknown) => Promise<string>)(
-      { integration: "Big Server", ...input },
-      { toolCallId: "call" },
+  const run = (tool: string) => async (input: Record<string, unknown>) =>
+    unframed(
+      await (tools[tool].execute as (input: unknown, options: unknown) => Promise<string>)(
+        { integration: "Big Server", ...input },
+        { toolCallId: "call" },
+      ),
     );
   return {
     list: run(MCP_LIST_TOOLS_NAME),

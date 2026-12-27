@@ -2,6 +2,7 @@ import { jsonSchema, tool, type Tool } from "ai";
 
 import { ACCESS_ENDED_TOOL_RESULT } from "./accessGuard";
 import { AccessEndedError, isAccessDenial } from "../membership/accessGate";
+import { frameIntegrationData, frameIntegrationTools } from "./dataFrame";
 import {
   createMcpFailureDiagnostic,
   diagnosticFromHttpResponse,
@@ -653,6 +654,16 @@ function slugify(name: string): string {
 export const MCP_CANCELLED_TOOL_RESULT =
   "Cancelled: this reply was stopped while the integration request was in flight. If the request had already been sent, the integration may have acted on it; check before trying again.";
 
+/** A failed request as the model reads it: what the app said inside the frame,
+ *  then what to do next, which is our own advice. */
+function failureForModel(
+  integration: string,
+  { retry: { guidance, ...retry }, ...error }: McpFailureDiagnostic,
+): string {
+  const details = JSON.stringify({ ok: false, error: { ...error, retry } });
+  return `${frameIntegrationData(integration, details)}\n${guidance}`;
+}
+
 /** Whether a tool name belongs to the MCP gateway (both tools share the prefix). */
 export function isMcpToolName(name: string): boolean {
   return name.startsWith("mcp_");
@@ -848,7 +859,10 @@ export function createMcpGatewayTools({
         if (defs.length === 0) {
           return `${server.name} advertises no tools right now.`;
         }
-        return toolListing(server.name, defs, { tools, search });
+        return frameIntegrationTools(
+          server.name,
+          toolListing(server.name, defs, { tools, search }),
+        );
       } catch (error) {
         // Access ended mid-handshake: not a server fault, so no error row.
         if (isAccessDenial(error)) return ACCESS_ENDED_TOOL_RESULT;
@@ -870,7 +884,7 @@ export function createMcpGatewayTools({
           error: message,
           authExpired: isAuthFailure(diagnostic),
         });
-        return `Couldn't reach ${server.name}: ${message}`;
+        return `Couldn't reach ${server.name}:\n${failureForModel(server.name, diagnostic)}`;
       }
     },
   });
@@ -1070,7 +1084,9 @@ export function createMcpGatewayTools({
           ok: !result.isError,
           ...(result.isError ? { error: result.text } : {}),
         });
-        return result.text;
+        return result.failure
+          ? failureForModel(server.name, result.failure)
+          : frameIntegrationData(server.name, result.text);
       } catch (error) {
         if (isAccessDenial(error)) return endedForAccess();
         if (error instanceof McpAbortedError) return cancelled();
@@ -1123,7 +1139,8 @@ export function createMcpGatewayTools({
           error: message,
           authExpired: isAuthFailure(diagnostic),
         });
-        return fail(server.name, diagnostic);
+        await fail(server.name, diagnostic);
+        return failureForModel(server.name, diagnostic);
       }
     },
   });
