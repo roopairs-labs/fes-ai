@@ -11,7 +11,7 @@ import {
 } from "./_generated/server";
 import { findRuntimeCustomSkill } from "./customSkills";
 import { isPaidCustomer } from "./inference/billing";
-import { action, assertStillAllowed, mutation, query } from "./membership/guard";
+import { action, assertStillAllowed, mutation, query, signedInIdentity } from "./membership/guard";
 
 // The user-facing side of the store's Skills tab: browsing approved skills,
 // installing one, and managing the installs. Registration and review live in
@@ -80,7 +80,7 @@ export const listStore = publicQuery({
     const listable = rows.filter(isListable);
     listable.sort((a, b) => a.name.localeCompare(b.name));
 
-    const identity = await ctx.auth.getUserIdentity();
+    const identity = await signedInIdentity(ctx);
     const installed = identity
       ? await installsBySkill(ctx, identity.subject)
       : new Map<Id<"skills">, Doc<"skillInstalls">>();

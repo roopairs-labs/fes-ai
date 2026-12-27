@@ -559,13 +559,16 @@ export async function requireUserId(ctx: AnyCtx): Promise<string> {
 }
 
 /**
- * The gate every guarded builder runs before the handler. A no-op in public
- * mode, so production behaves exactly as before. In invite_only mode it
- * rejects signed-out callers and signed-in non-members. Platform admins pass
- * even before their seat exists.
+ * The gate every guarded builder runs before the handler. In invite_only mode
+ * it rejects signed-out callers and signed-in non-members. Platform admins
+ * pass even before their seat exists. Public mode lets everyone through except
+ * a session that doesn't count as signed in (signedInIdentity).
  */
 export async function enforceAccess(ctx: AnyCtx): Promise<void> {
-  if (accessMode() !== "invite_only") return;
+  if (accessMode() !== "invite_only") {
+    if (await ctx.auth.getUserIdentity()) await requireIdentity(ctx);
+    return;
+  }
   const identity = await requireIdentity(ctx);
   const resolved = await resolveCaller(ctx, identity);
   if (!resolved.role && !resolved.platformAdmin) {
