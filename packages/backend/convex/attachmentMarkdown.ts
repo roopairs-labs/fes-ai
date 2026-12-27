@@ -152,11 +152,8 @@ export const convert = action({
          The bytes are still worth sending: a model with vision reads the pages
          themselves. Everything else is a dead end worth explaining. */
       if (isPdf && code === "unsupported") return { kind: "passthrough" };
-      console.warn(
-        `Could not convert ${name} (${format ?? "unknown format"}): ${
-          error instanceof Error ? error.message : String(error)
-        }`,
-      );
+      // The log can outlive the chat, so it never says which file this was.
+      console.warn("document_not_read", { format: format ?? "unknown", reason: code ?? "unknown" });
       return { kind: "skipped", reason: describeFailure(code) };
     }
 

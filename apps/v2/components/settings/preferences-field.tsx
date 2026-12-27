@@ -41,7 +41,7 @@ export function PreferencesField() {
     try {
       await save({ text: trimmed });
     } catch {
-      showToast("Couldn't save your preferences. Try again.");
+      showToast("Couldn't save your instructions. Try again.");
     } finally {
       savingRef.current = false;
     }
@@ -49,10 +49,11 @@ export function PreferencesField() {
 
   return (
     <SettingsRow
-      title="Your preferences"
-      description="Anything FES AI should know about you: tone, interests, how you like answers. Applied to every conversation."
+      title="Instructions for FES AI"
+      description="What it should know about you, and how you like your answers. It follows these in every chat except incognito and locked ones."
     >
       <textarea
+        aria-label="Instructions for FES AI"
         value={text ?? ""}
         onChange={(event) =>
           setText(event.target.value.slice(0, MAX_PREFERENCES_LENGTH))
@@ -61,7 +62,7 @@ export function PreferencesField() {
         disabled={text === null}
         rows={5}
         maxLength={MAX_PREFERENCES_LENGTH}
-        placeholder="e.g. I run three restaurant kitchens, keep answers short and tell me who to call"
+        placeholder="For example: I run three restaurants. Keep answers short and tell me who to call."
         className="w-full resize-y rounded-lg bg-well px-3 py-2.5 text-[13px]/5 shadow-[inset_0_0_0_1px_var(--well-outline),inset_0_1px_0_0_var(--well-highlight)] outline-none transition-shadow placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
       />
       {text !== null && text.length >= MAX_PREFERENCES_LENGTH - 200 && (
