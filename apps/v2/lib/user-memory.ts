@@ -150,7 +150,7 @@ export function useMemorySources(enabled: boolean) {
         setData(await listSources({ page }));
         setError(null);
       } catch (caught) {
-        setError(errorText(caught, "Couldn't load your synced chats."));
+        setError(errorText(caught, "Couldn't load the chats FES AI has read."));
         setData((prev) => prev ?? { sources: [], page: 1, totalPages: 0, totalItems: 0 });
       } finally {
         setLoading(false);

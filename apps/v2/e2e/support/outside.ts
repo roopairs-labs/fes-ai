@@ -85,6 +85,8 @@ async function answerPageOrTest(request: Request): Promise<Response> {
       return new Response(sessionToken(url.searchParams.get("user") ?? ""));
     case "POST /people":
       return Response.json(await createPerson(await request.json()));
+    case "POST /names":
+      return new Response(null, { status: 204 });
     case "PUT /replies":
       setReply(await request.json());
       return new Response(null, { status: 204 });
