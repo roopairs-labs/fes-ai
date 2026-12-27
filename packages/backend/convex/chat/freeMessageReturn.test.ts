@@ -91,6 +91,19 @@ const closes = () =>
 const givesUp = () =>
   events([says("Check the condenser fan."), { ...CHUNK, choices: [{ index: 0, delta: {}, finish_reason: "error" }] }]);
 
+/** Asks through a form in the message box, after `text` if there is any. */
+const asks = (text?: string) => {
+  const input = { questions: [{ question: "Which unit is it?", type: "single", options: [{ label: "Walk-in" }, { label: "Reach-in" }] }] };
+  const call = { index: 0, id: "call_1", type: "function", function: { name: "askUserQuestion", arguments: JSON.stringify(input) } };
+  return events([
+    ...(text ? [says(text)] : []),
+    { ...CHUNK, choices: [{ index: 0, delta: { role: "assistant", tool_calls: [call] }, finish_reason: null }] },
+    { ...CHUNK, choices: [{ index: 0, delta: {}, finish_reason: "tool_calls" }] },
+  ]);
+};
+/** A connection that ends before the first word. */
+const closesAtOnce = () => new Response("", { status: 200, headers: { "content-type": "text/event-stream" } });
+
 /** Says `text`, if any, and then nothing more until the request is given up. */
 const goesSilent = (text?: string) => (signal?: AbortSignal | null) => {
   const body = new ReadableStream<Uint8Array>({
@@ -306,6 +319,22 @@ test("a reply sent while many others were is answered, and uses one message", as
 });
 
 describe("a reply that keeps its message", () => {
+  test.each([
+    ["in the words after it", undefined, closes],
+    ["before any words after it", "One question first.", closesAtOnce],
+  ])("one that put a question form up and broke off %s: the form can still be answered", async (_where, before, breaks) => {
+    const t = setup();
+    let requests = 0;
+    provide(() => (requests++ === 0 ? asks(before) : breaks()));
+    const reply = await send(t, "help me find the right door gasket", 250);
+    // The message box offers the form of a complete reply only (apps/v2/lib/questions.ts).
+    expect(reply.status).toBe("complete");
+    expect(reply.phases).toContainEqual(
+      expect.objectContaining({ kind: "question", questions: [expect.objectContaining({ prompt: "Which unit is it?" })] }),
+    );
+    expect(await used(t)).toEqual({ bob: 1, everyone: 1 });
+  });
+
   test("one the person stopped once the model was at work", async () => {
     const t = setup();
     provide(async (signal) => {

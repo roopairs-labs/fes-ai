@@ -3559,8 +3559,11 @@ export async function runAssistantTurn(
         }
 
         // Half an answer isn't a finished one. With nothing written, the
-        // repair below gets a go first.
-        if (cutShort && text.trim()) throw new ReplyCutShortError();
+        // repair below gets a go first. A question form that is up is the
+        // whole reply, and only a finished one can be answered.
+        if (cutShort && text.trim() && !askedUserQuestion) {
+          throw new ReplyCutShortError();
+        }
 
         // A turn can end with nothing to show two ways: the model spends every
         // step on tool calls and never writes an answer, or it simply stops
