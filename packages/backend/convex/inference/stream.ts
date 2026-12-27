@@ -165,6 +165,7 @@ import {
   decideToolStep,
   FINAL_RESPONSE_SYSTEM_INSTRUCTION,
 } from "./toolPolicy";
+import { fireReply } from "./fireGuard";
 import { createPlainDashes } from "./plainDashes";
 import { StepOutputBuffer } from "./stepOutput";
 import {
@@ -219,8 +220,13 @@ async function claimAssistantStream(ctx: ActionCtx, streamId: string) {
   return true;
 }
 
+/** How often the opening words of a step land, until its first sentence ends. */
+const OPENING_WRITE_MS = 150;
+
 function createChunkAppender(ctx: ActionCtx, streamId: string) {
   let pending = "";
+  let opening = true;
+  let lastWriteAt = 0;
   const write = (text: string, final: boolean) =>
     ctx.runMutation(components.persistentTextStreaming.lib.addChunk, {
       streamId,
@@ -230,16 +236,27 @@ function createChunkAppender(ctx: ActionCtx, streamId: string) {
   return {
     // Buffer deltas and land them as each sentence or line ends. Lines count
     // too because a list or a table can have no full stop in it, and readers
-    // see nothing until it lands. Half an emoji at the end waits for the rest.
+    // see nothing until it lands. The opening words don't wait for their
+    // sentence, because until then there is nothing to read at all. Doing that
+    // for a whole reply would cost too much: every write makes each open page
+    // read all of it again. Half an emoji at the end waits for the rest.
     append: async (text: string) => {
       pending += text;
-      const end = /[.!?]/.test(text)
-        ? pending.replace(/\p{Surrogate}$/u, "").length
-        : pending.lastIndexOf("\n") + 1;
+      const whole = pending.replace(/\p{Surrogate}$/u, "").length;
+      const ended = /[.!?]/.test(text) ? whole : pending.lastIndexOf("\n") + 1;
+      const early = opening && Date.now() - lastWriteAt >= OPENING_WRITE_MS;
+      const end = early ? whole : ended;
       const chunk = pending.slice(0, end);
       if (!chunk.trim()) return;
+      if (pending.slice(0, ended).trim()) opening = false;
       pending = pending.slice(end);
+      lastWriteAt = Date.now();
       await write(chunk, false);
+    },
+    // The text after a tool card has opening words of its own.
+    startStep: () => {
+      opening = true;
+      lastWriteAt = 0;
     },
     // Flush the tail and mark the stream done.
     finish: async () => {
@@ -320,6 +337,16 @@ async function rejectGatedRequest({
   });
 }
 
+// Whether the picked model makes pictures: the Image tier, or a catalog model
+// that does. Only a catalog slug has a "/".
+async function makesPictures(ctx: ActionCtx, wireModel: string): Promise<boolean> {
+  if (!wireModel.includes("/")) return wireModel === "Image";
+  const { custom } = await retryTransient(() =>
+    ctx.runQuery(internal.models.streamModelConfigInternal, { modelKey: resolveModelKey(wireModel), wireModel }),
+  );
+  return custom?.capabilities.imageOutput === true;
+}
+
 // Reject a free user's send because the server-overload cap has been hit. Writes
 // the overload sentinel as the assistant message so the client shows the vague
 // "servers under extra load" notice instead of a hard error. Mirrors
@@ -395,6 +422,20 @@ export async function runAssistantTurn(
   // Stopped before the turn got going: there is nothing to ask the model.
   if (!isOpenAttempt(requestInfo, streamId)) return;
   const attempt: ReplyAttempt = { assistantId: requestInfo.assistantId, streamId };
+  // Smoke or fire gets our own words and no model (inference/fireGuard.ts),
+  // ahead of the key, plan and limit checks below. A model that makes pictures
+  // may have been asked for one of a fire. That turn waits until its model is
+  // known, since a free message goes to the chat model whatever was picked.
+  const emergency = fireReply(requestInfo.said.at(-1) ?? "");
+  const answerEmergency = async (content: string) => {
+    console.warn("assistant_turn_fire_reply", { streamId });
+    await retryTransient(() =>
+      ctx.runMutation(internal.inference.setAssistantStatus, { ...attempt, status: "complete", content }),
+    );
+  };
+  if (emergency && !(await makesPictures(ctx, requestInfo.model))) {
+    return await answerEmergency(emergency);
+  }
   const runMutation = createMutationQueue(ctx);
   timings.mark("requestInfo");
   const {
@@ -500,6 +541,9 @@ export async function runAssistantTurn(
     internal.models.streamModelConfigInternal,
     { modelKey, wireModel },
   );
+  if (emergency && modelKey !== "Image" && !modelConfig.custom?.capabilities.imageOutput) {
+    return await answerEmergency(emergency);
+  }
   const modelOverride = modelConfig.custom ?? modelConfig.override;
   const modelSlug = modelOverride?.slug ?? MODEL_IDS[modelKey];
   // Auto is a router, not a model: every request inside this turn can be served
@@ -3042,6 +3086,7 @@ export async function runAssistantTurn(
             case "start-step":
               stepOutput.start();
               plainDashes = createPlainDashes();
+              chunks.startStep();
               break;
             case "finish-step": {
               // Each step is its own priced request to OpenRouter — this is

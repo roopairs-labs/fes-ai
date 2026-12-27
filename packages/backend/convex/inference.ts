@@ -640,6 +640,8 @@ export const getRequestForStream = internalQuery({
       threadDocuments,
       threadHtmlArtifacts,
       messages: modelMessages,
+      // What the person wrote, oldest first, without files or tool results.
+      said: messages.flatMap(({ role, content }) => (role === "user" ? [content] : [])),
     };
   },
 });
