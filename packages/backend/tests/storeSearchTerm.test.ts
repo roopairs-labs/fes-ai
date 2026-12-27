@@ -31,6 +31,7 @@ describe("a search made of the person's own words goes out, the way they wrote t
     ["the Rational part is 40.00.093P, 1.5 hp", "Rational 40.00.093P 1.5HP motor", "Rational 40.00.093P 1.5 hp motor"],
     ["a 1½ inch valve, 120 vs 240 volts", "1½ inch 120V valve", "1½ inch 120v valve"],
     ["Hobart mixer\n\nit is an A-200", "Hobart A200 mixer", "Hobart A-200 mixer"],
+    ["2 Vulcan knobs for our Main Street store", "Vulcan range knob", "Vulcan range knobs"],
   ])("typed %p, searched %p", (typed, words, sent) => {
     expect(chatTerm(words, [typed])).toEqual({ kind: "send", term: sent });
   });
@@ -110,9 +111,11 @@ describe("what looks private in the person's own messages waits for them", () =>
   test.each([
     "4111 1111 1111 1111", "4111.1111.1111.1111", "4111 - 1111 - 1111 - 1111", "41111111 11111111", "4111111111111111", "3782 822463 10005",
     "123-45-6789", "123 45 6789", "123.45.6789", "123456789", "510-555-0142", "(510) 555-0142", "510 \u2013 555 \u2013 0142", "5105550142",
-    "510 5550142", "510/555/0142", "1 510 555 0142", "call me at 555-0142", "my number is 555 0142", "123 Oak Drive", "123 Oak Dr",
-    "45 Elm Lane", "45 Elm Court", "9 Harbor Way", "123 Spring Drive", "77 Water Street", "200 5th Ave", "4400 North Lake Blvd",
-    "PO Box 4821", "P.O. Box 4821", "01/02/1980", "1980-01-02", "maria.lopez@example.com",
+    "510 5550142", "510/555/0142", "1 510 555 0142", "555-0142", "555.0142", "call me at 555 0142", "call me at 831-0142", "my number is 555 0142",
+    "+44 20 7946 0958", "+442079460958", "0044 20 7946 0958", "020 7946 0958", "07700 900123", "+33 1 23 45 67 89", "221B Baker Street", "123 Oak Drive", "123 Oak Dr",
+    "45 Elm Lane", "45 Elm Court", "9 Harbor Way", "88 Lincoln Plaza", "12 Harbor Loop", "123 Spring Drive", "77 Water Street", "200 5th Ave",
+    "4400 North Lake Blvd", "15 Martin Luther King Jr Blvd", "PO Box 4821", "P.O. Box 4821", "01/02/1980", "1980-01-02", "January 2, 1980",
+    "2 Jan. 1980", "maria.lopez@example.com",
   ])("%p, whole or in pieces", (secret) => {
     const typed = [`Find a gasket for the fryer. ${secret}.`];
     const pieces = secret.match(/[\p{L}\p{N}]+/gu)!.filter((word) => !WORDS_THAT_MAY_GO.test(word));
@@ -148,7 +151,8 @@ describe("what looks private in the person's own messages waits for them", () =>
     "Frymaster 807-3516", "Manitowoc 000007965", "Middleby 27180-0008", "Vulcan 00-719321-00001", "Scotsman 11-0563-21",
     "3/8 inch drive socket", "120 volt three way switch", "1/3 hp direct drive motor", "2 three way switches", "5 ton direct drive motor",
     "115/230 volt 1725 rpm motor", "16 x 25 x 1 filter", "012345678905 gasket", "2 burner range", "1/2 inch brass street elbow",
-    "208-230/60/1 compressor", "2 hp variable speed drive",
+    "208-230/60/1 compressor", "2 hp variable speed drive", "Frymaster 108-0551 807-3516", "Taylor 012721", "Vulcan 00-857115",
+    "2 Marley 2000 watt heaters",
   ])("%p is a product, and goes", (words) => {
     expect(chatTerm(words, [`I need this: ${words}`])).toEqual({ kind: "send", term: words });
   });
@@ -173,6 +177,14 @@ describe("any other word waits for the person", () => {
 
   test("words in another script are never read as punctuation", () => {
     expect(chatTerm("fryer 工资单", ["fryer"])).toMatchObject({ kind: "ask", notTyped: ["工资单"] });
+  });
+
+  test.each(["burg", "4821", "8216", "2163"])("%p, a piece of a longer word or number, was not typed", (piece) => {
+    expect(chatTerm(`${piece} fryer`, ["Find a part for the Wexleyburg 482163 fryer"])).toEqual({
+      kind: "ask",
+      term: `${piece} fryer`,
+      notTyped: [piece],
+    });
   });
 
   test("a word split across two messages, or by something private, was not typed", () => {

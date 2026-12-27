@@ -10,9 +10,21 @@
 const grouped = ({ raw: [groups] }: TemplateStringsArray) =>
   new RegExp(`(?<!\\d)(?:${groups.replaceAll("_", "[^\\p{L}\\p{N}]{0,3}")})(?!\\d)`, "u");
 
-/** A house number, one to three words, and then one of these. */
-const address = ({ raw: [endings] }: TemplateStringsArray) =>
-  new RegExp(`(?<!\\d)\\d{1,6}\\s+(?:(?:\\p{L}+\\.?|\\d+(?:st|nd|rd|th))\\s+){1,3}(?:${endings})(?!\\p{L})`, "iu");
+/** A house number, like 221 or 221B, one to five words, and then one of these.
+ *  A word like "for" rules it out: "2 knobs for Main Street" isn't an address. */
+const address = ({ raw: [endings] }: TemplateStringsArray) => {
+  const word = "(?!(?:for|at|on|in|to|from|with|and|by)\\s)(?:\\p{L}+\\.?|\\d+(?:st|nd|rd|th))";
+  return new RegExp(`(?<!\\d)\\d{1,6}(?:-?[a-d])?\\s+(?:${word}\\s+){1,5}(?:${endings})(?!\\p{L})`, "iu");
+};
+
+const MONTH =
+  "(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\\.?";
+const DAY = "\\d{1,2}(?:st|nd|rd|th)?";
+/** January 2, 1980 or 2 Jan 1980. */
+const WRITTEN_DATE = new RegExp(
+  `(?<![\\p{L}\\d])(?:${MONTH}\\s+${DAY}|${DAY}\\s+${MONTH}),?\\s+(?:19|20)\\d{2}(?!\\d)`,
+  "iu",
+);
 
 /** Refused in a search from chat, whoever typed it. */
 export const NEVER_SENT: readonly RegExp[] = [
@@ -21,7 +33,7 @@ export const NEVER_SENT: readonly RegExp[] = [
   grouped`\d{4}_\d{6}_\d{5}`,
   /\d{17,}/,
   // Phone and social security numbers with their marks.
-  /\(?\d{3}\)?[\s.-]\d{3}[\s.-]\d{4}(?!\d)/,
+  /(?<!\d)\(?\d{3}\)?[\s.-]\d{3}[\s.-]\d{4}(?!\d)/,
   /(?<!\d)\d{3}-\d{2}-\d{4}(?!\d)/,
   // Addresses. A street elbow is a pipe fitting.
   address`(?:street|st)(?!\s+(?:elbow|ell|tee))|avenue|ave|boulevard|blvd|road|rd|highway|hwy|parkway|pkwy|suite|ste`,
@@ -32,15 +44,21 @@ export const NEVER_SENT: readonly RegExp[] = [
 const WAITS: readonly RegExp[] = [
   // Social security numbers: 123 45 6789, 123456789.
   grouped`(?!000|666|9)\d{3}(_)(?!00)\d{2}\1(?!0000)\d{4}`,
-  // Phone numbers: 5105550142, 510/555/0142. Seven digits are also how
-  // Frymaster writes a part number, so those need a word like "call" first.
+  // Phone numbers: 5105550142, 510/555/0142. From abroad: +44 20 7946 0958,
+  // 0044 20 7946 0958, 020 7946 0958.
   grouped`(?:1_)?[2-9]\d{2}_[2-9]\d{2}_\d{4}`,
+  grouped`(?:\+|00(?=[1-9]))(?:_\d){8,15}`,
+  grouped`(?<!\d\W)0(?:_\d){9,10}`,
+  // Without the area code: 555-0142. Frymaster writes its part numbers like
+  // that, most of them starting with 8, so those need a word like "call" first.
+  /(?<![\d-])[2-79]\d{2}[.\-\u2013]\d{4}(?![\d-])/,
   /(?<!\p{L})(?:call|text|phone|cell|mobile|tel|fax|my number)(?!\p{L})\D{0,20}\d{3}[\s.-]?\d{4}(?!\d)/iu,
-  // Dates of birth.
+  // Dates of birth: 01/02/1980, 1980-01-02 or in words.
   /(?<!\d)\d{1,2}[/.-]\d{1,2}[/.-](?:19|20)\d{2}(?!\d)/,
   /(?<!\d)(?:19|20)\d{2}[/.-]\d{1,2}[/.-]\d{1,2}(?!\d)/,
+  WRITTEN_DATE,
   // 45 Elm Court and 9 Harbor Way, not 3/8 inch drive or 120 volt three way.
-  address`(?<!(?:inch|in\.?|mm|direct|belt|chain|gear|square|hex|speed|frequency)\s+)drive|(?<!(?:two|three|four|five|six)\s+)way|dr|lane|ln|court|ct|place|pl|circle|cir|terrace|trail`,
+  address`(?<!(?:inch|in\.?|mm|direct|belt|chain|gear|square|hex|speed|frequency)\s+)drive|(?<!(?:two|three|four|five|six)\s+)way|dr|lane|ln|court|ct|place|pl|plaza|circle|cir|loop|terrace|trail`,
 ];
 
 const FROM_AN_AT_SIGN = /(?<!\S)\S*@[^]*/;
