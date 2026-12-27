@@ -812,6 +812,11 @@ export async function runAssistantTurn(
       // independently, so we poll that status while streaming and abort the
       // model request when a stop is requested.
       const abortController = new AbortController();
+      // Only once: after a request has used the signal, a second abort() ends
+      // the whole action in Convex (docs/fes/cloud/connector-reliability.md).
+      const cancelRequest = () => {
+        if (!abortController.signal.aborted) abortController.abort();
+      };
       let stopped = false;
       // Set when a tool-call access re-check fails: the turn ends like a
       // stop, but the reply says why (inference/accessGuard.ts).
@@ -824,7 +829,7 @@ export async function runAssistantTurn(
         console.warn("assistant_turn_access_ended", { streamId });
         accessEnded = true;
         stopped = true;
-        abortController.abort();
+        cancelRequest();
       };
       if (access.denied) onTurnAccessEnded();
 
@@ -946,7 +951,7 @@ export async function runAssistantTurn(
             if (streamEnded || stopped) return;
             if (status === "stopped") {
               stopped = true;
-              abortController.abort();
+              cancelRequest();
               return;
             }
             if (Date.now() - lastAccessPollAt >= ACCESS_POLL_INTERVAL_MS) {
@@ -3780,7 +3785,7 @@ export async function runAssistantTurn(
         // cancelled the model's request yet.
         if (!stopped && !terminalStatusWritten && (isReplyEnded(error) || (await isReplyOver()))) {
           stopped = true;
-          abortController.abort();
+          cancelRequest();
         }
         await finalizeOpenDocStreams();
         await finalizeOpenHtmlStreams();
