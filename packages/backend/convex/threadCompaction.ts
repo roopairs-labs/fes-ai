@@ -19,6 +19,25 @@ import type { MutationCtx, QueryCtx } from "./_generated/server";
 
 type AnyCtx = QueryCtx | MutationCtx;
 
+/** Time limit on the summary's model call. */
+export const COMPACTION_TIMEOUT_MS = 4 * 60 * 1000;
+
+/** A compaction still open after this has died: its model call was cut off a
+ *  minute earlier. Convex runs an action at most once, so nothing else ends
+ *  it (compaction.ts recoverCompaction). */
+export const COMPACTION_STALE_MS = 5 * 60 * 1000;
+
+/** Whether a compaction is running now. The composer blocks Send while one is. */
+export function isCompacting(
+  thread: Pick<Doc<"threads">, "compactionStatus" | "compactionUpdatedAt">,
+  now: number = Date.now(),
+): boolean {
+  return (
+    thread.compactionStatus === "compacting" &&
+    now - (thread.compactionUpdatedAt ?? 0) < COMPACTION_STALE_MS
+  );
+}
+
 async function summaryRow(ctx: AnyCtx, threadId: Id<"threads">) {
   return await ctx.db
     .query("threadCompaction")
