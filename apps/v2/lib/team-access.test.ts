@@ -45,6 +45,27 @@ describe("access gate", () => {
     expect(accessGate(me({ member }))).toBe("open");
   });
 
+  test("an open invite comes before the request form, whatever became of an earlier request", () => {
+    const invites = [
+      { inviteId: "i1", workspaceName: "Acme Kitchens", inviterName: null, role: "member" as const, expiresAt: 2 },
+    ];
+    for (const status of [null, "pending", "denied", "approved"]) {
+      const pendingRequest = status ? { status, createdAt: 1 } : null;
+      expect(accessGate(me({ email: "a@acme.com", pendingRequest, invites }))).toBe("invited");
+    }
+    expect(accessGate(me({ email: "a@acme.com", invites: [] }))).toBe("request_access");
+    expect(accessGate(me({ email: "a@acme.com", invites, member }))).toBe("open");
+    expect(accessGate(me({ email: "a@acme.com", invites, mode: "public" }))).toBe("open");
+  });
+
+  test("just signed up: waits for the address to be confirmed, but not past the limit", () => {
+    const unconfirmed = me({ email: null, invites: [] });
+    expect(accessGate(unconfirmed)).toBe("loading");
+    expect(accessGate(unconfirmed, { timedOut: true })).toBe("request_access");
+    expect(accessGate({ ...unconfirmed, member })).toBe("open");
+    expect(accessGate({ ...unconfirmed, signedIn: false })).toBe("sign_in");
+  });
+
   test("slow: still loading shows only the loading screen", () => {
     expect(accessGate(undefined)).toBe("loading");
     expect(accessGate(me({ mode: "public" }), { authLoading: true })).toBe("loading");
@@ -184,9 +205,9 @@ describe("invite states", () => {
     expect(inviteState({ preview, signedIn: false })).toBe("sign_in");
   });
   test("says who invited you, and as what", () => {
-    expect(inviteLine(preview)).toBe("Dana Ortiz invited you to join as a member.");
-    expect(inviteLine({ inviterName: "Dana Ortiz", role: "admin" })).toBe("Dana Ortiz invited you to join as an admin.");
-    expect(inviteLine({ inviterName: null, role: "owner" })).toBe("You're invited to join as an owner.");
+    expect(inviteLine(preview.inviterName, preview.role)).toBe("Dana Ortiz invited you to join as a member.");
+    expect(inviteLine("Dana Ortiz", "admin")).toBe("Dana Ortiz invited you to join as an admin.");
+    expect(inviteLine(null, "owner")).toBe("You're invited to join as an owner.");
   });
   test("a wrong account is told both addresses, once they are known", () => {
     const body = (over: { accountEmail?: string | null; invitedEmail?: string }) =>

@@ -80,7 +80,9 @@ export function InviteCard({
             {named && (
               <>
                 <h1 className="mt-4 text-xl font-semibold tracking-tight">Join {preview.workspaceName}</h1>
-                <p className="mt-1 text-sm text-balance text-muted-foreground">{inviteLine(preview)}</p>
+                <p className="mt-1 text-sm text-balance text-muted-foreground">
+                  {inviteLine(preview.inviterName, preview.role)}
+                </p>
               </>
             )}
             {state === "sign_in" && <div className="mt-5 w-full text-left">{children}</div>}
