@@ -237,9 +237,9 @@ function toolError(tool: FesToolName, code: string | undefined): FesDirectoryErr
   }
   switch (tool) {
     case "get_company":
-      return new FesDirectoryError("not_found", "Couldn't find that company in FES Directory.");
+      return new FesDirectoryError("not_found", "No exact match for that company in FES Directory.");
     case "get_brand":
-      return new FesDirectoryError("not_found", "Couldn't find that brand in FES Directory.");
+      return new FesDirectoryError("not_found", "No exact match for that brand in FES Directory.");
     default:
       return new FesDirectoryError(
         "not_found",

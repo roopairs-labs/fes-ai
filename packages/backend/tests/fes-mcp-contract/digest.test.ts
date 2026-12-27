@@ -128,7 +128,7 @@ describe("a company the directory doesn't have", () => {
     expect(write).toEqual({
       kind: "fes_company",
       toolCallId: "t",
-      error: "Couldn't find that company in FES Directory.",
+      error: "No exact match for that company in FES Directory.",
     });
   });
 });
