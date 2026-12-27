@@ -28,9 +28,9 @@ import { RowSkeletons } from "./installed-row";
 import { McpServerForm } from "./mcp-server-form";
 
 /* Bring-your-own MCP servers. Strictly the hand-added kind — store installs
-   are integrations and live in connected-integrations-card.tsx, though both
-   share the same slot pool (the meter below counts them together). Add and
-   edit unfold in place, no dialogs. */
+   are integrations and have cards of their own on the Integrations page,
+   though both share the same slot pool. Add and edit unfold in place, no
+   dialogs. */
 
 function hostOf(url: string) {
   try {
@@ -111,7 +111,7 @@ export function ServersCard({
   // null = no editor; "new" = add form; otherwise the id being edited.
   const [editing, setEditing] = useState<string | null>(null);
 
-  // Store installs are integrations, not servers — they show one card up.
+  // Store installs are integrations, not servers — they have their own cards.
   const ownServers = servers?.filter((server) => !server.fromStore && !hide?.(server));
 
   const connect = (server: McpServer) => {

@@ -18,24 +18,32 @@ export function AdvancedServers({
   filter: "all" | "connected";
 }) {
   const { servers } = useMcpServers();
-  const [toggled, setToggled] = useState<boolean | null>(null);
+  const [open, setOpen] = useState(false);
+  const [wasBroken, setWasBroken] = useState(false);
 
   const onCards = new Set(apps.map((app) => app.connection?.serverId));
   const hide = (server: McpServer) => onCards.has(server.id);
   const own = (servers ?? []).filter((server) => !server.fromStore && !hide(server));
 
-  if (filter === "connected") return own.length > 0 ? <ServersCard hide={hide} /> : null;
-
-  // Folded away, a server that stopped working would go unnoticed.
+  /* Folded away, a server that stopped working would go unnoticed, so that
+     opens the section. Fixing it doesn't close it again. */
   const broken = own.some((server) => server.needsReauth || server.lastError !== undefined);
+  if (broken !== wasBroken) {
+    setWasBroken(broken);
+    if (broken) setOpen(true);
+  }
+
+  if (filter === "connected") return own.length > 0 ? <ServersCard hide={hide} /> : null;
   return (
     <Disclosure
       title="Advanced"
       description="Connect your own MCP server."
-      open={toggled ?? broken}
-      onOpenChange={setToggled}
+      open={open}
+      onOpenChange={setOpen}
     >
-      <ServersCard hide={hide} />
+      <div className="p-4">
+        <ServersCard hide={hide} />
+      </div>
     </Disclosure>
   );
 }
