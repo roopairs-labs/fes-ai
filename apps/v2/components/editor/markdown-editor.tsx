@@ -169,8 +169,24 @@ export function MarkdownEditor({
      emitUpdate stays off so this never loops back as an edit. */
   const flashTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [sweepNonce, setSweepNonce] = useState(0);
+  /* What the editor holds. It's made with the first text it's given. */
+  const shown = useRef({ text: normalized, revision });
   useEffect(() => {
+    const before = shown.current;
+    shown.current = { text: normalized, revision };
     if (!editor) return;
+    if (before.text === normalized && before.revision === revision) {
+      /* TipTap adds an empty last line on the first change of any kind, even a
+         click. Added now, it isn't taken for an edit: nothing to save or undo. */
+      const end = editor.state.doc.content.size;
+      editor
+        .chain()
+        .setMeta("preventUpdate", true)
+        .setMeta("addToHistory", false)
+        .setTextSelection(end)
+        .run();
+      return;
+    }
     const current = getMarkdown(editor);
     if (current === normalized) return;
 
