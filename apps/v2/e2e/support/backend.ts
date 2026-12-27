@@ -39,6 +39,14 @@ const FUNCTION_ENV = {
   SITE_URL: baseURL,
 };
 
+/** Turns invite emails on. That is for the whole backend, so the tests that
+ *  need them get a run of their own. */
+const INVITE_EMAIL_ENV = {
+  FES_INVITE_EMAIL: "on",
+  RESEND_API_KEY: "e2e",
+  RESEND_FROM_EMAIL: "FES AI <invites@example.com>",
+};
+
 /** Starts an empty backend and gives it the functions in this checkout. */
 export async function startBackend({ folder, certificate }: { folder: string; certificate: string }) {
   const binary = await download();
@@ -88,7 +96,8 @@ export async function startBackend({ folder, certificate }: { folder: string; ce
   const cli = { CONVEX_SELF_HOSTED_URL: CONVEX_URL, CONVEX_SELF_HOSTED_ADMIN_KEY: adminKey };
   writeFileSync(target, envFile(cli), { mode: 0o600 });
   const functionEnv = join(folder, "functions.env");
-  writeFileSync(functionEnv, envFile(FUNCTION_ENV), { mode: 0o600 });
+  const settings = process.env.E2E_INVITE_EMAIL === "on" ? { ...FUNCTION_ENV, ...INVITE_EMAIL_ENV } : FUNCTION_ENV;
+  writeFileSync(functionEnv, envFile(settings), { mode: 0o600 });
 
   /* Always with --env-file. Without it the CLI prefers a deploy key from the
      shell or an .env.local, and would push to that key's real deployment.
