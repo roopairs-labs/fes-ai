@@ -1,6 +1,9 @@
 import { expect, test } from "bun:test";
 
-import { createPlainDashes } from "../convex/inference/plainDashes";
+import { createAskUserQuestionTool } from "../convex/inference/askQuestion";
+import { normalizeChartSpec } from "../convex/inference/chart";
+import { createPlainDashes, plainDashesAfter } from "../convex/inference/plainDashes";
+import { sanitizeTitle } from "../convex/inference/titles";
 
 /* No em dashes in a reply's prose, and the swap must not change how the reply
    renders. The text arrives in pieces cut anywhere, so every case runs whole
@@ -86,6 +89,52 @@ test("where the text is cut never changes the result", () => {
       expect(write(pieces)).toBe(expected);
     }
   }
+});
+
+test("new text is read with the text before it, which stays as it is", () => {
+  expect(plainDashesAfter(`Mon ${EM} Fri. `, `Sat ${EM} closed`)).toBe("Sat - closed");
+  expect(plainDashesAfter(`\`\`\`\na\n`, `b ${EM} c\n\`\`\`\n\nDone ${EM} save it.`)).toBe(`b ${EM} c\n\`\`\`\n\nDone - save it.`);
+});
+
+test("chat titles, charts and question forms show none either", async () => {
+  expect(sanitizeTitle(`"Walk-in cooler ${EM} warm overnight"`)).toBe("Walk-in cooler - warm overnight");
+
+  const chart = normalizeChartSpec({
+    type: "bar",
+    title: `Repairs ${EM} 2026`,
+    subtitle: `Fryers${EM}ovens`,
+    yLabel: `Cost ${EM} USD`,
+    source: `Invoices ${EM} June`,
+    categories: [`Q1 ${EM} winter`, "Q2"],
+    series: [`Fryer ${EM} line 1`],
+    values: [[1, 2]],
+  });
+  expect(JSON.stringify(chart)).not.toContain(EM);
+  expect(chart).toMatchObject({ title: "Repairs - 2026", subtitle: "Fryers - ovens", categories: ["Q1 - winter", "Q2"] });
+
+  let form: unknown;
+  const { execute } = createAskUserQuestionTool({
+    said: [],
+    onResult: async (payload) => {
+      form = payload;
+    },
+  });
+  const questions = [
+    {
+      question: `Which unit ${EM} the fryer or the oven?`,
+      header: `Unit ${EM} type`,
+      options: [{ label: `Fryer ${EM} gas`, description: `On the line${EM}left side` }, { label: "Oven" }],
+    },
+    { question: `What does the plate say ${EM} model and serial?`, placeholder: `Model ${EM} serial` },
+  ];
+  await execute!({ questions }, { toolCallId: "form-1", messages: [] });
+  expect(JSON.stringify(form)).not.toContain(EM);
+  expect(form).toMatchObject({
+    questions: [
+      { prompt: "Which unit - the fryer or the oven?", header: "Unit - type", options: [{ label: "Fryer - gas", description: "On the line - left side" }, { label: "Oven" }] },
+      { prompt: "What does the plate say - model and serial?", placeholder: "Model - serial" },
+    ],
+  });
 });
 
 test("every piece of text shows at once: nothing is held back", () => {
