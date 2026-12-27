@@ -163,6 +163,24 @@ test.describe("on a phone", () => {
     await open.click();
     await expect(dialog.getByText("Request recorded for your team.")).toBeVisible();
   });
+
+  test("a form opened while the map is still sliding away can be filled in", async ({ page, cardIn }) => {
+    const { problem } = await cardIn("saved", { ...NEARBY, lookup: { tool: "nearby", input: { zip: "94539" } } });
+    await page.getByRole("listitem").getByRole("button", { name: /United Service Technologies/ }).first().click();
+    const openProfile = page.getByRole("dialog").getByRole("button", { name: `Open profile for ${ONE_COMPANY.company}` });
+    const open = page.getByRole("tabpanel").getByRole("button", { name: `Request service from ${ONE_COMPANY.company}` });
+    await openProfile.click();
+    await expect(open).toBeVisible();
+
+    // The second time the profile is there at once, so the form can open before the map has gone.
+    await page.getByRole("button", { name: "Back to map" }).click();
+    await openProfile.click();
+    await open.dispatchEvent("click");
+    await expect(page.getByLabel("Close map")).toHaveCount(0);
+    await problem.click();
+    await page.keyboard.type("Warm since this morning");
+    await expect(problem).toHaveValue("Warm since this morning");
+  });
 });
 
 test.describe("when the connection drops", () => {
