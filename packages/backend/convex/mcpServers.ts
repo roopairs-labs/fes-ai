@@ -42,7 +42,7 @@ const MAX_HEADER_VALUE_LENGTH = 4096;
 // What fits in a header (RFC 9110, section 5). Anything else fails while the
 // request is built, before it's sent.
 const HEADER_NAME = /^[\w!#$%&'*+.^`|~-]+$/;
-const HEADER_VALUE = /^[\t\x20-\x7e\x80-\xff]+$/;
+export const HEADER_VALUE = /^[\t\x20-\x7e\x80-\xff]+$/;
 // The request sets these. One typed by hand names another site or cuts the
 // request short.
 const REQUEST_HEADERS = new Set(["host", "content-length"]);
