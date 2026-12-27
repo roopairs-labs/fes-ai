@@ -101,8 +101,11 @@ test("an order Zinc hasn't checked or priced says so with null", () => {
   expect(snapshot()).toMatchObject({ checkedAt: null, totalCents: null, failure: null });
 });
 
-test("a failed order never repeats Zinc's own wording as its code", () => {
+test("a failed order never repeats Zinc's own wording", () => {
   for (const job_result of [null, { error_type: "Card ending 0000 was declined" }]) {
-    expect(snapshot({ status: "order_failed", job_result }).failure?.code).toBe("unknown");
+    expect(snapshot({ status: "order_failed", job_result }).failure).toEqual({
+      code: "unknown",
+      message: "Zinc couldn't place this test order.",
+    });
   }
 });

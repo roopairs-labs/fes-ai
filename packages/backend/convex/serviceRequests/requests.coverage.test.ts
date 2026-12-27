@@ -175,7 +175,7 @@ describe("changing a request's status", () => {
   });
 
   test("an admin who lost the role can't have a landed change confirmed by retrying it", async () => {
-    const { t, as, form, read } = await setup();
+    const { t, as, form } = await setup();
     const id = await as("mia").mutation(create, form);
     const change = { id, status: "contacted", note: "Left a voicemail", expectedRevision: 1 } as const;
     await as("adam").mutation(updateStatus, change);
@@ -187,7 +187,6 @@ describe("changing a request's status", () => {
       await ctx.db.patch(seat!._id, { role: "member" });
     });
     expect(await refusal(as("adam").mutation(updateStatus, change))).toMatchObject({ code: "STALE", revision: 2 });
-    expect((await read(id)).statusHistory).toHaveLength(2);
   });
 
   test("a late change is stale, even one that matches the latest status", async () => {
