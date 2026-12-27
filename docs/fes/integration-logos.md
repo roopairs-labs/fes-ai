@@ -33,6 +33,8 @@ Checked December 27, 2026.
 | `limble.svg` | The symbol <https://limble.com/> names as its logo | Nothing. The tile color is from its home screen icon |
 | `ecotrak.png` | <https://www.ecotrak.com/icon.png> | Nothing |
 | `servicechannel.svg` | <https://servicechannel.com/dist/images/temp/svg/logo.svg> | Kept the symbol, without the name |
+| `corrigo.png` | The icon of <https://www.corrigopro.com/>: `/wp-content/uploads/2017/09/cropped-corrigo-bug-192x192.png` | Nothing |
+| `roopairs.svg` | The icon of the Roopairs app, <https://app.roopairs.com/> | Nothing |
 | `square.svg` | Simple Icons 16.42.0 (CC0): <https://simpleicons.org/?q=square> | Filled in with black |
 | `upkeep.svg` | The logo of <https://upkeep.com/> | Kept the symbol, without the name |
 | `toast.svg` | Toast's brand book for partners, page 4: <https://d2c9w5yn32a2ju.cloudfront.net/Toast-Brand-Book-Partners.pdf> | Nothing |
@@ -53,6 +55,7 @@ An open license covers the drawing. The logo is still the vendor's trademark, so
 | Twilio | The logo needs written permission ([trademark guidelines](https://www.twilio.com/en-us/legal/trademark)). |
 | HubSpot | The sprocket needs approval through a form. Partner badges are preferred ([branding guidelines](https://www.hubspot.com/partners/technology/branding-guidelines)). |
 | Square | Its public terms cover showing that Square processes your payments ([trademark terms](https://squareup.com/us/en/legal/general/square-developers-trademark-terms)). They don't mention integrations. |
-| Airtable, MaintainX, FMX, Limble, Ecotrak, ServiceChannel, UpKeep | We found no public rule. |
+| Roopairs | The same team makes Roopairs and FES AI. |
+| Airtable, MaintainX, FMX, Limble, Ecotrak, ServiceChannel, Corrigo, UpKeep | We found no public rule. |
 
 Nobody has asked Slack, Twilio or HubSpot for permission. The page showed their logos before we bundled them, from Composio.
