@@ -35,6 +35,13 @@ export const orders = defineArea({
     on.query(api.procurement.listOrders, (side) => ({
       workspaceId: side.workspaceId, paginationOpts: { numItems: 10, cursor: null },
     })),
+    on.query(
+      api.procurement.listOrders,
+      (side) => ({
+        workspaceId: side.workspaceId, status: "requested", paginationOpts: { numItems: 10, cursor: null },
+      }),
+      { when: "by status" },
+    ),
     on.query(api.procurement.orderById, (side) => ({ workspaceId: side.workspaceId, id: side.approved })),
     on.query(api.procurement.manualReceipt, (side) => ({
       workspaceId: side.workspaceId, expectedActorUserId: side.me.userId, requestKey: side.orderKey,
