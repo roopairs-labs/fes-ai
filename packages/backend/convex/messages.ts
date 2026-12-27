@@ -10,6 +10,7 @@ import { components, internal } from "./_generated/api";
 import { voidUnusedContinuation } from "./agentApprovals";
 import { requireAgentForUser } from "./agents";
 import { isCurrentAttempt } from "./inference/replyAttempt";
+import { wholeText } from "./inference/wholeText";
 import { isApproved } from "./integrationListing";
 import { settleIfJobDies } from "./jobWatch";
 import { drainQueuedMessages } from "./messageQueue";
@@ -67,7 +68,7 @@ const persistentTextStreaming = new PersistentTextStreaming(
 
 function titlePromptInput(content: string) {
   const normalized = content.replace(/\s+/g, " ").trim();
-  return normalized.slice(0, TITLE_INPUT_MAX_CHARS);
+  return wholeText(normalized.slice(0, TITLE_INPUT_MAX_CHARS));
 }
 
 function sanitizeTitle(raw: string) {
