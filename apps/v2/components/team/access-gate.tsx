@@ -1,19 +1,20 @@
 "use client";
 
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { IconCircleCheckFilled, IconLoader2 } from "@tabler/icons-react";
 
 import { FesLogo } from "@/components/fes-logo";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { teamErrorText, type AccessMe, type GateState } from "@/lib/team-access";
+import { OfflineNote } from "./offline-note";
 
 /* The private beta's front door. Signed-out visitors get a landing page
    (never the chat): what FES AI is, "Private beta", and two ways in. A
    signed-in person who isn't on a team gets the invites waiting for them
-   (invite-offer.tsx), or the request form, then a pending note. All
-   presentational: the shell (access-gate-connected.tsx) owns the Convex
-   calls and the Clerk modal. */
+   (invite-offer.tsx), word that they're no longer on theirs (seat-ended.tsx),
+   or the request form, then a pending note. All presentational: the shell
+   (access-gate-connected.tsx) owns the Convex calls and the Clerk modal. */
 
 export function GateFrame({ children }: { children: ReactNode }) {
   return (
@@ -33,13 +34,21 @@ export function GateLoading() {
   );
 }
 
-export function GateError({ onRetry }: { onRetry?: () => void }) {
+export function GateError({
+  title = "Couldn't check your access",
+  detail = "Check your connection and try again.",
+  onRetry,
+}: {
+  title?: string;
+  detail?: string;
+  onRetry?: () => void;
+}) {
   return (
     <GateFrame>
       <div className="flex flex-col items-center text-center" role="alert">
         <FesLogo size={32} />
-        <h1 className="mt-4 text-lg font-semibold tracking-tight">Couldn&apos;t check your access</h1>
-        <p className="mt-1 text-sm text-muted-foreground">Check your connection and try again.</p>
+        <h1 className="mt-4 text-lg font-semibold tracking-tight">{title}</h1>
+        <p className="mt-1 text-sm text-balance text-muted-foreground">{detail}</p>
         {onRetry && (
           <Button onClick={onRetry} className="mt-5 h-10 w-full">
             Retry
@@ -121,13 +130,37 @@ export function RequestAccessPending() {
   );
 }
 
+function RequestRefused({ onAskAgain }: { onAskAgain: () => void }) {
+  return (
+    <div className="text-center">
+      <h1 className="text-xl font-semibold tracking-tight">Your request wasn&apos;t approved</h1>
+      <p className="mt-2 text-sm text-balance text-muted-foreground">
+        If your company already uses FES AI, ask its admin for an invite. If something has changed, you can ask again.
+      </p>
+      <Button onClick={onAskAgain} className="mt-5 h-10 w-full">
+        Ask again
+      </Button>
+    </div>
+  );
+}
+
 export function RequestAccessForm({
   onSubmit,
   defaultName = "",
+  offline = false,
+  takesFocus = false,
 }: {
   onSubmit: (args: ReturnType<typeof accessRequestArgs>) => Promise<void>;
   defaultName?: string;
+  /** The connection is down. What's sent waits, and goes when it's back. */
+  offline?: boolean;
+  /** Opened by a button that is now gone, so the focus moves here. */
+  takesFocus?: boolean;
 }) {
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (takesFocus) titleRef.current?.focus();
+  }, [takesFocus]);
   const [fields, setFields] = useState<AccessRequestFields>({ name: defaultName, company: "", role: "", note: "" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -155,7 +188,9 @@ export function RequestAccessForm({
   return (
     <form onSubmit={submit} className="flex flex-col gap-3" aria-label="Request access">
       <div className="mb-2 text-center">
-        <h1 className="text-xl font-semibold tracking-tight">Request access</h1>
+        <h1 ref={titleRef} tabIndex={-1} className="text-xl font-semibold tracking-tight outline-none">
+          Request access
+        </h1>
         <p className="mt-1 text-sm text-muted-foreground">
           FES AI is in private beta. Tell us a little about your team.
         </p>
@@ -194,33 +229,47 @@ export function RequestAccessForm({
           {error}
         </p>
       )}
-      <Button type="submit" disabled={busy} className="h-10">
-        {busy ? "Sending" : "Request access"}
-      </Button>
+      <div>
+        <Button type="submit" disabled={busy} className="h-10 w-full">
+          {busy ? "Sending" : "Request access"}
+        </Button>
+        <OfflineNote shown={busy && offline}>
+          You&apos;re offline. Your request will go through when you&apos;re back online.
+        </OfflineNote>
+      </div>
     </form>
   );
 }
 
-/** The request-access face: the form, or the pending note once sent. */
+/** The request-access face: the form, the pending note once sent, or the
+ *  answer when it was no. */
 export function RequestAccessScreen({
   me,
   onSubmit,
   defaultName,
+  offline,
 }: {
   me: AccessMe;
   onSubmit: (args: ReturnType<typeof accessRequestArgs>) => Promise<void>;
   defaultName?: string;
+  offline?: boolean;
 }) {
-  if (me.pendingRequest?.status === "denied") {
-    return (
-      <div className="text-center">
-        <h1 className="text-xl font-semibold">Request not approved</h1>
-        <p className="mt-2 text-sm text-muted-foreground">If your company already has access, ask its admin for an invite.</p>
-      </div>
-    );
+  const request = me.pendingRequest;
+  /* Which refusal they're asking again about, so that the next answer shows
+     even when it is another refusal. */
+  const [askingAgain, setAskingAgain] = useState<number | null>(null);
+  if (request?.status === "denied" && request.createdAt !== askingAgain) {
+    return <RequestRefused onAskAgain={() => setAskingAgain(request.createdAt)} />;
   }
-  if (me.pendingRequest?.status === "pending") return <RequestAccessPending />;
-  return <RequestAccessForm onSubmit={onSubmit} {...(defaultName ? { defaultName } : {})} />;
+  if (request?.status === "pending") return <RequestAccessPending />;
+  return (
+    <RequestAccessForm
+      onSubmit={onSubmit}
+      offline={offline}
+      takesFocus={askingAgain !== null}
+      {...(defaultName ? { defaultName } : {})}
+    />
+  );
 }
 
 /** Picks the face for a gate state. `open` renders the app as it is. */
@@ -241,6 +290,6 @@ export function AccessGateView({
   if (state === "loading") return <GateLoading />;
   if (state === "error") return <GateError {...(onRetry ? { onRetry } : {})} />;
   if (state === "sign_in") return <>{landing}</>;
-  if (state === "invited" || state === "request_access") return <>{requestAccess}</>;
+  if (state === "invited" || state === "ended" || state === "request_access") return <>{requestAccess}</>;
   return <>{children}</>;
 }
