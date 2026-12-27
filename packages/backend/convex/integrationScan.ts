@@ -9,14 +9,16 @@ import {
 } from "./_generated/server";
 import { decryptSecret, encryptSecret } from "./inference/crypto";
 import {
+  answerIsFrom,
   buildAuthorizationUrl,
   codeChallengeS256,
   discoverAndRegister,
   exchangeCode,
   randomToken,
+  UNCONFIRMED_ANSWER,
 } from "./inference/mcpOAuth";
 import { assertSafeFetchUrl } from "./inference/urlSafety";
-import { action, query } from "./membership/guard";
+import { action, assertStillAllowed, isStillAllowed, query } from "./membership/guard";
 
 // Scan-scoped OAuth for the console's New Integration form. Registering an
 // OAuth-protected MCP server still requires listing its tools, so the
@@ -27,6 +29,11 @@ import { action, query } from "./membership/guard";
 
 const MAX_URL_LENGTH = 2048;
 const FLOW_TTL_MS = 60 * 60 * 1000;
+
+/** A sign-in finishes once, within the hour it was started. */
+function isOpen(flow: Doc<"integrationScanFlows">): boolean {
+  return flow.status === "pending" && Date.now() - flow.createdAt <= FLOW_TTL_MS;
+}
 
 function normalizeUrl(raw: string): string {
   const url = raw.trim();
@@ -44,12 +51,15 @@ export const beginScanFlow = internalMutation({
     state: v.string(),
     codeVerifier: v.string(),
     redirectUri: v.string(),
+    issuer: v.string(),
+    returnsIssuer: v.boolean(),
     clientId: v.string(),
     clientSecretCipher: v.optional(v.string()),
     tokenEndpoint: v.string(),
     resource: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
+    await assertStillAllowed(ctx, args.userId);
     // One live scan per user: old flows (and their tokens) go away the moment
     // a new one starts, which doubles as garbage collection.
     const stale = await ctx.db
@@ -85,19 +95,27 @@ export const getFlowInternal = internalQuery({
   },
 });
 
-/** Store the exchanged token and mark the flow ready to scan with. */
+/** Store the exchanged token and mark the flow ready to scan with. Checked
+ *  again here because the token exchange takes time. */
 export const completeScanFlow = internalMutation({
   args: {
     flowId: v.id("integrationScanFlows"),
     accessTokenCipher: v.string(),
   },
+  returns: v.union(v.literal("stored"), v.literal("stale"), v.literal("access")),
   handler: async (ctx, { flowId, accessTokenCipher }) => {
+    const flow = await ctx.db.get(flowId);
+    if (!flow || !isOpen(flow)) return "stale" as const;
+    if (!(await isStillAllowed(ctx, flow.userId))) {
+      await ctx.db.delete(flowId);
+      return "access" as const;
+    }
     await ctx.db.patch(flowId, {
       status: "connected",
       accessTokenCipher,
       error: undefined,
     });
-    return null;
+    return "stored" as const;
   },
 });
 
@@ -107,7 +125,8 @@ export const failScanFlow = internalMutation({
     error: v.string(),
   },
   handler: async (ctx, { flowId, error }) => {
-    await ctx.db.patch(flowId, { status: "failed", error });
+    const flow = await ctx.db.get(flowId);
+    if (flow && isOpen(flow)) await ctx.db.patch(flowId, { status: "failed", error });
     return null;
   },
 });
@@ -168,6 +187,8 @@ export const startScanOAuth = action({
         state,
         codeVerifier,
         redirectUri,
+        issuer: meta.issuer,
+        returnsIssuer: meta.returnsIssuer,
         clientId: client.clientId,
         clientSecretCipher,
         tokenEndpoint: meta.tokenEndpoint,
@@ -228,16 +249,20 @@ export const integrationScanCallback = publicHttpAction(async (ctx, request) => 
       headers: { "Content-Type": "text/html; charset=utf-8" },
     });
 
+  const EXPIRED = "This sign-in link has expired. Try connecting again.";
+
   if (!state) return respond({ ok: false, error: "Missing state." });
 
   const flow = await ctx.runQuery(internal.integrationScan.getFlowByState, {
     state,
   });
-  if (!flow || Date.now() - flow.createdAt > FLOW_TTL_MS) {
-    return respond({
-      ok: false,
-      error: "This sign-in link has expired. Try connecting again.",
+  if (!flow || !isOpen(flow)) return respond({ ok: false, error: EXPIRED });
+  if (!answerIsFrom(flow, url.searchParams)) {
+    await ctx.runMutation(internal.integrationScan.failScanFlow, {
+      flowId: flow._id,
+      error: UNCONFIRMED_ANSWER,
     });
+    return respond({ ok: false, error: UNCONFIRMED_ANSWER });
   }
 
   if (errorParam) {
@@ -265,10 +290,12 @@ export const integrationScanCallback = publicHttpAction(async (ctx, request) => 
       redirectUri: flow.redirectUri,
       resource: flow.resource,
     });
-    await ctx.runMutation(internal.integrationScan.completeScanFlow, {
+    const stored = await ctx.runMutation(internal.integrationScan.completeScanFlow, {
       flowId: flow._id,
       accessTokenCipher: await encryptSecret(tokens.accessToken),
     });
+    if (stored === "access") return respond({ ok: false, error: "Your FES AI access has ended." });
+    if (stored === "stale") return respond({ ok: false, error: EXPIRED });
     return respond({ ok: true });
   } catch (error) {
     const message =

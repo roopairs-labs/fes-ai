@@ -4,9 +4,8 @@
 
 export type PlanId = "mini" | "turbo" | "mega" | PlatinumPlanId;
 
-/* The premium line. Sold from /platinum rather than the pricing grid, and
-   only while an admin has it open (convex/platinum.ts) — but once someone is
-   on it, it's a plan like any other, so it belongs in every list below. */
+/* The template's premium line. Nothing sells it any more, but an account that
+   is on it still reads as a paid plan, so it stays in every list below. */
 export type PlatinumPlanId = "platinum" | "platinum_max";
 
 export const PLATINUM_PLAN_IDS: readonly PlatinumPlanId[] = [
