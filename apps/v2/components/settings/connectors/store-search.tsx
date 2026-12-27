@@ -8,7 +8,6 @@ import { PRODUCT_VENDOR_LABELS } from "@whirl/backend/convex/procurement/product
 import type { Product, Store } from "@whirl/backend/convex/procurement/catalog";
 import { Button } from "@/components/ui/button";
 import { useWorkspaceModules } from "@/lib/workspace-modules";
-import { useView } from "@/lib/view";
 import {
   SettingsCard,
   SettingsGroupHeader,
@@ -27,7 +26,6 @@ const stores: Store[] = ["homedepot", "lowes", "amazon"];
 
 export function StoreSearch() {
   const { isAuthenticated } = useConvexAuth();
-  const { openOrders } = useView();
   const access = useWorkspaceModules();
   const canOrder = access.kind === "ready" && access.orders;
   const [store, setStore] = useState<Store>("homedepot");
@@ -61,11 +59,6 @@ export function StoreSearch() {
         description={canOrder
           ? "Compare public listings, then request a purchase. Sign in and pay on the store’s own site."
           : "Compare public listings. Open a product to check details on the store’s own site."}
-        control={canOrder && (
-          <Button variant="secondary" size="sm" onClick={openOrders}>
-            Orders
-          </Button>
-        )}
       />
       <SettingsCard>
         <div className="flex flex-wrap items-center gap-2 px-3 py-3">
@@ -153,7 +146,7 @@ export function StoreSearch() {
                       qty: "1",
                       title: product.title.slice(0, 120),
                     });
-                    window.history.pushState(null, "", `/orders#${params}`);
+                    window.location.hash = params.toString();
                   }}
                 >
                   Request
@@ -164,7 +157,7 @@ export function StoreSearch() {
       </SettingsCard>
       {canOrder && (
         <p className="mt-2 px-1 text-xs text-muted-foreground">
-          Buying from Grainger? Paste a product link in Orders.
+          Buying from Grainger? Paste the product link in a new request.
         </p>
       )}
     </section>

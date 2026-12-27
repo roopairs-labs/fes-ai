@@ -1,12 +1,13 @@
 "use client";
 
 import { useEffect, useMemo, useRef } from "react";
-import { useAction, useConvexAuth, useQuery } from "convex/react";
+import { useConvexAuth, useQuery } from "convex/react";
 import { ConvexError } from "convex/values";
 
 import { api } from "@whirl/backend/convex/_generated/api";
 import type { Id } from "@whirl/backend/convex/_generated/dataModel";
 import { useCachedList } from "./cached-list";
+import type { McpServer } from "./mcp-servers";
 import { oauthMessageOrigins, readOAuthMessage } from "./oauth-message";
 
 /* Client bindings for the /integrations store. Rows follow the app-wide
@@ -63,24 +64,6 @@ export type InstalledIntegration = {
   authExpiredAt?: number;
   lastError?: string;
 };
-
-/** Whether an install still owes a sign-in before the model can use it. */
-export function needsSignIn(row: InstalledIntegration): boolean {
-  return (
-    (row.authMode === "oauth" && !row.oauthConnected) ||
-    (row.composioConnect && !row.composioConnected)
-  );
-}
-
-/**
- * Whether clicking "connect" on this row runs a sign-in flow at all.
- *
- * An expired API key can't be fixed by a popup — that one's a trip back
- * through the install form — so the button only appears where it can work.
- */
-export function canReconnect(row: InstalledIntegration): boolean {
-  return row.authMode === "oauth" || row.composioConnect;
-}
 
 /** Every store listing, cache-then-live. Null only before the first-ever
  *  answer (no cache yet) — the browse card's skeleton state. */
@@ -160,18 +143,19 @@ export function useInstalledIntegrations(): InstalledIntegration[] | null {
 }
 
 /**
- * The installs whose sign-in has expired.
- *
- * Its own hook because more than one surface has to know: the store banner,
- * the settings banner, and the red dot on the settings nav all read the same
- * list, and a dot that disagrees with the page it points at is worse than no
- * dot. Reads the cached list, so it paints with everything else.
+ * Every connection whose sign-in or keys stopped working, whatever it connects
+ * through. The red dot on Integrations in the sidebar and the tab bar reads
+ * this, and the page lists the same ones under "Needs attention".
  */
-export function useExpiredIntegrations(): InstalledIntegration[] {
-  const installed = useInstalledIntegrations();
+export function useExpiredIntegrations(): McpServer[] {
+  const { isAuthenticated } = useConvexAuth();
+  const servers = useQuery(
+    api.mcpServers.listServers,
+    isAuthenticated ? {} : "skip",
+  );
   return useMemo(
-    () => (installed ?? []).filter((row) => row.needsReauth),
-    [installed],
+    () => (servers ?? []).filter((server) => server.needsReauth),
+    [servers],
   );
 }
 
@@ -199,19 +183,6 @@ export async function openAuthPopup(getUrl: () => Promise<string>) {
     popup?.close();
     throw error;
   }
-}
-
-/** The sign-in flow for an existing install: Composio's hosted link or the
- *  MCP-spec OAuth dance, whichever the row calls for, in the shared popup. */
-export function useConnectFlow() {
-  const startOAuth = useAction(api.mcpOAuthFlow.startOAuth);
-  const startComposio = useAction(api.integrationStore.startComposioConnect);
-  return (server: { serverId: Id<"mcpServers">; composioConnect: boolean }) =>
-    openAuthPopup(async () =>
-      server.composioConnect
-        ? (await startComposio({ id: server.serverId })).redirectUrl
-        : (await startOAuth({ id: server.serverId })).authorizationUrl,
-    );
 }
 
 /** Fires `onResult` when a sign-in popup reports back. Only messages from
