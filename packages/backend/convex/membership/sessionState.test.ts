@@ -85,6 +85,44 @@ const seats = (t: T, userId: string) =>
       .take(5),
   );
 
+/** Whether each store says this person installed the one listing it has. */
+async function installed(t: T, claims: Claims) {
+  const ann = t.withIdentity(as("ann", claims));
+  const [integration] = await ann.query(api.integrationStore.listStore, {});
+  const [skill] = await ann.query(api.skillStore.listStore, {});
+  return { integration: integration!.installedServerId !== null, skill: skill!.installed };
+}
+
+async function installFromBothStores(t: T) {
+  await t.run(async (ctx) => {
+    const listing = { userId: "dev", enabled: true, status: "approved" as const, createdAt: 1, updatedAt: 1 };
+    const mine = { userId: "ann", enabled: true, createdAt: 1, updatedAt: 1 };
+    const url = "https://mcp.parts.test/mcp";
+    const integrationId = await ctx.db.insert("integrations", { ...listing, name: "Parts lookup", mcpUrl: url, authMode: "none" });
+    await ctx.db.insert("mcpServers", { ...mine, name: "Parts lookup", url, integrationId });
+    const skillId = await ctx.db.insert("skills", { ...listing, name: "Refrigerant math", instructions: "Show your work." });
+    await ctx.db.insert("skillInstalls", { ...mine, skillId });
+  });
+}
+
+/** A chat of Ann's with one file in it. Returns where to download the file. */
+async function attachmentPath(t: T): Promise<string> {
+  return await t.run(async (ctx) => {
+    const storageId = await ctx.storage.store(new Blob(["fan motor,2"], { type: "text/csv" }));
+    const threadId = await ctx.db.insert("threads", { userId: "ann", title: "Parts", createdAt: 1, updatedAt: 1 });
+    const messageId = await ctx.db.insert("messages", {
+      threadId,
+      userId: "ann",
+      role: "user",
+      content: "Price these",
+      attachments: [{ id: "file", name: "parts.csv", size: 11, type: "text/csv", storageId }],
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    return `/sharing/attachment?messageId=${messageId}&attachmentId=file`;
+  });
+}
+
 beforeEach(() => {
   vi.stubEnv("FES_ACCESS_MODE", "invite_only");
   vi.stubEnv("FES_PLATFORM_ADMIN_USER_IDS", "user_david");
@@ -139,5 +177,29 @@ describe.each(NOT_SIGNED_IN)("%s: signed out", (_label, claims) => {
       "NOT_SIGNED_IN",
     );
     expect(await seats(t, "user_david")).toEqual([]);
+  });
+
+  test("the stores", async () => {
+    const t = setup();
+    await installFromBothStores(t);
+    expect(await installed(t, ACTIVE)).toEqual({ integration: true, skill: true });
+    expect(await installed(t, claims)).toEqual({ integration: false, skill: false });
+  });
+
+  test("a chat's files", async () => {
+    vi.stubEnv("FES_THREAD_AUDIENCES", "on");
+    const t = setup();
+    await seedAcme(t);
+    const path = await attachmentPath(t);
+    expect((await t.withIdentity(as("ann", ACTIVE)).fetch(path)).status).toBe(200);
+    expect((await t.withIdentity(as("ann", claims)).fetch(path)).status).toBe(401);
+  });
+
+  test("the app while it is open to everyone", async () => {
+    vi.stubEnv("FES_ACCESS_MODE", "public");
+    const t = setup();
+    const chats = (who: Claims) => t.withIdentity(as("ann", who)).query(api.threads.listForCurrentUser, {});
+    expect(await chats(ACTIVE)).toEqual([]);
+    expect(await code(chats(claims))).toBe("NOT_SIGNED_IN");
   });
 });
