@@ -154,6 +154,21 @@ test("a failure is logged with the provider's status, after retries and partway 
   ]);
 });
 
+test("an ordinary chat's log entry says why it failed and where, each once", () => {
+  const refused = new APICallError({ message: "Only PNG is accepted", url: "https://openrouter.ai", requestBodyValues: {}, statusCode: 400 });
+  // Convex keeps the frames alone in an error's stack. Here the stack starts with the words.
+  const fromHere = errorForLog(refused, { isPrivate: false });
+  expect(fromHere).toEqual({ error: refused.stack!, statusCode: 400 });
+
+  refused.stack = "    at paintImage (../convex/imageWorker.ts:120:14)";
+  expect(errorForLog(refused, { isPrivate: false })).toEqual({
+    error: "AI_APICallError: Only PNG is accepted\n    at paintImage (../convex/imageWorker.ts:120:14)",
+    statusCode: 400,
+  });
+  expect(errorForLog(refused, { isPrivate: true })).toEqual({ error: "AI_APICallError", statusCode: 400 });
+  expect(errorForLog("cut off", { isPrivate: false })).toEqual({ error: "cut off" });
+});
+
 test("a tool past its deadline hands the model a partial-answer note instead of hanging", async () => {
   const slow = withToolDeadline(
     { execute: () => new Promise<string>(() => {}) },
