@@ -10,7 +10,7 @@ import {
 } from "../_generated/server";
 import { emailConfigured } from "../email";
 import { siteUrl } from "../site";
-import { confirmedEmailFor } from "./emailVerification";
+import { confirmedEmail, confirmedEmailFor } from "./emailVerification";
 import {
   activateSeat,
   activeMembershipFor,
@@ -20,7 +20,6 @@ import {
   isReservedEmail,
   membershipError,
   mirroredName,
-  mirroredPrimaryEmail,
   normalizeEmail,
   profileFor,
   requireMember,
@@ -48,13 +47,15 @@ import {
 export const INVITE_TTL_DAYS = 14;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const INVITE_TTL_MS = INVITE_TTL_DAYS * DAY_MS;
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+/** What a browser's email field takes, with a dot in the domain. Anything
+ *  looser lets `Dee<dee@acme.test>` pass as another address than dee's. */
+const EMAIL_PATTERN = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9-]+(\.[a-z0-9-]+)+$/;
 const TOKEN_PATTERN = /^[A-Za-z0-9_-]{20,100}$/;
 
 /** Open invites a workspace may have at once, so `list` can show them all. */
 export const MAX_OPEN_INVITES = 200;
-/** Expired invites `list` shows after the open ones, to send again or cancel. */
-const EXPIRED_LISTED = 100;
+/** The most `list` shows: the open invites, then expired ones to send again. */
+const MAX_LISTED = 300;
 /** Copied links one invite keeps; the oldest goes when another is taken. */
 const MAX_COPIES = 50;
 
@@ -220,14 +221,20 @@ async function seatWithEmail(
   return null;
 }
 
-/** Open invites for a confirmed address, newest first, one per workspace. */
+/** Open invites for a confirmed address, last sent first, one per workspace. */
 export async function openInvitesFor(ctx: ReadCtx, email: string) {
+  const now = Date.now();
   const rows = await ctx.db
     .query("invites")
-    .withIndex("by_email", (q) => q.eq("email", normalizeEmail(email)))
+    .withIndex("by_email_and_acceptedAt_and_revokedAt_and_expiresAt", (q) =>
+      q
+        .eq("email", normalizeEmail(email))
+        .eq("acceptedAt", undefined)
+        .eq("revokedAt", undefined)
+        .gt("expiresAt", now),
+    )
     .order("desc")
     .take(50);
-  const now = Date.now();
   const open = new Map<Id<"workspaces">, Doc<"invites">>();
   for (const row of rows) {
     if (open.has(row.workspaceId) || (await currentStatus(ctx, row, now)) !== "valid") continue;
@@ -331,7 +338,7 @@ export async function emailsSpent(ctx: MutationCtx, invite: Doc<"invites">): Pro
   );
 }
 
-/** Runs before a resend changes anything, so a refusal leaves the old link working. */
+/** Runs before a resend changes anything, so a refusal leaves the last link working. */
 async function requireResendAllowed(ctx: MutationCtx, invite: Doc<"invites">): Promise<void> {
   const [latest] = await emailsTo(ctx, invite);
   if (latest !== undefined && latest > Date.now() - RESEND_WAIT_MS) {
@@ -368,14 +375,14 @@ async function queueEmail(
 }
 
 /** A new round: 14 more days, a new email, and every earlier link stops
- *  working. Whoever renews an invite becomes its sender. */
+ *  working. Whoever renews an invite becomes its sender. With no email left
+ *  today it is still renewed, and the row says the link has to be copied. */
 async function renew(
   ctx: MutationCtx,
   invite: Doc<"invites">,
   changes: { invitedBy: string; role?: Role },
 ): Promise<Doc<"invites">> {
   const now = Date.now();
-  if (inviteEmailReady()) await requireResendAllowed(ctx, invite);
   if (invite.expiresAt <= now) await requireRoom(ctx, invite.workspaceId, now);
   const round = roundOf(invite) + 1;
   await ctx.db.patch(invite._id, {
@@ -586,7 +593,7 @@ export const list = query({
           .eq("revokedAt", undefined),
       )
       .order("desc")
-      .take(MAX_OPEN_INVITES + EXPIRED_LISTED);
+      .take(MAX_LISTED);
     const now = Date.now();
     return await Promise.all(
       rows.map(async (row) => ({
@@ -612,6 +619,9 @@ export const resend = mutation({
     const member = await requireMember(ctx, { minRole: "admin" });
     const invite = await loadWaiting(ctx, member, inviteId);
     await requireNotAMember(ctx, invite.workspaceId, invite.email);
+    if (inviteEmailReady() && (await currentStatus(ctx, invite)) === "valid") {
+      await requireResendAllowed(ctx, invite);
+    }
     await renew(ctx, invite, { invitedBy: member.userId });
     return null;
   },
@@ -660,11 +670,11 @@ export const revoke = mutation({
 // --- The invited person's side -----------------------------------------------
 
 /** How the person looking at an invite relates to it. "confirming" lasts
- *  until Clerk's webhook has told us their verified address. */
+ *  while `accept` would answer EMAIL_NOT_CONFIRMED. */
 async function viewerOf(ctx: QueryCtx, invite: Doc<"invites">) {
   const identity = await signedInIdentity(ctx);
   if (!identity) return "signed_out" as const;
-  const email = await mirroredPrimaryEmail(ctx, identity.subject);
+  const email = await confirmedEmail(ctx, identity.subject, identity.email);
   if (!email) return "confirming" as const;
   return email === normalizeEmail(invite.email) ? ("invited" as const) : ("other" as const);
 }
@@ -681,7 +691,8 @@ export const preview = query({
       email: v.string(),
       role: roleValidator,
       status: linkStatusValidator,
-      // The emailed link reached that inbox; a copied one proves nothing.
+      // The emailed link reached that inbox. A copied one proves nothing, and
+      // neither does one whose email was refused.
       emailProven: v.boolean(),
       viewer: v.union(
         v.literal("signed_out"),
@@ -697,13 +708,14 @@ export const preview = query({
     const { invite } = found;
     const status = await linkStatus(ctx, found);
     const workspace = await ctx.db.get(invite.workspaceId);
+    const refused = invite.delivery?.state === "failed" && invite.delivery.reason === "refused";
     return {
       workspaceName: workspace?.name ?? "",
       inviterName: (await mirroredName(ctx, invite.invitedBy)) ?? null,
       email: status === "valid" ? invite.email : maskEmail(invite.email),
       role: invite.role,
       status,
-      emailProven: status === "valid" && found.via === "email",
+      emailProven: status === "valid" && found.via === "email" && !refused,
       viewer: await viewerOf(ctx, invite),
     };
   },

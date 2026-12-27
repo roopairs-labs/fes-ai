@@ -89,6 +89,12 @@ export const membershipTables = {
       "revokedAt",
       "expiresAt",
     ])
+    .index("by_email_and_acceptedAt_and_revokedAt_and_expiresAt", [
+      "email",
+      "acceptedAt",
+      "revokedAt",
+      "expiresAt",
+    ])
     .index("by_workspace", ["workspaceId"])
     .index("by_email", ["email"]),
 
