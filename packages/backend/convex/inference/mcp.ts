@@ -13,9 +13,11 @@ import {
   isAuthFailure,
   McpFailureError,
   type McpFailureDiagnostic,
+  unusableIntegration,
   withMcpIntegration,
   withMcpOperation,
 } from "./mcpDiagnostics";
+import type { SkippedMcpServer } from "./mcpResolve";
 import {
   listingLines,
   MAX_MCP_TOOLS,
@@ -687,6 +689,7 @@ export function isMcpToolName(name: string): boolean {
  */
 export function createMcpGatewayTools({
   resolveServers,
+  skippedServers = [],
   onToolsListed,
   onToolsListResult,
   onToolResult,
@@ -701,6 +704,8 @@ export function createMcpGatewayTools({
    * memoize; both gateway tools await it on every call.
    */
   resolveServers: () => Promise<McpServerConfig[]>;
+  /** The connected servers `resolveServers` leaves out, filled in as it runs. */
+  skippedServers?: readonly SkippedMcpServer[];
   onToolsListed: (info: {
     server: string;
     toolCount: number;
@@ -759,7 +764,7 @@ export function createMcpGatewayTools({
     return listing;
   };
 
-  const findServer = (servers: McpServerConfig[], name: string) => {
+  const findServer = <T extends { name: string }>(servers: readonly T[], name: string) => {
     const wanted = name.trim().toLowerCase();
     return (
       servers.find((s) => s.name.trim().toLowerCase() === wanted) ??
@@ -767,8 +772,14 @@ export function createMcpGatewayTools({
     );
   };
 
-  const connectedNames = (servers: McpServerConfig[]) =>
-    servers.map((s) => `"${s.name}"`).join(", ");
+  /** What the model reads about an integration that isn't among `servers`. */
+  const whyUnusable = (operation: string, integration: string, servers: McpServerConfig[]) =>
+    unusableIntegration({
+      operation,
+      integration,
+      connected: [...servers, ...skippedServers].map((server) => server.name),
+      skipped: findServer(skippedServers, integration),
+    });
 
   const listTool = tool({
     description:
@@ -831,20 +842,7 @@ export function createMcpGatewayTools({
       const server = findServer(servers, integration);
       if (!server) {
         const error = formatMcpFailureDiagnostic(
-          withMcpIntegration(
-            createMcpFailureDiagnostic({
-              operation: "tools/list",
-              code: "INTEGRATION_NOT_CONNECTED",
-              reason:
-                servers.length > 0
-                  ? `No integration named "${integration}". Connected integrations: ${connectedNames(servers)}.`
-                  : "The user has no integrations connected.",
-              retryGuidance:
-                "Choose a connected integration or connect it before retrying; no provider request was sent.",
-              requestWasSent: false,
-            }),
-            integration,
-          ),
+          withMcpIntegration(whyUnusable("tools/list", integration, servers), integration),
         );
         await onToolsListResult({
           server: integration,
@@ -950,20 +948,7 @@ export function createMcpGatewayTools({
       }
       const server = findServer(servers, input.integration);
       if (!server) {
-        return fail(
-          input.integration,
-          createMcpFailureDiagnostic({
-            operation: toolName,
-            code: "INTEGRATION_NOT_CONNECTED",
-            reason:
-              servers.length > 0
-                ? `No integration named "${input.integration}". Connected integrations: ${connectedNames(servers)}.`
-                : "The user has no integrations connected.",
-            retryGuidance:
-              "Choose a connected integration or connect it before retrying; no provider action was sent.",
-            requestWasSent: false,
-          }),
-        );
+        return fail(input.integration, whyUnusable(toolName, input.integration, servers));
       }
       let args: unknown = {};
       const rawArgs = input.arguments?.trim();

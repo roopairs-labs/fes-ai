@@ -1,3 +1,4 @@
+import type { SkippedMcpServer } from "./mcpResolve";
 import { readTextCapped } from "./urlSafety";
 
 const MAX_REASON_LENGTH = 800;
@@ -204,6 +205,56 @@ export function createMcpFailureDiagnostic(
         : {}),
     },
   };
+}
+
+/**
+ * Why an integration the model named can't be used in this reply. One that was
+ * left out is still connected. The model is told so, with what the user can do
+ * about it, and never that it isn't connected.
+ */
+export function unusableIntegration({
+  operation,
+  integration,
+  connected,
+  skipped,
+}: {
+  operation: string;
+  integration: string;
+  /** Every connected integration, those left out included. */
+  connected: string[];
+  /** The one the model named, if it was left out. */
+  skipped?: SkippedMcpServer;
+}): McpFailureDiagnostic {
+  if (!skipped) {
+    return createMcpFailureDiagnostic({
+      operation,
+      code: "INTEGRATION_NOT_CONNECTED",
+      reason:
+        connected.length > 0
+          ? `No integration named "${integration}". Connected integrations: ${connected.map((name) => `"${name}"`).join(", ")}.`
+          : "The user has no integrations connected.",
+      retryGuidance:
+        "Choose a connected integration or connect it before retrying; no provider request was sent.",
+      requestWasSent: false,
+    });
+  }
+  const { name, signIn } = skipped;
+  return createMcpFailureDiagnostic({
+    operation,
+    ...(signIn === "expired"
+      ? {
+          code: "SIGN_IN_EXPIRED",
+          reason: `${name} is connected, but its sign-in has expired.`,
+          retryGuidance: `Tell the user to reconnect ${name} on the Integrations page. Nothing was sent to it, and it can't be used again in this reply.`,
+        }
+      : {
+          code: "SIGN_IN_NOT_RENEWED",
+          reason: `${name} is connected, but its sign-in couldn't be renewed just now.`,
+          retryGuidance: `Tell the user ${name} couldn't be used this time, and that asking again in a few minutes may work. They don't need to reconnect it. Nothing was sent to it, and it can't be used again in this reply.`,
+        }),
+    retrySafe: false,
+    requestWasSent: false,
+  });
 }
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
