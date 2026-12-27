@@ -252,7 +252,9 @@ describe("accounts deleted before their seat ended with them", () => {
 
   test("a last owner loses theirs too when nobody else is left, so they can come back", async () => {
     const t = setup();
-    const { workspaceId } = await company(t, { ann: "owner", cat: "member" });
+    const { workspaceId, seats } = await company(t, { ann: "owner", bob: "member", cat: "member" });
+    // Bob still has an account, but no longer a seat here.
+    await as(t, "ann").mutation(api.membership.members.remove, { membershipId: seats.bob! });
     await deletedEarlier(t, "ann");
     await deletedEarlier(t, "cat");
     await mirror(t, "ann_again", { email: "ann@acme.test" });
@@ -269,7 +271,7 @@ describe("accounts deleted before their seat ended with them", () => {
 
     expect(await cleanup(t)).toEqual({ ended: 2, withoutOwner: [] });
     expect(await letBackIn()).toBe("ok");
-    expect(await roster(t, workspaceId)).toEqual({ ann: "removed", cat: "removed", ann_again: "admin" });
+    expect(await roster(t, workspaceId)).toEqual({ ann: "removed", bob: "removed", cat: "removed", ann_again: "admin" });
   });
 
   test("the answer adds up what every batch did", async () => {
