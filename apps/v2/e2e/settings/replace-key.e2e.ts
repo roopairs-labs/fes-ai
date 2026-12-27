@@ -60,11 +60,24 @@ test("Cancel and Escape put the card back and forget what was typed", async ({ p
 test("a key that was typed but not saved goes when Settings closes", async ({ page }) => {
   await replace(page).click();
   await field(page).fill("second-key-0002");
-  await page.getByRole("button", { name: "New", exact: true }).click();
+  await page.getByRole("button", { name: "Back", exact: true }).click();
   await expect(page.getByPlaceholder("Ask anything")).toBeVisible();
   await expect(page.locator("input[type=password]")).toHaveCount(0);
 
   await page.goBack();
   await expect(replace(page)).toBeVisible();
   await expect(field(page)).toBeHidden();
+});
+
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 390, height: 700 } });
+
+  test("the field and what OpenRouter said about the key are on screen", async ({ page }) => {
+    await replace(page).click();
+    await expect(page.getByText("Get a key at openrouter.ai/keys")).toBeInViewport({ ratio: 1 });
+    await field(page).fill("refused-key-0002");
+    await submit(page).click();
+    const answer = page.getByRole("alert").filter({ hasText: "OpenRouter didn't accept that key." });
+    await expect(answer).toBeInViewport({ ratio: 1 });
+  });
 });

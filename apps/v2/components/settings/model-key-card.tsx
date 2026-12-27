@@ -15,6 +15,7 @@ import { Input } from "@/components/ui/input";
 import { errorText } from "@/lib/integrations-data";
 import { useModelKey } from "@/lib/model-key";
 import { formatRelative } from "@/lib/relative-time";
+import { revealInPane } from "@/lib/reveal";
 import { SITE_NAME } from "@/lib/site";
 import { showToast } from "@/lib/toasts";
 import { useView } from "@/lib/view";
@@ -22,6 +23,12 @@ import { ArmRemoveButton } from "./arm-remove-button";
 import { SettingsRow } from "./settings-rows";
 
 const KEYS_URL = "https://openrouter.ai/keys";
+
+/* A ref for what turns up in the card after a press. The card is the last one
+   on the page, so on a phone that can be below the screen. */
+const reveal = (node: HTMLElement | null) => {
+  if (node) revealInPane(node);
+};
 
 function statusLine(key: ModelKeyView): React.ReactNode {
   const ending = <span>Ends in {key.last4}</span>;
@@ -138,7 +145,11 @@ function KeyForm({
         </div>
       </div>
       {error && (
-        <p role="alert" className="mt-2 text-xs leading-relaxed text-destructive">
+        <p
+          ref={reveal}
+          role="alert"
+          className="mt-2 text-xs leading-relaxed text-destructive"
+        >
           {error}
         </p>
       )}
@@ -240,7 +251,7 @@ function KeyCard({ inputRef }: ModelKeyCardProps) {
       }
     >
       {settings?.canStore && (replacing || !working) && (
-        <>
+        <div ref={replacing ? reveal : undefined}>
           <KeyForm
             onSave={save}
             onCancel={working ? stopReplacing : undefined}
@@ -260,7 +271,7 @@ function KeyCard({ inputRef }: ModelKeyCardProps) {
               <IconExternalLink size={12} />
             </a>
           </p>
-        </>
+        </div>
       )}
     </SettingsRow>
   );
