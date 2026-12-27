@@ -369,7 +369,13 @@ describe("two cards for one action", () => {
     const chat = await gmailChat();
     await twoCards(chat);
     await changeApproval(chat, { status: "used", outcome: "executed", usedAt: Date.now() - MINUTE });
+    let told = "";
+    chat.model = (request) => {
+      told ||= request.told;
+      return alwaysSends(WARM)(request);
+    };
     await chat.say("Send it once more.");
+    expect(record(told).at(-1)?.status).toMatch(/can't run it any more/);
     const card = (await chat.cards()).at(-1)!;
     expect([shown(card), card.repeat]).toEqual(["open", true]);
     await chat.approve(card);

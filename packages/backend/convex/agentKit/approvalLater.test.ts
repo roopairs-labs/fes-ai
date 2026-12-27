@@ -259,16 +259,18 @@ describe("a card that can't run says why, and what to do", () => {
     ],
     [
       "before its reply makes the call",
-      (chat, card) => {
+      async (chat, card) => {
+        let answer = "";
         chat.model = async ({ results }) => {
           if (results.length > 0) {
-            expect(results[0]).toMatch(/Not run: .* Don't tell them to approve anything/);
+            answer = results[0]!;
             return "It was cancelled.";
           }
           await chat.pause();
           return [WARM];
         };
-        return chat.approve(card);
+        await chat.approve(card);
+        expect(answer).toMatch(/Not run: .* Don't tell them to approve anything/);
       },
     ],
     [
