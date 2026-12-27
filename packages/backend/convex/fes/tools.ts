@@ -3,13 +3,15 @@ import { jsonSchema, tool, type Tool } from "ai";
 import { FesDirectoryError, type FesClient } from "./client";
 import {
   FES_TOOLS,
+  type CompanyCard,
   type FesPhaseKind,
   type FesResult,
   type FesToolName,
   type FesToolOutput,
 } from "./schemas";
+import { readInput, type FesInput, type FieldRule, type InputRules } from "./input";
 import { askedBrand, rankForBrand } from "./provenance";
-import { placeConflictNotice, type PlaceGeoDeps } from "./placeCheck";
+import { placeConflictNotice, placeGap, type PlaceGeoDeps } from "./placeCheck";
 import { duplicateForModel, errorForModel, noticeForModel, summarizeForModel } from "./summary";
 
 /* The 8 native FES Directory tools. Always on and unmetered: they read public
@@ -22,22 +24,31 @@ export type FesPhaseWrite = { kind: FesPhaseKind; toolCallId: string } & (
   | { error: string }
   /** A repeat of an earlier lookup this turn: drop this call's pending card. */
   | { duplicateOf: string }
-  /** Nothing was looked up (the city and ZIP disagree): drop the pending card. */
+  /** Nothing was looked up (unusable details, or a city and ZIP that disagree): drop the pending card. */
   | { skipped: true }
 );
 
-type JsonSchema = Record<string, unknown>;
+const CATEGORY: FieldRule = {
+  type: "string",
+  enum: [
+    "service-companies",
+    "manufacturers",
+    "manufacturer-reps",
+    "dealers-and-distributors",
+    "parts-suppliers",
+    "consultants",
+    "associations",
+  ],
+  description: "Company category.",
+};
 
-const CATEGORY_HINT =
-  "Category slug, e.g. service-companies, manufacturers, manufacturer-reps, dealers-distributors, parts-suppliers, consultants, associations.";
-
-const ZIP: JsonSchema = {
+const ZIP: FieldRule = {
   type: "string",
   pattern: "^\\d{5}$",
   description: "5-digit US ZIP.",
 };
 
-const PLACE: JsonSchema = {
+const PLACE: FieldRule = {
   type: "string",
   maxLength: 80,
   description:
@@ -48,7 +59,7 @@ const PLACE: JsonSchema = {
    flat field is the shape every other FES tool already takes, and the
    nested object went missing in the Hobart chat even though the model meant
    to pass it. */
-const USER_ZIP: JsonSchema = {
+const USER_ZIP: FieldRule = {
   ...ZIP,
   description: "The user's 5-digit US ZIP. Always pass it when they gave one; results come back nearest first.",
 };
@@ -56,17 +67,17 @@ const USER_ZIP: JsonSchema = {
 /** The contract's slug limit (docs/fes/fes-mcp-contract.json). */
 export const SLUG_MAX_LENGTH = 200;
 
-const SLUG: JsonSchema = {
+const SLUG: FieldRule = {
   type: "string",
   maxLength: SLUG_MAX_LENGTH,
   description: "Company slug from an earlier FES result.",
 };
 
-type ToolSpec = { description: string; input: JsonSchema };
+type ToolSpec = { description: string; input: InputRules };
 
 /* Context for the Request service form only, like nearby's equipmentBrand:
    saved on the card, never sent to the directory. */
-const EQUIPMENT_HINT = {
+const EQUIPMENT_HINT: FieldRule = {
   type: "string",
   maxLength: 80,
   description:
@@ -84,12 +95,13 @@ const SPECS: Record<FesToolName, ToolSpec> = {
       type: "object",
       properties: {
         query: { type: "string", maxLength: 120 },
-        type: { type: "string", description: CATEGORY_HINT },
+        type: CATEGORY,
         brand: { type: "string", maxLength: 80, description: "Brand name or slug." },
         zip: USER_ZIP,
         place: PLACE,
         radiusMiles: { type: "integer", minimum: 5, maximum: 250 },
         openNow: { type: "boolean" },
+        equipment: EQUIPMENT_HINT,
         limit: { type: "integer", minimum: 1, maximum: 25 },
       },
       additionalProperties: false,
@@ -110,7 +122,7 @@ const SPECS: Record<FesToolName, ToolSpec> = {
             "The equipment brand the user named for this job (pass it whenever they name one), to prefill the service request. This does not filter results or confirm brand service. Use find_by_brand for brand matches.",
         },
         equipment: EQUIPMENT_HINT,
-        type: { type: "string", description: CATEGORY_HINT },
+        type: CATEGORY,
         radiusMiles: { type: "integer", minimum: 5, maximum: 250 },
         limit: { type: "integer", minimum: 1, maximum: 25 },
       },
@@ -205,11 +217,14 @@ const SPECS: Record<FesToolName, ToolSpec> = {
 
 export const FES_TOOL_NAMES = Object.keys(SPECS) as FesToolName[];
 
+type Answer = { callId: string; text: string; ok: boolean };
+
 /* One instance serves one turn. A repeat of a lookup that already succeeded
    this turn returns a pointer to the first call instead of a second card
    group. `limit` is left out of the key: the real repeat asked for the same
    brand again with a bigger limit, and the cards already show the answer. A
-   failed lookup can be retried. */
+   failed lookup can be retried, but calls made alongside it share its failure:
+   the model hadn't seen it yet, so they are not retries. */
 export function createFesTools({
   client,
   onPhase,
@@ -220,17 +235,14 @@ export function createFesTools({
   /** Geocoder for the city-vs-ZIP check (placeCheck.ts); tests inject one. */
   geo?: PlaceGeoDeps;
 }): Record<FesToolName, Tool> {
-  /** Lookup key -> the toolCallId that answered it, or null if it failed. */
-  const answered = new Map<string, Promise<string | null>>();
+  /** Lookup key -> the answer it has or is waiting for. Failures don't stay. */
+  const answers = new Map<string, Promise<Answer>>();
 
   const entries = FES_TOOL_NAMES.map((name) => {
     const spec = SPECS[name];
     const kind = FES_TOOLS[name].phase;
 
-    const lookup = async (
-      input: Record<string, unknown>,
-      toolCallId: string,
-    ): Promise<{ text: string; ok: boolean }> => {
+    const lookup = async (input: FesInput, callId: string): Promise<Answer> => {
       try {
         const output = await client.call(name, serverArgs(name, input));
         const result = brandFirst({
@@ -238,39 +250,52 @@ export function createFesTools({
           input,
           output: nearestFirst(name, input, output),
         } as FesResult);
-        await onPhase({ kind, toolCallId, result });
-        return { text: summarizeForModel(result), ok: true };
+        await onPhase({ kind, toolCallId: callId, result });
+        return { callId, text: summarizeForModel(result), ok: true };
       } catch (error) {
         const message =
           error instanceof FesDirectoryError
             ? error.message
             : "Something went wrong reading FES Directory.";
-        await onPhase({ kind, toolCallId, error: message });
-        return { text: errorForModel(name, message), ok: false };
+        await onPhase({ kind, toolCallId: callId, error: message });
+        return { callId, text: errorForModel(name, message), ok: false };
       }
+    };
+
+    const skip = async (toolCallId: string, why: string) => {
+      await onPhase({ kind, toolCallId, skipped: true });
+      return noticeForModel(name, why);
     };
 
     const fesTool = tool({
       description: spec.description,
-      inputSchema: jsonSchema<Record<string, unknown>>(spec.input),
-      execute: async (input, { toolCallId }) => {
-        const conflict = await placeConflictNotice(input, geo);
-        if (conflict) {
-          await onPhase({ kind, toolCallId, skipped: true });
-          return noticeForModel(name, conflict);
+      inputSchema: jsonSchema<unknown>(spec.input),
+      execute: async (raw, { toolCallId }) => {
+        const read = readInput(spec.input, raw);
+        if (!read.ok) {
+          return skip(
+            toolCallId,
+            `Nothing was searched: ${read.problem} Fix the call, or ask the user if only they can say.`,
+          );
         }
+        const { input } = read;
+        const conflict = await placeConflictNotice(input, geo);
+        if (conflict) return skip(toolCallId, conflict);
+
         const key = lookupKey(name, input);
-        const pending = answered.get(key);
-        const earlier = pending ? await pending : null;
-        if (earlier) {
-          await onPhase({ kind, toolCallId, duplicateOf: earlier });
-          return duplicateForModel(name, earlier);
+        const twin = answers.get(key);
+        if (twin) {
+          const first = await twin;
+          await onPhase({ kind, toolCallId, duplicateOf: first.callId });
+          return first.ok ? duplicateForModel(name, first.callId) : first.text;
         }
         /* No await between the check above and this claim when the key is
            new, so a parallel twin finds it and waits for our answer. */
         const run = lookup(input, toolCallId);
-        answered.set(key, run.then(({ ok }) => (ok ? toolCallId : null)));
-        return (await run).text;
+        answers.set(key, run);
+        const { ok, text } = await run;
+        if (!ok) answers.delete(key);
+        return text;
       },
     });
     return [name, fesTool] as const;
@@ -278,55 +303,47 @@ export function createFesTools({
   return Object.fromEntries(entries) as Record<FesToolName, Tool>;
 }
 
-const NEAR_TOOLS: ReadonlySet<FesToolName> = new Set([
-  "search_companies",
-  "find_by_brand",
-]);
 const MAX_LIMIT = 25;
+const NOT_BY_DISTANCE = "Not sorted by distance. Share a ZIP to see the nearest first.";
 
 /** The model's flat zip/place becomes the server's `near`. */
-function serverArgs(
-  name: FesToolName,
-  input: Record<string, unknown>,
-): Record<string, unknown> {
-  if (name === "nearby") {
-    /* Place checks the ZIP. Equipment brand stays on the saved card for the form. */
-    const { place: _place, equipmentBrand: _equipmentBrand, equipment: _equipment, ...rest } = input;
-    return rest;
+function serverArgs(name: FesToolName, input: FesInput): Record<string, unknown> {
+  /* Equipment and its brand are form context (EQUIPMENT_HINT), never directory arguments. */
+  const { equipment: _equipment, equipmentBrand: _equipmentBrand, ...asked } = input;
+  const { zip, place, ...rest } = asked;
+  /* Place only checks the ZIP. */
+  if (name === "nearby") return { ...rest, zip };
+  if (name === "search_companies" && (zip || place)) {
+    return { ...rest, near: zip ? { zip } : { place } };
+  }
+  /* find_by_brand takes a ZIP only: a city fails the whole lookup. It ranks
+     issuer-listed companies ahead of distance and cuts at limit, so take the
+     most it gives and keep the closest ourselves. */
+  if (name === "find_by_brand" && (zip || place)) {
+    return { ...rest, ...(zip ? { near: { zip } } : {}), limit: MAX_LIMIT };
   }
   /* check_coverage takes zip and place as they are (see its spec above). */
-  if (!NEAR_TOOLS.has(name)) return input;
-  /* Equipment is form context (EQUIPMENT_HINT), never a directory argument. */
-  const { zip, place, equipment: _equipment, ...rest } = input;
-  const near =
-    typeof zip === "string"
-      ? { zip }
-      : typeof place === "string"
-        ? { place }
-        : null;
-  if (!near) return rest;
-  /* find_by_brand ranks issuer-listed companies ahead of distance and cuts
-     at limit, so take the most it gives and keep the nearest ourselves. */
-  return name === "find_by_brand"
-    ? { ...rest, near, limit: MAX_LIMIT }
-    : { ...rest, near };
+  return asked;
 }
 
-/** With a ZIP, brand results show nearest first, then those with no distance. */
+/** With a ZIP, brand results show nearest first, then those with no distance.
+ *  A city gets no distances, so its own companies come first, then its
+ *  state's, and the list says so. */
 function nearestFirst<T extends FesToolName>(
   name: T,
-  input: Record<string, unknown>,
+  input: FesInput,
   output: FesToolOutput<T>,
 ): FesToolOutput<T> {
-  if (name !== "find_by_brand" || typeof input.zip !== "string") return output;
+  const { zip, place, limit = MAX_LIMIT } = input;
+  if (name !== "find_by_brand" || (!zip && !place)) return output;
   const brand = output as FesToolOutput<"find_by_brand">;
-  const limit = typeof input.limit === "number" ? input.limit : MAX_LIMIT;
-  const sorted = [...brand.results].sort(
-    (a, b) => (a.miles ?? Infinity) - (b.miles ?? Infinity),
-  );
+  const gap = (card: CompanyCard) =>
+    zip ? (card.miles ?? Infinity) : placeGap(place ?? "", card.place ?? "");
+  const sorted = [...brand.results].sort((a, b) => gap(a) - gap(b));
   return {
     ...brand,
     results: sorted.slice(0, limit),
+    notes: zip || sorted.length < 2 ? brand.notes : [NOT_BY_DISTANCE, ...brand.notes],
     hasMore: brand.hasMore || sorted.length > limit,
   } as FesToolOutput<T>;
 }
@@ -342,9 +359,18 @@ function brandFirst(result: FesResult): FesResult {
   } as FesResult;
 }
 
-function lookupKey(name: FesToolName, input: Record<string, unknown>): string {
-  const { limit: _limit, ...rest } = input;
-  return `${name}:${stableJson(rest)}`;
+/** What the directory assumes for a field left out (docs/fes/fes-mcp-contract.json). */
+const DIRECTORY_DEFAULTS: Partial<Record<FesToolName, FesInput>> = {
+  search_companies: { radiusMiles: 50 },
+  nearby: { type: "service-companies", radiusMiles: 50 },
+};
+
+/** Calls with one key are the same lookup. Where only the ZIP is searched, the
+ *  city beside it changes nothing. */
+function lookupKey(name: FesToolName, input: FesInput): string {
+  const { limit: _limit, place, ...rest } = { ...DIRECTORY_DEFAULTS[name], ...input };
+  const asked = rest.zip && name !== "check_coverage" ? rest : { ...rest, place };
+  return `${name}:${stableJson(asked).toLowerCase()}`;
 }
 
 function stableJson(value: unknown): string {

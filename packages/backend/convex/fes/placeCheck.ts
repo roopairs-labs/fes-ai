@@ -98,6 +98,15 @@ export function conflictForModel(check: Extract<PlaceCheck, { conflict: true }>)
   ].join("\n");
 }
 
+/** How close two "City, ST" names read without a map: 0 is the same city, 1 the
+ *  same state, 2 neither. */
+export function placeGap(from: string, to: string): 0 | 1 | 2 {
+  const [here, there] = [parsePlace(from), parsePlace(to)];
+  const sameState = here.state === there.state;
+  if (here.city.toLowerCase() === there.city.toLowerCase() && (sameState || !here.state)) return 0;
+  return here.state && sameState ? 1 : 2;
+}
+
 function parsePlace(place: string): { city: string; state: string | null } {
   const [cityPart, statePart] = place.split(",").map((part) => part.trim());
   const raw = (statePart ?? "").replace(/\s+\d{5}(-\d{4})?$/, "").trim();
@@ -105,7 +114,7 @@ function parsePlace(place: string): { city: string; state: string | null } {
   return { city: cityPart ?? "", state: state && STATES[state] ? state : null };
 }
 
-function abbreviation(name: string | undefined): string | null {
+export function abbreviation(name: string | undefined): string | null {
   return name ? (ABBREVIATIONS[name.toLowerCase()] ?? null) : null;
 }
 

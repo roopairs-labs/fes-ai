@@ -1,0 +1,120 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+
+import { z } from "zod";
+
+import { createFesClient } from "../../convex/fes/client";
+import type { CompanyCard, FesToolName } from "../../convex/fes/schemas";
+import { createFesTools, type FesPhaseWrite } from "../../convex/fes/tools";
+
+/* FES Directory as the chat tools see it, with no network: the real client
+   over a fetch double that answers each tool with the exchange recorded for it
+   (docs/fes/mcp-transcripts). Every request is held to the published input
+   contract (docs/fes/fes-mcp-contract.json) first, and arguments off that
+   contract get JSON-RPC's invalid-params error. */
+
+const DOCS = join(import.meta.dir, "../../../../docs/fes");
+
+type JsonObject = Record<string, unknown>;
+type RecordedResult = { structuredContent?: JsonObject; isError?: boolean };
+
+const { $defs } = JSON.parse(readFileSync(join(DOCS, "fes-mcp-contract.json"), "utf8")) as {
+  $defs: Record<string, { enum?: string[]; properties?: Record<string, { default?: unknown }> }>;
+};
+
+/** The categories the directory accepts as `type`. */
+export const CONTRACT_CATEGORIES = $defs.CategorySlug.enum ?? [];
+
+/** What the directory assumes for a field the caller leaves out. */
+export function contractDefaults(tool: FesToolName): JsonObject {
+  const fields = Object.entries($defs[`${tool}_input`].properties ?? {});
+  return Object.fromEntries(
+    fields.flatMap(([field, rule]) => (rule.default === undefined ? [] : [[field, rule.default]])),
+  );
+}
+
+function onContract(tool: string, args: JsonObject): boolean {
+  return z.fromJSONSchema({ ...$defs[`${tool}_input`], $defs } as never).safeParse(args).success;
+}
+
+const RECORDED = new Map(
+  readdirSync(join(DOCS, "mcp-transcripts"))
+    .filter((file) => /^\d\d-.*\.md$/.test(file))
+    .flatMap((file): [string, RecordedResult][] => {
+      const text = readFileSync(join(DOCS, "mcp-transcripts", file), "utf8");
+      const blocks = [...text.matchAll(/```json\n([\s\S]*?)\n```/g)].map((block) => JSON.parse(block[1]));
+      const [request, response] = [blocks[0], blocks.at(-1)];
+      return request.method === "tools/call" && !response.result.isError
+        ? [[request.params.name, response.result]]
+        : [];
+    }),
+);
+
+/** The brand lookup was recorded near a ZIP. Asked without one, the directory
+ *  has no distance or coverage to give. */
+function answer(tool: string, args: JsonObject): RecordedResult {
+  const recorded = RECORDED.get(tool);
+  if (!recorded?.structuredContent) throw new Error(`No recorded exchange for ${tool}`);
+  if (tool !== "find_by_brand" || args.near) return recorded;
+  const results = (recorded.structuredContent.results as CompanyCard[]).map(
+    ({ coverage: _coverage, ...card }) => ({ ...card, miles: null }),
+  );
+  return { structuredContent: { ...recorded.structuredContent, results } };
+}
+
+/** One turn's tools over the recorded directory. `failures` makes that many
+ *  lookups fail before it recovers. */
+export function recordedDirectory({ failures = 0, geo }: { failures?: number; geo?: typeof fetch } = {}) {
+  const requests: { tool: string; args: JsonObject }[] = [];
+  const writes: FesPhaseWrite[] = [];
+  let failuresLeft = failures;
+
+  const fetchDouble = (async (_url: string, init: RequestInit) => {
+    const { method, params } = JSON.parse(String(init.body));
+    if (method === "initialize") return Response.json({ jsonrpc: "2.0", id: 1, result: {} });
+    if (method !== "tools/call") return new Response(null, { status: 202 });
+    requests.push({ tool: params.name, args: params.arguments });
+    if (failuresLeft > 0) {
+      failuresLeft -= 1;
+      return new Response(null, { status: 503 });
+    }
+    return Response.json(
+      onContract(params.name, params.arguments)
+        ? { jsonrpc: "2.0", id: 2, result: answer(params.name, params.arguments) }
+        : { jsonrpc: "2.0", id: 2, error: { code: -32602, message: "Invalid params" } },
+    );
+  }) as typeof fetch;
+
+  const tools = createFesTools({
+    client: createFesClient({ url: "https://directory.example.invalid/mcp/fes", fetch: fetchDouble }),
+    onPhase: async (write) => {
+      writes.push(write);
+    },
+    geo: { fetch: geo ?? ((async () => Response.json({ results: [] })) as unknown as typeof fetch) },
+  });
+
+  let calls = 0;
+  return {
+    tools,
+    requests,
+    /** Calls a tool with the arguments exactly as a model wrote them. */
+    run: async (tool: FesToolName, input: unknown) =>
+      String(await tools[tool].execute!(input as never, { toolCallId: `call-${++calls}`, messages: [] } as never)),
+    /** What stays on the message: result cards and error notices. A duplicate
+     *  or skipped call takes its pending card away. */
+    onScreen: () =>
+      writes.flatMap((write) =>
+        "result" in write ? [write.result] : "error" in write ? [{ error: write.error }] : [],
+      ),
+  };
+}
+
+export type OnScreen = ReturnType<ReturnType<typeof recordedDirectory>["onScreen"]>[number];
+
+/** The company cards of a saved result, in the order the user sees them. */
+export function cardsOf(shown: OnScreen | undefined): CompanyCard[] {
+  if (!shown || !("output" in shown) || !("results" in shown.output)) {
+    throw new Error(`No company cards on screen: ${JSON.stringify(shown)}`);
+  }
+  return shown.output.results;
+}
