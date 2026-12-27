@@ -323,7 +323,7 @@ export function IntegrationInstallModal({
               </label>
             ))}
             {error && (
-              <p className="text-[12.5px] break-words text-destructive">
+              <p role="alert" className="text-[12.5px] break-words text-destructive">
                 {error}
               </p>
             )}
