@@ -162,6 +162,7 @@ import {
   decideToolStep,
   FINAL_RESPONSE_SYSTEM_INSTRUCTION,
 } from "./toolPolicy";
+import { fireReply } from "./fireGuard";
 import { createPlainDashes } from "./plainDashes";
 import { StepOutputBuffer } from "./stepOutput";
 import {
@@ -333,6 +334,16 @@ async function rejectGatedRequest({
   });
 }
 
+// Whether the picked model makes pictures: the Image tier, or a catalog model
+// that does. Only a catalog slug has a "/".
+async function makesPictures(ctx: ActionCtx, wireModel: string): Promise<boolean> {
+  if (!wireModel.includes("/")) return wireModel === "Image";
+  const { custom } = await retryTransient(() =>
+    ctx.runQuery(internal.models.streamModelConfigInternal, { modelKey: resolveModelKey(wireModel), wireModel }),
+  );
+  return custom?.capabilities.imageOutput === true;
+}
+
 // Reject a free user's send because the server-overload cap has been hit. Writes
 // the overload sentinel as the assistant message so the client shows the vague
 // "servers under extra load" notice instead of a hard error. Mirrors
@@ -420,6 +431,20 @@ export async function runAssistantTurn(
   // Stopped before the turn got going: there is nothing to ask the model.
   if (!isOpenAttempt(requestInfo, streamId)) return;
   const attempt: ReplyAttempt = { assistantId: requestInfo.assistantId, streamId };
+  // Smoke or fire gets our own words and no model (inference/fireGuard.ts),
+  // ahead of the key, plan and limit checks below. A model that makes pictures
+  // may have been asked for one of a fire. That turn waits until its model is
+  // known, since a free message goes to the chat model whatever was picked.
+  const emergency = fireReply(requestInfo.said.at(-1) ?? "");
+  const answerEmergency = async (content: string) => {
+    console.warn("assistant_turn_fire_reply", { streamId });
+    await retryTransient(() =>
+      ctx.runMutation(internal.inference.setAssistantStatus, { ...attempt, status: "complete", content }),
+    );
+  };
+  if (emergency && !(await makesPictures(ctx, requestInfo.model))) {
+    return await answerEmergency(emergency);
+  }
   const runMutation = createMutationQueue(ctx);
   timings.mark("requestInfo");
   const {
@@ -525,6 +550,9 @@ export async function runAssistantTurn(
     internal.models.streamModelConfigInternal,
     { modelKey, wireModel },
   );
+  if (emergency && modelKey !== "Image" && !modelConfig.custom?.capabilities.imageOutput) {
+    return await answerEmergency(emergency);
+  }
   const modelOverride = modelConfig.custom ?? modelConfig.override;
   const modelSlug = modelOverride?.slug ?? MODEL_IDS[modelKey];
   // Auto is a router, not a model: every request inside this turn can be served
