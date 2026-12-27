@@ -507,6 +507,13 @@ describe("which words a chat may send", () => {
     expect(await claim(t, id, "Zephyr gasket")).toMatchObject({ kind: "ask" });
   });
 
+  test("a phone number the person typed lends nothing, not even in pieces", async () => {
+    const t = setup();
+    await seat(t);
+    const id = await chat(t, [typed("Find a gasket. My number is 510-555-0142")]);
+    expect(await claim(t, id, "0142 gasket")).toEqual({ kind: "ask", term: "0142 gasket", notTyped: [] });
+  });
+
   const card = (term: string, output: StoreSearchResult["output"]) => ({
     kind: "fes_products" as const,
     fes: { tool: "search_stores", input: { term, quantity: 1 }, output } satisfies StoreSearchResult,
