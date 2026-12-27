@@ -35,7 +35,7 @@ export const PLAN_DEFINITIONS: readonly PlanDefinition[] = [
     tagline: "Kick the tires, no card required.",
     description: "A gentle way to see if FES AI fits.",
     features: [
-      { icon: IconSparkles, label: "15 free messages per day" },
+      { icon: IconSparkles, label: "Free messages every day" },
       { icon: IconFeather, label: "The Free model" },
       { icon: IconPaperclip, label: "File uploads up to 1 MB" },
     ],

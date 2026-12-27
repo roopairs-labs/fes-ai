@@ -41,6 +41,7 @@ import {
   type ThreadCapability,
 } from "./sharing/threadAccess";
 import { formatMessageForViewer } from "./sharing/viewer";
+import { reopenTurn } from "./threadCompaction";
 import { claimUploads, clientAttachments, issueUploadUrl } from "./uploads/ownership";
 
 const TITLE_INPUT_MAX_CHARS = 250;
@@ -249,9 +250,10 @@ async function hydrateSkillMentions(
   return await Promise.all(
     mentions.map(async (mention) => {
       const install = await getCachedDocument(ctx, cache, mention.installId);
-      const listing = install
+      const row = install
         ? await getCachedDocument(ctx, cache, install.skillId)
         : null;
+      const listing = row && isApproved(row) ? row : null;
       return {
         ...mention,
         logoUrl: listing?.logoId
@@ -883,6 +885,9 @@ export const updateUserMessage = mutationGeneric({
       });
     }
 
+    // An incognito chat keeps its fixed name; no model reads it to pick one.
+    if (thread.incognito) return null;
+
     // Only the thread's first user message matters here, so walk the index
     // from the start and stop at it instead of reading the whole thread.
     let firstUserMessage: any = null;
@@ -949,6 +954,7 @@ export const prepareAssistantRetryFromUser = mutationGeneric({
     }
 
     const now = Date.now();
+    await reopenTurn(ctx, thread, userMessage);
 
     // A retried continuation reply can't spend the approval its first run
     // didn't use: it is voided, and the new reply asks again.
@@ -1031,6 +1037,7 @@ export const resetAssistantMessage = mutationGeneric({
     if (message.status && LIVE_ASSISTANT_STATUSES.has(message.status)) {
       return { assistantId: messageId, streamId: message.streamId };
     }
+    await reopenTurn(ctx, thread, message);
     // Redoing a continuation reply voids the approval it didn't use yet.
     if (message.streamId) {
       await voidUnusedContinuation(ctx, threadId, { streamId: message.streamId });

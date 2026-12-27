@@ -48,24 +48,23 @@ export function PasteChoiceDialog({
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>That&apos;s a big paste</DialogTitle>
+          <DialogTitle>Attach this text as a file?</DialogTitle>
           <DialogDescription>
-            {charCount.toLocaleString()} characters. Keep it inline, or tuck
-            it into a file?
+            You pasted {charCount.toLocaleString()} characters.
           </DialogDescription>
         </DialogHeader>
         <div className="mt-3 flex flex-col gap-1.5">
           <ChoiceRow
             icon={IconAlignLeft}
-            title="Paste as message"
-            blurb="Drop the text straight into the composer"
+            title="Paste as text"
+            blurb="It goes in the message box"
             autoFocus
             onClick={() => choose("message")}
           />
           <ChoiceRow
             icon={IconPaperclip}
-            title="Paste as attachment"
-            blurb="Stash it in a .md file and attach it"
+            title="Attach as a file"
+            blurb="It's sent with your message"
             onClick={() => choose("attachment")}
           />
           <label className="mt-1 flex cursor-pointer items-center gap-2 self-start py-1 text-[13px] text-muted-foreground">

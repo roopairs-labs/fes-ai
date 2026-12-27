@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo } from "react";
 
 import {
   PAID_PLAN_IDS,
@@ -9,6 +9,7 @@ import {
   type PlanId,
   type UsageSummary,
 } from "@/lib/plan";
+import { useStoredString } from "@/lib/use-stored-string";
 
 /* Same trick as lib/plan-cache.ts, one level up: the user menu's usage
    meter used to skeleton on every open until Autumn answered. Cache the
@@ -17,10 +18,9 @@ import {
 
 const cacheKey = (userId: string) => `usage-summary:${userId}`;
 
-function readUsageCache(userId: string): UsageSummary | null {
+function parseUsage(raw: string | null): UsageSummary | null {
+  if (!raw) return null;
   try {
-    const raw = localStorage.getItem(cacheKey(userId));
-    if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<UsageSummary>;
     if (typeof parsed.planName !== "string") return null;
     if (typeof parsed.unlimited !== "boolean") return null;
@@ -64,12 +64,8 @@ export function useCachedUsage(
   customer: CustomerLike,
   customerUnsettled: boolean,
 ): UsageSummary | null {
-  const [cached, setCached] = useState<UsageSummary | null>(null);
-
-  /* In an effect (not lazy state) so SSR/hydration never touch storage. */
-  useEffect(() => {
-    setCached(userId ? readUsageCache(userId) : null);
-  }, [userId]);
+  const stored = useStoredString(userId ? cacheKey(userId) : null);
+  const cached = useMemo(() => parseUsage(stored), [stored]);
 
   useEffect(() => {
     if (!userId || !customer) return;
