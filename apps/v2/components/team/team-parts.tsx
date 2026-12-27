@@ -30,7 +30,7 @@ type Actor = { userId: string; role: TeamRole };
 export const OWNER_RULES =
   "Owners and admins can invite people and change roles. Only an owner can change or remove another owner. Nobody can change their own role here.";
 
-const SELECT =
+export const SELECT =
   "h-8 rounded-lg bg-transparent px-2 text-[13px] ring-1 ring-border outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50";
 
 export function MembersTable({
