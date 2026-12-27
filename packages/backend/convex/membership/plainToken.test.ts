@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, internal } from "../_generated/api";
 import { identifyCustomer } from "../autumn";
 import schema from "../schema";
+import { takeOffer } from "./invites.fixtures";
 
 /* Clerk's native Convex integration sends the plain session token
    (aud "convex"): sub, iss, sid and friends, but no email and no
@@ -154,6 +155,7 @@ describe("requestAccess with the plain session token", () => {
       decision: "approve",
       placement: { kind: "new_workspace", name: "Zed Co" },
     });
+    await takeOffer(t, "zed");
     const seats = await t.run(async (ctx) => ctx.db.query("memberships").collect());
     expect(seats).toMatchObject([{ userId: "zed", email: "zed@other.test", status: "active" }]);
   });
@@ -299,6 +301,7 @@ describe("names and profiles without token claims", () => {
       decision: "approve",
       placement: { kind: "new_workspace", name: "Zed Co" },
     });
+    await takeOffer(t, "zed");
     const seat = await t.run(async (ctx) =>
       ctx.db
         .query("memberships")
@@ -319,6 +322,7 @@ describe("names and profiles without token claims", () => {
       decision: "approve",
       placement: { kind: "new_workspace", name: "Zed Co" },
     });
+    await takeOffer(t, "zed");
     const seat = await t.run(async (ctx) =>
       ctx.db
         .query("memberships")

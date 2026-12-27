@@ -31,6 +31,7 @@ import {
   type Role,
 } from "./guard";
 import { PERMISSIONS } from "./permissions";
+import { isFor } from "./requestInvites";
 import {
   inviteDeliveryValidator,
   inviteStatusValidator,
@@ -237,8 +238,11 @@ async function seatWithEmail(
   return null;
 }
 
-/** Open invites for a confirmed address, last sent first, one per workspace. */
-export async function openInvitesFor(ctx: ReadCtx, email: string) {
+/** What this account can join with its confirmed address, last sent first, one per workspace. */
+export async function openInvitesFor(
+  ctx: ReadCtx,
+  { userId, email }: { userId: string; email: string },
+) {
   const now = Date.now();
   const rows = await ctx.db
     .query("invites")
@@ -253,8 +257,8 @@ export async function openInvitesFor(ctx: ReadCtx, email: string) {
     .take(50);
   const open = new Map<Id<"workspaces">, Doc<"invites">>();
   for (const row of rows) {
-    if (open.has(row.workspaceId) || (await currentStatus(ctx, row, now)) !== "valid") continue;
-    open.set(row.workspaceId, row);
+    if (open.has(row.workspaceId) || !(await isFor(ctx, row, userId))) continue;
+    if ((await currentStatus(ctx, row, now)) === "valid") open.set(row.workspaceId, row);
   }
   return await Promise.all(
     [...open.values()].map(async (invite) => ({
@@ -402,7 +406,7 @@ async function recordSent(ctx: MutationCtx, invite: Doc<"invites">): Promise<voi
 async function renew(
   ctx: MutationCtx,
   invite: Doc<"invites">,
-  changes: { invitedBy: string; role?: Role },
+  changes: { invitedBy: string; role?: Role; accessRequestId?: Id<"accessRequests"> },
 ): Promise<Doc<"invites">> {
   const now = Date.now();
   if (invite.expiresAt <= now) await requireRoom(ctx, invite.workspaceId, now);
@@ -437,7 +441,8 @@ async function takeCopy(ctx: MutationCtx, invite: Doc<"invites">): Promise<strin
   return inviteUrlFor(token);
 }
 
-function cleanEmail(raw: string): string {
+/** An address someone typed. One that Clerk has confirmed needs no such check. */
+export function cleanEmail(raw: string): string {
   const email = normalizeEmail(raw);
   if (email.length > 254 || !EMAIL_PATTERN.test(email)) {
     throw appError("INVALID_INPUT", "Enter a valid email address.");
@@ -462,8 +467,9 @@ async function requireNotAMember(
 }
 
 /**
- * Shared with access:decideRequest. Callers check permissions first. An
- * address keeps one waiting invite per workspace, so asking again renews it.
+ * Shared with access:decideRequest. Callers check permissions and the address
+ * first. An address keeps one waiting invite per workspace, so asking again
+ * renews it.
  */
 export async function createInviteRow(
   ctx: MutationCtx,
@@ -472,13 +478,15 @@ export async function createInviteRow(
     email: string;
     role: Role;
     invitedBy: string;
+    /** The access request it answers. Then only the account that asked can use it. */
+    accessRequestId?: Id<"accessRequests">;
   },
 ): Promise<{ inviteId: Id<"invites">; inviteUrl: string; expiresAt: number }> {
-  const email = cleanEmail(input.email);
-  await requireNotAMember(ctx, input.workspaceId, email);
-  const [waiting] = await waitingFor(ctx, input.workspaceId, email);
+  const { workspaceId, email, role, invitedBy, accessRequestId } = input;
+  await requireNotAMember(ctx, workspaceId, email);
+  const [waiting] = await waitingFor(ctx, workspaceId, email);
   if (waiting) {
-    const invite = await renew(ctx, waiting, { invitedBy: input.invitedBy, role: input.role });
+    const invite = await renew(ctx, waiting, { invitedBy, role, accessRequestId });
     return {
       inviteId: invite._id,
       inviteUrl: await takeCopy(ctx, invite),
@@ -487,14 +495,15 @@ export async function createInviteRow(
   }
   const token = newInviteToken();
   const now = Date.now();
-  await requireRoom(ctx, input.workspaceId, now);
+  await requireRoom(ctx, workspaceId, now);
   const expiresAt = now + INVITE_TTL_MS;
   const inviteId = await ctx.db.insert("invites", {
-    workspaceId: input.workspaceId,
+    workspaceId,
     email,
-    role: input.role,
+    role,
     tokenHash: await hashInviteToken(token),
-    invitedBy: input.invitedBy,
+    invitedBy,
+    accessRequestId,
     expiresAt,
     createdAt: now,
   });
@@ -508,7 +517,7 @@ export async function createInviteRow(
  * Someone just joined with this address, so its other open invites have done
  * their job. Left open, they would seat whoever gets the address next.
  */
-export async function withdrawSpareInvites(
+async function withdrawSpareInvites(
   ctx: MutationCtx,
   workspaceId: Id<"workspaces">,
   email: string,
@@ -555,13 +564,8 @@ async function loadWaiting(
   return invite;
 }
 
-/** loadWaiting, for changes to an invite whose link has to work. */
-async function loadWorking(
-  ctx: MutationCtx,
-  member: MemberContext,
-  inviteId: Id<"invites">,
-): Promise<Doc<"invites">> {
-  const invite = await loadWaiting(ctx, member, inviteId);
+/** For changes to an invite whose link has to work. */
+async function requireWorking(ctx: MutationCtx, invite: Doc<"invites">): Promise<void> {
   const status = await currentStatus(ctx, invite);
   if (status === "expired") {
     throw appError("INVITE_EXPIRED", "That invite has expired. Resend it first.");
@@ -572,7 +576,69 @@ async function loadWorking(
       "The person who sent that invite can't invite people any more. Resend it first.",
     );
   }
-  return invite;
+}
+
+/* The next three are shared with approvals.ts. Callers check who is asking,
+   and that nobody has used or cancelled the invite. */
+
+/** A new email and 14 more days. Links sent or copied before stop working. */
+export async function sendAgain(
+  ctx: MutationCtx,
+  invite: Doc<"invites">,
+  sentBy: string,
+): Promise<void> {
+  await requireNotAMember(ctx, invite.workspaceId, invite.email);
+  if (inviteEmailReady() && (await currentStatus(ctx, invite)) === "valid") {
+    await requireResendAllowed(ctx, invite);
+  }
+  await renew(ctx, invite, { invitedBy: sentBy });
+}
+
+/** A link to pass on by hand. Earlier copies keep working until a resend. */
+export async function linkFor(ctx: MutationCtx, invite: Doc<"invites">): Promise<string> {
+  await requireWorking(ctx, invite);
+  return await takeCopy(ctx, invite);
+}
+
+export async function cancelInvite(
+  ctx: MutationCtx,
+  invite: Doc<"invites">,
+  cancelledBy: string,
+): Promise<void> {
+  await ctx.db.patch(invite._id, { revokedAt: Date.now() });
+  const canceller = { workspaceId: invite.workspaceId, userId: cancelledBy };
+  await recordWorkspaceEvent(ctx, canceller, {
+    kind: "invite_cancelled", email: invite.email, role: invite.role,
+  });
+}
+
+/** An invite as a list shows it. */
+export const inviteRowFields = {
+  inviteId: v.id("invites"),
+  email: v.string(),
+  role: roleValidator,
+  status: inviteStatusValidator,
+  expiresAt: v.number(),
+  createdAt: v.number(),
+  // The last time it was sent or renewed.
+  sentAt: v.number(),
+  delivery: v.union(v.object({ state: v.literal("not_sent") }), inviteDeliveryValidator),
+  // The address already belongs to someone here, so this has nothing to do.
+  alreadyMember: v.boolean(),
+};
+
+export async function inviteRow(ctx: QueryCtx, invite: Doc<"invites">, now: number) {
+  return {
+    inviteId: invite._id,
+    email: invite.email,
+    role: invite.role,
+    status: await currentStatus(ctx, invite, now),
+    expiresAt: invite.expiresAt,
+    createdAt: invite.createdAt,
+    sentAt: invite.expiresAt - INVITE_TTL_MS,
+    delivery: invite.delivery ?? { state: "not_sent" as const },
+    alreadyMember: (await seatWithEmail(ctx, invite.workspaceId, invite.email)) !== null,
+  };
 }
 
 /** Refuses an address whose invite is still open, and hands back that invite's
@@ -599,7 +665,7 @@ export const create = mutation({
     }
     return await createInviteRow(ctx, {
       workspaceId: member.workspaceId,
-      email,
+      email: cleanEmail(email),
       role,
       invitedBy: member.userId,
     });
@@ -610,21 +676,7 @@ export const create = mutation({
  *  "revoked" here means its sender can no longer invite, so it needs a resend. */
 export const list = query({
   args: {},
-  returns: v.array(
-    v.object({
-      inviteId: v.id("invites"),
-      email: v.string(),
-      role: roleValidator,
-      status: inviteStatusValidator,
-      expiresAt: v.number(),
-      createdAt: v.number(),
-      // The last time it was sent or renewed.
-      sentAt: v.number(),
-      delivery: v.union(v.object({ state: v.literal("not_sent") }), inviteDeliveryValidator),
-      // The address already belongs to someone here, so this has nothing to do.
-      alreadyMember: v.boolean(),
-    }),
-  ),
+  returns: v.array(v.object(inviteRowFields)),
   handler: async (ctx) => {
     const member = await requireMember(ctx, { minRole: PERMISSIONS.team.invite });
     const rows = await ctx.db
@@ -638,34 +690,16 @@ export const list = query({
       .order("desc")
       .take(MAX_LISTED);
     const now = Date.now();
-    return await Promise.all(
-      rows.map(async (row) => ({
-        inviteId: row._id,
-        email: row.email,
-        role: row.role,
-        status: await currentStatus(ctx, row, now),
-        expiresAt: row.expiresAt,
-        createdAt: row.createdAt,
-        sentAt: row.expiresAt - INVITE_TTL_MS,
-        delivery: row.delivery ?? { state: "not_sent" as const },
-        alreadyMember: (await seatWithEmail(ctx, row.workspaceId, row.email)) !== null,
-      })),
-    );
+    return await Promise.all(rows.map((row) => inviteRow(ctx, row, now)));
   },
 });
 
-/** A new email and 14 more days. Links sent or copied before stop working. */
 export const resend = mutation({
   args: { inviteId: v.id("invites") },
   returns: v.null(),
   handler: async (ctx, { inviteId }) => {
     const member = await requireMember(ctx, { minRole: PERMISSIONS.team.invite });
-    const invite = await loadWaiting(ctx, member, inviteId);
-    await requireNotAMember(ctx, invite.workspaceId, invite.email);
-    if (inviteEmailReady() && (await currentStatus(ctx, invite)) === "valid") {
-      await requireResendAllowed(ctx, invite);
-    }
-    await renew(ctx, invite, { invitedBy: member.userId });
+    await sendAgain(ctx, await loadWaiting(ctx, member, inviteId), member.userId);
     return null;
   },
 });
@@ -677,7 +711,8 @@ export const setRole = mutation({
   returns: v.null(),
   handler: async (ctx, { inviteId, role }) => {
     const member = await requireMember(ctx, { minRole: PERMISSIONS.team.invite });
-    const invite = await loadWorking(ctx, member, inviteId);
+    const invite = await loadWaiting(ctx, member, inviteId);
+    await requireWorking(ctx, invite);
     if (!mayInvite(member.role, role)) throw membershipError("FORBIDDEN");
     if (role !== invite.role) {
       await ctx.db.patch(invite._id, { role, invitedBy: member.userId });
@@ -689,14 +724,12 @@ export const setRole = mutation({
   },
 });
 
-/** A link to pass on by hand. Earlier copies keep working until a resend. */
 export const copyLink = mutation({
   args: { inviteId: v.id("invites") },
   returns: v.object({ inviteUrl: v.string() }),
   handler: async (ctx, { inviteId }) => {
     const member = await requireMember(ctx, { minRole: PERMISSIONS.team.invite });
-    const invite = await loadWorking(ctx, member, inviteId);
-    return { inviteUrl: await takeCopy(ctx, invite) };
+    return { inviteUrl: await linkFor(ctx, await loadWaiting(ctx, member, inviteId)) };
   },
 });
 
@@ -706,12 +739,7 @@ export const revoke = mutation({
   handler: async (ctx, { inviteId }) => {
     const member = await requireMember(ctx, { minRole: PERMISSIONS.team.invite });
     const invite = await loadInvite(ctx, member, inviteId);
-    if (!invite.acceptedAt && !invite.revokedAt) {
-      await ctx.db.patch(inviteId, { revokedAt: Date.now() });
-      await recordWorkspaceEvent(ctx, member, {
-        kind: "invite_cancelled", email: invite.email, role: invite.role,
-      });
-    }
+    if (!invite.acceptedAt && !invite.revokedAt) await cancelInvite(ctx, invite, member.userId);
     return null;
   },
 });
@@ -818,6 +846,12 @@ export const accept = mutation({
         "This invite is for a different email address. Sign in with the invited address.",
       );
     }
+    if (!(await isFor(ctx, invite, userId))) {
+      throw appError(
+        "INVITE_OTHER_ACCOUNT",
+        "This invite was for another account with this email. Open FES AI to ask for access yourself.",
+      );
+    }
     if (isReservedEmail(email) || isPlatformAdminUserId(userId)) {
       throw appError(
         "PLATFORM_ADMIN_EMAIL",
@@ -825,11 +859,16 @@ export const accept = mutation({
       );
     }
     const now = Date.now();
+    const request = invite.accessRequestId ? await ctx.db.get(invite.accessRequestId) : null;
+    // Before the seat, which withdraws every other answer still open.
+    await ctx.db.patch(invite._id, { acceptedAt: now, acceptedBy: userId });
+    if (request) await ctx.db.patch(request._id, { status: "approved" });
     const seat = await activateSeat(ctx, {
       workspaceId: invite.workspaceId,
       userId,
       email,
-      name,
+      // The name on their account, else what they typed to ask for access.
+      name: name ?? request?.name,
       role: invite.role,
     });
     // Already in this workspace: keep the higher role.
@@ -842,7 +881,6 @@ export const accept = mutation({
         kind: "role_changed", userId, from: seat.role, to: role,
       });
     }
-    await ctx.db.patch(invite._id, { acceptedAt: now, acceptedBy: userId });
     await withdrawSpareInvites(ctx, invite.workspaceId, email, now);
     return { workspaceId: invite.workspaceId, role };
   },

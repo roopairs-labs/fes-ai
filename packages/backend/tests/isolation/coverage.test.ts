@@ -46,6 +46,7 @@ const ACROSS: Record<string, string> = {
   "membership/invites:openInvitesFor, invites": "The invites to one confirmed address, whichever company sent them.",
   "membership/invites:takeCopy, inviteLinks": "Starts from an invite, which is in one workspace.",
   "membership/members:list, memberships": "The caller's own seat.",
+  "membership/requestInvites:invitesAnswering, invites": "Starts from an access request, which is in no workspace.",
   "procurement:listOrders, purchaseOrders": "Picks one of two indexes, and both start from the workspace.",
   "procurement:orderById, purchaseOrders": "Turns the text in a link into an id, then checks the order's workspace.",
   "serviceRequests/requests:orderedLog, serviceRequests": "Picks one of two indexes, and both start from the workspace.",

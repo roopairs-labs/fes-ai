@@ -47,6 +47,13 @@ const OPEN: Readonly<Record<string, string | Readonly<Record<Caller, string>>>> 
     invited: "ok (data) | changed accessRequests: added",
     removed: "ok (data) | changed accessRequests: added",
   },
+  // For someone our staff approved, whose invite no longer works.
+  "membership/access:askAgain": {
+    visitor: "denied NOT_SIGNED_IN",
+    pending: "ok (empty)",
+    invited: "error NOT_INVITED",
+    removed: "error NOT_INVITED",
+  },
   // The sweep's token is made up; invites with a real one are tested apart.
   "membership/invites:accept": {
     visitor: "denied NOT_SIGNED_IN",

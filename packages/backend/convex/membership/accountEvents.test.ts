@@ -6,6 +6,7 @@ import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import schema from "../schema";
 import { deliver, userDeleted, userEvent, WEBHOOK_SECRET } from "./clerkWebhook.fixtures";
+import { takeOffer } from "./invites.fixtures";
 
 /* What a deleted Clerk account leaves behind. Clerk only tells us afterwards,
    so nobody can be asked to hand over first. */
@@ -360,6 +361,7 @@ describe("appointing an owner", () => {
     const { requestId } = await as(t, "sue").mutation(api.membership.access.requestAccess, { name: "Sue" });
     const placement = { kind: "existing_workspace" as const, workspaceId, role: "admin" as const };
     await as(t, "ops").mutation(api.membership.access.decideRequest, { requestId, decision: "approve", placement });
+    await takeOffer(t, "sue");
     const seats = await t.run((ctx) => ctx.db.query("memberships").collect());
     expect(await appoint(t, seats.find((seat) => seat.userId === "sue")!._id)).toBe("ok");
     expect(await roster(t, workspaceId)).toEqual({ ann: "removed", cat: "member", sue: "owner" });

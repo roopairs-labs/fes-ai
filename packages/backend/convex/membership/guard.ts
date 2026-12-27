@@ -21,6 +21,7 @@ import {
 } from "../_generated/server";
 import { recordWorkspaceEvent } from "../workspaceEvents/record";
 import { roleAtLeast, type Role } from "./permissions";
+import { withdrawAnswers } from "./requestInvites";
 
 export { roleAtLeast, type Role };
 
@@ -196,7 +197,8 @@ export async function seatStillUses(
 }
 
 /**
- * A seat is what they were asking for, so nothing of theirs is left waiting.
+ * A seat is what they were asking for, so nothing of theirs is left waiting,
+ * and an invite our staff sent for another workspace no longer works.
  * Requests from before asking needed an account are found by their address.
  * What closes takes the seat's address, as when our staff decide one: with an
  * older one, a refusal at the seat's address would be their latest answer.
@@ -217,10 +219,11 @@ async function closeOpenRequests(
     .order("desc")
     .take(20);
   for (const request of [...theirs, ...withoutAccount]) {
-    if (request.status !== "pending") continue;
+    if (request.status !== "pending" && request.status !== "invited") continue;
+    await withdrawAnswers(ctx, request._id);
     await ctx.db.patch(request._id, {
       status: "approved",
-      decidedAt: now,
+      decidedAt: request.decidedAt ?? now,
       email: email || request.email,
     });
   }
@@ -240,8 +243,6 @@ export async function activateSeat(
     email: string;
     name?: string;
     role: Role;
-    /** Who seated them, when they didn't join themselves. */
-    by?: string;
   },
 ): Promise<Doc<"memberships">> {
   const now = Date.now();
@@ -287,7 +288,7 @@ export async function activateSeat(
       updatedAt: now,
     });
   }
-  await recordWorkspaceEvent(ctx, { workspaceId: seat.workspaceId, userId: seat.by ?? seat.userId }, {
+  await recordWorkspaceEvent(ctx, seat, {
     kind: "member_joined", userId: seat.userId, role: seat.role,
   });
   return (await ctx.db.get(membershipId))!;

@@ -34,6 +34,7 @@ export const PUBLIC_ALLOWLIST: Readonly<Record<string, string>> = {
   // The membership flow itself: reachable before someone is a member.
   "membership/access:me": "Tells the UI whether to show request access or an invite to the caller's own confirmed address; never returns other people's data.",
   "membership/access:requestAccess": "Signed-in non-members ask for access here; email bound to a verified address.",
+  "membership/access:askAgain": "Someone approved whose invite no longer works asks for a new one; it only reopens the caller's own request.",
   "membership/invites:preview": "Invite landing page before sign-in; the link is the credential, and the full address shows only while it is valid.",
   "membership/invites:accept": "Signed-in invitee joins here; email must match the invite.",
 };

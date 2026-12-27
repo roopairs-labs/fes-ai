@@ -99,6 +99,8 @@ const KNOWN: Readonly<Record<string, Counts & { tag: "ACCESS" | "MIGRATE" | "OWN
   // Seats, not chats. compare 3: list (the caller's own seat always lists;
   // isYou), remove (leaving is a self removal).
   "membership/members.ts": { tag: "RESOURCE", compare: 3 },
+  // An invite that answers an access request is for whoever asked.
+  "membership/requestInvites.ts": { tag: "RESOURCE", compare: 1 },
   "uploads/ownership.ts": { tag: "RESOURCE", compare: 5 }, // who owns a stored file (claim, mark attached, queue hold and release, delete guards)
 };
 
