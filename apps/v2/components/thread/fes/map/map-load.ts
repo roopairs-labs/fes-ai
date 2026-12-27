@@ -2,20 +2,21 @@
    without MapLibre or a browser. */
 
 export type MapLoadState = "loading" | "ready" | "failed";
-export type MapLoadEvent = "load" | "error" | "deadline" | "no-webgl";
+export type MapLoadEvent = "load" | "error" | "no-style" | "deadline" | "no-webgl";
 
 /** How long the style may take before the map gives up and says so. */
 export const STYLE_LOAD_DEADLINE_MS = 15_000;
 
 /** A tile or glyph error before the first paint is not fatal on its own: the
- *  map fails only when WebGL is missing or the style misses the deadline,
- *  and a load that does arrive always wins. */
+ *  map fails only when WebGL is missing or the style can't be fetched or
+ *  misses the deadline, and a load that does arrive always wins. */
 export function nextLoadState(state: MapLoadState, event: MapLoadEvent): MapLoadState {
   switch (event) {
     case "load":
       return "ready";
     case "no-webgl":
       return "failed";
+    case "no-style":
     case "deadline":
       return state === "loading" ? "failed" : state;
     case "error":

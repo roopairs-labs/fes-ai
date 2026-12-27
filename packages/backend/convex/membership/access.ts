@@ -17,13 +17,14 @@ import {
   isReservedEmail,
   membershipError,
   mirroredName,
+  mirroredPrimaryEmail,
   normalizeEmail,
   PLATFORM_WORKSPACE_NAME,
   requirePlatformAdmin,
   resolveIdentity,
   signedInIdentity,
 } from "./guard";
-import { createInviteRow, openInvitesFor } from "./invites";
+import { createInviteRow, openInvitesFor, withdrawSpareInvites } from "./invites";
 import {
   accessRequestStatusValidator,
   decisionValidator,
@@ -37,7 +38,7 @@ import {
 
 const REQUESTS_PER_DAY = 3;
 const DAY_MS = 24 * 60 * 60 * 1000;
-const LIMITS = { name: 200, company: 200, role: 200, note: 2000, workspaceName: 120 };
+export const LIMITS = { name: 200, company: 200, role: 200, note: 2000, workspaceName: 120 };
 
 export function cleanText(
   value: string | undefined,
@@ -56,17 +57,36 @@ export function cleanText(
   return trimmed;
 }
 
+/**
+ * The person's newest request. A waiting one follows them to a new address; a
+ * decided one counts only for the address it was made with.
+ */
 async function latestRequest(
   ctx: QueryCtx | MutationCtx,
   userId: string,
   email: string | null,
 ): Promise<Doc<"accessRequests"> | null> {
   if (!email) return null;
+  const newest = await ctx.db
+    .query("accessRequests")
+    .withIndex("by_user", (q) => q.eq("userId", userId))
+    .order("desc")
+    .first();
+  if (newest?.status === "pending") return newest;
   return await ctx.db
     .query("accessRequests")
     .withIndex("by_user_email", (q) => q.eq("userId", userId).eq("email", normalizeEmail(email)))
     .order("desc")
     .first();
+}
+
+/** The confirmed address of the account that asked, else the one it asked with. */
+async function requesterEmail(
+  ctx: QueryCtx | MutationCtx,
+  request: Doc<"accessRequests">,
+): Promise<string> {
+  const current = request.userId ? await mirroredPrimaryEmail(ctx, request.userId) : null;
+  return current ?? request.email;
 }
 
 /** How the UI decides what to show. Never throws for signed-in non-members. */
@@ -177,7 +197,7 @@ async function recordRequest(
       const changes = Object.fromEntries(
         Object.entries(fields).filter(([, value]) => value !== undefined),
       );
-      await ctx.db.patch(pending._id, changes);
+      await ctx.db.patch(pending._id, { ...changes, email });
       return { requestId: pending._id, status: "pending" as const };
     }
 
@@ -213,17 +233,19 @@ export const listRequests = query({
           .order("desc")
           .take(200)
       : await ctx.db.query("accessRequests").order("desc").take(200);
-    return rows.map((row) => ({
-      requestId: row._id,
-      email: row.email,
-      name: row.name,
-      company: row.company ?? null,
-      role: row.role ?? null,
-      note: row.note ?? null,
-      status: row.status,
-      decidedAt: row.decidedAt ?? null,
-      createdAt: row.createdAt,
-    }));
+    return await Promise.all(
+      rows.map(async (row) => ({
+        requestId: row._id,
+        email: row.status === "pending" ? await requesterEmail(ctx, row) : row.email,
+        name: row.name,
+        company: row.company ?? null,
+        role: row.role ?? null,
+        note: row.note ?? null,
+        status: row.status,
+        decidedAt: row.decidedAt ?? null,
+        createdAt: row.createdAt,
+      })),
+    );
   },
 });
 
@@ -241,7 +263,12 @@ export const decideRequest = mutation({
       throw appError("ALREADY_DECIDED", "That request was already decided.");
     }
     const now = Date.now();
-    const decided = { decidedBy: admin.userId, decidedAt: now };
+    // Saved with the decision: the address our staff saw and decided on.
+    const decided = {
+      email: await requesterEmail(ctx, request),
+      decidedBy: admin.userId,
+      decidedAt: now,
+    };
 
     if (decision === "deny") {
       await ctx.db.patch(requestId, { status: "denied", ...decided });
@@ -250,6 +277,7 @@ export const decideRequest = mutation({
 
     if (
       isReservedEmail(request.email) ||
+      isReservedEmail(decided.email) ||
       (request.userId !== undefined && isPlatformAdminUserId(request.userId))
     ) {
       throw appError(
@@ -262,8 +290,8 @@ export const decideRequest = mutation({
     }
 
     // Approval can happen days after submission. Bind the seat to the
-    // still-verified primary identity, in this same transaction.
-    if (request.userId) await confirmedEmailFor(ctx, request.userId, request.email);
+    // account's verified primary address as it is now, in this same transaction.
+    const email = request.userId ? await confirmedEmailFor(ctx, request.userId) : request.email;
 
     const target = placement ?? {
       kind: "new_workspace" as const,
@@ -292,15 +320,16 @@ export const decideRequest = mutation({
       await activateSeat(ctx, {
         workspaceId,
         userId: request.userId,
-        email: request.email,
+        email,
         // The Clerk profile name, else what they typed on the request.
         name: (await mirroredName(ctx, request.userId)) ?? request.name,
         role,
       });
+      await withdrawSpareInvites(ctx, workspaceId, email, now);
     } else {
       ({ inviteUrl } = await createInviteRow(ctx, {
         workspaceId,
-        email: request.email,
+        email,
         role,
         invitedBy: admin.userId,
       }));

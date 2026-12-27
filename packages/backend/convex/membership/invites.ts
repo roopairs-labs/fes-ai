@@ -15,7 +15,6 @@ import {
   activateSeat,
   activeMembershipFor,
   appError,
-  displayEmailFor,
   isPlatformAdminUserId,
   isReservedEmail,
   membershipError,
@@ -24,6 +23,7 @@ import {
   profileFor,
   requireMember,
   roleAtLeast,
+  seatStillUses,
   signedInIdentity,
   type MemberContext,
   type Role,
@@ -207,8 +207,9 @@ async function seatWithEmail(
     .query("memberships")
     .withIndex("by_workspace_email", (q) => q.eq("workspaceId", workspaceId).eq("email", email))
     .take(100);
-  const seat = seats.find((row) => row.status === "active");
-  if (seat) return seat;
+  for (const seat of seats) {
+    if (seat.status === "active" && (await seatStillUses(ctx as QueryCtx, seat, email))) return seat;
+  }
   const accounts = await ctx.db
     .query("clerkUsers")
     .withIndex("by_primaryEmail", (q) => q.eq("primaryEmail", email))
@@ -432,15 +433,9 @@ async function requireNotAMember(
   workspaceId: Id<"workspaces">,
   email: string,
 ): Promise<void> {
-  const seat = await seatWithEmail(ctx, workspaceId, email);
-  if (!seat) return;
-  const current = await displayEmailFor(ctx, seat.userId, seat.email);
-  throw appError(
-    "ALREADY_A_MEMBER",
-    current === email
-      ? `${email} is already a member of this workspace.`
-      : `${seat.name ?? current} joined with that address and is already a member.`,
-  );
+  if (await seatWithEmail(ctx, workspaceId, email)) {
+    throw appError("ALREADY_A_MEMBER", `${email} is already a member of this workspace.`);
+  }
 }
 
 /**
@@ -482,6 +477,29 @@ export async function createInviteRow(
   });
   await queueEmail(ctx, (await ctx.db.get(inviteId))!, 0);
   return { inviteId, inviteUrl: inviteUrlFor(token), expiresAt };
+}
+
+/**
+ * Someone just joined with this address, so its other open invites have done
+ * their job. Left open, they would seat whoever gets the address next.
+ */
+export async function withdrawSpareInvites(
+  ctx: MutationCtx,
+  workspaceId: Id<"workspaces">,
+  email: string,
+  now: number,
+): Promise<void> {
+  const spare = ctx.db
+    .query("invites")
+    .withIndex("by_open_grant", (q) =>
+      q
+        .eq("workspaceId", workspaceId)
+        .eq("email", email)
+        .eq("acceptedAt", undefined)
+        .eq("revokedAt", undefined)
+        .gt("expiresAt", now),
+    );
+  for await (const invite of spare) await ctx.db.patch(invite._id, { revokedAt: now });
 }
 
 // --- The inviter's side ------------------------------------------------------
@@ -787,6 +805,7 @@ export const accept = mutation({
     const role = roleAtLeast(seat.role, invite.role) ? seat.role : invite.role;
     if (role !== seat.role) await ctx.db.patch(seat._id, { role, updatedAt: now });
     await ctx.db.patch(invite._id, { acceptedAt: now, acceptedBy: userId });
+    await withdrawSpareInvites(ctx, invite.workspaceId, email, now);
     return { workspaceId: invite.workspaceId, role };
   },
 });

@@ -1,0 +1,78 @@
+import { act, type ReactNode } from "react";
+
+/* Runs a component for real in a test, effects and timers included. There's no
+   browser here and no DOM library, so this is the little of a page that React
+   needs to put a component on it and keep it up to date. */
+
+const ELEMENT = 1;
+const TEXT = 3;
+const DOCUMENT = 9;
+
+class PageNode {
+  childNodes: PageNode[] = [];
+  parentNode: PageNode | null = null;
+  style = {};
+  constructor(
+    readonly nodeType: number,
+    readonly nodeName: string,
+    public nodeValue = "",
+  ) {}
+  get ownerDocument() {
+    return page;
+  }
+  get tagName() {
+    return this.nodeName;
+  }
+  get textContent(): string {
+    return this.nodeValue || this.childNodes.map((node) => node.textContent).join(" ");
+  }
+  set textContent(text: string) {
+    this.childNodes = text ? [page.createTextNode(text)] : [];
+  }
+  insertBefore(node: PageNode, next: PageNode | null) {
+    node.parentNode?.removeChild(node);
+    this.childNodes.splice(next ? this.childNodes.indexOf(next) : this.childNodes.length, 0, node);
+    node.parentNode = this;
+  }
+  appendChild(node: PageNode) {
+    this.insertBefore(node, null);
+  }
+  removeChild(node: PageNode) {
+    this.childNodes = this.childNodes.filter((child) => child !== node);
+  }
+  setAttribute() {}
+  removeAttribute() {}
+  addEventListener() {}
+}
+
+const page = {
+  nodeType: DOCUMENT,
+  addEventListener() {},
+  createElement: (name: string) => new PageNode(ELEMENT, name.toUpperCase()),
+  createElementNS: (_: string, name: string) => new PageNode(ELEMENT, name),
+  createTextNode: (text: string) => new PageNode(TEXT, "#text", text),
+};
+
+const GLOBALS = {
+  window: globalThis,
+  document: page,
+  HTMLElement: PageNode,
+  HTMLIFrameElement: class {},
+  IS_REACT_ACT_ENVIRONMENT: true,
+};
+
+export async function mountInTest(element: ReactNode) {
+  Object.assign(globalThis, GLOBALS);
+  const { createRoot } = await import("react-dom/client");
+  const container = page.createElement("div");
+  const root = createRoot(container as unknown as Element);
+  await act(async () => root.render(element));
+  return {
+    text: () => container.textContent.replace(/\s+/g, " ").trim(),
+    render: (next: ReactNode) => act(async () => root.render(next)),
+    async unmount() {
+      await act(async () => root.unmount());
+      for (const name of Object.keys(GLOBALS)) Reflect.deleteProperty(globalThis, name);
+    },
+  };
+}
