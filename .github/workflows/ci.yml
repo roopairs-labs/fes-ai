@@ -32,36 +32,38 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: ./.github/actions/setup
 
-      # next-env.d.ts and the route types are generated, not committed.
-      - name: Typecheck web app
-        working-directory: apps/v2
-        run: |
-          bunx next typegen
-          bunx tsc --noEmit
+      # Side by side: most of these use one of the runner's four cores.
+      - parallel:
+          # next-env.d.ts and the route types are generated, not committed.
+          - name: Typecheck web app
+            working-directory: apps/v2
+            run: |
+              bunx next typegen
+              bunx tsc --noEmit
 
-      - name: Typecheck backend
-        working-directory: packages/backend
-        run: bunx tsc -p convex --noEmit
+          - name: Typecheck backend
+            working-directory: packages/backend
+            run: bunx tsc -p convex --noEmit
 
-      - name: Typecheck connectors
-        working-directory: packages/connectors
-        run: bunx tsc -p . --noEmit
+          - name: Typecheck connectors
+            working-directory: packages/connectors
+            run: bunx tsc -p . --noEmit
 
-      # The console typechecks the backend source it imports, so a backend
-      # change can break its build.
-      - name: Build console
-        working-directory: apps/console
-        run: bun run build
+          # The console typechecks the backend source it imports, so a backend
+          # change can break its build.
+          - name: Build console
+            working-directory: apps/console
+            run: bun run build
 
-      # --parallel also gives every test file its own globals. In one shared
-      # process, a stand-in `window` from one file broke tests in others.
-      - name: Test web app
-        working-directory: apps/v2
-        run: bun test --parallel
+          # --parallel also gives every test file its own globals. In one shared
+          # process, a stand-in `window` from one file broke tests in others.
+          - name: Test web app
+            working-directory: apps/v2
+            run: bun test --parallel
 
-      - name: Test connectors
-        working-directory: packages/connectors
-        run: bun test
+          - name: Test connectors
+            working-directory: packages/connectors
+            run: bun test
 
   backend:
     runs-on: ubuntu-latest
@@ -73,17 +75,20 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: ./.github/actions/setup
 
-      - name: Test backend
-        working-directory: packages/backend
-        run: |
-          bun test tests convex/lockedPolicy.test.ts
-          bunx vitest run $VITEST_FLAGS
+      - parallel:
+          - name: Test backend rules
+            working-directory: packages/backend
+            run: bun test --parallel tests convex/lockedPolicy.test.ts
 
-      - name: Test private workspace flows
-        working-directory: packages/backend
-        env:
-          FES_ACCESS_MODE: invite_only
-        run: bunx vitest run $VITEST_FLAGS convex/membership convex/procurement convex/serviceRequests
+          - name: Test backend
+            working-directory: packages/backend
+            run: bunx vitest run $VITEST_FLAGS
+
+          - name: Test private workspace flows
+            working-directory: packages/backend
+            env:
+              FES_ACCESS_MODE: invite_only
+            run: bunx vitest run $VITEST_FLAGS convex/membership convex/procurement convex/serviceRequests
 
   browser:
     name: browser (${{ matrix.engine }})
@@ -95,6 +100,23 @@ jobs:
         engine: [chromium, webkit]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      # LIBRARIES is what WebKit needs and the runner image lacks: 40 packages
+      # with their dependencies. Playwright's own list brings in 187, so it is
+      # only used below, when WebKit does not start with these.
+      - name: Install WebKit's libraries
+        id: libraries
+        if: matrix.engine == 'webkit'
+        background: true
+        continue-on-error: true
+        env:
+          LIBRARIES: >-
+            libavif16 libbacktrace0 libevent-2.1-7t64 libflite1 libgraphene-1.0-0
+            libgstreamer-gl1.0-0 libgstreamer-plugins-base1.0-0 libgstreamer-plugins-extra1.0-0
+            libgtk-4-1 libharfbuzz-icu0 libhyphen0 libmanette-0.2-0 libopus0 libsecret-1-0
+            libsoup-3.0-0 libwayland-server0 libwoff1 libx264-165
+        run: sudo sh -c "apt-get update && apt-get install -y --no-install-recommends $LIBRARIES"
+
       - uses: ./.github/actions/setup
 
       - name: Install Chromium
@@ -102,21 +124,18 @@ jobs:
         working-directory: apps/v2
         run: bunx playwright install --only-shell --no-progress chromium
 
-      # LIBRARIES is what WebKit needs and the runner image lacks: 40 packages
-      # with their dependencies. Playwright's own list brings in 187, so it is
-      # only used when WebKit does not start with these.
       - name: Install WebKit
         if: matrix.engine == 'webkit'
         working-directory: apps/v2
-        env:
-          LIBRARIES: >-
-            libavif16 libbacktrace0 libevent-2.1-7t64 libflite1 libgraphene-1.0-0
-            libgstreamer-gl1.0-0 libgstreamer-plugins-base1.0-0 libgstreamer-plugins-extra1.0-0
-            libgtk-4-1 libharfbuzz-icu0 libhyphen0 libmanette-0.2-0 libopus0 libsecret-1-0
-            libsoup-3.0-0 libwayland-server0 libwoff1 libx264-165
+        run: bunx playwright install --no-progress webkit
+
+      - name: Wait for WebKit's libraries
+        wait: libraries
+
+      - name: Check that WebKit starts
+        if: matrix.engine == 'webkit'
+        working-directory: apps/v2
         run: |
-          sudo sh -c "apt-get update && apt-get install -y --no-install-recommends $LIBRARIES" || true
-          bunx playwright install --no-progress webkit
           bunx playwright screenshot --browser=webkit about:blank "$RUNNER_TEMP/blank.png" ||
             bunx playwright install-deps webkit
 
