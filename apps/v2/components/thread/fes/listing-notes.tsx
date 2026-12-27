@@ -28,7 +28,7 @@ export function ListingNotes({
     <div className="flex flex-col gap-0.5">
       {counts.length > 0 ? (
         <details className="group/notes text-[12px]/4 text-muted-foreground">
-          <summary className="cursor-pointer list-none rounded-sm transition-colors duration-150 hover:text-foreground [&::-webkit-details-marker]:hidden">
+          <summary className="cursor-pointer list-none rounded-sm py-1 transition-colors duration-150 hover:text-foreground [&::-webkit-details-marker]:hidden">
             {line}{" "}
             <span className="inline-flex items-center gap-0.5 font-medium text-foreground/80">
               Details
@@ -38,7 +38,7 @@ export function ListingNotes({
               />
             </span>
           </summary>
-          <div className="my-1 border-l border-border pl-2.5">
+          <div className="mb-1 border-l border-border pl-2.5">
             <Notes notes={counts} />
           </div>
         </details>
