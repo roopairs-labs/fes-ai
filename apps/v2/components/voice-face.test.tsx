@@ -1,6 +1,7 @@
 // @ts-expect-error Bun provides this module to its test runner; the Next app
 // intentionally does not include Bun's ambient types in its client tsconfig.
 import { afterAll, beforeAll, expect, mock, test } from "bun:test";
+import type { ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import type { VoiceStatus } from "@/lib/use-voice-input";
@@ -14,6 +15,17 @@ mock.module("next/navigation", () => ({
   usePathname: () => (active ? "/" : navigation.usePathname()),
 }));
 
+/** What each button on the face does. */
+const presses = new Map<string, () => void>();
+const squish = { ...(await import("./squish-button")) };
+mock.module("./squish-button", () => ({
+  ...squish,
+  SquishButton: (props: ComponentProps<typeof squish.SquishButton>) => {
+    if (active) presses.set(String(props.children), props.onClick as () => void);
+    return <squish.SquishButton {...props} />;
+  },
+}));
+
 const { VoiceFace } = await import("./voice-face");
 
 beforeAll(() => {
@@ -24,7 +36,7 @@ afterAll(() => {
 });
 
 const noop = () => {};
-const face = (status: VoiceStatus) =>
+const face = (status: VoiceStatus, cancel = noop) =>
   renderToStaticMarkup(
     <VoiceFace
       voice={{
@@ -35,7 +47,7 @@ const face = (status: VoiceStatus) =>
         start: noop,
         grant: noop,
         stop: noop,
-        cancel: noop,
+        cancel,
       }}
     />,
   );
@@ -52,4 +64,14 @@ test.each([
   const html = face(status);
   for (const text of ["What went wrong.", "Close", ...offered]) expect(html).toContain(text);
   for (const text of missing) expect(html).not.toContain(text);
+});
+
+test("Open Settings puts the message bar back and goes to the key itself", () => {
+  const done: string[] = [];
+  face("key", () => done.push("cancelled"));
+  const globals = globalThis as { window?: unknown };
+  globals.window = { history: { pushState: (_state: null, _title: string, url: string) => done.push(url) } };
+  presses.get("Open Settings")?.();
+  delete globals.window;
+  expect(done).toEqual(["cancelled", "/settings/models#openrouter-key"]);
 });

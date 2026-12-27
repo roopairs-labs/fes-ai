@@ -247,9 +247,9 @@ export function createFesTools({
     const spec = SPECS[name];
     const kind = FES_TOOLS[name].phase;
 
-    const lookup = async (input: FesInput, callId: string): Promise<Answer> => {
+    const lookup = async (input: FesInput, callId: string, stop?: AbortSignal): Promise<Answer> => {
       try {
-        const output = oneLine(await client.call(name, serverArgs(name, input)));
+        const output = oneLine(await client.call(name, serverArgs(name, input), stop));
         const result = brandFirst(nearestFirst({ tool: name, input, output } as FesResult));
         await onPhase({ kind, toolCallId: callId, result });
         return { callId, text: summarizeForModel(result), ok: true };
@@ -271,7 +271,7 @@ export function createFesTools({
     const fesTool = tool({
       description: spec.description,
       inputSchema: jsonSchema<unknown>(spec.input),
-      execute: async (raw, { toolCallId }) => {
+      execute: async (raw, { toolCallId, abortSignal }) => {
         const read = readInput(spec.input, raw);
         if (!read.ok) {
           return skip(
@@ -292,7 +292,7 @@ export function createFesTools({
         }
         /* No await between the check above and this claim when the key is
            new, so a parallel twin finds it and waits for our answer. */
-        const run = lookup(input, toolCallId);
+        const run = lookup(input, toolCallId, abortSignal);
         answers.set(key, run);
         const { ok, text } = await run;
         if (!ok) answers.delete(key);

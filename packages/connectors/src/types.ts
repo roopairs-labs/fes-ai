@@ -4,6 +4,7 @@ export type ListingKind = (typeof LISTING_KINDS)[number];
 /** One business row from a public industry source, in the shape every connector returns. */
 export type Listing = {
   source: string;
+  /** A page a person can open to see this company, or the locator that lists it. */
   sourceUrl: string;
   /** ISO timestamp of the fetch that produced this row. */
   seenAt: string;

@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, jest, test } from "bun:test";
 
 import { ImageReferenceError, resolveImageReferences } from "../convex/inference/image";
 
@@ -9,6 +9,7 @@ import { ImageReferenceError, resolveImageReferences } from "../convex/inference
 const realFetch = globalThis.fetch;
 afterEach(() => {
   globalThis.fetch = realFetch;
+  jest.useRealTimers();
 });
 
 const storage = { get: async () => null };
@@ -58,6 +59,56 @@ test("the far host's status and body are never echoed", async () => {
   const message = await refusal("https://example.com/a.png");
   expect(message).toBe('reference image "part.png" couldn\'t be downloaded');
   expect(message).not.toMatch(/403|secret/);
+});
+
+const neverAnswers = (signal: AbortSignal) =>
+  new Promise<Response>((_, reject) => signal.addEventListener("abort", () => reject(signal.reason)));
+
+const stopsHalfway = async (signal: AbortSignal) =>
+  new Response(
+    new ReadableStream({
+      start(controller) {
+        controller.enqueue(new Uint8Array(16));
+        signal.addEventListener("abort", () => controller.error(signal.reason));
+      },
+    }),
+    { headers: { "content-type": "image/png" } },
+  );
+
+/** Asks for an image from a host that answers with `answer`. */
+async function download(answer: (signal: AbortSignal) => Promise<Response>, abortSignal?: AbortSignal) {
+  let request: AbortSignal | undefined;
+  globalThis.fetch = (async (_url: unknown, init: RequestInit) => {
+    request = init.signal!;
+    return await answer(request);
+  }) as typeof fetch;
+  const references = [{ name: "part.png", type: "image/png", url: "https://example.com/a.png" }];
+  const failure = resolveImageReferences({ storage, references, abortSignal }).catch((error: Error) => error.message);
+  // Lets the answer start arriving, without moving the clock.
+  for (let i = 0; i < 20; i += 1) await Promise.resolve();
+  return { failure, cancelled: () => request!.aborted };
+}
+
+test.each([
+  ["never answers", neverAnswers],
+  ["stops halfway through the image", stopsHalfway],
+])("a host that %s is given up on after 30 seconds", async (_label, answer) => {
+  jest.useFakeTimers();
+  const { failure, cancelled } = await download(answer);
+  jest.advanceTimersByTime(29_999);
+  expect(cancelled()).toBe(false);
+  jest.advanceTimersByTime(1);
+  expect(cancelled()).toBe(true);
+  expect(await failure).toBe('reference image "part.png" couldn\'t be downloaded');
+});
+
+test("a stopped reply ends its download", async () => {
+  const reply = new AbortController();
+  const { failure, cancelled } = await download(neverAnswers, reply.signal);
+  expect(cancelled()).toBe(false);
+  reply.abort();
+  expect(cancelled()).toBe(true);
+  await failure;
 });
 
 test("a body over the cap is not read whole, by its declared length or as it streams", async () => {
