@@ -151,7 +151,7 @@ describe("the card for one company", () => {
     const profile = (types: string[]) =>
       renderToStaticMarkup(
         <TeamAccessContext.Provider value={member}>
-          <WorkspaceModulesContext.Provider value={{ kind: "ready", userId: "a", workspaceId: "w", role: "member", agents: true, orders: false, requests: true }}>
+          <WorkspaceModulesContext.Provider value={{ kind: "ready", userId: "a", workspaceId: "w", role: "member", ...ALL_MODULES, orders: false }}>
             <CompanyProfileView profile={listedAs(types)} />
           </WorkspaceModulesContext.Provider>
         </TeamAccessContext.Provider>,

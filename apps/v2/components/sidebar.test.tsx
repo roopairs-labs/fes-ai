@@ -15,6 +15,7 @@ let active = true;
 let page = "";
 let nav: ModuleFlags & { team: boolean };
 let rows: ComponentProps<typeof SidebarRow>[] = [];
+let expired: { name: string }[] = [];
 const opened: string[] = [];
 const view = new Proxy({}, {
   get: (_, name: string) => (name.startsWith("open") ? () => opened.push(name) : name === `${page}Open`),
@@ -31,7 +32,7 @@ async function standIn(path: string, stubs: Record<string, (...args: never[]) =>
 }
 await standIn("@/lib/view", { useView: () => view });
 await standIn("@/lib/module-preferences-data", { useNavModules: () => nav });
-await standIn("@/lib/integrations-data", { useExpiredIntegrations: () => [] });
+await standIn("@/lib/integrations-data", { useExpiredIntegrations: () => expired });
 await standIn("@/components/sidebar-row", { SidebarRow: (row: (typeof rows)[number]) => void rows.push(row) });
 await standIn("@/components/page-slide", { PageSlide: ({ one }: { one: ReactNode }) => one });
 for (const [path, name] of [
@@ -63,10 +64,23 @@ test("the rail shows only the modules a member has, and each opens its own page"
   const orders = ["Orders", "openOrders"];
   const requests = ["Service requests", "openRequests"];
   expect(rail(ALL_MODULES)).toEqual([integrations, agents, orders, requests, team]);
+  expect(rail({ ...ALL_MODULES, integrations: false })).toEqual([agents, orders, requests, team]);
   expect(rail({ ...ALL_MODULES, agents: false })).toEqual([integrations, orders, requests, team]);
   expect(rail({ ...ALL_MODULES, orders: false })).toEqual([integrations, agents, requests, team]);
   expect(rail({ ...ALL_MODULES, requests: false })).toEqual([integrations, agents, orders, team]);
-  expect(rail(NO_MODULES)).toEqual([integrations, team]);
+  expect(rail(NO_MODULES)).toEqual([team]);
+});
+
+test("an app that needs signing in again marks the Integrations row, and nothing once that row is gone", () => {
+  const marked = (modules: ModuleFlags) => {
+    rail(modules);
+    return rows.filter((row) => row.alert).map((row) => row.label);
+  };
+  expect(marked(ALL_MODULES)).toEqual([]);
+  expired = [{ name: "Gmail" }];
+  expect(marked(ALL_MODULES)).toEqual(["Integrations"]);
+  expect(marked({ ...ALL_MODULES, integrations: false })).toEqual([]);
+  expired = [];
 });
 
 test("a row lights up on the page it opens, and on no other", () => {

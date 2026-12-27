@@ -2,7 +2,7 @@
 
 How the add-your-own list works: what a person can add, what is refused, and where the code is. Written December 27, 2026 (UTC). Owner: custom-mcp (FESA-58). Setup and the operator's check are in section 6 of [connectors-config.md](../connectors-config.md).
 
-**Short answer.** Anyone with a seat can add the address of a remote MCP server, with headers or an OAuth sign-in. Its tools then join their chats. A server belongs to the person who added it, and up to 25 fit per person, counting store installs and connectors.
+**Short answer.** Anyone with a seat can add the address of a remote MCP server, with headers or an OAuth sign-in, unless an admin turned Integrations off for them. Its tools then join their chats. A server belongs to the person who added it, and up to 25 fit per person, counting store installs and connectors.
 
 ## What is refused, and why
 
