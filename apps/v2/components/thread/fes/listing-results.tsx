@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo } from "react";
 import { motion } from "motion/react";
-import { askedBrand } from "@whirl/backend/convex/fes/provenance";
+import { askedBrand, countsTheList } from "@whirl/backend/convex/fes/provenance";
 import type { FesResultFor } from "@whirl/backend/convex/fes/schemas";
 
 import {
@@ -15,15 +15,15 @@ import { cachedCompanyProfile, retryCompanyLocation } from "@/lib/fes-locations"
 import { selectedSlugFor, selectMapCompany, useMapSelection } from "@/lib/fes-map-selection";
 import { rise } from "@/lib/motion";
 import { listingRequestPrefill } from "@/components/requests/request-prefill";
-import { EMPTY_LISTINGS } from "./empty-copy";
+import { EMPTY_LISTINGS, MORE_COMPANIES } from "./empty-copy";
 import { cn } from "@/lib/utils";
 import { WELL } from "./fes-ui";
-import { ListingNotes } from "./listing-notes";
 import { ListingRow } from "./listing-row";
 import { LocateCompanies } from "./map/locate-companies";
 import { MapToggle } from "./map/map-toggle";
 import { countLabel, mapViewFromListings, summarizeListings } from "./map/map-view";
 import { useCompanyPoints } from "./map/use-company-points";
+import { ResultNotes, whatToConfirm } from "./result-notes";
 import { useShortList } from "./use-short-list";
 
 const WIDE_SCREEN = "(min-width: 1024px)";
@@ -117,7 +117,15 @@ export function ListingResults({
         </button>
       )}
 
-      <ListingNotes cards={cards} notes={notes} hasMore={hasMore} />
+      {/* Coverage is only known to be missing when the search had a place. */}
+      <ResultNotes
+        line={whatToConfirm({
+          hours: cards.some((card) => card.hours?.state !== "as_published"),
+          area: cards.some((card) => card.coverage?.state === "unknown"),
+        })}
+        details={notes.filter(countsTheList)}
+        notes={[...notes.filter((note) => !countsTheList(note)), ...(hasMore ? [MORE_COMPANIES] : [])]}
+      />
     </motion.section>
   );
 }
