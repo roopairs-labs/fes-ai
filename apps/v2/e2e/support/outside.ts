@@ -91,6 +91,7 @@ async function answerPageOrTest(request: Request): Promise<Response> {
     case "POST /people":
       return Response.json(await createPerson(await request.json()));
     case "POST /names":
+    case "POST /sign-out":
       return new Response(null, { status: 204 });
     case "PUT /replies":
       setReply(await request.json());
