@@ -5,6 +5,8 @@
    the fragment. Ported from apps/legacy/app/lib/html-frame.ts — keep the
    token names in sync with the backend. */
 
+import { htmlFrameCsp, htmlFrameHead } from "./html-frame-csp";
+
 type ThemeVars = Record<string, string>;
 
 const LIGHT: ThemeVars = {
@@ -195,6 +197,7 @@ export function buildHtmlSrcDoc(
 <html lang="en">
 <head>
 <meta charset="utf-8" />
+${htmlFrameHead({ standalone: false })}
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <style>
 ${fixedTokensCss(dark)}
@@ -211,9 +214,9 @@ ${normalizeHtmlFragment(html)}
 
 /**
  * A complete, self-contained HTML file of just the artifact — the theme
- * tokens, the base reset, and the fragment itself, exactly what renders in
- * the sandbox. Deliberately NO branding chrome: a download is the user's
- * HTML and nothing else. Theme is baked from the download-time `dark`.
+ * tokens, the base reset, its policy, and the fragment itself, exactly what
+ * renders in the sandbox. Deliberately NO branding chrome: a download is the
+ * user's HTML and nothing else. Theme is baked from the download-time `dark`.
  */
 export function buildStandaloneHtmlDoc(
   html: string,
@@ -224,6 +227,7 @@ export function buildStandaloneHtmlDoc(
 <html lang="en">
 <head>
 <meta charset="utf-8" />
+${htmlFrameHead({ standalone: true })}
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>${escapeHtml(title || "Visualization")}</title>
 <style>
@@ -255,7 +259,8 @@ export const ARTIFACT_IFRAME_SANDBOX = "allow-scripts allow-pointer-lock";
  * artifact never runs in the page itself (a blob URL would give it the app's
  * origin): it runs in a full-window iframe with ARTIFACT_IFRAME_SANDBOX, its
  * document passed through an escaped srcdoc attribute. The page has no
- * script of its own. Downloads stay a plain file save (buildStandaloneHtmlDoc).
+ * script of its own, and the artifact's policy, which here also says where
+ * that iframe may go. Downloads stay a plain file save (buildStandaloneHtmlDoc).
  */
 export function buildSandboxedPreviewPage(
   html: string,
@@ -270,6 +275,7 @@ export function buildSandboxedPreviewPage(
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <meta name="referrer" content="no-referrer" />
+<meta http-equiv="Content-Security-Policy" content="${htmlFrameCsp()}" />
 <title>${label}</title>
 <style>html,body{margin:0;height:100%;background:${dark ? "#111" : "#fff"}}iframe{display:block;border:0;width:100%;height:100%}</style>
 </head>

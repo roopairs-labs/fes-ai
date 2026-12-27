@@ -8,10 +8,11 @@ import { internalMutation, internalQuery } from "../_generated/server";
 //
 // Code from before this build can send a tracked file into another chat
 // without adding that chat to the row's threadIds, so after such code ran
-// the lists can't be trusted. The approved fallback is the prepared rollback
-// build (fes/upload-lifecycle-rollback), which keeps tracking and needs none
-// of this; a raw revert to 18f0460 or earlier is prohibited. If a build that
-// can lose tracking ever ran anyway:
+// the lists can't be trusted. The approved fallback is the env switch
+// FES_UPLOAD_REFERENCE_DELETES=off (convex-standard section 8, Upload
+// fallback), which keeps tracking and needs none of this; a raw revert to
+// 18f0460 or earlier is prohibited. If a build that can lose tracking ever
+// ran anyway:
 //
 // 1. Set the Convex env FES_UPLOAD_REFERENCE_DELETES=off before deploying
 //    this build (or later), so no lock, purge or released hold deletes bytes.

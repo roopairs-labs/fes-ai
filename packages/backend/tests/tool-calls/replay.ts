@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { z } from "zod";
 
 import { createFesClient } from "../../convex/fes/client";
-import type { CompanyCard, FesToolName } from "../../convex/fes/schemas";
+import type { CompanyCard, CoverageState, FesToolName } from "../../convex/fes/schemas";
 import { createFesTools, type FesPhaseWrite } from "../../convex/fes/tools";
 
 /* FES Directory as the chat tools see it, with no network: the real client
@@ -50,11 +50,39 @@ const RECORDED = new Map(
     }),
 );
 
+/** How the recorded evidence words each relation. The matches add up to the
+ *  counts in 07-list_brands.md. */
+const SAYS: Record<string, RegExp> = {
+  services: /^Company says it services/,
+  listed_by: /^Listed by/,
+  reps: /^(MAFSI rep list|Company says it represents)/,
+  parts: /^Company says it stocks/,
+  sells: /^Company says it sells/,
+};
+
+/** What differs from the recording. */
+type Changes = {
+  /** Adds that many made-up companies on the brand's own list. */
+  listedInTexas?: number;
+  /** Moves every company that many miles farther away. */
+  milesFarther?: number;
+  /** Gives these companies, by slug, a confirmed service area. */
+  confirmedArea?: Record<string, CoverageState>;
+  /** Puts these companies, by slug, on other brands' lists. */
+  listedBy?: Record<string, string[]>;
+  /** Adds one more note from the directory. */
+  note?: string;
+};
+
 /** A brand lookup also follows the directory's documented query
- *  (docs/fes/research/sql/q2_brand.sql): only companies in `state`, the ones
- *  the brand lists first, cut at `limit`. It was recorded near a ZIP; asked
- *  without one, there is no distance or coverage to give. */
-function answer(tool: string, args: JsonObject, listedInTexas: number): RecordedResult {
+ *  (docs/fes/research/sql/q2_brand.sql): only companies in `state` with that
+ *  `relation`, the ones the brand lists first, cut at `limit`. It was recorded
+ *  near a ZIP; asked without one, there is no distance or coverage to give. */
+function answer(
+  tool: string,
+  args: JsonObject,
+  { listedInTexas = 0, milesFarther = 0, confirmedArea = {}, listedBy = {}, note }: Changes,
+): RecordedResult {
   const recorded = RECORDED.get(tool);
   if (!recorded?.structuredContent) throw new Error(`No recorded exchange for ${tool}`);
   if (tool !== "find_by_brand") return recorded;
@@ -65,24 +93,36 @@ function answer(tool: string, args: JsonObject, listedInTexas: number): Recorded
     name: `Listed in Texas ${i + 1}`,
     place: "Dallas, TX",
     miles: 1470,
+    evidence: cards[0].evidence?.map((one) => ({ ...one, label: "Listed by Hobart" })),
   }));
-  const matches = [...listed, ...cards].filter(({ place }) => !args.state || place?.endsWith(`, ${args.state}`));
-  const results = matches
-    .slice(0, Number(args.limit ?? 25))
-    .map(({ coverage, ...card }) => (args.near ? { ...card, coverage } : { ...card, miles: null }));
+  const matches = [...listed, ...cards].filter(
+    ({ place, evidence }) =>
+      (!args.state || place?.endsWith(`, ${args.state}`)) &&
+      (!args.relation || evidence?.some(({ label }) => SAYS[String(args.relation)].test(label))),
+  );
+  const results = matches.slice(0, Number(args.limit ?? 25)).map(({ coverage, miles, ...card }) => {
+    if (!args.near) return { ...card, miles: null };
+    const state = confirmedArea[card.slug];
+    return {
+      ...card,
+      listedBy: listedBy[card.slug] ?? card.listedBy,
+      miles: miles === null ? null : miles + milesFarther,
+      coverage: state ? { ...coverage, state, reason: "Serves Alameda County, CA", via: "county" } : coverage,
+    };
+  });
+  const notes = [...(recorded.structuredContent.notes as string[]), ...(note ? [note] : [])];
   return {
-    structuredContent: { ...recorded.structuredContent, results, hasMore: matches.length > results.length },
+    structuredContent: { ...recorded.structuredContent, results, notes, hasMore: matches.length > results.length },
   };
 }
 
 /** One turn's tools over the recorded directory. `failures` turns that many
- *  lookups away with HTTP 429 before it recovers. `listedInTexas` adds that
- *  many made-up companies on the brand's own list. */
+ *  lookups away with HTTP 429 before it recovers. */
 export function recordedDirectory({
   failures = 0,
-  listedInTexas = 0,
   geo,
-}: { failures?: number; listedInTexas?: number; geo?: typeof fetch } = {}) {
+  ...changes
+}: Changes & { failures?: number; geo?: typeof fetch } = {}) {
   const requests: { tool: string; args: JsonObject }[] = [];
   const writes: FesPhaseWrite[] = [];
   let failuresLeft = failures;
@@ -98,7 +138,7 @@ export function recordedDirectory({
     }
     return Response.json(
       onContract(params.name, params.arguments)
-        ? { jsonrpc: "2.0", id: 2, result: answer(params.name, params.arguments, listedInTexas) }
+        ? { jsonrpc: "2.0", id: 2, result: answer(params.name, params.arguments, changes) }
         : { jsonrpc: "2.0", id: 2, error: { code: -32602, message: "Invalid params" } },
     );
   }) as typeof fetch;
