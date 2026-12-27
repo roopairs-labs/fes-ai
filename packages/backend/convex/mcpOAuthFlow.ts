@@ -31,6 +31,7 @@ import {
   mutation,
   requireUserId,
 } from "./membership/guard";
+import { oauthClientFields } from "./validators";
 
 // The OAuth side of MCP servers: Dynamic Client Registration, the
 // authorization-code + PKCE flow, the redirect callback, and token refresh.
@@ -60,10 +61,11 @@ export const closeOAuthFlow = internalMutation({
   },
 });
 
-/** Persist the registered client + endpoints and open a fresh PKCE flow row.
- *  `serverUrl` is the address discovery ran against: when the server has moved
- *  since, the sign-in is refused. The owner's seat is checked again, because
- *  discovery takes time. */
+/** Open a fresh PKCE flow row that carries the registered client + endpoints.
+ *  The server's row keeps the sign-in or headers it has until this sign-in is
+ *  finished. `serverUrl` is the address discovery ran against: when the server
+ *  has moved since, the sign-in is refused. The owner's seat is checked again,
+ *  because discovery takes time. */
 export const beginOAuthFlow = internalMutation({
   args: {
     serverId: v.id("mcpServers"),
@@ -73,56 +75,48 @@ export const beginOAuthFlow = internalMutation({
     redirectUri: v.string(),
     issuer: v.string(),
     returnsIssuer: v.boolean(),
-    clientId: v.string(),
-    clientSecretCipher: v.optional(v.string()),
-    authorizationEndpoint: v.string(),
-    tokenEndpoint: v.string(),
-    registrationEndpoint: v.optional(v.string()),
-    scope: v.optional(v.string()),
-    resource: v.optional(v.string()),
+    ...oauthClientFields,
   },
-  handler: async (ctx, args) => {
-    const server = await ctx.db.get(args.serverId);
+  handler: async (
+    ctx,
+    { serverId, serverUrl, state, codeVerifier, redirectUri, issuer, returnsIssuer, ...client },
+  ) => {
+    const server = await ctx.db.get(serverId);
     if (!server) throw new ConvexError(SERVER_GONE);
     await assertStillAllowed(ctx, server.userId);
-    if (server.url !== args.serverUrl) {
+    if (server.url !== serverUrl) {
       throw new ConvexError(
         "Try connecting again. The server's address changed while the sign-in was starting.",
       );
     }
 
-    await ctx.db.patch(args.serverId, {
-      authMode: "oauth",
-      oauth: {
-        clientId: args.clientId,
-        clientSecretCipher: args.clientSecretCipher,
-        authorizationEndpoint: args.authorizationEndpoint,
-        tokenEndpoint: args.tokenEndpoint,
-        registrationEndpoint: args.registrationEndpoint,
-        scope: args.scope,
-        resource: args.resource,
-        connected: false,
-      },
-      lastError: undefined,
-      updatedAt: Date.now(),
-    });
+    // The server answered this time, so an earlier Connect's failure is over.
+    if (!server.oauth?.connected) {
+      await ctx.db.patch(serverId, { lastError: undefined, updatedAt: Date.now() });
+    }
 
     // Drop any prior in-flight flows for this server before opening a new one.
-    await closeOAuthFlows(ctx, args.serverId);
+    await closeOAuthFlows(ctx, serverId);
 
     await ctx.db.insert("mcpOAuthFlows", {
       userId: server.userId,
-      serverId: args.serverId,
-      state: args.state,
-      codeVerifier: args.codeVerifier,
-      redirectUri: args.redirectUri,
-      issuer: args.issuer,
-      returnsIssuer: args.returnsIssuer,
+      serverId,
+      state,
+      codeVerifier,
+      redirectUri,
+      issuer,
+      returnsIssuer,
+      client,
       createdAt: Date.now(),
     });
     return null;
   },
 });
+
+/** The client a sign-in was started with. One opened by the version before this
+ *  has it on the server's row. */
+const clientOf = (flow: Doc<"mcpOAuthFlows">, server: Doc<"mcpServers"> | null) =>
+  flow.client ?? server?.oauth;
 
 /** How long a Connect's sign-in link stays usable. */
 export const OAUTH_FLOW_TTL_MS = 60 * 60 * 1000;
@@ -175,7 +169,8 @@ export const completeOAuth = internalMutation({
   ) => {
     const server = await ctx.db.get(serverId);
     const flow = await ctx.db.get(flowId);
-    if (!flow || flow.serverId !== serverId || !server?.oauth) {
+    const client = flow && clientOf(flow, server);
+    if (!flow || flow.serverId !== serverId || !server || !client) {
       if (flow) await ctx.db.delete(flowId);
       return "stale" as const;
     }
@@ -184,8 +179,9 @@ export const completeOAuth = internalMutation({
       return "access" as const;
     }
     await ctx.db.patch(serverId, {
+      authMode: "oauth",
       oauth: {
-        ...server.oauth,
+        ...client,
         accessTokenCipher,
         refreshTokenCipher,
         expiresAt,
@@ -409,20 +405,20 @@ export const finishOAuth = action({
       await ctx.runMutation(internal.mcpOAuthFlow.closeOAuthFlow, { flowId: flow._id });
       throw new ConvexError(UNCONFIRMED_ANSWER);
     }
-    const { oauth } = server;
-    if (!oauth) throw new ConvexError(LINK_EXPIRED);
+    const client = clientOf(flow, server);
+    if (!client) throw new ConvexError(LINK_EXPIRED);
 
-    const clientSecret = oauth.clientSecretCipher
-      ? await decryptSecret(oauth.clientSecretCipher)
+    const clientSecret = client.clientSecretCipher
+      ? await decryptSecret(client.clientSecretCipher)
       : undefined;
     const tokens = await exchangeCode({
-      tokenEndpoint: oauth.tokenEndpoint,
-      clientId: oauth.clientId,
+      tokenEndpoint: client.tokenEndpoint,
+      clientId: client.clientId,
       clientSecret,
       code,
       codeVerifier: flow.codeVerifier,
       redirectUri: flow.redirectUri,
-      resource: oauth.resource,
+      resource: client.resource,
     }).catch((error: unknown) => {
       throw exchangeFailure(error);
     });
