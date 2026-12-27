@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { flushSync } from "react-dom";
 import {
   IconAlertTriangle,
   IconAlertTriangleFilled,
@@ -16,6 +17,7 @@ import { useModelKey } from "@/lib/model-key";
 import { formatRelative } from "@/lib/relative-time";
 import { SITE_NAME } from "@/lib/site";
 import { showToast } from "@/lib/toasts";
+import { useView } from "@/lib/view";
 import { ArmRemoveButton } from "./arm-remove-button";
 import { SettingsRow } from "./settings-rows";
 
@@ -60,10 +62,13 @@ function statusLine(key: ModelKeyView): React.ReactNode {
 
 function KeyForm({
   onSave,
+  onCancel,
   submitLabel,
   inputRef,
 }: {
   onSave: (apiKey: string) => Promise<unknown>;
+  /** When there's a working key to go back to. */
+  onCancel?: () => void;
   submitLabel: string;
   inputRef: React.Ref<HTMLInputElement>;
 }) {
@@ -86,8 +91,16 @@ function KeyForm({
     }
   };
 
+  /* Settings closes on an Escape that nobody claimed. */
+  const cancelOnEscape = (event: KeyboardEvent) => {
+    if (event.key !== "Escape" || !onCancel) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (!pending) onCancel();
+  };
+
   return (
-    <form onSubmit={submit}>
+    <form onSubmit={submit} onKeyDown={cancelOnEscape}>
       <div className="flex flex-wrap gap-2">
         <Input
           ref={inputRef}
@@ -98,16 +111,31 @@ function KeyForm({
           onChange={(event) => setValue(event.target.value)}
           autoComplete="off"
           spellCheck={false}
-          className="min-w-48 flex-1 font-mono text-xs"
-          disabled={pending}
+          autoFocus={Boolean(onCancel)}
+          className="min-w-48 flex-1 font-mono text-xs read-only:opacity-50"
+          /* Not `disabled`, which would take the cursor away from someone
+             whose key gets turned down. */
+          readOnly={pending}
         />
-        <Button
-          type="submit"
-          variant="secondary"
-          disabled={pending || !value.trim()}
-        >
-          {pending ? "Checking…" : submitLabel}
-        </Button>
+        <div className="ml-auto flex gap-2">
+          {onCancel && (
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={pending}
+              onClick={onCancel}
+            >
+              Cancel
+            </Button>
+          )}
+          <Button
+            type="submit"
+            variant="secondary"
+            disabled={pending || !value.trim()}
+          >
+            {pending ? "Checking…" : submitLabel}
+          </Button>
+        </div>
       </div>
       {error && (
         <p role="alert" className="mt-2 text-xs leading-relaxed text-destructive">
@@ -118,16 +146,37 @@ function KeyForm({
   );
 }
 
+type ModelKeyCardProps = { inputRef: React.Ref<HTMLInputElement> };
+
 /* Settings > Models > Advanced: the user's own OpenRouter key. Every chat runs
-   on it when it works; the deployment's shared key (if any) covers the rest. */
-export function ModelKeyCard({
-  inputRef,
-}: {
-  inputRef: React.Ref<HTMLInputElement>;
-}) {
+   on it when it works; the deployment's shared key (if any) covers the rest.
+
+   Settings stays on the page after it closes, so each visit gets a fresh card:
+   a key that was typed and never saved doesn't stay behind with it. */
+export function ModelKeyCard(props: ModelKeyCardProps) {
+  const { settingsOpen } = useView();
+  return <KeyCard key={String(settingsOpen)} {...props} />;
+}
+
+function KeyCard({ inputRef }: ModelKeyCardProps) {
   const { settings, saveKey, recheckKey, removeKey } = useModelKey();
   const [checking, setChecking] = useState(false);
+  const [replacing, setReplacing] = useState(false);
+  const replaceButton = useRef<HTMLButtonElement>(null);
   const key = settings?.key ?? null;
+  const working = key?.status === "valid";
+
+  const stopReplacing = () => {
+    flushSync(() => setReplacing(false));
+    /* The field took the cursor with it, unless they had already moved on to
+       something else. */
+    if (document.activeElement === document.body) replaceButton.current?.focus();
+  };
+
+  const save = async (apiKey: string) => {
+    await saveKey(apiKey);
+    stopReplacing();
+  };
 
   const recheck = async () => {
     setChecking(true);
@@ -164,7 +213,7 @@ export function ModelKeyCard({
       control={
         key && (
           <div className="flex items-center gap-1">
-            {key.status !== "valid" && (
+            {!working && (
               <Button
                 variant="secondary"
                 size="sm"
@@ -174,15 +223,27 @@ export function ModelKeyCard({
                 {checking ? "Checking…" : "Check again"}
               </Button>
             )}
+            {working && !replacing && (
+              <Button
+                ref={replaceButton}
+                variant="secondary"
+                size="sm"
+                aria-label="Replace OpenRouter key"
+                onClick={() => setReplacing(true)}
+              >
+                Replace
+              </Button>
+            )}
             <ArmRemoveButton label="OpenRouter key" onRemove={remove} />
           </div>
         )
       }
     >
-      {settings?.canStore && key?.status !== "valid" && (
+      {settings?.canStore && (replacing || !working) && (
         <>
           <KeyForm
-            onSave={saveKey}
+            onSave={save}
+            onCancel={working ? stopReplacing : undefined}
             submitLabel={key ? "Replace key" : "Save key"}
             inputRef={inputRef}
           />
