@@ -141,7 +141,12 @@ import { FES_TOOLS, isFesToolName } from "../fes/schemas";
 import { createFesTools } from "../fes/tools";
 import { withToolDeadline, withToolDeadlines } from "./toolDeadline";
 import { retryTransient } from "./transient";
-import { providerStreamError, turnErrorMessage } from "./turnErrors";
+import {
+  errorForLog,
+  providerStreamError,
+  turnErrorMessage,
+  turnFailure,
+} from "./turnErrors";
 import { createLocatorTool } from "../fes/locator";
 import { LOCATOR_TOOL_NAME } from "../fes/locatorTypes";
 import { convexLocatorDeps } from "../fes/locatorStore";
@@ -411,6 +416,8 @@ export async function runAssistantTurn(
     openBraintrustSpan,
     streamText,
   } = turnTelemetry(requestInfo.incognito);
+  // Keeps an incognito chat's words out of the server log too.
+  const privacy = { isPrivate: requestInfo.incognito };
 
   const customerId = userId;
   timings.mark("identity");
@@ -442,7 +449,9 @@ export async function runAssistantTurn(
       userId,
       key: openRouterKey,
     });
-    return problem ? modelKeySentinel(problem) : turnErrorMessage(error);
+    return problem
+      ? modelKeySentinel(problem)
+      : turnErrorMessage(error, privacy);
   };
   // Web search is optional: without an Exa key a search turn runs without
   // the web instead of failing over a toggle this deployment can't honor.
@@ -2023,7 +2032,7 @@ export async function runAssistantTurn(
             }),
           ]);
           timings.log("error", true);
-          throw error;
+          throw turnFailure(error, privacy);
         }
         return;
       }
@@ -3396,7 +3405,8 @@ export async function runAssistantTurn(
                   ? part.error.message
                   : String(part.error);
               console.error(
-                `tool call failed (${part.toolName}): ${toolErrorMessage}`,
+                `tool call failed (${part.toolName})`,
+                errorForLog(part.error, privacy),
               );
               // A document/html create whose input broke mid-flight (usually a
               // truncated or malformed JSON body on a very large artifact) is
@@ -3687,7 +3697,10 @@ export async function runAssistantTurn(
           return;
         }
         if (terminalStatusWritten) {
-          console.error("Post-stream side effect failed", error);
+          console.error(
+            "Post-stream side effect failed",
+            errorForLog(error, privacy),
+          );
           timings.mark("postStreamError");
           const performanceSnapshot = timings.snapshot();
           await bestEffort(
@@ -3720,7 +3733,7 @@ export async function runAssistantTurn(
         timings.mark("error");
         await captureGeneration({ isError: true });
         timings.log("error", true);
-        throw error;
+        throw turnFailure(error, privacy);
       } finally {
         // Completed turn, user stop, provider error — the span closes on all
         // three. Finalize merges the settled cost and token counts into it

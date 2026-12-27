@@ -21,6 +21,7 @@ import {
 import { isFreeTierTurn } from "./freeTier/policy";
 import { isClearedForLockedThread } from "./lockedPolicy";
 import { LOCKED_PAGE_OUT_OF_DATE } from "./lockedThreads";
+import { errorForLog } from "./inference/turnErrors";
 import { createTurnUsageMeter } from "./inference/turnUsage";
 import { buildLockedSystemPrompt } from "./prompts";
 import { chargeUsage } from "./usageLedger";
@@ -645,7 +646,7 @@ export const streamLockedTurn = httpAction(async (ctx, request) => {
         aborted: abort.signal.aborted,
         produced,
         durationMs: Date.now() - startedAt,
-        error: error instanceof Error ? error.message : String(error),
+        ...errorForLog(error, { isPrivate: true }),
       });
       // Text that already streamed is text the tab has already painted, so
       // this is a note rather than a wipe: the tab keeps what it has and

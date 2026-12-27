@@ -92,25 +92,41 @@ function isStallTimeout(error: unknown): boolean {
   );
 }
 
-/** The server log's record of a failed turn: the reason, where it came from and
- *  the provider's status, never the request. */
-function logTurnFailure(error: unknown) {
-  const { statusCode } = (error ?? {}) as { statusCode?: number };
-  console.error("assistant_turn_failed", {
-    error: error instanceof Error ? (error.stack ?? String(error)) : String(error),
+/** A failure as the server log keeps it: why, where it came from and the
+ *  provider's status, never the request. The words of an error can quote the
+ *  chat (a provider repeating the message it refused, a tool its input), so an
+ *  incognito or locked chat's entry has only the error's name and the status. */
+export function errorForLog(error: unknown, { isPrivate }: { isPrivate: boolean }) {
+  const { name, status, statusCode = status } = (error ?? {}) as {
+    name?: string;
+    status?: number;
+    statusCode?: number;
+  };
+  const words = error instanceof Error ? (error.stack ?? String(error)) : String(error);
+  return {
+    error: isPrivate ? (name ?? typeof error) : words,
     ...(statusCode !== undefined ? { statusCode } : {}),
-  });
+  };
 }
 
-export function turnErrorMessage(error: unknown): string {
+/** What a failed turn throws once its reply says what went wrong, so its job
+ *  still counts as failed. Convex logs that error's words and keeps them on the
+ *  job for days, so a private chat's has only what the log has. */
+export function turnFailure(error: unknown, { isPrivate }: { isPrivate: boolean }): unknown {
+  if (!isPrivate) return error;
+  const { error: name, statusCode } = errorForLog(error, { isPrivate });
+  return new Error(statusCode === undefined ? name : `${name} (${statusCode})`);
+}
+
+export function turnErrorMessage(error: unknown, { isPrivate } = { isPrivate: false }): string {
   if (isTransientConvexError(error)) return BUSY_TURN_MESSAGE;
   if (isStallTimeout(error)) return STALLED_TURN_MESSAGE;
+  // The reason goes to the log; the user reads the provider's own words, or a
+  // plain sentence when the failure isn't the provider's.
+  console.error("assistant_turn_failed", errorForLog(error, { isPrivate }));
   if (isProviderError(error)) {
-    logTurnFailure(error);
     return `AI provider error: ${clipProviderText(error.message) || PROVIDER_ERROR_FALLBACK}`;
   }
-  // The reason for us, a plain sentence for the user.
-  logTurnFailure(error);
   return TURN_FAILED_MESSAGE;
 }
 

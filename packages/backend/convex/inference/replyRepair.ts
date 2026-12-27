@@ -13,6 +13,7 @@
 
 import type { LanguageModel, ModelMessage } from "ai";
 
+import { errorForLog } from "./turnErrors";
 import { turnTelemetry } from "./turnTelemetry";
 import { reportedCostUsd } from "./turnUsage";
 
@@ -251,6 +252,7 @@ export async function repairFinalReply(params: {
       };
     } catch (error) {
       const empty = error instanceof EmptyModelReplyError;
+      const reason = errorForLog(error, { isPrivate: params.trace.incognito });
       if (empty) {
         failedProvider = error.provider;
         usage = addUsage(usage, error.usage);
@@ -262,7 +264,7 @@ export async function repairFinalReply(params: {
           ? { finishReason: error.finishReason }
           : {}),
         empty,
-        error: error instanceof Error ? error.message : String(error),
+        ...reason,
       });
       // A repair is a bonus pass on an already-long turn: it can be slow, it
       // can be rate-limited, and it must never take the reply down with it.
@@ -272,7 +274,7 @@ export async function repairFinalReply(params: {
         attempt,
         empty,
         provider: empty ? error.provider : undefined,
-        error: error instanceof Error ? error.message : String(error),
+        ...reason,
       });
     }
   }

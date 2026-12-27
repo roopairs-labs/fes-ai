@@ -94,6 +94,14 @@ const written = (content: string) =>
   });
 
 const refused = () => Response.json({ error: { code: 400, message: "Bad request." } }, { status: 400 });
+/** Part of a reply in a shape the SDK can't read. Its error quotes what came. */
+const garbled = () => streamed({ content: [ANSWERED] }, "stop");
+/** OpenRouter passing on a provider's own error, which quotes the request. */
+const quotedBack = () =>
+  Response.json(
+    { error: { code: 400, message: "Provider returned error", metadata: { raw: `Can't use "${ASKED}"` } } },
+    { status: 400 },
+  );
 
 const toolCalls = (calls: Record<string, unknown>) =>
   streamed(
@@ -110,14 +118,17 @@ const toolCalls = (calls: Record<string, unknown>) =>
 
 const answers: Answer = ({ stream }) => (stream ? streamed({ content: ANSWERED }, "stop") : written(ANSWERED));
 
-const usesTools: Answer = (request) =>
-  request.stream && !request.messages?.some(({ role }) => role === "tool")
-    ? toolCalls({
-        suggestIntegrations: { query: LOOKED_UP },
-        searchChatHistory: { query: LOOKED_UP },
-        getWeather: { location: PLACE },
-      })
-    : answers(request);
+/** Calls these tools first, then answers. */
+const uses =
+  (calls: Record<string, unknown>): Answer =>
+  (request) =>
+    request.stream && !request.messages?.some(({ role }) => role === "tool") ? toolCalls(calls) : answers(request);
+
+const usesTools = uses({
+  suggestIntegrations: { query: LOOKED_UP },
+  searchChatHistory: { query: LOOKED_UP },
+  getWeather: { location: PLACE },
+});
 
 /* One network for the whole file, because Braintrust's client keeps the first
    `fetch` it finds. The model, the key check and the weather service answer;
@@ -202,9 +213,10 @@ beforeEach(() => {
   logged = [];
   for (const level of ["log", "info", "warn", "error"] as const) {
     vi.spyOn(console, level).mockImplementation((...args: unknown[]) => {
-      // convex-test prints a failed job's error whole; Convex prints its message.
-      if (String(args[0]).startsWith("Error when running scheduled function")) return;
-      logged.push(args.map((arg) => `${String(arg)} ${JSON.stringify(arg)}`).join(" "));
+      // How convex-test reports a job that threw. Convex logs that error's words
+      // and keeps them on the job, but none of its other fields.
+      const jobFailed = String(args[0]).startsWith("Error when running scheduled function");
+      logged.push(args.map((arg) => (jobFailed ? String(arg) : `${String(arg)} ${JSON.stringify(arg)}`)).join(" "));
     });
   }
   const bytes = crypto.getRandomValues(new Uint8Array(32));
@@ -237,14 +249,25 @@ describe("an incognito chat reports its tokens, cost and timings, and nothing it
       answer: (request: ModelRequest) => (request.stream ? streamed({}, "stop") : answers(request)),
       status: "complete",
     },
-    { name: "a reply that fails", answer: refused, status: "error" },
+    {
+      name: "a reply that calls a tool the wrong way",
+      answer: uses({ calculate: { expression: [LOOKED_UP] } }),
+      status: "complete",
+    },
+    {
+      name: "a reply that comes back empty, then fails",
+      answer: (request: ModelRequest) => (request.stream ? streamed({}, "stop") : quotedBack()),
+      status: "complete",
+    },
+    { name: "a reply that fails", answer: quotedBack, status: "error" },
+    { name: "a reply that can't be read", answer: garbled, status: "error" },
     {
       name: "a picture",
       model: "Image",
       answer: () => Response.json({ data: [{ b64_json: PIXEL }], usage: { cost: 0.01 } }),
       status: "complete",
     },
-    { name: "a picture that fails", model: "Image", answer: refused, status: "error" },
+    { name: "a picture that fails", model: "Image", answer: quotedBack, status: "error" },
   ])("$name", async ({ answer: turnAnswer, model, status }) => {
     answer = turnAnswer;
     const { reply, jobs } = await chat({ model, incognito: true });
@@ -341,10 +364,14 @@ describe("a locked reply", () => {
     expect(logged.filter(holdsWords)).toEqual([]);
   });
 
-  test("ends with its error when the model call is refused", async () => {
-    answer = refused;
-    expect(await lockedReply()).toEqual([{ t: "error", message: "Bad request." }]);
+  test.each([
+    { name: "the provider turns it down", answer: quotedBack },
+    { name: "the reply can't be read", answer: garbled },
+  ])("ends with an error when $name, and logs none of its words", async ({ answer: turnAnswer }) => {
+    answer = turnAnswer;
+    expect(await lockedReply()).toMatchObject([{ t: "error" }]);
     expect(sent).toEqual([]);
+    expect(logged.filter((line) => line.startsWith("locked_turn_failed"))).toHaveLength(1);
     expect(logged.filter(holdsWords)).toEqual([]);
   });
 });
