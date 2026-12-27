@@ -66,6 +66,19 @@ test("the first letters after Ctrl+K go in the search box", async ({ page, signI
   await expect(messageBox(page)).toHaveValue("");
 });
 
+test("typing goes in the search box after a click beside it", async ({ page, signIn }) => {
+  await signIn();
+  await page.goto("/");
+  await page.keyboard.press("ControlOrMeta+k");
+  const search = page.getByRole("dialog", { name: "Search chats" });
+  await search.getByText("No chats yet.").click();
+  await expect(search.getByRole("textbox")).not.toBeFocused();
+
+  await page.keyboard.type("oven");
+  await expect(search.getByRole("textbox")).toHaveValue("oven");
+  await expect(messageBox(page)).toHaveValue("");
+});
+
 test("typing goes in the message box while a tooltip shows", async ({ page, setReply, signIn }) => {
   const question = "How often should I change fryer oil?";
   await setReply({ to: question, steps: [{ text: "Every five to seven days." }] });
