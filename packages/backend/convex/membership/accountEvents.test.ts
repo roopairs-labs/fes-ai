@@ -40,7 +40,7 @@ async function company(t: T, people: Record<string, Role>) {
 }
 
 let sent = 0;
-const mirror = (t: T, id: string, user: { email: string; verified?: boolean }) =>
+const mirror = (t: T, id: string, user: { email: string; verified?: boolean; firstName?: string; lastName?: string }) =>
   deliver(t, userEvent("user.updated", { id, ...user, updatedAt: Date.now() }), { id: `msg_${++sent}` });
 const deleteAccount = async (t: T, id: string, deletedAt = Date.now()) => {
   const res = await deliver(t, userDeleted(id, deletedAt), { id: `msg_${++sent}` });
@@ -67,6 +67,13 @@ const roster = (t: T, workspaceId: Id<"workspaces">) =>
   t.run(async (ctx) => {
     const seats = await ctx.db.query("memberships").withIndex("by_workspace", (q) => q.eq("workspaceId", workspaceId)).collect();
     return Object.fromEntries(seats.map((seat) => [seat.userId, seat.status === "active" ? seat.role : seat.status]));
+  });
+
+/** The workspace's audit log, oldest line first. */
+const log = (t: T, workspaceId: Id<"workspaces">) =>
+  t.run(async (ctx) => {
+    const lines = await ctx.db.query("workspaceEvents").withIndex("by_workspaceId_and_at", (q) => q.eq("workspaceId", workspaceId)).collect();
+    return lines.map(({ actorUserId, event }) => ({ by: actorUserId ?? "FES AI", ...event }));
   });
 
 let errors: ReturnType<typeof vi.spyOn>;
@@ -104,6 +111,17 @@ describe("when someone deletes their account", () => {
     // A session token outlives the account by up to a minute.
     expect(await codeOf(as(t, "cat").query(api.threads.listForCurrentUser, {}))).toBe("NOT_A_MEMBER");
     expect(errors).not.toHaveBeenCalled();
+  });
+
+  test("the workspace's log says so once, under their name, and names no member as the one who did it", async () => {
+    const t = setup();
+    const { workspaceId } = await company(t, { ann: "owner", cat: "admin" });
+    await mirror(t, "cat", { email: "cat@acme.test", firstName: "Cat", lastName: "Cook" });
+    await deleteAccount(t, "cat");
+    await deleteAccount(t, "cat");
+    expect(await log(t, workspaceId)).toEqual([
+      { by: "FES AI", kind: "member_removed", userId: "cat", name: "Cat Cook", role: "admin" },
+    ]);
   });
 
   test("their seat ends while sign-up is open to everyone too", async () => {
@@ -272,6 +290,17 @@ describe("appointing an owner", () => {
     expect(await appoint(t, seats.bob!)).toBe("ok");
     expect(await roster(t, workspaceId)).toEqual({ ann: "removed", bob: "owner" });
     expect(await appoint(t, seats.bob!)).toBe("HAS_OWNER");
+  });
+
+  test("goes in the workspace's log with the role they had, and a refusal doesn't", async () => {
+    const t = setup();
+    const { workspaceId, seats } = await company(t, { ann: "owner", bob: "admin" });
+    expect(await appoint(t, seats.bob!)).toBe("HAS_OWNER");
+    await deletedEarlier(t, "ann");
+    expect(await appoint(t, seats.bob!)).toBe("ok");
+    expect(await log(t, workspaceId)).toEqual([
+      { by: "FES AI", kind: "role_changed", userId: "bob", name: "Pat Lee", from: "admin", to: "owner" },
+    ]);
   });
 
   test("works when the owner's account was deleted before seats ended with it", async () => {

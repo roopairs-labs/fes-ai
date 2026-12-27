@@ -1,6 +1,7 @@
 import { v } from "convex/values";
 
 import { internalMutation, type MutationCtx } from "../_generated/server";
+import { recordWorkspaceEvent } from "../workspaceEvents/record";
 import { activeMembershipFor, appError, isAccountDeleted } from "./guard";
 import { endSeat, hasOwner } from "./members";
 
@@ -17,6 +18,7 @@ export async function onClerkAccountDeleted(ctx: MutationCtx, subject: string): 
   const seat = await activeMembershipFor(ctx, subject);
   if (!seat) return;
   await endSeat(ctx, seat, subject);
+  await recordWorkspaceEvent(ctx, { workspaceId: seat.workspaceId }, { kind: "member_removed", userId: subject, role: seat.role });
   if (seat.role === "owner" && !(await hasOwner(ctx, seat.workspaceId))) {
     console.error("workspace_without_owner", { workspaceId: seat.workspaceId });
   }
@@ -43,6 +45,9 @@ export const appointOwner = internalMutation({
       throw appError("HAS_OWNER", "This workspace has an owner, who can make someone else one too.");
     }
     await ctx.db.patch(membershipId, { role: "owner", updatedAt: Date.now() });
+    await recordWorkspaceEvent(ctx, { workspaceId: seat.workspaceId }, {
+      kind: "role_changed", userId: seat.userId, from: seat.role, to: "owner",
+    });
     return null;
   },
 });
