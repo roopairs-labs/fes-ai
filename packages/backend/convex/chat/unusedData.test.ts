@@ -110,13 +110,15 @@ describe("clearing old reply streams", () => {
     expect((await t.run((ctx) => ctx.db.get(messageId)))?.streamId).toBe(open);
   });
 
-  test("a stream still being written stays", async () => {
+  test("a stream still being written, or not started yet, stays", async () => {
     const t = setup();
-    const streamId = await stream(t, { final: false });
+    const writing = await stream(t, { final: false });
+    const waiting = await t.run((ctx) => streams.createStream(ctx));
 
-    expect(await clear(t, [streamId])).toEqual({ done: 1, deleted: 0, kept: 1 });
+    expect(await clear(t, [writing, waiting])).toEqual({ done: 2, deleted: 0, kept: 2 });
 
-    expect(await read(t, streamId)).toEqual({ text: REPLY, status: "streaming" });
+    expect(await read(t, writing)).toEqual({ text: REPLY, status: "streaming" });
+    expect(await read(t, waiting)).toEqual({ text: "", status: "pending" });
   });
 
   test("a second run changes nothing", async () => {
@@ -209,6 +211,28 @@ describe("resetting locked chats", () => {
     expect(await reset(t, target)).toEqual({ done: 1, reset: 1 });
 
     expect(await stored(t, target)).toEqual(locked);
+  });
+
+  test("long summaries take more than one call, and none is left", async () => {
+    const t = setup();
+    const threadIds: Id<"threads">[] = [];
+    for (let i = 0; i < 20; i += 1) {
+      const target = await chat(t);
+      await lock(t, target);
+      await t.run((ctx) =>
+        ctx.db.insert("threadCompaction", { threadId: target.threadId, summary: "s".repeat(900_000) }),
+      );
+      threadIds.push(target.threadId);
+    }
+
+    let calls = 0;
+    for (let left = threadIds; left.length > 0; calls += 1) {
+      const { done } = await t.mutation(internal.unusedData.resetLockedChats, { threadIds: left });
+      left = left.slice(done);
+    }
+
+    expect(calls).toBeGreaterThan(1);
+    expect(await t.run((ctx) => ctx.db.query("threadCompaction").first())).toBeNull();
   });
 
   test("a chat that isn't locked stays as it is, even when it is asked for", async () => {
