@@ -7,6 +7,7 @@ import type { Id } from "../_generated/dataModel";
 import { identifyCustomer } from "../autumn";
 import schema from "../schema";
 import { accessMode } from "./guard";
+import { hashInviteToken, newInviteToken } from "./invites";
 
 const modules = import.meta.glob("/convex/**/*.ts");
 
@@ -101,6 +102,20 @@ const seedBeta = (t: T) =>
   ]);
 
 const tokenOf = (url: string) => url.split("/invite/")[1]!;
+
+/** An open invite to someone who already has a seat, as `create` once allowed. */
+async function inviteFromBefore(
+  t: T,
+  invite: { workspaceId: Id<"workspaces">; email: string; role: "admin" | "member"; invitedBy: string },
+): Promise<string> {
+  const token = newInviteToken();
+  const tokenHash = await hashInviteToken(token);
+  const now = Date.now();
+  await t.run((ctx) =>
+    ctx.db.insert("invites", { ...invite, tokenHash, createdAt: now, expiresAt: now + 14 * 24 * 60 * 60 * 1000 }),
+  );
+  return token;
+}
 
 beforeEach(() => {
   vi.stubEnv("FES_PLATFORM_ADMIN_USER_IDS", " user_david , user_other");
@@ -254,6 +269,8 @@ describe("me", () => {
       member: null,
       endedSeat: null,
       pendingRequest: null,
+      email: null,
+      invites: [],
     });
     const stranger = await t.withIdentity(STRANGER).query(api.membership.access.me, {});
     expect(stranger).toMatchObject({ signedIn: true, member: null, platformAdmin: false });
@@ -478,15 +495,18 @@ describe("invites", () => {
     expect(JSON.stringify(await t.run(async (ctx) => ctx.db.query("invites").collect()))).not.toContain(token);
     expect(await t.query(api.membership.invites.preview, { token })).toEqual({
       workspaceName: "Acme HVAC",
-      email: "d**@acme.test",
+      inviterName: null,
+      email: "dee@acme.test",
       role: "member",
       status: "valid",
+      emailProven: false,
+      viewer: "signed_out",
     });
     const dee = person("dee", "DEE@acme.test ");
     await confirmEmail(t, "dee", "dee@acme.test");
     expect((await t.withIdentity(dee).mutation(api.membership.invites.accept, { token })).workspaceId).toBe(workspaceId);
     await t.withIdentity(dee).mutation(api.membership.invites.accept, { token });
-    expect((await t.query(api.membership.invites.preview, { token }))?.status).toBe("used");
+    expect(await t.query(api.membership.invites.preview, { token })).toMatchObject({ status: "used", email: "d**@acme.test" });
     await confirmEmail(t, "dee2", "dee@acme.test");
     expect(await code(t.withIdentity(person("dee2", "dee@acme.test")).mutation(api.membership.invites.accept, { token }))).toBe(
       "INVITE_USED",
@@ -563,17 +583,18 @@ describe("invites", () => {
 
   test("same email, different subject is a new person: no rebinding", async () => {
     const t = setup();
-    const { ids } = await seedAcme(t);
+    const { ids, workspaceId } = await seedAcme(t);
     // Cat deletes her Clerk account and signs up again with the same address.
     const newCat = person("cat_v2", "cat@acme.test");
     await confirmEmail(t, "cat_v2", "cat@acme.test");
     expect((await t.withIdentity(newCat).query(api.membership.access.me, {})).member).toBeNull();
     expect(await code(t.withIdentity(newCat).query(api.threads.listForCurrentUser, {}))).toBe("NOT_A_MEMBER");
     // While the old seat is active, an invite for the same email can't create a second one.
-    const first = await t.withIdentity(ACME_ADMIN).mutation(api.membership.invites.create, { email: "cat@acme.test", role: "member" });
-    expect(await code(t.withIdentity(newCat).mutation(api.membership.invites.accept, { token: tokenOf(first.inviteUrl) }))).toBe(
-      "EMAIL_SEAT_TAKEN",
+    expect(await code(t.withIdentity(ACME_ADMIN).mutation(api.membership.invites.create, { email: "cat@acme.test", role: "member" }))).toBe(
+      "ALREADY_A_MEMBER",
     );
+    const token = await inviteFromBefore(t, { workspaceId, email: "cat@acme.test", role: "member", invitedBy: "bob" });
+    expect(await code(t.withIdentity(newCat).mutation(api.membership.invites.accept, { token }))).toBe("EMAIL_SEAT_TAKEN");
     // After the old seat is removed, a fresh invite seats the new subject in a new row.
     await t.withIdentity(ACME_ADMIN).mutation(api.membership.members.remove, { membershipId: ids.cat! });
     const second = await t.withIdentity(ACME_ADMIN).mutation(api.membership.invites.create, { email: "cat@acme.test", role: "member" });
@@ -646,17 +667,17 @@ describe("members", () => {
 describe("membership changes while a grant is outstanding", () => {
   test.each(["remove", "demote"])("%s invalidates an older grant, but not a new one", async (operation) => {
     const t = setup();
-    const { ids } = await seedAcme(t);
+    const { ids, workspaceId } = await seedAcme(t);
     const owner = t.withIdentity(ACME_OWNER);
     await confirmEmail(t, "bob", "bob@acme.test");
-    const invite = () => owner.mutation(api.membership.invites.create, { email: "bob@acme.test", role: "admin" });
+    const invite = () => inviteFromBefore(t, { workspaceId, email: "bob@acme.test", role: "admin", invitedBy: "ann" });
     const first = await invite();
     const second = await invite();
     if (operation === "remove") await owner.mutation(api.membership.members.remove, { membershipId: ids.bob! });
     else await owner.mutation(api.membership.members.setRole, { membershipId: ids.bob!, role: "member" });
-    const accept = (url: string) => t.withIdentity(ACME_ADMIN).mutation(api.membership.invites.accept, { token: tokenOf(url) });
-    for (const original of [first, second]) expect(await code(accept(original.inviteUrl))).toBe("INVITE_REVOKED");
-    expect((await accept((await invite()).inviteUrl)).role).toBe("admin");
+    const accept = (token: string) => t.withIdentity(ACME_ADMIN).mutation(api.membership.invites.accept, { token });
+    for (const original of [first, second]) expect(await code(accept(original))).toBe("INVITE_REVOKED");
+    expect((await accept(await invite())).role).toBe("admin");
   });
 
   test("reused addresses do not inherit another subject's request details or status", async () => {
