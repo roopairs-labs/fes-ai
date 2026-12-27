@@ -35,19 +35,27 @@ type Card = {
   connection: Awaited<ReturnType<typeof holdableConnection>>;
 };
 
+const NEARBY = {
+  ask: "Who repairs coolers near 94539?",
+  lookup: { tool: "search_companies", input: { zip: "94539" } },
+  answer: "Cal West is the closest.",
+  company: "Cal West Service Inc",
+};
+const ONE_COMPANY = {
+  ask: "What do you know about United Service Technologies?",
+  lookup: { tool: "get_company", input: { slug: "united-service-technologies-inc" } },
+  answer: "They repair cooking equipment.",
+  company: "United Service Technologies, Inc",
+};
+
 const test = base.extend<{
-  /** Asks for companies in a new chat and gives back one company's card. */
-  cardIn: (chat: "saved" | "incognito") => Promise<Card>;
+  /** Asks about companies in a new chat and gives back one company's card. */
+  cardIn: (chat: "saved" | "incognito", about?: typeof NEARBY | typeof ONE_COMPANY) => Promise<Card>;
 }>({
   cardIn: async ({ page, setReply, signIn }, provide, { project, title }) => {
-    await provide(async (chat) => {
-      const question = `Who repairs coolers near 94539? ${title} ${project.name}`;
-      const answer = "Cal West is the closest.";
-      await setReply({
-        to: question,
-        title: "Walk-in cooler repair",
-        steps: [{ tool: "search_companies", input: { zip: "94539" } }, { text: answer }],
-      });
+    await provide(async (chat, { ask, lookup, answer, company } = NEARBY) => {
+      const question = `${ask} ${title} ${project.name}`;
+      await setReply({ to: question, title: "Walk-in cooler repair", steps: [lookup, { text: answer }] });
       await signIn();
       const connection = await holdableConnection(page);
       await page.goto("/");
@@ -58,7 +66,7 @@ const test = base.extend<{
       await expect(page.getByText(answer)).toBeVisible();
       const dialog = page.getByRole("dialog");
       return {
-        open: page.getByRole("button", { name: "Request service from Cal West Service Inc" }),
+        open: page.getByRole("button", { name: `Request service from ${company}` }),
         dialog,
         problem: dialog.getByLabel("What's wrong?"),
         connection,
@@ -98,6 +106,23 @@ test("closing the form keeps what was typed, until Cancel", async ({ page, cardI
 
   await open.click();
   await expect(problem).toHaveValue("");
+});
+
+test("the card for one company opens the form from its button, and the profile from anywhere else", async ({
+  page,
+  cardIn,
+}) => {
+  const { open, dialog } = await cardIn("saved", ONE_COMPANY);
+  const profile = page.getByRole("button", { name: "Close profile" });
+  await open.click();
+  await expect(dialog.getByText(ONE_COMPANY.company, { exact: true })).toBeVisible();
+  await expect(profile).toBeHidden();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+
+  // The name's button covers the whole card, so these words can only be clicked through it.
+  await page.getByText(/^Service Companies · Lathrop, CA/).click({ force: true });
+  await expect(profile).toBeVisible();
 });
 
 test.describe("when the connection drops", () => {
