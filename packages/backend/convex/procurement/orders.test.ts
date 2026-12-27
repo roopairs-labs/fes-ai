@@ -478,6 +478,7 @@ describe("checkout changes queued on another device", () => {
     expect(order.history.at(-1)).toMatchObject({ reconciled: true, reconciledBy: "alice" });
   });
 });
+
 describe("correcting a recorded receipt", () => {
   const { correct, orderById } = api.procurement;
   async function shipped() {
