@@ -75,7 +75,7 @@ export function DocumentDownloadMenu({
       else if (format === "docx") await downloadDocx(name, html);
       else downloadPdf(name, html);
     } catch {
-      showToast("Couldn't create that file. Reload the page and try again.");
+      showToast("Download failed. Reload and try again.");
     }
   };
 
