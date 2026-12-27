@@ -135,6 +135,12 @@ describe("only a manufacturer's own list counts as a manufacturer listing", () =
     expect(text(<CompanyProfileView profile={rep} />)).toContain("Credentials 0 Company");
   });
 
+  test("a listing only the company claims isn't one", () => {
+    const claimed = { ...rep, brands: [{ brand: "Hobart", relation: "listed_by" as const, evidence: evidence({}) }] };
+    expect(text(<BrandsTab profile={claimed} onNavigate={stay} />)).not.toContain("On manufacturer's locator");
+    expect(text(<CredentialsTab profile={claimed} onNavigate={stay} />)).toContain("Manufacturer listings 0");
+  });
+
   test("a real Listed by link still counts", () => {
     const out = text(<BrandsTab profile={FES_PROFILE_FIXTURE} onNavigate={stay} />);
     expect(out).toContain("On manufacturer's locator 1");
@@ -170,6 +176,12 @@ describe("who said it", () => {
       "From U.S. Census geocoder, CFESA member directory, Company website, Jackson Find a Service Agent · Updated Dec 21, 2026",
     );
     expect(text(<CompanyTab profile={profile} onNavigate={stay} />)).toContain("Sources 4 U.S. Census geocoder Dec 21, 2026");
+  });
+
+  test("a source seen on several days has its latest date", () => {
+    const sources = ["2026-12-19", "2026-12-21", "2026-12-20"].map((seenAt) => evidence({ seenAt }));
+    const profile = { ...FES_PROFILE_FIXTURE, sources };
+    expect(text(<CompanyTab profile={profile} onNavigate={stay} />)).toContain("Sources 1 Company website Dec 21, 2026");
   });
 
   test("a source has the name the locator card gives it", () => {
@@ -293,6 +305,16 @@ describe("a brand answer says what it leaves out", () => {
 
   test("a brand page shows the directory's note", () => {
     expect(text(card(page))).toContain("No Hobart service list is on file");
+  });
+
+  test("why nobody is on the brand's own list is said where the list would be", () => {
+    const why = 'No Hobart service list is on file, so no company reads "Listed by Hobart".';
+    expect(text(card(page))).toContain(`Listed by Hobart 0 ${why} Company says it services`);
+    expect(text(card(page)).split(why)).toHaveLength(2);
+
+    const listedBy = page.output.servicers.companySays.slice(0, 1);
+    const listed = { ...page.output, servicers: { ...page.output.servicers, listedBy } };
+    expect(text(card({ ...page, output: listed }))).toMatch(/Dealers.*No Hobart service list is on file/);
   });
 
   test("a brand page for one state says which", () => {

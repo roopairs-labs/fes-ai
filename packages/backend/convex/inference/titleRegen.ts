@@ -92,7 +92,7 @@ export async function regenerateThreadTitleFromThread({
         system: THREAD_TITLE_FROM_TRANSCRIPT_SYSTEM_PROMPT,
         prompt: `Conversation:\n${transcript}\n\nTitle:`,
         eventName: "thread_title_regenerated",
-        customerId: userId,
+        userId,
         access,
       })
     : null;
