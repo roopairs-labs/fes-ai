@@ -1,6 +1,6 @@
 import posthog from "posthog-js";
 
-import { redactCaptureResult } from "./telemetry";
+import { redactCaptureResult, redactLogRecord } from "./telemetry";
 
 const projectToken = process.env.NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN;
 const host =
@@ -86,6 +86,7 @@ export function initializePostHog() {
     // started on without going through before_send.
     advanced_disable_feature_flags: true,
     before_send: (event) => redactCaptureResult(event),
+    logs: { beforeSend: redactLogRecord },
   });
 }
 

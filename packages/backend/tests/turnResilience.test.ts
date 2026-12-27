@@ -10,6 +10,7 @@ import { ImageEmptyResponseError, ImageGenerationHttpError } from "../convex/inf
 import { EmptyModelReplyError } from "../convex/inference/replyRepair";
 import {
   BUSY_TURN_MESSAGE,
+  errorForLog,
   providerStreamError,
   TURN_FAILED_MESSAGE,
   turnErrorMessage,
@@ -138,6 +139,19 @@ test("only the provider's own failures show their text; anything else is a plain
   // An Error a provider part carried is judged by its own name, not trusted for coming from the stream.
   expect(turnErrorMessage(providerStreamError(new Error("internal detail")))).toBe(TURN_FAILED_MESSAGE);
   expect(TURN_FAILED_MESSAGE).not.toContain("\u2014");
+});
+
+test("a failure is logged with the provider's status, after retries and partway through a reply too", () => {
+  const overloaded = new APICallError({ message: "Overloaded", url: "https://openrouter.ai", requestBodyValues: {}, statusCode: 503 });
+  const outOfRetries = new RetryError({ message: "Failed after 3 attempts.", reason: "maxRetriesExceeded", errors: [overloaded] });
+  const cutOff = providerStreamError({ code: 502, message: "Provider disconnected" });
+
+  const logged = [overloaded, outOfRetries, cutOff].map((error) => errorForLog(error, { isPrivate: true }));
+  expect(logged).toEqual([
+    { error: "AI_APICallError", statusCode: 503 },
+    { error: "AI_RetryError", statusCode: 503 },
+    { error: "ProviderStreamError", statusCode: 502 },
+  ]);
 });
 
 test("a tool past its deadline hands the model a partial-answer note instead of hanging", async () => {

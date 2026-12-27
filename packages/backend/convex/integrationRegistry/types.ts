@@ -22,8 +22,9 @@ export type IntegrationLogo =
   | { kind: "icon"; icon: "building" | "clipboard" | "receipt" | "tool" };
 
 /** Where the connection comes from. Each app has one source: the first of these
- *  that works for us, and `why` says how we got there. People never see it.
- *  FES data is built into chat, so it has no entry. */
+ *  that works for us, and `why` says how we got there. No screen shows it, but
+ *  it is in the JavaScript we serve, so nothing private goes in it. FES data is
+ *  built into chat, so it has no entry. */
 export type IntegrationSource = {
   from:
     /** The vendor's own MCP server. */
@@ -35,6 +36,9 @@ export type IntegrationSource = {
   why: string;
 };
 
+/** One key a person pastes: the header it is sent in, and what the vendor calls it. */
+export type IntegrationKeyField = { key: string; label: string };
+
 /** How a person connects it. */
 export type IntegrationConnect =
   /** Composio's hosted sign-in. `tools` limits the connection to those tools;
@@ -42,8 +46,8 @@ export type IntegrationConnect =
   | { kind: "composio"; toolkit: string; tools?: string[] }
   /** An MCP server with its own sign-in. */
   | { kind: "oauth"; url: string }
-  /** An MCP server that takes keys the person pastes. */
-  | { kind: "headers"; url: string; headerKeys: string[] };
+  /** An MCP server that takes keys the person pastes, one per field. */
+  | { kind: "headers"; url: string; fields: IntegrationKeyField[] };
 
 type IntegrationDetails = {
   id: string;

@@ -17,9 +17,6 @@ export const SITE_URL = (
 type SiteLinks = {
   /** The source code. */
   repo: string;
-  /** The admin console (apps/console), where integrations and skills are
-   *  published. */
-  console: string;
   status: string | null;
   discord: string | null;
   contactEmail: string | null;
@@ -28,11 +25,9 @@ type SiteLinks = {
 };
 
 /* FES AI has no status page, community or legal pages of its own yet, so
-   those stay null and every surface that would show them leaves them out.
-   The console still points at upstream Whirl's until FES runs its own. */
+   those stay null and every surface that would show them leaves them out. */
 export const SITE_LINKS: SiteLinks = {
   repo: "https://github.com/roopairs-labs/fes-ai",
-  console: "https://console.whirl.chat",
   status: null,
   discord: null,
   contactEmail: null,
@@ -40,7 +35,7 @@ export const SITE_LINKS: SiteLinks = {
   terms: null,
 };
 
-/** "console.whirl.chat" out of "https://console.whirl.chat", for copy. */
+/** "github.com" out of "https://github.com/roopairs-labs/fes-ai", for copy. */
 export function displayHost(url: string): string {
   try {
     return new URL(url).host;
