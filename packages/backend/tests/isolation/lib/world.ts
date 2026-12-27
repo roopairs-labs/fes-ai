@@ -76,6 +76,7 @@ export const SETTINGS: Record<string, string> = {
   FES_THREAD_AUDIENCES: "on",
   FES_PLATFORM_ADMIN_USER_IDS: platformAdmin.userId,
   FES_OWNER_EMAILS: platformAdmin.email,
+  OPENROUTER_API_KEY: "placeholder-not-a-key",
   SITE_URL: "https://fes.test",
 };
 
