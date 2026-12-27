@@ -18,6 +18,14 @@ describe("readSignInReturn", () => {
     }
   });
 
+  test("reads what the callback for pasted keys sends", () => {
+    expect(read("/connectors/verify#flow=connector&server=server-1&attempt=attempt-1")).toEqual({
+      flow: "connector",
+      server: "server-1",
+      attempt: "attempt-1",
+    });
+  });
+
   test("reads Composio's session", () => {
     expect(read("/connectors/verify?session_uri=composio%3A%2F%2Fs%2F1")).toEqual({
       flow: "composio",
@@ -32,6 +40,9 @@ describe("readSignInReturn", () => {
       "/connectors/verify#flow=server&state=state-1",
       "/connectors/verify#flow=server&code=code-1",
       "/connectors/verify#flow=other&state=state-1&code=code-1",
+      "/connectors/verify#flow=connector&server=server-1",
+      "/connectors/verify#flow=connector&attempt=attempt-1",
+      "/connectors/verify?flow=connector&server=server-1&attempt=attempt-1",
       "/connectors/verify?flow=server&state=state-1&code=code-1",
     ]) {
       expect({ address, found: read(address) }).toEqual({ address, found: null });

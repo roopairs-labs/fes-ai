@@ -1470,7 +1470,7 @@ describe("callback identity verifier", () => {
     const res = await t.fetch(
       callbackUrl({ server: serverId, attempt: install!.attempt!.id, connected_account_id: "ca_1" }),
     );
-    expect(await res.text()).toContain('"ok":false');
+    expect(res.headers.get("Location")).toContain("/connectors/verify#flow=connector&");
     const row = await t.run((ctx) => ctx.db.get(serverId));
     expect(row?.composio).toMatchObject({ status: "pending" });
   });

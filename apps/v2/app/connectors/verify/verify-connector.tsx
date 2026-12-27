@@ -19,6 +19,7 @@ type Result = { ok: true; name: string } | { ok: false; error: string };
 export function VerifyConnector() {
   const { isAuthenticated, isLoading } = useConvexAuth();
   const finishConnector = useAction(api.connectors.flow.completeVerifiedAuth);
+  const finishPastedKey = useAction(api.connectors.finish.finishConnection);
   const finishServer = useAction(api.mcpOAuthFlow.finishOAuth);
   /** Null while the sign-in is being finished. */
   const [outcome, setOutcome] = useState<(Result & { settings: string }) | null>(null);
@@ -30,8 +31,11 @@ export function VerifyConnector() {
 
     const signIn = readSignInReturn(window.location);
     const isServer = signIn?.flow === "server";
-    // The code works once, so it shouldn't stay in the address or the history.
-    if (isServer) window.history.replaceState(null, "", window.location.pathname);
+    // What our callbacks send works once, so it shouldn't stay in the address
+    // or the history.
+    if (signIn && signIn.flow !== "composio") {
+      window.history.replaceState(null, "", window.location.pathname);
+    }
 
     const finish = (result: Result) => {
       setOutcome({
@@ -56,7 +60,9 @@ export function VerifyConnector() {
     const finishing =
       signIn.flow === "server"
         ? finishServer({ state: signIn.state, code: signIn.code, iss: signIn.iss })
-        : finishConnector({ sessionUri: signIn.sessionUri });
+        : signIn.flow === "connector"
+          ? finishPastedKey({ serverId: signIn.server, attemptId: signIn.attempt })
+          : finishConnector({ sessionUri: signIn.sessionUri });
     finishing
       .then(({ name }) => finish({ ok: true, name }))
       .catch((error: unknown) =>
@@ -65,7 +71,7 @@ export function VerifyConnector() {
           error: errorText(error, "Couldn't finish connecting. Try again from Settings."),
         }),
       );
-  }, [finishConnector, finishServer, isAuthenticated, isLoading]);
+  }, [finishConnector, finishPastedKey, finishServer, isAuthenticated, isLoading]);
 
   return (
     <div className="flex min-h-dvh items-center justify-center bg-background px-4 py-10">

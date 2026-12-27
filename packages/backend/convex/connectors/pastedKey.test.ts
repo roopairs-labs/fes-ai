@@ -1,0 +1,368 @@
+/// <reference types="vite/client" />
+import { convexTest } from "convex-test";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+
+import { api } from "../_generated/api";
+import type { Doc, Id } from "../_generated/dataModel";
+import schema from "../schema";
+
+// With Composio's identity check on, a sign-in at a provider comes back to
+// the app's page. An app that takes a pasted key has no provider to send the
+// person to, so it comes back to our callback, which hands it to the same
+// page. `fetch` is a fake Composio that remembers its accounts.
+
+const modules = import.meta.glob("/convex/**/*.ts");
+const person = (name: string) => ({
+  subject: `user_${name}`,
+  issuer: "https://test",
+  tokenIdentifier: `https://test|user_${name}`,
+});
+const alice = person("alice");
+const mallory = person("mallory");
+const APP = "https://app.example.com";
+
+const NOT_FINISHED = "The sign-in didn't finish. Try connecting again.";
+const NO_MATCH = "This connect link doesn't match a pending connection.";
+const SOMEONE_ELSE = "Someone else started this connection, so nothing was connected.";
+const UNCONFIRMED =
+  "We couldn't confirm who signed in, so nothing was connected. Ask your workspace admin for help.";
+
+type Account = { user: string; toolkit: string; status: string; authScheme?: string };
+/** The accounts Composio holds, by id. */
+let held: Map<string, Account>;
+/** Session -> the person it was made for. */
+let sessions: string[];
+let asked: string[];
+let down: boolean;
+
+function fakeComposio(input: RequestInfo | URL, init?: RequestInit): Response {
+  const url = new URL(String(input));
+  const path = url.pathname.replace("/api/v3.1", "");
+  const method = init?.method ?? "GET";
+  const body = init?.body ? (JSON.parse(String(init.body)) as { user_id?: string; toolkit?: string }) : {};
+  const json = (answer: unknown, status = 200) => new Response(JSON.stringify(answer), { status });
+  asked.push(`${method} ${path}`);
+
+  if (path === "/tool_router/session") {
+    sessions.push(body.user_id!);
+    const id = `trs_${sessions.length}`;
+    return json({ session_id: id, mcp: { url: `https://backend.composio.dev/tool_router/${id}/mcp` } });
+  }
+  if (path.endsWith("/link")) {
+    const id = `ca_${held.size + 1}`;
+    const user = sessions[Number(path.split("/")[3]!.replace("trs_", "")) - 1]!;
+    held.set(id, { user, toolkit: body.toolkit!, status: "INITIATED", authScheme: "API_KEY" });
+    return json({ redirect_url: `https://connect.composio.dev/link/${id}`, connected_account_id: id });
+  }
+  if (!path.startsWith("/connected_accounts")) return json({ items: [] });
+  if (method === "GET" && down) return json({ error: { message: "upstream connect error" } }, 503);
+
+  const id = url.searchParams.get("connected_account_ids") ?? path.split("/")[2]!;
+  const account = held.get(id);
+  if (method === "DELETE") return held.delete(id) ? json({ success: true }) : json({}, 404);
+  if (path === "/connected_accounts") {
+    const listed =
+      account?.status === url.searchParams.get("statuses") &&
+      account?.user === url.searchParams.get("user_ids") &&
+      account?.toolkit === url.searchParams.get("toolkit_slugs");
+    return json({ items: listed ? [{ id, is_disabled: false }] : [] });
+  }
+  if (!account) return json({}, 404);
+  const { toolkit, status, authScheme } = account;
+  return json({ id, status, toolkit: { slug: toolkit }, state: { authScheme, val: {} } });
+}
+
+function setup() {
+  return convexTest(schema, modules);
+}
+type T = ReturnType<typeof setup>;
+
+const settle = (t: T) => t.finishAllScheduledFunctions(() => vi.runAllTimers());
+
+async function install(t: T, serverId: Id<"mcpServers">) {
+  const row = (await t.run((ctx) => ctx.db.get(serverId)))!;
+  return row.composio as Extract<Doc<"mcpServers">["composio"], { status: string }>;
+}
+
+type SignIn = { serverId: Id<"mcpServers">; attempt: string; account: string };
+
+async function started(t: T, serverId: Id<"mcpServers">): Promise<SignIn> {
+  const { id, connectedAccountId } = (await install(t, serverId)).attempt!;
+  return { serverId, attempt: id, account: connectedAccountId };
+}
+
+/** Alice presses Connect: Composio's window opens. */
+async function pressConnect(t: T, toolkit = "twilio") {
+  const { serverId } = await t.withIdentity(alice).action(api.connectors.flow.connect, { toolkit });
+  return await started(t, serverId);
+}
+
+/** Composio takes the key and sends the window back to our callback. */
+async function comeBack(t: T, signIn: SignIn, answer: Record<string, string> = {}) {
+  held.get(signIn.account)!.status = "ACTIVE";
+  return await returnTo(t, signIn, answer);
+}
+
+function returnTo(t: T, { serverId, attempt, account }: SignIn, answer: Record<string, string> = {}) {
+  const query = new URLSearchParams({
+    server: serverId,
+    attempt,
+    status: "success",
+    connected_account_id: account,
+    ...answer,
+  });
+  return t.fetch(`/composio/oauth/callback?${query}`);
+}
+
+/** The app's page finishes what its address carries, for whoever is signed in. */
+async function finishOnPage(t: T, answer: Response, who: typeof alice) {
+  const values = new URLSearchParams(new URL(answer.headers.get("Location")!).hash.slice(1));
+  return await t.withIdentity(who).action(api.connectors.finish.finishConnection, {
+    serverId: values.get("server")!,
+    attemptId: values.get("attempt")!,
+  });
+}
+
+/** Gives Alice a seat in invite-only mode. The answer ends it again. */
+async function seatAlice(t: T) {
+  vi.stubEnv("FES_ACCESS_MODE", "invite_only");
+  const seat = await t.run(async (ctx) => {
+    const now = Date.now();
+    const workspaceId = await ctx.db.insert("workspaces", {
+      name: "Acme Kitchens",
+      ownerUserId: "olivia",
+      createdAt: now,
+      kind: "company",
+    });
+    return await ctx.db.insert("memberships", {
+      workspaceId,
+      userId: alice.subject,
+      email: "alice@acme.test",
+      role: "member",
+      status: "active",
+      createdAt: now,
+      updatedAt: now,
+    });
+  });
+  return () => t.run((ctx) => ctx.db.patch(seat, { status: "removed", updatedAt: Date.now() }));
+}
+
+beforeEach(() => {
+  held = new Map();
+  sessions = [];
+  asked = [];
+  down = false;
+  vi.useFakeTimers();
+  vi.stubEnv("COMPOSIO_API_KEY", "org-test-key");
+  vi.stubEnv("COMPOSIO_CALLBACK_VERIFIER", "on");
+  vi.stubEnv("CONVEX_SITE_URL", "https://fes-test.convex.site");
+  vi.stubEnv("SITE_URL", APP);
+  vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => fakeComposio(input, init)));
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
+
+describe("coming back with a pasted key", () => {
+  test("goes on to the app's page and connects nothing itself", async () => {
+    const t = setup();
+    const signIn = await pressConnect(t);
+    const before = await install(t, signIn.serverId);
+    asked = [];
+
+    const answer = await comeBack(t, signIn);
+
+    expect(answer.status).toBe(302);
+    const page = new URL(answer.headers.get("Location")!);
+    expect(page.origin + page.pathname + page.search).toBe(`${APP}/connectors/verify`);
+    expect(Object.fromEntries(new URLSearchParams(page.hash.slice(1)))).toEqual({
+      flow: "connector",
+      server: signIn.serverId,
+      attempt: signIn.attempt,
+    });
+    expect(asked).toEqual([]);
+    expect(await install(t, signIn.serverId)).toEqual(before);
+  });
+
+  test.each([
+    ["the person stopped", { status: "failed" }, NOT_FINISHED],
+    ["the link isn't the one we made", { attempt: "made-up" }, NO_MATCH],
+    ["the account isn't the one we asked for", { connected_account_id: "ca_other" }, NO_MATCH],
+    ["the connection doesn't exist", { server: "made-up" }, NO_MATCH],
+  ])("says why when %s", async (_label, answer, reason) => {
+    const t = setup();
+    const signIn = await pressConnect(t);
+    const page = await comeBack(t, signIn, answer);
+    expect(page.headers.get("Location")).toBeNull();
+    expect(await page.text()).toContain(JSON.stringify(reason).slice(1, -1));
+    expect(await install(t, signIn.serverId)).toMatchObject({ status: "pending" });
+  });
+
+  test("says so when the link is over half an hour old", async () => {
+    const t = setup();
+    const signIn = await pressConnect(t);
+    vi.advanceTimersByTime(31 * 60 * 1000);
+    const page = await comeBack(t, signIn);
+    expect(page.headers.get("Location")).toBeNull();
+    expect(await page.text()).toContain("That sign-in link expired. Try connecting again.");
+  });
+});
+
+describe("finishing on the app's page", () => {
+  test("connects the app for the person who started it, once", async () => {
+    const t = setup();
+    const signIn = await pressConnect(t);
+    const answer = await comeBack(t, signIn);
+
+    expect(await finishOnPage(t, answer, alice)).toEqual({ name: "Twilio" });
+    await settle(t);
+
+    const connected = await install(t, signIn.serverId);
+    expect(connected).toMatchObject({ status: "connected", connectedAccountId: signIn.account });
+    expect(connected.pinnedAccountId).toBe(signIn.account);
+    await expect(finishOnPage(t, answer, alice)).rejects.toThrow(NO_MATCH);
+    expect(await install(t, signIn.serverId)).toEqual(connected);
+  });
+
+  test("connects it once when the page is open twice", async () => {
+    const t = setup();
+    const signIn = await pressConnect(t);
+    const answer = await comeBack(t, signIn);
+
+    const both = await Promise.allSettled([finishOnPage(t, answer, alice), finishOnPage(t, answer, alice)]);
+    await settle(t);
+
+    expect(both.map(({ status }) => status).sort()).toEqual(["fulfilled", "rejected"]);
+    expect([...held.keys()]).toEqual([signIn.account]);
+    expect(await install(t, signIn.serverId)).toMatchObject({ status: "connected", connectedAccountId: signIn.account });
+  });
+
+  test("connects an app installed from the store the same way", async () => {
+    const t = setup();
+    const id = await t.run((ctx) =>
+      ctx.db.insert("integrations", {
+        userId: "dev",
+        name: "Acme Keys",
+        mcpUrl: "https://backend.composio.dev/v3/mcp/m1/mcp",
+        authMode: "none",
+        composio: { slug: "acmekeys", authConfigId: "ac_1", mcpServerId: "m1" },
+        enabled: true,
+        status: "approved",
+        createdAt: 1,
+        updatedAt: 1,
+      }),
+    );
+    const { serverId } = await t.withIdentity(alice).action(api.integrationStore.install, { id });
+    await t.withIdentity(alice).action(api.integrationStore.startComposioConnect, { id: serverId });
+    const answer = await comeBack(t, await started(t, serverId));
+
+    expect(await finishOnPage(t, answer, alice)).toEqual({ name: "Acme Keys" });
+    expect(await install(t, serverId)).toMatchObject({ status: "connected" });
+  });
+
+  test("by someone else connects nothing, deletes their key and says so in Settings", async () => {
+    const t = setup();
+    const signIn = await pressConnect(t);
+    const answer = await comeBack(t, signIn);
+
+    await expect(finishOnPage(t, answer, mallory)).rejects.toThrow(SOMEONE_ELSE);
+    await settle(t);
+
+    expect([...held.keys()]).toEqual([]);
+    const { connections } = await t.withIdentity(alice).query(api.connectors.overview.overview, {});
+    expect(connections).toMatchObject([
+      { status: "error", error: "This sign-in came back to a different FES AI account. Try connecting again." },
+    ]);
+    await expect(finishOnPage(t, answer, alice)).rejects.toThrow(NO_MATCH);
+  });
+
+  test("by someone else leaves a connection that works alone", async () => {
+    const t = setup();
+    const live = await pressConnect(t);
+    await finishOnPage(t, await comeBack(t, live), alice);
+    await settle(t);
+    const working = await install(t, live.serverId);
+
+    const again = await pressConnect(t);
+    await expect(finishOnPage(t, await comeBack(t, again), mallory)).rejects.toThrow(SOMEONE_ELSE);
+    await settle(t);
+
+    expect([...held.keys()]).toEqual([live.account]);
+    expect(await install(t, live.serverId)).toEqual(working);
+  });
+
+  test.each([
+    ["signs in at its provider", "OAUTH2"],
+    ["is of a kind Composio doesn't name", undefined],
+  ])("connects nothing when the app %s, because Composio's check wasn't used", async (_label, authScheme) => {
+    const t = setup();
+    const signIn = await pressConnect(t, "gmail");
+    held.get(signIn.account)!.authScheme = authScheme;
+    const answer = await comeBack(t, signIn);
+
+    await expect(finishOnPage(t, answer, alice)).rejects.toThrow(UNCONFIRMED);
+    await settle(t);
+
+    expect([...held.keys()]).toEqual([]);
+    expect(await install(t, signIn.serverId)).toMatchObject({ status: "error", error: UNCONFIRMED });
+  });
+
+  test("connects nothing before Composio has the key", async () => {
+    const t = setup();
+    const signIn = await pressConnect(t);
+    await expect(finishOnPage(t, await returnTo(t, signIn), alice)).rejects.toThrow(NOT_FINISHED);
+    expect(await install(t, signIn.serverId)).toMatchObject({ status: "pending" });
+  });
+
+  test("connects nothing when Composio lists the account for someone else", async () => {
+    const t = setup();
+    const signIn = await pressConnect(t);
+    held.get(signIn.account)!.user = mallory.subject;
+    await expect(finishOnPage(t, await comeBack(t, signIn), alice)).rejects.toThrow(NO_MATCH);
+    expect(await install(t, signIn.serverId)).toMatchObject({ status: "error" });
+  });
+
+  test("isn't open to a person whose access has ended", async () => {
+    const t = setup();
+    const endAccess = await seatAlice(t);
+    const signIn = await pressConnect(t);
+    const answer = await comeBack(t, signIn);
+    await endAccess();
+    await expect(finishOnPage(t, answer, alice)).rejects.toMatchObject({ data: { code: "NOT_A_MEMBER" } });
+    expect(await install(t, signIn.serverId)).toMatchObject({ status: "pending" });
+  });
+
+  test("connects nothing when access ends while Composio is answering", async () => {
+    const t = setup();
+    const endAccess = await seatAlice(t);
+    const signIn = await pressConnect(t);
+    const answer = await comeBack(t, signIn);
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === "GET") await endAccess();
+      return fakeComposio(input, init);
+    });
+    await expect(finishOnPage(t, answer, alice)).rejects.toThrow(
+      "Your FES AI access has ended, so this connection wasn't finished.",
+    );
+    await settle(t);
+    expect([...held.keys()]).toEqual([]);
+    expect(await install(t, signIn.serverId)).toMatchObject({ status: "pending" });
+  });
+
+  test("says to try again when Composio is down, and a new try works", async () => {
+    const t = setup();
+    const first = await pressConnect(t);
+    const answer = await comeBack(t, first);
+    down = true;
+    await expect(finishOnPage(t, answer, alice)).rejects.toThrow("Couldn't reach Composio. Try again in a moment.");
+    down = false;
+
+    const second = await pressConnect(t);
+    expect(await finishOnPage(t, await comeBack(t, second), alice)).toEqual({ name: "Twilio" });
+    await settle(t);
+    expect([...held.keys()]).toEqual([second.account]);
+  });
+});

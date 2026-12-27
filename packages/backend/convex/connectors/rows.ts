@@ -1276,8 +1276,8 @@ export const markError = internalMutation({
     if (failed?.id !== args.attemptId) return null;
     // A working connection stays working: a failed reconnect attempt
     // doesn't take it down.
-    if (install.status === "connected") return null;
-    await patchInstall(ctx, row, { ...kept, status: "error", error: args.error }, { lastError: args.error });
+    if (install.status === "connected") await patchInstall(ctx, row, kept);
+    else await patchInstall(ctx, row, { ...kept, status: "error", error: args.error }, { lastError: args.error });
     await queueOrphanCleanup(ctx, kept, failed.connectedAccountId, failed.id, row.userId);
     return null;
   },
