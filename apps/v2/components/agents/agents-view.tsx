@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useAuth } from "@clerk/nextjs";
 import { useConvexAuth } from "convex/react";
 import { IconPlus } from "@tabler/icons-react";
 
@@ -75,6 +76,7 @@ function AgentsPage() {
   const { openHome, agentsOpen } = useView();
   const { starters, mine, createAgent, updateAgent, removeAgent } = useAgents();
   const { search: searchOn } = useDeploymentFeatures();
+  const { userId } = useAuth();
   const [editing, setEditing] = useState<Editing | null>(null);
   /* The form with changes in it, and the one they were asked about losing. */
   const [changed, setChanged] = useState<Editing | null>(null);
@@ -113,6 +115,12 @@ function AgentsPage() {
         showToast(errorText(error, "Couldn't delete that agent. Try again.")),
       );
   };
+
+  /* This page stays mounted behind a chat, so its dialogs have to step aside
+     with it. The form waits as it was left; the delete question doesn't. */
+  if (!agentsOpen && deleting !== null) setDeleting(null);
+  /* A waiting form leaves with whoever wrote it. */
+  useEffect(() => () => setEditing(null), [userId]);
 
   return (
     <div className="flex min-h-0 flex-1 overflow-y-auto px-4 [scrollbar-gutter:stable_both-edges] md:px-6">
@@ -200,14 +208,17 @@ function AgentsPage() {
       </div>
 
       <Dialog
-        open={editing !== null}
+        open={agentsOpen && editing !== null}
         onOpenChange={(open) => {
           if (open) return;
           if (changed === editing) setDiscarding(editing);
           else setEditing(null);
         }}
       >
-        <DialogContent className="top-[6vh] max-h-[88dvh] max-w-lg overflow-y-auto">
+        <DialogContent
+          keepMounted={editing !== null}
+          className="top-[6vh] max-h-[88dvh] max-w-lg overflow-y-auto"
+        >
           <DialogHeader>
             <DialogTitle>
               {form?.kind === "edit" ? `Edit ${form.agent.name}` : form?.title}
