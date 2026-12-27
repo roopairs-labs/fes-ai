@@ -127,7 +127,7 @@ const ResultRow = memo(function ResultRow({
             {title}
           </span>
           {folderName && (
-            <span className="shrink-0 text-xs text-muted-foreground">
+            <span className="max-w-[40%] shrink-0 truncate text-xs text-muted-foreground">
               {folderName}
             </span>
           )}

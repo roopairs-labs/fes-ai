@@ -210,7 +210,7 @@ export function AccountSection() {
               <SettingsRow
                 title="Email"
                 control={
-                  <span className="max-w-52 truncate text-[13px]/[18px] text-muted-foreground">
+                  <span className="block max-w-52 text-right text-[13px]/[18px] wrap-anywhere text-muted-foreground sm:max-w-xs">
                     {email}
                   </span>
                 }

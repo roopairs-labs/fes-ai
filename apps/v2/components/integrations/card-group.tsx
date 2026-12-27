@@ -6,6 +6,10 @@ import type { IntegrationItem } from "@/lib/integration-list";
 import { listExit, listItem, listLayout, listStagger } from "@/lib/list-motion";
 import { IntegrationCard, type CardActions } from "./integration-card";
 
+/** Two columns once each card gets 20rem. Not by the window's width, because
+ *  the sidebar takes a share of it. */
+export const CARD_GRID = "grid grid-cols-[repeat(auto-fill,minmax(min(100%,20rem),1fr))] gap-3";
+
 /** A titled group of cards on the Integrations page. */
 export function CardGroup({
   title,
@@ -29,7 +33,7 @@ export function CardGroup({
         variants={listStagger}
         initial="hidden"
         animate="show"
-        className="relative grid gap-3 sm:grid-cols-2"
+        className={`relative ${CARD_GRID}`}
       >
         {/* popLayout lets the cards that stay glide into place as search
             filters the others out. */}

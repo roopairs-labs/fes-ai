@@ -4,7 +4,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 
 /** One row of the Team list, for a member or an invite: who it is, their role,
- *  and what can be done. On a phone the role and buttons go under the name. */
+ *  and what can be done. In a narrow list the role and buttons go under the name. */
 export function PersonRow({
   name,
   badge,
@@ -23,30 +23,32 @@ export function PersonRow({
   children?: ReactNode;
 }) {
   return (
-    <li
-      className={cn(
-        "flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 sm:grid coarse:[&_button]:h-9",
-        actions === undefined ? "sm:grid-cols-[minmax(0,1fr)_auto]" : "sm:grid-cols-[minmax(0,1fr)_5.5rem_14rem]",
-      )}
-    >
-      <div className="min-w-0 basis-full">
-        <div className="flex flex-wrap items-center gap-x-2 text-sm font-medium">
-          <span className="min-w-0 [overflow-wrap:anywhere]">{name}</span>
-          {badge && (
-            <span className="rounded-full bg-muted px-2 py-0.5 text-[11px]/4 font-medium text-muted-foreground">
-              {badge}
-            </span>
-          )}
+    <li className="@container">
+      <div
+        className={cn(
+          "flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 @xl:grid coarse:[&_button]:h-9",
+          actions === undefined ? "@xl:grid-cols-[minmax(0,1fr)_auto]" : "@xl:grid-cols-[minmax(0,1fr)_5.5rem_14rem]",
+        )}
+      >
+        <div className="min-w-0 basis-full">
+          <div className="flex flex-wrap items-center gap-x-2 text-sm font-medium">
+            <span className="min-w-0 [overflow-wrap:anywhere]">{name}</span>
+            {badge && (
+              <span className="rounded-full bg-muted px-2 py-0.5 text-[11px]/4 font-medium text-muted-foreground">
+                {badge}
+              </span>
+            )}
+          </div>
+          <div className="mt-0.5 text-[13px]/[18px] text-muted-foreground [overflow-wrap:anywhere]">{detail}</div>
         </div>
-        <div className="mt-0.5 text-[13px]/[18px] text-muted-foreground [overflow-wrap:anywhere]">{detail}</div>
+        <div className="text-[13px]">{role}</div>
+        {actions !== undefined && (
+          <div className="ml-auto flex items-center justify-end text-right text-[12px] text-muted-foreground">
+            {actions}
+          </div>
+        )}
+        {children && <div className="col-span-full basis-full">{children}</div>}
       </div>
-      <div className="text-[13px]">{role}</div>
-      {actions !== undefined && (
-        <div className="ml-auto flex items-center justify-end text-right text-[12px] text-muted-foreground">
-          {actions}
-        </div>
-      )}
-      {children && <div className="col-span-full basis-full">{children}</div>}
     </li>
   );
 }

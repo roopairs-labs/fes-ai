@@ -9,7 +9,7 @@ import {
 } from "@/lib/integration-list";
 import { errorText } from "@/lib/integrations-data";
 import { Skeleton } from "@/components/ui/skeleton";
-import { CardGroup, GroupHeading } from "./card-group";
+import { CARD_GRID, CardGroup, GroupHeading } from "./card-group";
 import type { CardActions } from "./integration-card";
 
 const TITLE = "More apps";
@@ -55,7 +55,7 @@ export function MoreApps({
           {query ? <>No other app matches &ldquo;{query}&rdquo;.</> : "No other apps right now."}
         </p>
       ) : (
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className={CARD_GRID}>
           {Array.from({ length: 4 }, (_, index) => (
             <Skeleton key={index} className="h-[70px] rounded-xl" />
           ))}

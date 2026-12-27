@@ -12,6 +12,15 @@ import { useIsDark } from "@/lib/theme";
 
 const IMAGE_ORIGINS = firstPartyImageOrigins();
 
+/* A diagram shrinks to fit the chat, but not below this share of the size it
+   was drawn at: its 16px words stay above 11px, and the box scrolls instead. */
+const SMALLEST = 0.7;
+
+function smallestWidth(svg: string) {
+  const drawn = Number(/ viewBox="[-\d.]+ [-\d.]+ ([\d.]+) [\d.]+"/.exec(svg)?.[1]);
+  return drawn > 0 ? `${Math.round(drawn * SMALLEST)}px` : "0";
+}
+
 async function draw(code: string, dark: boolean) {
   // Outside images would load on render (lib/mermaid-safety.ts): such a
   // diagram is shown as source instead.
@@ -91,7 +100,8 @@ export function MermaidDiagram({
       </div>
       {svg ? (
         <div
-          className="flex justify-center overflow-x-auto p-4 [&_svg]:h-auto [&_svg]:max-w-full"
+          className="flex justify-center-safe overflow-x-auto p-4 [&_svg]:h-auto [&_svg]:max-w-full [&>svg]:min-w-(--smallest)"
+          style={{ "--smallest": smallestWidth(svg) } as React.CSSProperties}
           dangerouslySetInnerHTML={{ __html: svg }}
         />
       ) : failed ? (
