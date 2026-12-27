@@ -4,7 +4,6 @@ import { makeFunctionReference } from "convex/server";
 import type { ValidatorJSON, Value } from "convex/values";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-import { api } from "../_generated/api";
 import schema from "../schema";
 import { ALL_MODULES, MODULE_KEYS, type ModuleKey } from "./registry";
 
@@ -13,7 +12,11 @@ import { ALL_MODULES, MODULE_KEYS, type ModuleKey } from "./registry";
    are found by the table they name, the functions by what the files export,
    and the arguments by each function's own validator. A new function that
    forgets requireModule fails here, and so does a way for another file to
-   reach the records, because this test can't see whether that file checks. */
+   reach the records, because this test can't see whether that file checks.
+
+   It misses a file that never names the table, such as one that loads an
+   order by an id kept on another row. A file that names both tables has to
+   check both modules, so keep a function that needs both in its own file. */
 
 const TABLE: Record<ModuleKey, string> = { orders: "purchaseOrders", requests: "serviceRequests" };
 

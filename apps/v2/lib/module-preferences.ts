@@ -7,7 +7,7 @@
    A member who never chose keeps today's navigation. Only an explicit save
    changes it, and nothing here writes on its own.
 
-   No React and no Convex imports, so bun tests run it directly. */
+   No React and no Convex runtime, so bun tests run it directly. */
 
 import {
   ALL_MODULES,

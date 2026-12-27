@@ -6,7 +6,9 @@ import type { moduleNameValidator } from "./tables";
    page's Access dialog, Settings, the home chat's setup and the sidebar all
    read it, so a module is named and described in one place. The keys are the
    ones the server stores and accepts (tables.ts): a key with no entry here
-   fails the typecheck, and so does an entry with no key.
+   fails the typecheck, and so does an entry with no key. The phone tab bar
+   (mobile/tab-sections.ts) places modules by hand, and nothing fails if one
+   is missing there.
 
    Plain data with type-only imports, so the web app can import it too. */
 

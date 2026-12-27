@@ -4,12 +4,17 @@ import { expect, test } from "vitest";
 
 import { api } from "../_generated/api";
 import schema from "../schema";
-import { ALL_MODULES, MODULE_KEYS, moduleLabels, MODULES, type ModuleKey } from "./registry";
+import { ALL_MODULES, MODULE_KEYS, moduleLabels, type ModuleKey } from "./registry";
 
 /* The list is what the server enforces, so every module in it must be one an
    admin can switch, on its own, with a refusal that names it. */
 
 const modules = import.meta.glob("/convex/**/*.ts");
+
+const REFUSAL: Record<ModuleKey, string> = {
+  orders: "Orders is turned off for you in this workspace. Ask a workspace admin to turn it on.",
+  requests: "Requests is turned off for you in this workspace. Ask a workspace admin to turn it on.",
+};
 
 test.each(MODULE_KEYS)("an admin can turn off %s alone for a member, and turn it back on", async (module) => {
   const t = convexTest(schema, modules);
@@ -38,7 +43,7 @@ test.each(MODULE_KEYS)("an admin can turn off %s alone for a member, and turn it
     orders: () => as("alice").query(api.procurement.overview, {}),
     requests: () => as("alice").query(api.serviceRequests.requests.listPage, page),
   };
-  await expect(open[module]()).rejects.toThrow(`${MODULES[module].label} is turned off for you`);
+  await expect(open[module]()).rejects.toMatchObject({ data: { code: "MODULE_DISABLED", module, message: REFUSAL[module] } });
 
   await turn(true);
   expect(await as("alice").query(api.workspaceModules.mine, {})).toMatchObject(ALL_MODULES);
