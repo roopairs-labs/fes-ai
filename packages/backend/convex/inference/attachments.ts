@@ -443,7 +443,7 @@ export function assistantHistoryEvents(
                     : `whirl asked to run ${call}; the user approved it, and it runs only in the reply that approval started. Do not run it in this one.`
                   : phase.decision === "denied"
                     ? `whirl asked to run ${call}; the user denied it. Do not run it.`
-                    : `whirl asked to run ${call}; the user has not answered the approval card. It did not run.`,
+                    : `whirl asked to run ${call}; the user has not answered its approval card, which is still up. It did not run, and only pressing Approve on that card runs it. Do not call it again: if the user says yes or asks for it, point them to the card. If they want it changed, make the changed call, which gets its own card.`,
     );
   }
   return events;

@@ -171,6 +171,7 @@ async function callInTurn(
   streamId: string,
   times = 1,
   beforeDispatch?: () => Promise<boolean>,
+  args = ARGS,
 ) {
   const info = await t.query(internal.inference.getRequestForStream, {
     streamId: streamId as never,
@@ -212,7 +213,7 @@ async function callInTurn(
   for (let i = 0; i < times; i += 1) {
     results.push(
       await execute(
-        { integration: "Gmail", tool: "GMAIL_SEND_EMAIL", arguments: ARGS },
+        { integration: "Gmail", tool: "GMAIL_SEND_EMAIL", arguments: args },
         { toolCallId: `call_${i}` },
       ),
     );
@@ -263,9 +264,10 @@ describe("plain-chat continuation, production wiring", () => {
     expect(sent).toEqual([{ name: "GMAIL_SEND_EMAIL", args: JSON.parse(ARGS) }]);
     const row = await t.run((ctx) => ctx.db.get(approvalId));
     expect(row).toMatchObject({ status: "used", outcome: "executed" });
-    // The same call a second time in that turn needs a new approval.
-    expect(results[1]).toMatch(/Not run yet/);
+    // The same call a second time in that turn neither runs nor asks again.
+    expect(results[1]).toMatch(/Not run again/);
     expect(sent).toHaveLength(1);
+    expect(await approvalsIn(t, threadId)).toHaveLength(1);
     // A later request for that turn (a retry) gets no integrations at all.
     expect((await callInTurn(t, continuation.streamId!)).info.mcpServers).toEqual([]);
   });
@@ -370,16 +372,17 @@ describe("plain-chat continuation, production wiring", () => {
     const { t, threadId } = await setup();
     const first = await cardRaised(t, threadId);
     const busy = await userTurn(t, threadId);
-    await callInTurn(t, busy.streamId);
+    const other = '{"subject":"Ice machine down","to":"ops@acme.test"}';
+    await callInTurn(t, busy.streamId, 1, undefined, other);
     const second = (await approvalsIn(t, threadId)).find((row) => row._id !== first)!._id;
     // Both approved while a reply is still running, so both wait.
     await decide(t, first, "approved");
     await decide(t, second, "approved");
     await settle(t, busy.assistantId);
 
-    for (const mine of [first, second]) {
+    for (const [mine, args] of [[first, ARGS], [second, other]]) {
       const reply = await newestAssistant(t, threadId);
-      const { info, result } = await callInTurn(t, reply.streamId!);
+      const { info, result } = await callInTurn(t, reply.streamId!, 1, undefined, args);
       expect(info.approvalContinuation).toBe(mine);
       const told = JSON.stringify(info.messages);
       expect(told.match(/call it again with exactly these arguments/g)).toHaveLength(1);

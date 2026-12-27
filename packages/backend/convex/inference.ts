@@ -67,7 +67,7 @@ import {
 } from "./customSkills";
 import { listRuntimeSkills } from "./skillStore";
 import { resolveAgentForUser } from "./agents";
-import { approvalBindingProblem } from "./agentApprovals";
+import { approvalBindingProblem, openCardsBehindSummary } from "./agentApprovals";
 import { mcpServerRevision } from "./agentKit/binding";
 import {
   filterServersForAgent,
@@ -486,11 +486,17 @@ export const getRequestForStream = internalQuery({
     };
 
     const lookups = recentLookups(hydratedHistory);
-    let pendingEvents: string[] = [];
+    const runNow = approvalContinuation ?? null;
+    let pendingEvents = compactionBoundaryCreatedAt
+      ? assistantHistoryEvents(
+          { phases: await openCardsBehindSummary(ctx, thread._id, compactionBoundaryCreatedAt) },
+          { runNow },
+        )
+      : [];
     for (const message of quoteCopiedMessages(hydratedHistory, { shareLinks, answering: true })) {
       if (message.role === "assistant") {
         pendingEvents.push(
-          ...assistantHistoryEvents(message, { shareLinks, lookups, runNow: approvalContinuation ?? null }),
+          ...assistantHistoryEvents(message, { shareLinks, lookups, runNow }),
         );
         const prose = message.content.trim();
         // A failed reply's text is our error, not something the model said.
