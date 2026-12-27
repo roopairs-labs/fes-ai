@@ -8,8 +8,9 @@ import { Button } from "@/components/ui/button";
 import type { AccessMode, TeamMemberRow } from "@/lib/team-access";
 import { HAND_OVER_FIRST, leaveWarning, mustHandOver, ONLY_ONE_HERE, type SeatActor } from "@/lib/workspace-seat";
 
-/* The caller's own seat, under the Team list: anyone can leave, except the
-   only owner of a team. Presentational; team-view.tsx wires it to Convex. */
+/* The caller's own seat, under the list of members: anyone can leave, except
+   the only owner of a team. Presentational; members-section.tsx wires it to
+   Convex. */
 
 export function YourSeat({
   workspaceName,

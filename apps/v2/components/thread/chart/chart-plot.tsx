@@ -93,7 +93,8 @@ export function ChartPlot({
     activeSeries !== null && activeSeries !== index ? 0.25 : 1;
 
   const anim = {
-    isAnimationActive: draw,
+    /* "auto" leaves it out for people who ask their device for less motion. */
+    isAnimationActive: draw && ("auto" as const),
     animationDuration: ANIMATION_MS,
     animationEasing: "ease-out" as const,
   };

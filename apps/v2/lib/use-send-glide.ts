@@ -72,6 +72,8 @@ export function useSendGlide(
     }
     if (lastUserId === seenRef.current) return;
     seenRef.current = lastUserId;
+    /* The jump itself is what someone who asked for less motion wants. */
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
 
     const el = viewport.current;
     if (!el) return;

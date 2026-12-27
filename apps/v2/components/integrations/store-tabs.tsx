@@ -57,9 +57,10 @@ export function StoreTabs<T extends string>({
     const overflowRight =
       chip.offsetLeft + chip.offsetWidth - (list.scrollLeft + list.clientWidth);
     if (overflowLeft >= 0 && overflowRight <= 0) return;
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     list.scrollTo({
       left: chip.offsetLeft - (list.clientWidth - chip.offsetWidth) / 2,
-      behavior: "smooth",
+      behavior: reduced ? "auto" : "smooth",
     });
   }, [value]);
 
