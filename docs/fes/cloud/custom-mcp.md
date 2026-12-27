@@ -1,0 +1,44 @@
+# Custom MCP servers
+
+How the add-your-own list works: what a person can add, what is refused, and where the code is. Written December 27, 2026 (UTC). Owner: custom-mcp (FESA-58). Setup and the operator's check are in section 6 of [connectors-config.md](../connectors-config.md).
+
+**Short answer.** Anyone with a seat can add the address of a remote MCP server, with headers or an OAuth sign-in. Its tools then join their chats. A server belongs to the person who added it, and up to 25 fit per person, counting store installs and connectors.
+
+## What is refused, and why
+
+Add, Edit and Test share these checks. The form shows the reason, and nothing is saved or sent.
+
+| Typed | Why it's refused |
+|---|---|
+| A URL that isn't `https://`, or is for a host inside a network | The server is called from our backend, with the person's credentials |
+| A username and password in the URL | The URL is saved as typed. Header values are encrypted |
+| A header name with a space, a colon or an accent, or a value with a line break or a character like "…" | A request can't carry it. A "…" usually means a masked key was copied |
+| `Host` and `Content-Length` | The request sets both itself |
+| The same header twice, a value without a name, or a new header without a value | It isn't clear what to send |
+
+A URL that stays the same is not checked again, so a stricter check never blocks a rename.
+
+## Saved header values and sign-ins
+
+- Values are encrypted when they are saved and never sent back to the browser. The form only knows that one exists.
+- Leaving a saved value blank keeps it. Renaming its header asks for the value again.
+- A saved value or sign-in only goes to the exact address it was saved for. At a new address, Test and Save ask for the value again, and an OAuth server has to be connected again.
+
+## What a server has to support
+
+- Streamable HTTP: one address that takes a POST and answers with JSON or an event stream. The older transport, with a separate `/sse` address, is not supported.
+- Speed: listing tools or calling one, connecting included, has to finish within 8 seconds.
+- Size: one answer can be up to 4 MiB.
+- Redirects are followed within the same site while connecting and listing, and never for a tool call.
+
+## Where it is
+
+| Part | File |
+|---|---|
+| Add, edit, remove, test | `packages/backend/convex/mcpServers.ts` |
+| Sign-in | `packages/backend/convex/mcpOAuthFlow.ts`, `packages/backend/convex/inference/mcpOAuth.ts` |
+| Calls to a server | `packages/backend/convex/inference/mcp.ts` |
+| Which addresses may be called | `packages/backend/convex/inference/urlSafety.ts` |
+| The list and the form | `servers-card.tsx` and `mcp-server-form.tsx` in `apps/v2/components/settings/integrations/` |
+
+Tests: `customServerInput`, `savedCredentialAddress`, `testConnectionAccess` and `mcpServerCap` in `packages/backend/convex/membership/`, and `mcp-server-form.test.tsx` next to the form.
