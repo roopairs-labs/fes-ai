@@ -205,6 +205,9 @@ for (const mode of ["public", "invite_only"] as const) {
         "This sign-in link has expired. Try connecting again.",
       );
       expect(await refusal(alice.action(api.connectors.flow.completeVerifiedAuth, { sessionUri: "old" }))).not.toBe(OFF);
+      expect(await refusal(alice.action(api.connectors.finish.finishConnection, { serverId: "old", attemptId: "old" }))).toBe(
+        "This connect link doesn't match a pending connection.",
+      );
     });
 
     test("their chats carry on without their apps, and have them back when it's on again", async () => {

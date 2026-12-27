@@ -50,6 +50,7 @@ const ANSWERS_WHILE_OFF = new Set([
   "agents:threadAgent",
   // People still see what they connected and can disconnect it, and a sign-in
   // they had open can finish. integrations.test.ts checks them.
+  "connectors/finish:finishConnection",
   "connectors/flow:completeVerifiedAuth",
   "connectors/flow:disconnect",
   "connectors/overview:dismissRevocation",
