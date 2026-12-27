@@ -47,6 +47,8 @@ import {
    the reader owns the address, so no function here ever returns it. A resend
    starts a new round, and links from earlier rounds stop working. */
 
+/** sentAtOf counts back from an invite's end with this. After a change it's off
+ *  for the invites that are already open. */
 export const INVITE_TTL_DAYS = 14;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const INVITE_TTL_MS = INVITE_TTL_DAYS * DAY_MS;

@@ -235,7 +235,7 @@ const CLIENT_SEND_ID_MAX = 64;
 export function sentAsFields({ clientSendId, queuedFrom, typed }: SentAs = {}) {
   return {
     ...(clientSendId ? { clientSendId, ...(queuedFrom ? { queuedFrom } : {}) } : {}),
-    ...(typed ? { typed } : {}),
+    ...(typed === undefined ? {} : { typed }),
   };
 }
 

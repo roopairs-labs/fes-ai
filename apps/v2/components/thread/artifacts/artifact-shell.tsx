@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
-import { motion } from "motion/react";
+import { motion, useReducedMotion } from "motion/react";
 import {
   IconArrowsDiagonal,
   IconArrowsDiagonalMinimize2,
@@ -52,6 +52,7 @@ export function EmbeddedPanel({
 }: ShellProps) {
   const [width, setWidth] = useState(readDocumentPanelWidth);
   const [isResizing, setIsResizing] = useState(false);
+  const reduceMotion = useReducedMotion();
   /* The width the pane grows to in fullscreen = the whole content region
      (its flex parent), which the chat shares. Animating to a real px width
      (rather than a transform) makes the pane reflow as it morphs. The
@@ -152,7 +153,9 @@ export function EmbeddedPanel({
   return (
     <motion.aside
       ref={asideRef}
-      initial={{ width: 0 }}
+      /* Without the slide, a pane that starts at nothing lets the chat fill
+         the row for one frame whenever it takes over from another pane. */
+      initial={reduceMotion ? false : { width: 0 }}
       animate={{ width }}
       exit={{ width: 0 }}
       transition={transition}

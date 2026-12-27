@@ -31,6 +31,7 @@ import {
   integrationMentionValidator,
   messageStatusValidator,
   modelCapabilitiesValidator,
+  oauthClientFields,
   phaseValidator,
   sendOptionsValidator,
   skillMentionValidator,
@@ -199,8 +200,10 @@ export default defineSchema({
     // The queued row this turn was sent from, kept with clientSendId so a
     // repeated enqueue can name it after the drain deleted it.
     queuedFrom: v.optional(v.id("queuedMessages")),
-    // The person wrote this in the message box and sent it. Absent when the
-    // app or somebody else wrote the text, and on rows from before this field.
+    // The person wrote this in the message box and sent it. False on their
+    // answers to a form, which repeat its questions and options. Absent when
+    // the app or somebody else wrote the text, and on rows from before this
+    // field.
     typed: v.optional(v.boolean()),
     // Retry keys of phases already added to this (assistant) message, so a
     // retried addAssistantPhase can't add the same phase twice. Capped.
@@ -682,19 +685,13 @@ export default defineSchema({
         }),
       ),
     ),
-    // OAuth state for `authMode: "oauth"`. Endpoints + client are filled in by
-    // Dynamic Client Registration when the user starts the flow; the tokens are
-    // filled in by the callback. All secret material (`*Cipher`) is AES-GCM
-    // encrypted at rest and never returned to the client.
+    // OAuth state for `authMode: "oauth"`: the client a sign-in was made with
+    // and its tokens. Filled in when the sign-in is finished; until then the
+    // client waits in `mcpOAuthFlows`. All secret material (`*Cipher`) is
+    // AES-GCM encrypted at rest and never returned to the client.
     oauth: v.optional(
       v.object({
-        clientId: v.string(),
-        clientSecretCipher: v.optional(v.string()),
-        authorizationEndpoint: v.string(),
-        tokenEndpoint: v.string(),
-        registrationEndpoint: v.optional(v.string()),
-        scope: v.optional(v.string()),
-        resource: v.optional(v.string()),
+        ...oauthClientFields,
         accessTokenCipher: v.optional(v.string()),
         refreshTokenCipher: v.optional(v.string()),
         expiresAt: v.optional(v.number()),
@@ -739,6 +736,9 @@ export default defineSchema({
     // name back.
     issuer: v.optional(v.string()),
     returnsIssuer: v.optional(v.boolean()),
+    // The client FES AI registered for this sign-in. It moves to the server's
+    // row once the sign-in is finished, so the one saved there works until then.
+    client: v.optional(v.object(oauthClientFields)),
     createdAt: v.number(),
   })
     .index("by_state", ["state"])
