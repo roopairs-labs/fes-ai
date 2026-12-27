@@ -38,51 +38,46 @@ export function MoreApps({
   const known = tester ? { ...listed, soon: [] } : listed;
   const items = results?.filter((card) => !isListed(card, known)).map((card) => catalogItem(card));
   const none = query ? `No other app matches “${query}”.` : "No other apps right now.";
+  const found = (count: number) =>
+    query ? matchCount(count, "more app", query) : `${plural(count, "more app")}.`;
+  const status = (
+    <SearchStatus text={searching || !items ? "" : items.length === 0 ? none : found(items.length)} />
+  );
 
+  if (items && items.length > 0) {
+    return (
+      <div
+        aria-busy={searching}
+        className={`transition-opacity duration-200 ${searching ? "opacity-60" : ""}`}
+      >
+        {status}
+        <CardGroup
+          title={TITLE}
+          description={DESCRIPTION}
+          items={items}
+          busy={busy}
+          actions={actions}
+        />
+      </div>
+    );
+  }
   return (
-    <>
-      <SearchStatus
-        text={
-          searching || !items
-            ? ""
-            : items.length === 0
-              ? none
-              : query
-                ? matchCount(items.length, "more app", query)
-                : `${plural(items.length, "more app")}.`
-        }
-      />
-      {items && items.length > 0 ? (
-        <div
-          aria-busy={searching}
-          className={`transition-opacity duration-200 ${searching ? "opacity-60" : ""}`}
-        >
-          <CardGroup
-            title={TITLE}
-            description={DESCRIPTION}
-            items={items}
-            busy={busy}
-            actions={actions}
-          />
-        </div>
+    <section className="mb-7">
+      {status}
+      <GroupHeading title={TITLE} description={DESCRIPTION} />
+      {error ? (
+        <p role="alert" className="px-1 text-[13px] text-destructive">
+          {errorText(error, "Couldn't search for more apps. Try again.")}
+        </p>
+      ) : items && !searching ? (
+        <p className="px-1 text-[13px] text-muted-foreground">{none}</p>
       ) : (
-        <section className="mb-7">
-          <GroupHeading title={TITLE} description={DESCRIPTION} />
-          {error ? (
-            <p role="alert" className="px-1 text-[13px] text-destructive">
-              {errorText(error, "Couldn't search for more apps. Try again.")}
-            </p>
-          ) : items && !searching ? (
-            <p className="px-1 text-[13px] text-muted-foreground">{none}</p>
-          ) : (
-            <div className="grid gap-3 sm:grid-cols-2">
-              {Array.from({ length: 4 }, (_, index) => (
-                <Skeleton key={index} className="h-[70px] rounded-xl" />
-              ))}
-            </div>
-          )}
-        </section>
+        <div className="grid gap-3 sm:grid-cols-2">
+          {Array.from({ length: 4 }, (_, index) => (
+            <Skeleton key={index} className="h-[70px] rounded-xl" />
+          ))}
+        </div>
       )}
-    </>
+    </section>
   );
 }
