@@ -1,5 +1,6 @@
 import { v, type ObjectType } from "convex/values";
 
+import type { Doc } from "../_generated/dataModel";
 import { internalMutation, type MutationCtx, type QueryCtx } from "../_generated/server";
 import { appError, mirroredPrimaryEmail, normalizeEmail } from "./guard";
 
@@ -78,19 +79,26 @@ const clerkUserFields = {
   name: v.optional(v.string()),
   deleted: v.boolean(),
   eventAt: v.number(),
+  eventTimestamp: v.optional(v.number()),
 };
+type ClerkUserFields = ObjectType<typeof clerkUserFields>;
+
+/** Clerk says to order events by the user's updated_at (our eventAt), which it
+ *  doesn't bump on every change, and to break a tie with the event's own
+ *  timestamp. Without both timestamps, a tie goes to the one that came last. */
+function isOlder(event: ClerkUserFields, stored: Doc<"clerkUsers">): boolean {
+  if (event.eventAt !== stored.eventAt) return event.eventAt < stored.eventAt;
+  return (event.eventTimestamp ?? Infinity) < (stored.eventTimestamp ?? -Infinity);
+}
 
 /** Writes one Clerk event into the mirror. An event older than the stored one
  *  is ignored, and so is anything after a deletion. */
-export async function mirrorClerkUser(
-  ctx: MutationCtx,
-  user: ObjectType<typeof clerkUserFields>,
-): Promise<"stored" | "stale"> {
+export async function mirrorClerkUser(ctx: MutationCtx, user: ClerkUserFields): Promise<"stored" | "stale"> {
   const existing = await ctx.db
     .query("clerkUsers")
     .withIndex("by_subject", (q) => q.eq("subject", user.subject))
     .first();
-  if (existing && (existing.deleted || (!user.deleted && existing.eventAt > user.eventAt))) return "stale";
+  if (existing && (existing.deleted || (!user.deleted && isOlder(user, existing)))) return "stale";
   const fields = {
     subject: user.subject,
     primaryEmail: user.primaryEmail ? normalizeEmail(user.primaryEmail) : undefined,
@@ -98,6 +106,7 @@ export async function mirrorClerkUser(
     name: user.name?.trim() || undefined,
     deleted: user.deleted,
     eventAt: user.eventAt,
+    eventTimestamp: user.eventTimestamp,
     updatedAt: Date.now(),
   };
   if (existing) {

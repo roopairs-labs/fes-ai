@@ -2,10 +2,11 @@ import { paginationOptsValidator } from "convex/server";
 import { ConvexError, v } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
-import { activeMembershipFor, mutation, query, requireMember } from "./membership/guard";
-import { cents, nextStatus, text } from "./procurement/policy";
+import { activeMembershipFor, appError, mutation, query, requireMember } from "./membership/guard";
+import { cents, correctionOf, MAX_CENTS, nextStatus, recorded, text } from "./procurement/policy";
 import { parseProductItem } from "./procurement/productUrl";
 import {
+  corrections,
   orderStatus,
   receiptFields,
   requestFields,
@@ -43,9 +44,12 @@ export const overview = query({
   },
 });
 
+// One status is its own index range, so an old request waiting behind any
+// number of newer orders is still on the first page of what's waiting.
 export const listOrders = query({
   args: {
     workspaceId: v.id("workspaces"),
+    status: v.optional(orderStatus),
     paginationOpts: paginationOptsValidator,
   },
   handler: async (ctx, args) => {
@@ -54,9 +58,12 @@ export const listOrders = query({
     const { workspaceId, role } = member;
     if (workspaceId !== args.workspaceId)
       throw new ConvexError("Workspace changed. Reopen Orders.");
-    const result = await ctx.db
-      .query("purchaseOrders")
-      .withIndex("by_workspaceId", (q) => q.eq("workspaceId", workspaceId))
+    const { status } = args;
+    const orders = ctx.db.query("purchaseOrders");
+    const result = await (status
+      ? orders.withIndex("by_workspaceId_and_status", (q) =>
+          q.eq("workspaceId", workspaceId).eq("status", status))
+      : orders.withIndex("by_workspaceId", (q) => q.eq("workspaceId", workspaceId)))
       .order("desc")
       .paginate({ ...args.paginationOpts, numItems: pageSize(args.paginationOpts.numItems) });
     const abandoned = role === "owner" ? await abandonedOn(ctx, result.page) : new Set<string>();
@@ -131,7 +138,7 @@ export const request = mutation({
       title: text(args.title, "product name", 160),
       url: product.url,
       quantity: args.quantity,
-      maxCents: cents(args.maxCents, 100_000_000),
+      maxCents: cents(args.maxCents, MAX_CENTS),
       shipTo: text(args.shipTo.replace(/[\r\n]+/g, " "), "destination", 240),
       po: args.po?.trim() ? text(args.po, "PO number", 80) : undefined,
     };
@@ -154,7 +161,7 @@ export const request = mutation({
       requestedBy: userId,
       requesterName,
       status: "requested",
-      history: [{ at: Date.now(), by: requesterName, status: "requested" }],
+      history: [{ at: Date.now(), by: requesterName, byUserId: userId, status: "requested" }],
     });
   },
 });
@@ -196,15 +203,15 @@ export const transition = mutation({
     const receipt =
       args.event === "record"
         ? {
-            orderNumber: text(args.orderNumber, "vendor order number", 96),
+            orderNumber: recorded.orderNumber(args.orderNumber),
             totalCents: cents(args.totalCents, order.maxCents, 0),
           }
         : {};
     const shipment =
       args.event === "ship"
         ? {
-            carrier: text(args.carrier, "carrier", 60),
-            trackingNumber: text(args.trackingNumber, "tracking number", 100),
+            carrier: recorded.carrier(args.carrier),
+            trackingNumber: recorded.trackingNumber(args.trackingNumber),
           }
         : {};
     await ctx.db.patch(args.id, {
@@ -214,7 +221,7 @@ export const transition = mutation({
       status,
       history: [
         ...order.history,
-        { at: Date.now(), by: await actorName(ctx, userId), status },
+        { at: Date.now(), by: await actorName(ctx, userId), byUserId: userId, status },
       ],
     });
   },
@@ -279,16 +286,60 @@ export const reconcile = mutation({
       throw new ConvexError("The assigned buyer still handles this checkout.");
     const status = resolution.kind === "paid" ? "ordered" as const : "cancelled" as const;
     const receipt = resolution.kind === "paid" ? {
-      orderNumber: text(resolution.orderNumber, "vendor order number", 96),
-      totalCents: cents(resolution.totalCents, 100_000_000, 0),
+      orderNumber: recorded.orderNumber(resolution.orderNumber),
+      totalCents: cents(resolution.totalCents, MAX_CENTS, 0),
     } : {};
     await ctx.db.patch(id, {
       ...receipt,
       status,
       history: [...order.history, {
-        at: Date.now(), by: await actorName(ctx, actor.userId), status,
+        at: Date.now(), by: await actorName(ctx, actor.userId), byUserId: actor.userId, status,
         reconciled: true, reconciledBy: actor.userId,
       }],
     });
+  },
+});
+
+/** Steps an order's history can reach by correction. A full page of orders
+ *  this long still fits in one read. */
+const MAX_HISTORY = 50;
+
+// A typo in the receipt or the tracking is fixed in place, whatever the order's
+// status. The history keeps the old value and who changed it. Past the approved
+// limit stays the owner's call, as it is in reconcile.
+export const correct = mutation({
+  args: {
+    workspaceId: v.id("workspaces"),
+    id: v.id("purchaseOrders"),
+    expectedActorUserId: v.string(),
+    changes: corrections,
+  },
+  returns: v.null(),
+  handler: async (ctx, { workspaceId, id, expectedActorUserId, changes }) => {
+    const actor = await requireMember(ctx, { minRole: "admin" });
+    await requireModule(ctx, actor, "orders", expectedActorUserId);
+    const order = await ctx.db.get(id);
+    if (!order || actor.workspaceId !== workspaceId || order.workspaceId !== workspaceId)
+      throw appError("ORDER_NOT_FOUND", "Order not found in this workspace.");
+    const corrected = correctionOf(order, changes);
+    if (!corrected) return null;
+    if (corrected.totalCents && corrected.totalCents.to > order.maxCents && actor.role !== "owner")
+      throw appError(
+        "OVER_LIMIT",
+        `That's over the $${(order.maxCents / 100).toFixed(2)} limit, so only an owner can save it.`,
+      );
+    if (order.history.length >= MAX_HISTORY)
+      throw appError("HISTORY_FULL", "This order has been corrected too many times to change it again.");
+    await ctx.db.patch(id, {
+      orderNumber: corrected.orderNumber?.to ?? order.orderNumber,
+      totalCents: corrected.totalCents?.to ?? order.totalCents,
+      carrier: corrected.carrier?.to ?? order.carrier,
+      trackingNumber: corrected.trackingNumber?.to ?? order.trackingNumber,
+      history: [...order.history, {
+        at: Date.now(), by: await actorName(ctx, actor.userId), byUserId: actor.userId,
+        status: order.status, corrected,
+      }],
+    });
+    return null;
   },
 });

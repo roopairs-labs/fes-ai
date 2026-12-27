@@ -89,6 +89,29 @@ async function requesterEmail(
   return current ?? request.email;
 }
 
+/** The seat of theirs that ended last, until they ask for access again. */
+async function endedSeat(
+  ctx: QueryCtx | MutationCtx,
+  userId: string,
+): Promise<{ workspaceName: string; endedAt: number } | null> {
+  const seats = await ctx.db
+    .query("memberships")
+    .withIndex("by_user_status", (q) => q.eq("userId", userId).eq("status", "removed"))
+    .order("desc")
+    .take(50);
+  // Nothing changes a seat after it ends, so updatedAt is when it did.
+  const [last] = seats.sort((a, b) => b.updatedAt - a.updatedAt);
+  if (!last) return null;
+  const request = await ctx.db
+    .query("accessRequests")
+    .withIndex("by_user", (q) => q.eq("userId", userId))
+    .order("desc")
+    .first();
+  if (request && request.createdAt >= last.updatedAt) return null;
+  const workspace = await ctx.db.get(last.workspaceId);
+  return workspace && { workspaceName: workspace.name, endedAt: last.updatedAt };
+}
+
 /** How the UI decides what to show. Never throws for signed-in non-members. */
 export const me = query({
   args: {},
@@ -101,6 +124,7 @@ export const me = query({
         mode,
         platformAdmin: false,
         member: null,
+        endedSeat: null,
         pendingRequest: null,
       };
     }
@@ -139,6 +163,7 @@ export const me = query({
       mode,
       platformAdmin: resolved.platformAdmin,
       member,
+      endedSeat: member ? null : await endedSeat(ctx, identity.subject),
       pendingRequest: request
         ? { status: request.status, createdAt: request.createdAt }
         : null,
@@ -196,11 +221,13 @@ async function recordRequest(
 
     const pending = await latestRequest(ctx, userId, email);
     if (pending?.status === "pending") {
-      // A repeat updates what was given and keeps the rest.
+      // A repeat updates what was given and keeps the rest. Once a seat has
+      // ended since, it is a new ask, so it counts from now.
       const changes = Object.fromEntries(
         Object.entries(fields).filter(([, value]) => value !== undefined),
       );
-      await ctx.db.patch(pending._id, { ...changes, email });
+      const asked = (await endedSeat(ctx, userId)) ? { createdAt: Date.now() } : {};
+      await ctx.db.patch(pending._id, { ...changes, ...asked, email });
       return { requestId: pending._id, status: "pending" as const };
     }
 
@@ -327,6 +354,7 @@ export const decideRequest = mutation({
         // The Clerk profile name, else what they typed on the request.
         name: (await mirroredName(ctx, request.userId)) ?? request.name,
         role,
+        by: admin.userId,
       });
       await withdrawSpareInvites(ctx, workspaceId, email, now);
     } else {

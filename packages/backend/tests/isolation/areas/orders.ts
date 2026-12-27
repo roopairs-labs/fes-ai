@@ -16,16 +16,16 @@ export const orders = defineArea({
   files: ["procurement"],
 
   async seed(ctx, { tag, workspaceId, me }) {
-    const add = (status: Doc<"purchaseOrders">["status"]) =>
+    const add = (status: Doc<"purchaseOrders">["status"], orderNumber?: string) =>
       ctx.db.insert("purchaseOrders", {
         ...DETAILS, workspaceId, requestKey: `po_${status}_${tag}`, requestedBy: me.userId, requesterName: me.name,
-        buyerId: me.userId, status, history: [{ at: NOW, by: me.name, status }],
+        buyerId: me.userId, status, orderNumber, history: [{ at: NOW, by: me.name, status }],
       });
     return {
       orderKey: `po_requested_${tag}`,
       requested: await add("requested"),
       approved: await add("approved"),
-      ordered: await add("ordered"),
+      ordered: await add("ordered", "HD-1001"),
       shipped: await add("shipped"),
     };
   },
@@ -35,6 +35,13 @@ export const orders = defineArea({
     on.query(api.procurement.listOrders, (side) => ({
       workspaceId: side.workspaceId, paginationOpts: { numItems: 10, cursor: null },
     })),
+    on.query(
+      api.procurement.listOrders,
+      (side) => ({
+        workspaceId: side.workspaceId, status: "requested", paginationOpts: { numItems: 10, cursor: null },
+      }),
+      { when: "by status" },
+    ),
     on.query(api.procurement.orderById, (side) => ({ workspaceId: side.workspaceId, id: side.approved })),
     on.query(api.procurement.manualReceipt, (side) => ({
       workspaceId: side.workspaceId, expectedActorUserId: side.me.userId, requestKey: side.orderKey,
@@ -111,6 +118,10 @@ export const orders = defineArea({
       }),
       { when: "on a status that has moved on", acmeIsRefused: "Order status changed" },
     ),
+    on.mutation(api.procurement.correct, (side) => ({
+      workspaceId: side.workspaceId, id: side.ordered, expectedActorUserId: side.me.userId,
+      changes: { orderNumber: { from: "HD-1001", to: "HD-1010" } },
+    })),
     on.mutation(api.procurement.reconcile, (side) => ({
       workspaceId: side.workspaceId,
       id: side.approved,

@@ -4,12 +4,13 @@ import { v } from "convex/values";
 import { guestEmailStateValidator, guestStatusValidator } from "./validators";
 
 /* Email guests: one outside person invited by email into one chat, with no
-   workspace seat. New table, so existing rows are untouched. Only
-   guests/access.ts decides what a row allows. */
+   workspace seat. New table, so existing rows are untouched. What a row
+   allows is decided in one place, guests/access.ts, once guests are built. */
 export const guestTables = {
   /* One row per invite link. Inviting the same address again revokes the
-     earlier pending row and inserts a new one, so a chat has at most one
-     live (pending or accepted) row per address. */
+     earlier pending row and inserts a new one. An address can still end up
+     with two accepted rows, for example when someone recreates their
+     account, so never read it with unique(). */
   threadGuests: defineTable({
     threadId: v.id("threads"),
     // The chat's workspace when the invite was made; absent for a personal chat.
@@ -21,7 +22,8 @@ export const guestTables = {
     status: guestStatusValidator,
     invitedBy: v.string(),
     createdAt: v.number(),
-    // The last moment the link can be accepted, not when access ends.
+    // The last moment the link can be accepted. Whether an accepted guest's
+    // access ends then too is still open.
     expiresAt: v.number(),
     acceptedSubject: v.optional(v.string()),
     acceptedAt: v.optional(v.number()),

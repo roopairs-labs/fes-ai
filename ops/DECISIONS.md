@@ -269,3 +269,85 @@ One line each: when, who, what, why.
 - 2026-12-27 FESA-16 (fes-ai#154): Icons stay on a computer. Hovering shows their names there, and three labels on every row would take room from the company names.
 - 2026-12-27 FESA-16 (fes-ai#154): 1024px is the first common width where the list keeps a readable width next to the sidebar and the map.
 - 2026-12-27 FESA-16 (fes-ai#154): Left for later: below about 900px, opening the map still squeezes the whole chat, and so does opening a document. The panel should cover the chat there, as it does on a phone. That is in `artifact-shell.tsx` and affects every kind of panel, so it isn't in this PR.
+- 2026-12-27 FESA-17 (fes-ai#178): A title still being written when the chat is locked is dropped, not sealed. Only the owner's tab has the key, so the server can't seal it.
+- 2026-12-27 FESA-30 (fes-ai#71): A local Convex backend instead of hand-written query answers, so tests go through the real access checks. It is Convex's own open source build, pinned by checksum. CI downloads it from GitHub (66 MB), so an outage there would fail the browser jobs.
+- 2026-12-27 FESA-30 (fes-ai#71): Queries and mutations get 10 seconds here instead of Convex's 1. On a busy 4-CPU machine healthy ones took longer, and replies failed. These tests therefore won't catch a function that is too slow for production.
+- 2026-12-27 FESA-30 (fes-ai#71): The local backend gets more memory than usual for what earlier functions leave behind. Without it, a reply failed about once in 60 test runs.
+- 2026-12-27 FESA-30 (fes-ai#71): `support/signed-out.ts` stays, because the sign-in tests from fes-ai#26 use it.
+- 2026-12-27 FESA-30 (fes-ai#71): No test for a refused reply yet. It is written, and comes in the next PR.
+- 2026-12-27 FESA-29 (fes-ai#38): The list is code, not a setting: a module is a set of screens and functions, so a new one always needs a release.
+- 2026-12-27 FESA-29 (fes-ai#38): The phone tab bar still places Orders and Requests by hand: it has a fixed number of slots, so a third module's place there is decided when there is one.
+- 2026-12-27 FESA-29 (fes-ai#38): Two sentences still say "both": they read naturally with two modules and get reworded with a third.
+- 2026-12-27 FESA-29 (fes-ai#38): The gate test already expects `procurement:correct`: #86 adds that function, and only owners and admins may call it. With its name in the test's list, the two PRs can merge in either order.
+- 2026-12-27 FESA-36 (fes-ai#158): The page walk suggested "Needed today". On its own it would be wrong the next day, so an older request shows its date.
+- 2026-12-27 FESA-36 (fes-ai#158): Weeks start on Sunday, to match the US dates the app already uses.
+- 2026-12-27 FESA-36 (fes-ai#158): The filters wait until the page knows there is a request. Orders does the same.
+- 2026-12-27 FESA-36 (fes-ai#158): "Request service", "Submit request" and "Submitted" keep their names. The new words are David's choice, in fes-ai#136.
+- 2026-12-27 FESA-60 (fes-ai#106): Match words in our own code, with no outside search service. Why: it's instant and free, and it found the right tool in all 30 tries.
+- 2026-12-27 FESA-60 (fes-ai#106): When names alone fill the list, show no tool's inputs until the model asks for one. Why: a name it can look up is worth more than one more set of inputs.
+- 2026-12-27 FESA-60 (fes-ai#106): Leave the first 40 tools of a tagged app uncapped, as they are today. Why: capping them would cost an extra lookup in apps that work well now.
+- 2026-12-27 FESA-60 (fes-ai#106): Leave the prompt's "do not list tools" line for tagged apps. Why: FESA-35 owns that file and has the new wording.
+- 2026-12-27 FESA-35 (fes-ai#146): Equipment Help names each kind of emergency instead of only saying "follow the rules above". A test counts the emergency rules, so adding a ninth without naming it here fails.
+- 2026-12-27 FESA-35 (fes-ai#146): Smoking oil is covered in the emergency rules as well as the fryer playbook. The rules override the playbooks, so the playbook alone couldn't make the exception.
+- 2026-12-27 FESA-35 (fes-ai#146): The photo of the data plate comes first, because one photo gives brand, model and serial number.
+- 2026-12-27 FESA-33 (fes-ai#140): Wait for the server instead of changing the button at once. For turning off access, being right matters more than looking fast.
+- 2026-12-27 FESA-24 (fes-ai#72): A call that is still going out reads as unconfirmed in the copy: the copy is never told how it ended, so this is the only wording that can't turn out false.
+- 2026-12-27 FESA-24 (fes-ai#72): An approved call that can no longer run reads as cancelled: nothing was sent, so sending someone to check the app would be wrong.
+- 2026-12-27 FESA-24 (fes-ai#72): The "branching a chat" tests in `agents.test.ts` get a 30-second limit: the reviewer of fes-ai#16 suggested it, because they can pass the 5-second default on a busy machine.
+- 2026-12-27 FESA-60 (fes-ai#109): Drop the line instead of rewording it. Why: reading a list changes nothing in the app, so there is nothing to warn about.
+- 2026-12-27 FESA-30 (fes-ai#153): Any error in the browser console fails the page. The one exception is a harmless message WebKit logs about a viewport setting that only Chromium reads.
+- 2026-12-27 FESA-30 (fes-ai#153): The list of settings pages comes from the app, so a new settings page is tested without anyone adding it here.
+- 2026-12-27 FESA-29 (fes-ai#170): "Set up your menu" keeps the sentences that were there and changes one word. The page walk suggested "Choose your tools".
+- 2026-12-27 FESA-29 (fes-ai#170): Someone with no workspace gets More too, with Agents and Settings. They had a Settings tab, so Settings is one tap further for them. While the beta is invite only, nobody without a workspace gets past the request screen, except platform admins, who already had More.
+- 2026-12-27 FESA-40 (fes-ai#124): A reply the person stops still counts. The model was already working on it.
+- 2026-12-27 FESA-40 (fes-ai#124): Each person gets back at most 30 messages a day. A reply can fail after steps the shared key has already paid for, so failing forever still has an end.
+- 2026-12-27 FESA-54 (fes-ai#177): If one of the two has no timestamp of its own, the one that arrives last wins, as it does today.
+- 2026-12-27 FESA-19 (fes-ai#81): Each line keeps the names as they were. It still reads after someone renames themselves or leaves. The user ids are stored too.
+- 2026-12-27 FESA-19 (fes-ai#81): Someone without a name goes by their email address, the same one the Team page shows. If they left and came back, it's the address of the seat they have now.
+- 2026-12-27 FESA-19 (fes-ai#81): The log starts empty. Changes made before this were never recorded, so there is nothing to fill it with.
+- 2026-12-27 FESA-18 (fes-ai#80): 16.5.3 rather than the lowest version that clears the audit list, because 16.5.2 is a security release and 16.5.3 the fix release after it.
+- 2026-12-27 FESA-18 (fes-ai#80): The slower screen moves are accepted for now. I tried letting them go ahead of the typing effect in replies. That won back part of the time for ordinary replies and almost none for locked ones, and opening another chat looked slower.
+- 2026-12-27 FESA-65 (fes-ai#131): Only a new locked chat sends you to the key first. It couldn't answer anything without one. A chat you already have is still worth locking, because you can open and read it.
+- 2026-12-27 FESA-48 (fes-ai#119): It keeps Convex's standard paged query behind an error boundary. The experimental one that returns errors as values gets stuck on a failed page in the installed version (see fes-ai#82).
+- 2026-12-27 FESA-48 (fes-ai#119): A chat started while the list is failing doesn't appear in it until the list loads again.
+- 2026-12-27 FESA-48 (fes-ai#119): On a first visit with the list down, the chats this browser remembers are shown. Changing one of those reaches the server, but shows only once the list loads.
+- 2026-12-27 FESA-48 (fes-ai#119): If a later page fails, Try again starts again from the newest 100 chats. The rest come back as you scroll.
+- 2026-12-27 FESA-48 (fes-ai#119): Three things have to go wrong at once for this one: the list is down, you lock the open chat, and that chat's own lookup fails too. The app then still treats it as an ordinary chat until one of them loads. The server refuses anything sent to it.
+- 2026-12-27 FESA-65 (fes-ai#192): More saves for lists and tables. The ten-row table takes 12 saves instead of 1, and the list 10 instead of 1. A reply in ordinary sentences takes the same number as before.
+- 2026-12-27 FESA-58 (fes-ai#179): Buttons below the text, not in a menu: Connect and the switch stay one tap away, and the row keeps the same buttons at every width.
+- 2026-12-27 FESA-58 (fes-ai#179): Only under 640 px: above that, the text and the buttons fit side by side.
+- 2026-12-27 FESA-58 (fes-ai#179): Long names still end in "…": a name can be 60 characters, and Edit shows all of it.
+- 2026-12-27 FESA-33 (fes-ai#173): One quote, not separate turns: as turns, the other person's messages would read as your own.
+- 2026-12-27 FESA-33 (fes-ai#173): A question you ask again is sent as a normal question, even when someone else wrote it, because you want it answered.
+- 2026-12-27 FESA-33 (fes-ai#173): The search looks at 256 messages at most. Convex refuses to read more than 1,024 for one search. If more than 256 copied messages match better than yours, some of yours can be missed.
+- 2026-12-27 FESA-33 (fes-ai#161): Sharing doesn't come back when the lock is removed. A share link already works that way. Someone who locked a chat should choose again before others can read it.
+- 2026-12-27 FESA-57 (fes-ai#149): The check asks whether the job is still running and doesn't go by the clock. A slow title is never cut off by it. fes-ai#96 does the same for images.
+- 2026-12-27 FESA-57 (fes-ai#149): Nobody is told that a title failed. The chat keeps a usable title, and "Regenerate title" works again.
+- 2026-12-27 FESA-24 (fes-ai#138): Retry asks again instead of reusing the approval: an approval is good for one reply, and someone who pressed Stop may have changed their mind.
+- 2026-12-27 FESA-24 (fes-ai#138): Retrying or editing the request cancels its approval: the card disappears with the old reply, so nobody would see that an approved action was still about to run.
+- 2026-12-27 FESA-24 (fes-ai#138): A failed reply's card says "Cancelled. Nothing was sent.": Retry already used those words for the same state, and it saves adding a new kind of card.
+- 2026-12-27 FESA-59 (fes-ai#99): 15 seconds, not the 8 that finding a sign-in server gets. The server may already have replaced the saved token when we give up on a renewal, and then the person has to connect again. openid-client, a widely used sign-in library, [waits 30 seconds by default](https://github.com/panva/openid-client/blob/main/docs/interfaces/ConfigurationProperties.md).
+- 2026-12-27 FESA-59 (fes-ai#99): Never sent twice. A sign-in code works once, and repeating a renewal after the server replaced the token can end the sign-in.
+- 2026-12-27 FESA-58 (fes-ai#175): "Couldn't reach" wins when any lookup failed on the way: trying again can help then, and "doesn't offer OAuth" could be wrong.
+- 2026-12-27 FESA-58 (fes-ai#175): The service's own explanation wins when it sends one with a refusal.
+- 2026-12-27 FESA-58 (fes-ai#175): Being refused at registration (401 or 403) counts as "only approved apps": the next step is the same.
+- 2026-12-27 FESA-58 (fes-ai#175): "Add it again" rather than "edit it": a saved server can't switch between OAuth and Headers today.
+- 2026-12-27 FESA-33 (fes-ai#188): A copied file belongs to the first copied reply with a card for it. That is normally the reply that made it. A failed reply isn't copied, so a file it made goes to the next reply that shows the file.
+- 2026-12-27 FESA-33 (fes-ai#188): Chats copied before this still keep their files after a delete. Changing that would mean rewriting stored data. The new order applies to them too.
+- 2026-12-27 FESA-19 (fes-ai#187): No city name for a saved spot. The weather service we use has no way to turn coordinates into a name, and asking another service would send it the person's exact location.
+- 2026-12-27 FESA-19 (fes-ai#187): Dropping the spot clears its coordinates from that person's own row, and one press saves it again. It happens only when the clock really changes: a renamed time zone, or a device set to UTC, keeps the spot.
+- 2026-12-27 FESA-19 (fes-ai#187): A move within one time zone isn't noticed. That's why the card says where the weather comes from and can be updated.
+- 2026-12-27 FESA-19 (fes-ai#187): Cards already in chats keep the city they were saved with.
+- 2026-12-27 FESA-20 (fes-ai#183): The middle is the median of the positions, so one far-off ZIP can't pull it.
+- 2026-12-27 FESA-20 (fes-ai#183): The simplest way to find the middle: five others, tried on the same 30 lists, averaged between 1.6 and 2.2 miles, against 2.1 for this one.
+- 2026-12-27 FESA-20 (fes-ai#183): The city is asked as typed first, so a place that really is listed as "St." keeps working.
+- 2026-12-27 FESA-20 (fes-ai#183): Answers already saved are left alone: one can still show the extra CFESA line for up to a day.
+- 2026-12-27 FESA-55 (fes-ai#171): The screen should check `endedSeat` before `pendingRequest`. Someone who was let in through a request still has it on record, as approved or even waiting.
+- 2026-12-27 FESA-55 (fes-ai#171): They see the workspace's current name, and nothing else about it. If it was renamed after their access ended, they see the new name. Only the person who had the seat gets this answer.
+- 2026-12-27 FESA-32 (fes-ai#116): "25+" instead of an exact number. An exact one would mean reading every waiting request each time the screen opens. With exactly 25 waiting it also says "25+", until Load more finds no others.
+- 2026-12-27 FESA-32 (fes-ai#116): Only Needs approval gets its own list. It is the list an approver works from. In progress and Done still work through Load more.
+- 2026-12-27 FESA-32 (fes-ai#116): The two states ship before anything uses them. Most tabs will then already know how to show them when the next PR does.
+- 2026-12-27 FESA-32 (fes-ai#86): Owners and admins can correct, not only the buyer. The buyer may be away or may have left. These are the same people who can record an order.
+- 2026-12-27 FESA-32 (fes-ai#86): Only an owner can save a total over the approved limit. This is the rule for recording such a receipt today. The approved limit itself never changes.
+- 2026-12-27 FESA-32 (fes-ai#86): An order takes no more corrections once its history has 50 steps. This keeps a full page of orders within one database read. The order can still ship and be delivered.
+- 2026-12-27 FESA-32 (fes-ai#86): The status can't be corrected here. A way out for cancelled, lost or refunded orders is a separate change.
