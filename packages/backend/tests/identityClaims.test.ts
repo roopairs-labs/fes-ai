@@ -14,11 +14,13 @@ const CLAIMS = "email|emailVerified|name|givenName|familyName|nickname|preferred
 /** file -> substrings of the only lines allowed to read a claim. */
 const ALLOWED_LINES: Record<string, string[]> = {
   "platinum.ts": ["confirmedEmailFor(ctx, identity.subject, identity.email)"],
-  "membership/invites.ts": ["confirmedEmailFor(ctx, userId, identity.email)"],
+  "membership/invites.ts": [
+    "confirmedEmailFor(ctx, userId, identity.email)",
+    "confirmedEmailOrNull(ctx, identity.subject, identity.email)",
+  ],
   "membership/access.ts": [
-    'typeof identity.email === "string" && identity.email.trim() !== ""',
-    "? normalizeEmail(identity.email)",
     "confirmedEmailFor(ctx, identity.subject, identity.email)",
+    "confirmedEmailOrNull(ctx, identity.subject, identity.email)",
   ],
 };
 
