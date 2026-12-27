@@ -21,6 +21,8 @@ const MAX_OAUTH_BODY_BYTES = 1024 * 1024;
 /** Discovery and registration follow at most this many redirects, each one
  *  re-checked. */
 const MAX_DISCOVERY_REDIRECTS = 3;
+/** The permission that lets a sign-in be renewed without the person. */
+const STAY_SIGNED_IN = "offline_access";
 
 export type AuthServerMetadata = {
   /** The authorization server's name, exactly as its document writes it. */
@@ -30,6 +32,7 @@ export type AuthServerMetadata = {
   authorizationEndpoint: string;
   tokenEndpoint: string;
   registrationEndpoint?: string;
+  /** What a sign-in asks permission for, when the documents name anything. */
   scopesSupported?: string[];
   /** The canonical resource indicator (RFC 8707) to bind tokens to. */
   resource: string;
@@ -152,6 +155,23 @@ function asString(value: unknown): string | undefined {
 
 const withoutLastSlash = (text: string) => text.replace(/\/$/, "");
 
+/** The permissions a document lists, or undefined when it names none. */
+function scopeNames(list: unknown): string[] | undefined {
+  const names = Array.isArray(list) ? list.flatMap((name) => asString(name) ?? []) : [];
+  return names.length > 0 ? names : undefined;
+}
+
+/** What a sign-in asks permission for: what the MCP server says it needs, plus
+ *  staying signed in where that's offered. A server that doesn't say gets
+ *  everything its sign-in server lists. */
+function scopesToAskFor(needs: unknown, offers: unknown): string[] | undefined {
+  const needed = scopeNames(needs);
+  const offered = scopeNames(offers);
+  if (!needed) return offered;
+  const staySignedIn = offered?.includes(STAY_SIGNED_IN) ? [STAY_SIGNED_IN] : [];
+  return [...new Set([...needed, ...staySignedIn])];
+}
+
 /** Whether the resource a server names takes in the address the person saved:
  *  the same origin, and the saved path or a parent of it. It's sent on as
  *  written, so a user name, a password or a `#` rules it out. */
@@ -265,19 +285,13 @@ export async function discoverAuthServer(
     signInAddress(tokenEndpoint);
     if (registrationEndpoint) signInAddress(registrationEndpoint);
 
-    const scopesSupported = Array.isArray(meta?.scopes_supported)
-      ? (meta!.scopes_supported as unknown[]).filter(
-          (s): s is string => typeof s === "string",
-        )
-      : undefined;
-
     return {
       issuer,
       returnsIssuer: meta?.authorization_response_iss_parameter_supported === true,
       authorizationEndpoint,
       tokenEndpoint,
       registrationEndpoint,
-      scopesSupported,
+      scopesSupported: scopesToAskFor(prm?.scopes_supported, meta?.scopes_supported),
       resource,
     };
   } finally {
@@ -438,7 +452,7 @@ export async function discoverAndRegister({
     const client = await registerClient({
       registrationEndpoint: meta.registrationEndpoint,
       redirectUri,
-      // Ask for everything the server advertises; registration may narrow it.
+      // Registration may narrow it.
       scope: meta.scopesSupported?.length
         ? meta.scopesSupported.join(" ")
         : undefined,
