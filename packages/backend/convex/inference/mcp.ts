@@ -13,9 +13,11 @@ import {
   isAuthFailure,
   McpFailureError,
   type McpFailureDiagnostic,
+  unusableIntegration,
   withMcpIntegration,
   withMcpOperation,
 } from "./mcpDiagnostics";
+import type { SkippedMcpServer } from "./mcpResolve";
 import {
   listingLines,
   MAX_MCP_TOOLS,
@@ -200,6 +202,19 @@ async function readRpcMessage(
 
 const MAX_REDIRECTS = 3;
 
+/** A failure that is about the server's address, so trying again won't help.
+ *  Nothing was done there. */
+const addressFailure = (code: "BAD_ADDRESS" | "NOT_MCP", reason: string) =>
+  new McpFailureError(
+    createMcpFailureDiagnostic({
+      operation: "connect",
+      code,
+      reason,
+      retrySafe: false,
+      requestWasSent: false,
+    }),
+  );
+
 /** Asked right before each MCP request and redirect hop; false means the
  *  user lost access, nothing more is sent and AccessEndedError is thrown. */
 export type McpBeforeRequest = () => Promise<boolean>;
@@ -235,7 +250,7 @@ async function mcpFetch(
       if (verdict) throw new McpCallRefusedError(verdict);
     }
     // An aborted signal means this hop never leaves, so it isn't dispatched.
-    if (init.signal?.aborted) throw new Error("The integration request was cancelled.");
+    init.signal?.throwIfAborted();
     onDispatch?.();
     const res = await fetch(current, { ...init, redirect: "manual" });
     const location =
@@ -243,12 +258,16 @@ async function mcpFetch(
     if (!location || !followRedirects) return res;
     const next = new URL(location, current);
     if (next.origin !== current.origin) {
-      throw new Error(
-        "The integration redirected to a different site, so its credentials weren't sent along.",
+      throw addressFailure(
+        "BAD_ADDRESS",
+        `The server's address leads to a different site, ${next.host}, so FES AI stopped there. Check the server URL.`,
       );
     }
     if (hop >= MAX_REDIRECTS) {
-      throw new Error("The integration redirected too many times.");
+      throw addressFailure(
+        "BAD_ADDRESS",
+        "The server's address keeps redirecting. Check the server URL.",
+      );
     }
     current = next;
   }
@@ -263,7 +282,14 @@ async function handshake(
 ): Promise<string | undefined> {
   // Both list + call routes start here, so this one guard covers every JSON-RPC
   // fetch against a server URL (https + non-internal host).
-  assertSafeFetchUrl(url);
+  try {
+    assertSafeFetchUrl(url);
+  } catch (error) {
+    throw addressFailure(
+      "BAD_ADDRESS",
+      error instanceof Error ? error.message : "That URL can't be used.",
+    );
+  }
   const initRes = await mcpFetch(url, {
     method: "POST",
     headers: baseHeaders(headers),
@@ -321,18 +347,24 @@ async function handshake(
  * a stop or when access ends), whichever comes first. fetch rejects a request
  * in flight the moment its signal aborts, so a stopped turn stops waiting on
  * the integration. Whether the server already acted is not knowable then.
+ * `done` aborts it too, so nothing is downloaded any more once the list or
+ * call is over. Only once: in Convex a second abort() on the same controller
+ * ends the whole action.
  */
 function withTimeout(outer?: AbortSignal): { signal: AbortSignal; done: () => void } {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
-  const onOuterAbort = () => controller.abort(outer?.reason);
-  if (outer?.aborted) onOuterAbort();
-  else outer?.addEventListener("abort", onOuterAbort, { once: true });
+  const end = () => {
+    if (!controller.signal.aborted) controller.abort(outer?.reason);
+  };
+  const timer = setTimeout(end, REQUEST_TIMEOUT_MS);
+  if (outer?.aborted) end();
+  else outer?.addEventListener("abort", end, { once: true });
   return {
     signal: controller.signal,
     done: () => {
       clearTimeout(timer);
-      outer?.removeEventListener("abort", onOuterAbort);
+      outer?.removeEventListener("abort", end);
+      end();
     },
   };
 }
@@ -382,6 +414,9 @@ export class McpAbortedError extends Error {
   }
 }
 
+/** JSON-RPC's code for a method the server doesn't have. */
+const METHOD_NOT_FOUND = -32601;
+
 /** Connect to a server and list the tools it advertises. */
 export async function mcpListTools(
   url: string,
@@ -421,6 +456,8 @@ export async function mcpListTools(
         );
       }
       const msg = await readRpcMessage(res, id);
+      // A server without tools may not know the method at all.
+      if (msg?.error?.code === METHOD_NOT_FOUND) break;
       if (msg?.error) {
         throw new McpFailureError(
           diagnosticFromMcpPayload(
@@ -433,7 +470,16 @@ export async function mcpListTools(
       const result = msg?.result as
         | { tools?: unknown[]; nextCursor?: unknown }
         | undefined;
-      if (Array.isArray(result?.tools)) tools.push(...result.tools);
+      if (Array.isArray(result?.tools)) {
+        tools.push(...result.tools);
+      } else if (page === 0) {
+        // Any web page can answer the requests above. Only an MCP server
+        // answers this one with a list.
+        throw addressFailure(
+          "NOT_MCP",
+          "The server's address answered, but not with a list of MCP tools.",
+        );
+      }
       cursor =
         typeof result?.nextCursor === "string" && result.nextCursor
           ? result.nextCursor
@@ -687,6 +733,7 @@ export function isMcpToolName(name: string): boolean {
  */
 export function createMcpGatewayTools({
   resolveServers,
+  skippedServers = [],
   onToolsListed,
   onToolsListResult,
   onToolResult,
@@ -701,6 +748,8 @@ export function createMcpGatewayTools({
    * memoize; both gateway tools await it on every call.
    */
   resolveServers: () => Promise<McpServerConfig[]>;
+  /** The connected servers `resolveServers` leaves out, filled in as it runs. */
+  skippedServers?: readonly SkippedMcpServer[];
   onToolsListed: (info: {
     server: string;
     toolCount: number;
@@ -759,7 +808,7 @@ export function createMcpGatewayTools({
     return listing;
   };
 
-  const findServer = (servers: McpServerConfig[], name: string) => {
+  const findServer = <T extends { name: string }>(servers: readonly T[], name: string) => {
     const wanted = name.trim().toLowerCase();
     return (
       servers.find((s) => s.name.trim().toLowerCase() === wanted) ??
@@ -767,8 +816,14 @@ export function createMcpGatewayTools({
     );
   };
 
-  const connectedNames = (servers: McpServerConfig[]) =>
-    servers.map((s) => `"${s.name}"`).join(", ");
+  /** What the model reads about an integration that isn't among `servers`. */
+  const whyUnusable = (operation: string, integration: string, servers: McpServerConfig[]) =>
+    unusableIntegration({
+      operation,
+      integration,
+      connected: [...servers, ...skippedServers].map((server) => server.name),
+      skipped: findServer(skippedServers, integration),
+    });
 
   const listTool = tool({
     description:
@@ -831,20 +886,7 @@ export function createMcpGatewayTools({
       const server = findServer(servers, integration);
       if (!server) {
         const error = formatMcpFailureDiagnostic(
-          withMcpIntegration(
-            createMcpFailureDiagnostic({
-              operation: "tools/list",
-              code: "INTEGRATION_NOT_CONNECTED",
-              reason:
-                servers.length > 0
-                  ? `No integration named "${integration}". Connected integrations: ${connectedNames(servers)}.`
-                  : "The user has no integrations connected.",
-              retryGuidance:
-                "Choose a connected integration or connect it before retrying; no provider request was sent.",
-              requestWasSent: false,
-            }),
-            integration,
-          ),
+          withMcpIntegration(whyUnusable("tools/list", integration, servers), integration),
         );
         await onToolsListResult({
           server: integration,
@@ -950,20 +992,7 @@ export function createMcpGatewayTools({
       }
       const server = findServer(servers, input.integration);
       if (!server) {
-        return fail(
-          input.integration,
-          createMcpFailureDiagnostic({
-            operation: toolName,
-            code: "INTEGRATION_NOT_CONNECTED",
-            reason:
-              servers.length > 0
-                ? `No integration named "${input.integration}". Connected integrations: ${connectedNames(servers)}.`
-                : "The user has no integrations connected.",
-            retryGuidance:
-              "Choose a connected integration or connect it before retrying; no provider action was sent.",
-            requestWasSent: false,
-          }),
-        );
+        return fail(input.integration, whyUnusable(toolName, input.integration, servers));
       }
       let args: unknown = {};
       const rawArgs = input.arguments?.trim();

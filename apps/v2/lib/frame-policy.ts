@@ -1,8 +1,11 @@
-/* Where a frame on one of the app's pages may go. next.config.ts sends it
-   with every page as a Content-Security-Policy header, and the browser holds
-   a frame to it when it opens and on every move after that. A frame the page
-   fills itself (`srcdoc`, the print frame) opens without it, and is held to
-   it after that.
+/* The frame rules on the app's pages. next.config.ts sends them with every
+   page as a Content-Security-Policy header.
+
+   Who may show a page in a frame (`frame-ancestors`): only the app itself.
+
+   Where a frame on a page may go (`frame-src`): the browser holds a frame to
+   it when it opens and on every move after that. A frame the page fills itself
+   (`srcdoc`, the print frame) opens without it, and is held to it after that.
 
    `'self'` covers the app's own two, /artifact-frame and /mermaid-frame.
    Listing just those paths would be tighter, but a path needs a host in front
@@ -24,5 +27,6 @@ const ELSEWHERE = [
 export function framePolicy(vercelEnv: string | undefined): string {
   // The comment toolbar Vercel adds to preview deployments.
   const preview = vercelEnv === "preview" ? ["https://vercel.live"] : [];
-  return ["frame-src 'self'", ...ELSEWHERE, ...preview].join(" ");
+  const opens = ["frame-src 'self'", ...ELSEWHERE, ...preview].join(" ");
+  return `frame-ancestors 'self'; ${opens}`;
 }

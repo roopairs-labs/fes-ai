@@ -279,11 +279,6 @@ export const listAddedSlugs = internalQuery({
   },
 });
 
-export const getListing = internalQuery({
-  args: { id: v.id("integrations") },
-  handler: async (ctx, args) => ctx.db.get(args.id),
-});
-
 // --- Catalog search ---------------------------------------------------------
 
 /**
