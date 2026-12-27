@@ -27,6 +27,8 @@ export type AccessMe = {
     role: TeamRole;
     email: string;
   };
+  /** Their latest access request: "pending", "denied", "invited" (approved, with
+   *  an invite to join), "invite_ended" (that invite no longer works) or "approved". */
   pendingRequest: null | { status: string; createdAt: number };
   /** Their confirmed address, or null until Clerk's webhook has confirmed one.
    *  An older backend sends neither this nor the invites. */

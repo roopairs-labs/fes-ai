@@ -32,8 +32,8 @@ export function AccessRequestCard({
 }) {
   const [mode, setMode] = useState<"new" | "existing">("new");
   const [name, setName] = useState(request.company ?? "");
-  /* The platform workspace seats platform admins only; people join companies. */
-  const companies = workspaces.filter((workspace) => workspace.kind !== "platform");
+  /* Ours seats platform admins only, and a personal one its owner; people join companies. */
+  const companies = workspaces.filter(({ kind }) => kind !== "platform" && kind !== "personal");
   const [workspaceId, setWorkspaceId] = useState("");
   const [role, setRole] = useState<"admin" | "member">("member");
   const chosen = companies.find((company) => company.workspaceId === workspaceId);

@@ -31,7 +31,7 @@ export const PLATFORM_ADMIN_ID = "user_e2e_platform_admin";
 export const WEBHOOK_SECRET = `whsec_${randomBytes(24).toString("base64")}`;
 
 /** Makes a new person the way production does: Clerk's webhook announces them,
- *  they ask for access, and a platform admin approves it. Everyone gets an
+ *  they ask for access, a platform admin approves it, and they join. Everyone gets an
  *  account of their own, so tests that run side by side never share data. */
 export async function createPerson({
   seat = "owner",
@@ -62,6 +62,8 @@ export async function createPerson({
         ? { kind: "new_workspace", name: `${lastName} Restaurants` }
         : { kind: "existing_workspace", workspaceId: team as Id<"workspaces">, role: seat },
   });
+  const token = decided.inviteUrl!.split("/invite/")[1]!;
+  await convexAs(person.id).mutation(api.membership.invites.accept, { token });
   return { ...person, workspaceId: decided.workspaceId };
 }
 

@@ -1,6 +1,6 @@
 # Invite emails: what turns them on
 
-Workspace invites can be emailed. Production sends none until every setting below is in place. Until then an invite still works, and its link is copied and passed on by hand.
+Workspace invites can be emailed, and so can the ones people get when our staff approve their request for access. Production sends none until every setting below is in place. Until then an invite still works, and its link is copied and passed on by hand.
 
 This lists names and places only, never values. Turning it on needs access to the Resend account and to Convex production.
 
