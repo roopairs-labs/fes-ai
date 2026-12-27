@@ -57,6 +57,7 @@ import type * as emails_platinumInvite from "../emails/platinumInvite.js";
 import type * as features from "../features.js";
 import type * as fes_actions from "../fes/actions.js";
 import type * as fes_client from "../fes/client.js";
+import type * as fes_input from "../fes/input.js";
 import type * as fes_kinds from "../fes/kinds.js";
 import type * as fes_locator from "../fes/locator.js";
 import type * as fes_locatorConfig from "../fes/locatorConfig.js";
@@ -293,6 +294,7 @@ declare const fullApi: ApiFromModules<{
   features: typeof features;
   "fes/actions": typeof fes_actions;
   "fes/client": typeof fes_client;
+  "fes/input": typeof fes_input;
   "fes/kinds": typeof fes_kinds;
   "fes/locator": typeof fes_locator;
   "fes/locatorConfig": typeof fes_locatorConfig;

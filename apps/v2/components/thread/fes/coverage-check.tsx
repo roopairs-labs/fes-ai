@@ -81,7 +81,7 @@ export function CoverageCheck({
           )}
           {coverage.state === "unknown" && (
             <p className="text-[13px]/5 text-muted-foreground">
-              They haven’t published a service area yet. Call to ask.
+              No confirmed service area on file. Call to ask.
             </p>
           )}
         </div>
