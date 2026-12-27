@@ -43,6 +43,31 @@ const lines = (item: IntegrationItem) =>
     .split(/<[^>]*>/)
     .filter(Boolean);
 
+/** The name and the words of the first button on a card. */
+const firstButton = (item: IntegrationItem) => {
+  const [, name, words] = /<button[^>]*aria-label="([^"]*)"[^>]*>(.*?)<\/button>/.exec(
+    renderToStaticMarkup(<IntegrationCard item={item} busy={false} actions={actions} />),
+  )!;
+  return [name, words!.replace(/<[^>]*>/g, "")];
+};
+
+test("the button that fixes a connection names its app, starting with its own words", () => {
+  const broken = (signIn: "composio" | "keys", status: "pending" | "needs_reconnect") => {
+    const item = gmail(null);
+    return { ...item, connection: { ...item.connection!, signIn, status } };
+  };
+  expect(firstButton(broken("composio", "pending"))).toEqual(["Finish connecting Gmail", "Finish"]);
+  expect(firstButton(broken("composio", "needs_reconnect"))).toEqual([
+    "Reconnect Gmail",
+    "Reconnect",
+  ]);
+  expect(firstButton(broken("keys", "pending"))).toEqual(["Add keys for Gmail", "Add keys"]);
+  expect(firstButton(broken("keys", "needs_reconnect"))).toEqual([
+    "Replace keys for Gmail",
+    "Replace keys",
+  ]);
+});
+
 test("a connected card says which account signed in, when the app says", () => {
   expect(lines(gmail("sam@example.com"))).toEqual(["Connected", "sam@example.com"]);
   expect(lines(gmail(null))).toEqual(["Connected"]);
