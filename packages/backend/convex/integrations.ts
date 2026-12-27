@@ -116,7 +116,13 @@ async function requireOwnedIntegration(
 ) {
   const row = await ctx.db.get(id);
   if (!row || row.userId !== userId) {
-    throw new Error("Integration not found");
+    // Admins see every Composio listing on the Extensions page, whoever
+    // added it. Anyone else shouldn't learn that this one exists.
+    throw new ConvexError(
+      row && (await isAdminIdentity(ctx))
+        ? "Only the person who added this can change it."
+        : "Integration not found",
+    );
   }
   return row;
 }
@@ -516,7 +522,7 @@ export const setEnabled = mutation({
     const userId = await requireUserId(ctx);
     const row = await requireOwnedIntegration(ctx, userId, args.id);
     if (statusOf(row) !== "approved") {
-      throw new Error("Only approved integrations can be toggled.");
+      throw new ConvexError("Only approved integrations can be toggled.");
     }
     await ctx.db.patch(args.id, {
       enabled: args.enabled,
