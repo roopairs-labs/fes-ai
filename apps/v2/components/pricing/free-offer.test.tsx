@@ -14,6 +14,7 @@ const realFetch = globalThis.fetch;
 const realUrl = process.env.NEXT_PUBLIC_CONVEX_URL;
 afterEach(() => {
   globalThis.fetch = realFetch;
+  delete process.env.NEXT_PHASE;
   if (realUrl === undefined) delete process.env.NEXT_PUBLIC_CONVEX_URL;
   else process.env.NEXT_PUBLIC_CONVEX_URL = realUrl;
 });
@@ -45,10 +46,16 @@ test("billing on: the paid plans", async () => {
   expect(page).not.toMatch(/no paid plans|15 free/);
 });
 
-test("a backend that can't be reached never puts paid plans on the page", async () => {
+test("a build that can't reach the backend still finishes, with no paid plans", async () => {
+  process.env.NEXT_PHASE = "phase-production-build";
   backendSays(new Error("connect ECONNREFUSED"));
   expect(await readPublicOffer()).toEqual({ paidPlans: false });
   expect(words(await AboutPricing())).toContain("Free messages every day");
+});
+
+test("on a live site a failed read throws, so the last good page stays up", async () => {
+  backendSays(new Error("connect ECONNREFUSED"));
+  await expect(readPublicOffer()).rejects.toThrow("ECONNREFUSED");
 });
 
 test("no shared model key: it says you bring your own", () => {

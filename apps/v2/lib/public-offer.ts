@@ -1,4 +1,5 @@
 import { ConvexHttpClient } from "convex/browser";
+import { PHASE_PRODUCTION_BUILD } from "next/constants";
 
 import { api } from "@whirl/backend/convex/_generated/api";
 
@@ -34,7 +35,9 @@ export async function readPublicOffer(): Promise<PublicOffer> {
       freeMessagesPerDay: features.freeMessagesPerDay,
     };
   } catch (error) {
-    /* A build must not fail over this, and the page is asked for again. */
+    /* On a live site an error here keeps the last good page up. A build has
+       no page to fall back on and must not fail over this. */
+    if (process.env.NEXT_PHASE !== PHASE_PRODUCTION_BUILD) throw error;
     console.warn("pricing_offer_unavailable", error);
     return { paidPlans: false };
   }

@@ -7,6 +7,7 @@ import { IconArrowLeft } from "@tabler/icons-react";
 import { motion } from "motion/react";
 
 import { PaywallView } from "@/components/analytics/paywall-view";
+import { Toaster } from "@/components/toaster";
 import { Button } from "@/components/ui/button";
 import { NO_PAID_PLANS } from "@/lib/free-tier";
 import { pinRasterPath, rise } from "@/lib/motion";
@@ -94,6 +95,7 @@ export function PricingPage({ offer }: { offer: PublicOffer }) {
               Prices are in USD. Switch or cancel anytime. Proration is
               automatic.
             </motion.p>
+            <Toaster />
           </>
         ) : (
           <>
