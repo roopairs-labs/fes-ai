@@ -10,6 +10,7 @@ import type { CaptureResult, PostHogConfig } from "posthog-js";
    SDK builds for automatic events is what the vendor would see. */
 
 const TOKEN = "sample_invite_".padEnd(43, "x");
+const TICKET = "sample-ticket.".padEnd(60, "y");
 const ORDER_HASH = "#url=https%3A%2F%2Fwww.homedepot.com%2Fp%2F123&qty=2&title=Filter";
 
 let config: Partial<PostHogConfig> | undefined;
@@ -76,6 +77,10 @@ describe("PostHog setup", () => {
     expect(config?.disable_capture_url_hashes).toBe(true);
     expect(config?.disable_session_recording).toBe(true);
   });
+
+  test("asks for no feature flags, because that request skips the scrubber", () => {
+    expect(config?.advanced_disable_feature_flags).toBe(true);
+  });
 });
 
 describe("automatic capture never carries an invitation token or order hash", () => {
@@ -127,6 +132,23 @@ describe("automatic capture never carries an invitation token or order hash", ()
     expect(out).toContain("https://fes.ai/invite/[token]");
     expect(out).toContain("%2Finvite%2F[token]");
     expect(out).toContain("%2Forders&x=1");
+  });
+
+  test("one-time sign-in tickets, on the page they land on and inside a redirect", () => {
+    const out = JSON.stringify([
+      send("$pageview", {
+        $current_url: `https://fes.ai/join?__clerk_ticket=${TICKET}&__clerk_status=sign_up&x=1`,
+        $referrer: `https://fes.ai/try/accept?ticket=${TICKET}`,
+      }),
+      send("$pageview", {
+        $current_url: `https://fes.ai/sign-in?redirect_url=https%3A%2F%2Ffes.ai%2Fjoin%3F__clerk_ticket%3D${TICKET}&x=1`,
+      }),
+    ]);
+
+    expect(out).not.toContain(TICKET);
+    expect(out).toContain("https://fes.ai/join?__clerk_ticket=[token]&");
+    expect(out).toContain("https://fes.ai/try/accept?ticket=[token]");
+    expect(out).toContain("%2Fjoin%3F__clerk_ticket%3D[token]&x=1");
   });
 
   test("replay never leaves, whatever started it", () => {
