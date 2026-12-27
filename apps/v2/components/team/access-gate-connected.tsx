@@ -1,17 +1,18 @@
 "use client";
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { useUser } from "@clerk/nextjs";
+import { useClerk, useUser } from "@clerk/nextjs";
 import type { Id } from "@whirl/backend/convex/_generated/dataModel";
 import { useConvexAuth, useMutation, useQueries, type RequestForQueries } from "convex/react";
 
 import { AuthModal } from "@/components/auth/auth-modal";
 import { Button } from "@/components/ui/button";
+import { useOfflineHint } from "@/lib/connection-hint";
 import { accessGate, ME_TIMEOUT_MS, teamErrorText, type AccessMe, type OpenInvite } from "@/lib/team-access";
 import { teamApi } from "@/lib/team-api";
 import { WorkspaceModulesProvider } from "@/lib/workspace-modules";
-import { TeamAccessContext } from "@/lib/team-context";
-import { AccessGateView, BetaLanding, GateFrame, RequestAccessScreen } from "./access-gate";
+import { SignOutContext, TeamAccessContext } from "@/lib/team-context";
+import { AccessGateView, BetaLanding, GateError, GateFrame, RequestAccessScreen } from "./access-gate";
 import { AccountLine } from "./account-line";
 import { InviteOffer } from "./invite-offer";
 
@@ -34,11 +35,10 @@ function LandingWithAuth() {
   );
 }
 
-/** The quiet way past an invite. None for someone who was turned down: there
- *  is no form for them to go to. */
-function wayPastInvite(request: AccessMe["pendingRequest"]): string | null {
-  if (request?.status === "denied") return null;
-  return request?.status === "pending" ? "See your access request" : "Request access instead";
+/** The quiet way past an invite: to the request they sent, or to the form. */
+function wayPastInvite(request: AccessMe["pendingRequest"]): string {
+  const sent = request?.status === "pending" || request?.status === "denied";
+  return sent ? "See your access request" : "Request access instead";
 }
 
 /** Someone signed in without a seat: the workspaces they're invited to, or the
@@ -48,6 +48,7 @@ function NoSeat({ me, syncUrl }: { me: AccessMe; syncUrl: boolean }) {
   const requestAccess = useMutation(teamApi.requestAccess);
   const accept = useMutation(teamApi.acceptInvite);
   const { user } = useUser();
+  const offline = useOfflineHint();
   const [joining, setJoining] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   /* Where they were when they passed on their invites. Only the request form
@@ -80,7 +81,7 @@ function NoSeat({ me, syncUrl }: { me: AccessMe; syncUrl: boolean }) {
   return (
     <GateFrame>
       {offering ? (
-        <InviteOffer invites={invites} joining={joining} onJoin={(invite) => void join(invite)} />
+        <InviteOffer invites={invites} joining={joining} offline={offline} onJoin={(invite) => void join(invite)} />
       ) : (
         <RequestAccessScreen
           me={me}
@@ -88,6 +89,7 @@ function NoSeat({ me, syncUrl }: { me: AccessMe; syncUrl: boolean }) {
           onSubmit={async (args) => {
             await requestAccess(args);
           }}
+          offline={offline}
         />
       )}
       <div role="alert" className="text-center text-sm text-balance break-words text-destructive">
@@ -117,25 +119,40 @@ export function AccessGate({
    *  Shared links pass false: they stay on their own URL. */
   syncUrl?: boolean;
 }) {
-  const { isLoading } = useConvexAuth();
+  const { isLoading, isAuthenticated } = useConvexAuth();
+  const clerk = useClerk();
+  const [signOutRefused, setSignOutRefused] = useState(false);
+  const signOut = () => {
+    setSignOutRefused(false);
+    void clerk.signOut({ redirectUrl: "/" }).catch(() => setSignOutRefused(true));
+  };
   /* useQueries hands a failure back instead of throwing it into the render,
      so the gate can display a retry screen rather than mounting the app. */
   const requests = useMemo<RequestForQueries>(() => ({ me: { query: teamApi.me, args: {} } }), []);
   const result = useQueries(requests).me as AccessMe | Error | undefined;
   const failed = result instanceof Error;
-  const me = failed ? undefined : result;
-  /* Every wait gets the full limit. Signing out starts a new one, often long
-     after the page opened, and must not begin on the error screen. */
-  const waiting = accessGate(me, { authLoading: isLoading, failed }) === "loading";
-  const [timedOut, setTimedOut] = useState(false);
+  const answer = failed ? undefined : result;
+  /* Signing out counts at once. Our server may not have heard of it yet, and
+     until it has, its last answer is still about them. */
+  const me: AccessMe | undefined =
+    answer?.signedIn && !isAuthenticated
+      ? { signedIn: false, mode: answer.mode, member: null, pendingRequest: null }
+      : answer;
+  /* What they wait for, if anything. Every wait gets the full limit. Signing
+     out starts a new one, often long after the page opened, and must not begin
+     on the error screen. */
+  const loading = !signOutRefused && accessGate(me, { authLoading: isLoading, failed }) === "loading";
+  const waiting = loading && (me && !isLoading ? "address" : "me");
+  const [ranOut, setRanOut] = useState<typeof waiting>(false);
   useEffect(() => {
     if (!waiting) return;
-    const id = setTimeout(() => setTimedOut(true), ME_TIMEOUT_MS);
+    const id = setTimeout(() => setRanOut(waiting), ME_TIMEOUT_MS);
     return () => {
       clearTimeout(id);
-      setTimedOut(false);
+      setRanOut(false);
     };
   }, [waiting]);
+  const timedOut = waiting !== false && ranOut === waiting;
   /* Fails closed: loading, then "Couldn't check your access" on an error
      or timeout. The shell mounts only once this fresh answer says public
      or member; nothing cached from an earlier visit counts. */
@@ -152,16 +169,28 @@ export function AccessGate({
     }
   }, [syncUrl, state, pathname, me?.member]);
 
+  if (signOutRefused) {
+    return (
+      <GateError
+        title="Couldn't sign you out"
+        detail="You're still signed in. Check your connection and try again."
+        onRetry={signOut}
+      />
+    );
+  }
+
   return (
     <TeamAccessContext.Provider value={me}>
-      <AccessGateView
-        state={state}
-        landing={<LandingWithAuth />}
-        requestAccess={me ? <NoSeat me={me} syncUrl={syncUrl} /> : null}
-        onRetry={() => window.location.reload()}
-      >
-        <WorkspaceModulesProvider>{children}</WorkspaceModulesProvider>
-      </AccessGateView>
+      <SignOutContext.Provider value={signOut}>
+        <AccessGateView
+          state={state}
+          landing={<LandingWithAuth />}
+          requestAccess={me ? <NoSeat me={me} syncUrl={syncUrl} /> : null}
+          onRetry={() => window.location.reload()}
+        >
+          <WorkspaceModulesProvider>{children}</WorkspaceModulesProvider>
+        </AccessGateView>
+      </SignOutContext.Provider>
     </TeamAccessContext.Provider>
   );
 }
