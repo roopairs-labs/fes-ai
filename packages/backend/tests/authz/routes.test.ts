@@ -287,6 +287,38 @@ for (const mode of MODES) {
       for (const caller of SEATED) expect(await download(caller)).toEqual({ status: 404, file: false });
     });
   });
+
+  describe(`the locked chat stream (${mode})`, () => {
+    useAuthzEnv(mode);
+
+    /** Asks for the reply in one member's locked chat, naming an attempt that is over.
+        Only the owner gets as far as being told so (409). */
+    async function ask(caller: ActorName) {
+      const t = newBackend();
+      const { rows } = await seedWorld(t);
+      const threadId = rows.threads as Id<"threads">;
+      const assistantId = rows.messages as Id<"messages">;
+      await t.run(async (ctx) => {
+        const lock = { version: 1, salt: "salt", iterations: 1, passwordWrapped: "key", recoveryWrapped: "key" };
+        await ctx.db.patch(threadId, { lock });
+        await ctx.db.patch(assistantId, { role: "assistant", status: "streaming", lockedAttemptId: "attempt-2" });
+      });
+      const { path, ...init } = post("/locked-stream", {
+        threadId,
+        assistantId,
+        attemptId: "attempt-1",
+        model: "Auto",
+        messages: [{ role: "user", content: "Hello" }],
+      });
+      return (await as(t, caller).fetch(path, init)).status;
+    }
+
+    test("answers the chat's owner and nobody else", async () => {
+      expect(await ask("victim")).toBe(409);
+      expect(await ask("visitor")).toBe(401);
+      for (const caller of [...NO_SEAT, ...SEATED]) expect(await ask(caller)).toBe(403);
+    });
+  });
 }
 
 describe("an upload ticket and a seat", () => {
