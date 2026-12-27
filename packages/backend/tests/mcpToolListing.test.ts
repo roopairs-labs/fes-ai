@@ -234,12 +234,18 @@ describe("searching a server's tools", () => {
     ["companies", "get_company"],
     ["WORK-ORDER", "list_work_orders"],
     ["work order", "create_workorder"],
+    ["batches", "run_batch"],
+    ["statuses", "set_status"],
     [["create", "estimate"], "create_estimate"],
   ] as const) {
     test(`${JSON.stringify(search)} finds ${name}`, async () => {
       expect(await found([...reports(3), named(name)], search)).toEqual([name]);
     });
   }
+
+  test("a longer word doesn't match by how it starts", async () => {
+    expect(await found([named("add_note"), named("get_address")], "address")).toEqual(["get_address"]);
+  });
 
   test("a one-letter word finds nothing by itself", async () => {
     const offered = [named("get_report", "Returns a report."), named("create_deal")];

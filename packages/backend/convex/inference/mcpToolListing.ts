@@ -147,9 +147,15 @@ const searchWords = (text: string) =>
     .filter((word) => word.length > 1)
     .map((word) => word.replace(/ies$/, "y").replace(/s$/, ""));
 
-/** A longer word also matches by how it starts, as "work" does "workorder". */
+/** A longer word also matches by how it starts, as "work" does "workorder".
+ *  Without their last "s", "batches" is "batche" and "statuses" is "statuse". */
 const hasWord = (words: string[], wanted: string) =>
-  words.some((word) => word === wanted || (wanted.length > 2 && word.startsWith(wanted)));
+  words.some(
+    (word) =>
+      word === wanted ||
+      (wanted.length > 2 && word.startsWith(wanted)) ||
+      [`${word}e`, `${word}se`].includes(wanted),
+  );
 
 /**
  * The tools that share a word with `query`, best first. A word counts double in
