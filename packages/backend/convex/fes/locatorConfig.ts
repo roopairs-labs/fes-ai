@@ -41,7 +41,7 @@ export const LOCATOR_MAX_GATE_WAIT_MS = 30_000;
 /** A robots.txt Crawl-delay above this is capped for the shared gate (and the wait cap still applies). */
 export const LOCATOR_MAX_HOST_INTERVAL_MS = 60_000;
 
-/** How long a locator answer, a full list or a geocode is reused. */
+/** How long a locator answer, a full list, a geocode or a robots.txt is reused. */
 export const LOCATOR_CACHE_TTL_MS = 24 * 60 * 60 * 1_000;
 
 /** Bigger values are not cached (a Convex document tops out at 1 MiB). */

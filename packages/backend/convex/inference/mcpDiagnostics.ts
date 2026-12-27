@@ -1,3 +1,4 @@
+import type { SkippedMcpServer } from "./mcpResolve";
 import { readTextCapped } from "./urlSafety";
 
 const MAX_REASON_LENGTH = 800;
@@ -204,6 +205,56 @@ export function createMcpFailureDiagnostic(
         : {}),
     },
   };
+}
+
+/**
+ * Why an integration the model named can't be used in this reply. One that was
+ * left out is still connected. The model is told so, with what the user can do
+ * about it, and never that it isn't connected.
+ */
+export function unusableIntegration({
+  operation,
+  integration,
+  connected,
+  skipped,
+}: {
+  operation: string;
+  integration: string;
+  /** Every connected integration, those left out included. */
+  connected: string[];
+  /** The one the model named, if it was left out. */
+  skipped?: SkippedMcpServer;
+}): McpFailureDiagnostic {
+  if (!skipped) {
+    return createMcpFailureDiagnostic({
+      operation,
+      code: "INTEGRATION_NOT_CONNECTED",
+      reason:
+        connected.length > 0
+          ? `No integration named "${integration}". Connected integrations: ${connected.map((name) => `"${name}"`).join(", ")}.`
+          : "The user has no integrations connected.",
+      retryGuidance:
+        "Choose a connected integration or connect it before retrying; no provider request was sent.",
+      requestWasSent: false,
+    });
+  }
+  const { name, signIn } = skipped;
+  return createMcpFailureDiagnostic({
+    operation,
+    ...(signIn === "expired"
+      ? {
+          code: "SIGN_IN_EXPIRED",
+          reason: `${name} is connected, but its sign-in has expired.`,
+          retryGuidance: `Tell the user to reconnect ${name} on the Integrations page. Nothing was sent to it, and it can't be used again in this reply.`,
+        }
+      : {
+          code: "SIGN_IN_NOT_RENEWED",
+          reason: `${name} is connected, but its sign-in couldn't be renewed just now.`,
+          retryGuidance: `Tell the user ${name} couldn't be used this time, and that asking again in a few minutes may work. They don't need to reconnect it. Nothing was sent to it, and it can't be used again in this reply.`,
+        }),
+    retrySafe: false,
+    requestWasSent: false,
+  });
 }
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
@@ -557,6 +608,62 @@ export function isAuthFailure(diagnostic: McpFailureDiagnostic): boolean {
     diagnostic.code === "UNAUTHORIZED" ||
     diagnostic.code === "FORBIDDEN"
   );
+}
+
+/** Failures whose reason is already a sentence for the person. */
+const PLAIN_REASONS = new Set(["BAD_ADDRESS", "RESPONSE_TOO_LARGE"]);
+/** JSON-RPC's code for a protocol version the server doesn't speak. */
+const UNSUPPORTED_VERSION = "-32022";
+/** Reasons written here because the server gave none. */
+const NO_REASON_GIVEN = /^The integration |^\S+ was rejected with HTTP \d+\.$/;
+
+/**
+ * A failed connection in words for the person whose server it is: what went
+ * wrong and what to do next. The rest of a diagnostic is written for the model.
+ */
+export function describeMcpFailure(
+  failure: McpFailureDiagnostic,
+  {
+    credential,
+    ownUrl,
+  }: {
+    /** What the server was given to know the person by. */
+    credential: "none" | "key" | "sign-in";
+    /** Whether the person typed the URL, so they can also fix it. */
+    ownUrl: boolean;
+  },
+): string {
+  const { code = "", status = 0, reason } = failure;
+  if (PLAIN_REASONS.has(code)) return reason;
+  if (isAuthFailure(failure)) {
+    return {
+      none: "This server needs a key or a sign-in. Add your key as a header, or add the server with OAuth.",
+      key: "The server refused your key. Enter it again, or use a new one.",
+      "sign-in": "The server refused this sign-in. Connect it again.",
+    }[credential];
+  }
+  if (code === "TIMEOUT" || status === 408) {
+    return "The server took too long to answer. Try again in a moment.";
+  }
+  if (status === 429) return "The server is too busy. Try again in a moment.";
+  if (status >= 500) return "The server had a problem. Try again in a moment.";
+  if (code === "CONNECTION_ERROR") {
+    return ownUrl
+      ? "Couldn't reach the server. Check its URL, or try again in a moment."
+      : "Couldn't reach the server. Try again in a moment.";
+  }
+  if (code === UNSUPPORTED_VERSION) {
+    return "FES AI can't use this server yet. It needs a newer version of MCP.";
+  }
+  if (code === "NOT_MCP" || status === 404 || status === 405 || status === 410) {
+    return ownUrl
+      ? "There's no MCP server at this URL. Look for the right one in the service's docs."
+      : "There's no MCP server at this app's address right now. Try again later.";
+  }
+  if (!NO_REASON_GIVEN.test(reason)) {
+    return `The server turned FES AI down: ${reason.slice(0, 200)}`;
+  }
+  return `The server turned FES AI down${status ? ` (HTTP ${status})` : ""}.`;
 }
 
 export class McpFailureError extends Error {
