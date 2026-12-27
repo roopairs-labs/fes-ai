@@ -5,11 +5,17 @@ import { expect, test } from "./support/fixtures";
 const messageBox = (page: Page) => page.getByPlaceholder("Ask anything");
 const chatWidth = async (page: Page) => (await page.locator(".chat-transcript").boundingBox())!.width;
 
-async function ask(page: Page, question: string, answer: string) {
+/* A map only opens by itself for results that come in while the reply is still
+   going, so this one doesn't end right after them. */
+const SEARCH = [
+  { tool: "nearby", input: { zip: "94539" } },
+  { wait: 3_000, text: "Start with the closest one." },
+];
+
+async function ask(page: Page, question: string) {
   await page.goto("/");
   await messageBox(page).fill(question);
   await messageBox(page).press("Enter");
-  await expect(page.getByText(answer)).toBeVisible();
 }
 
 test("in a narrow window the map covers the chat, and closing it brings the chat back", async ({
@@ -18,11 +24,10 @@ test("in a narrow window the map covers the chat, and closing it brings the chat
   signIn,
 }) => {
   const question = "Which companies fix ice machines near 94539?";
-  const answer = "Start with the closest one.";
-  await setReply({ to: question, steps: [{ tool: "nearby", input: { zip: "94539" } }, { text: answer }] });
+  await setReply({ to: question, steps: SEARCH });
   await signIn();
   await page.setViewportSize({ width: 820, height: 800 });
-  await ask(page, question, answer);
+  await ask(page, question);
 
   const map = page.getByRole("complementary", { name: "Map" });
   const openMap = page.getByRole("button", { name: "Map", exact: true });
@@ -45,11 +50,10 @@ test("in a narrow window the map covers the chat, and closing it brings the chat
 
 test("beside the chat, the panel slides in and out with the edge between them", async ({ page, setReply, signIn }) => {
   const question = "Which companies fix griddles near 94539?";
-  const answer = "The first one is the closest.";
-  await setReply({ to: question, steps: [{ tool: "nearby", input: { zip: "94539" } }, { text: answer }] });
+  await setReply({ to: question, steps: SEARCH });
   await signIn();
   await page.setViewportSize({ width: 1280, height: 800 });
-  await ask(page, question, answer);
+  await ask(page, question);
   const map = page.getByRole("complementary", { name: "Map" });
   await expect(map).toBeVisible();
   await expect.poll(async () => (await map.boundingBox())!.width).toBe(420);
@@ -75,11 +79,10 @@ test("beside the chat, the panel slides in and out with the edge between them", 
 
 test("beside a panel dragged as wide as it goes, the chat keeps 360px", async ({ page, setReply, signIn }) => {
   const question = "Which companies fix walk-in coolers near 94539?";
-  const answer = "Call the first one.";
-  await setReply({ to: question, steps: [{ tool: "nearby", input: { zip: "94539" } }, { text: answer }] });
+  await setReply({ to: question, steps: SEARCH });
   await signIn();
   await page.setViewportSize({ width: 1280, height: 800 });
-  await ask(page, question, answer);
+  await ask(page, question);
 
   const edge = page.getByRole("button", { name: "Resize panel" });
   const { x, y } = (await edge.boundingBox())!;
@@ -107,7 +110,8 @@ test("text added from a document that covers the chat shows in the message box",
   await setReply({ to: question, steps: [{ tool: "createDocument", input: checklist }, { text: answer }] });
   await signIn();
   await page.setViewportSize({ width: 820, height: 800 });
-  await ask(page, question, answer);
+  await ask(page, question);
+  await expect(page.getByText(answer)).toBeVisible();
 
   /* It opens by itself while it is being written, unless the reply was done
      before the page heard of it. */
@@ -123,11 +127,10 @@ test("text added from a document that covers the chat shows in the message box",
 
 test("Search keeps what you type when the panel starts to cover the chat", async ({ page, setReply, signIn }) => {
   const question = "Which companies fix dishwashers near 94539?";
-  const answer = "These are the closest.";
-  await setReply({ to: question, steps: [{ tool: "nearby", input: { zip: "94539" } }, { text: answer }] });
+  await setReply({ to: question, steps: SEARCH });
   await signIn();
   await page.setViewportSize({ width: 1280, height: 800 });
-  await ask(page, question, answer);
+  await ask(page, question);
   const edge = page.getByRole("button", { name: "Resize panel" });
   await expect(edge).toBeVisible();
 

@@ -29,14 +29,20 @@ test("beside the map in a mid-size window, names keep their room and buttons sta
   signIn,
 }) => {
   const question = "Which companies repair ovens near 94539?";
-  const answer = "These are the closest ones.";
-  await setReply({ to: question, steps: [{ tool: "nearby", input: { zip: "94539" } }, { text: answer }] });
+  /* The map only opens by itself while the reply is still going, so the reply
+     doesn't end right after the results. */
+  await setReply({
+    to: question,
+    steps: [
+      { tool: "nearby", input: { zip: "94539" } },
+      { wait: 3_000, text: "These are the closest ones." },
+    ],
+  });
   await signIn();
   await page.setViewportSize({ width: 1024, height: 800 });
   await page.goto("/");
   await page.getByPlaceholder("Ask anything").fill(question);
   await page.getByPlaceholder("Ask anything").press("Enter");
-  await expect(page.getByText(answer)).toBeVisible();
   await expect(page.getByRole("button", { name: "Resize panel" })).toBeVisible();
 
   for (const width of [1024, 1060, 1100]) {
