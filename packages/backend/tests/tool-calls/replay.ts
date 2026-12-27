@@ -62,8 +62,8 @@ function answer(tool: string, args: JsonObject): RecordedResult {
   return { structuredContent: { ...recorded.structuredContent, results } };
 }
 
-/** One turn's tools over the recorded directory. `failures` makes that many
- *  lookups fail before it recovers. */
+/** One turn's tools over the recorded directory. `failures` turns that many
+ *  lookups away with HTTP 429 before it recovers. */
 export function recordedDirectory({ failures = 0, geo }: { failures?: number; geo?: typeof fetch } = {}) {
   const requests: { tool: string; args: JsonObject }[] = [];
   const writes: FesPhaseWrite[] = [];
@@ -76,7 +76,7 @@ export function recordedDirectory({ failures = 0, geo }: { failures?: number; ge
     requests.push({ tool: params.name, args: params.arguments });
     if (failuresLeft > 0) {
       failuresLeft -= 1;
-      return new Response(null, { status: 503 });
+      return new Response(null, { status: 429 });
     }
     return Response.json(
       onContract(params.name, params.arguments)

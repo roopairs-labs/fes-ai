@@ -93,6 +93,14 @@ describe("a brand lookup with a city and no ZIP", () => {
     expect(text).toContain(note);
   });
 
+  test("a city named without its state still comes first", async () => {
+    const { run, onScreen } = recordedDirectory();
+    await run("find_by_brand", { brand: "Hobart", place: "San Diego" });
+    const places = cardsOf(onScreen()[0]).map((card) => card.place);
+    expect(places.slice(0, 2)).toEqual(["San Diego, CA", "San Diego, CA"]);
+    expect(places).toHaveLength(19);
+  });
+
   test("keeps the closest when the list is cut", async () => {
     const { run, onScreen } = recordedDirectory();
     await run("find_by_brand", { brand: "Hobart", place: "Phoenix, Arizona", limit: 1 });
@@ -234,8 +242,8 @@ describe("the same lookup twice in a turn", () => {
     const { run, requests, onScreen } = recordedDirectory({ failures: 1 });
     const texts = await Promise.all([1, 2, 3].map(() => run("find_by_brand", HOBART)));
     expect(requests).toHaveLength(1);
-    expect(onScreen()).toEqual([{ error: expect.stringContaining("HTTP 503") }]);
-    for (const text of texts) expect(text).toContain("HTTP 503");
+    expect(onScreen()).toEqual([{ error: expect.stringContaining("lot of questions") }]);
+    for (const text of texts) expect(text).toContain("lot of questions");
 
     await run("find_by_brand", HOBART);
     expect(requests).toHaveLength(2);
