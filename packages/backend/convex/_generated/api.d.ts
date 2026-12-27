@@ -152,6 +152,7 @@ import type * as membership_emailVerification from "../membership/emailVerificat
 import type * as membership_guard from "../membership/guard.js";
 import type * as membership_invites from "../membership/invites.js";
 import type * as membership_members from "../membership/members.js";
+import type * as membership_permissions from "../membership/permissions.js";
 import type * as membership_publicAllowlist from "../membership/publicAllowlist.js";
 import type * as membership_tables from "../membership/tables.js";
 import type * as membership_turnAccess from "../membership/turnAccess.js";
@@ -402,6 +403,7 @@ declare const fullApi: ApiFromModules<{
   "membership/guard": typeof membership_guard;
   "membership/invites": typeof membership_invites;
   "membership/members": typeof membership_members;
+  "membership/permissions": typeof membership_permissions;
   "membership/publicAllowlist": typeof membership_publicAllowlist;
   "membership/tables": typeof membership_tables;
   "membership/turnAccess": typeof membership_turnAccess;
