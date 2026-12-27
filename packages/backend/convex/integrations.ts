@@ -9,6 +9,7 @@ import { assertSafeFetchUrl } from "./inference/urlSafety";
 import { shownLine, shownText } from "./listingText";
 import { action, mutation, profileFor, query } from "./membership/guard";
 import { accessGateFor } from "./membership/accessGate";
+import { readWithinBudget } from "./reviewQueue";
 import { claimUploads, issueUploadUrl } from "./uploads/ownership";
 
 // Backend for the Whirl Console (apps/console). An integration is an MCP
@@ -23,6 +24,8 @@ const MAX_DESCRIPTION_LENGTH = 240;
 const MAX_URL_LENGTH = 2048;
 const MAX_ICON_SVG_LENGTH = 32_000;
 const MAX_AUTH_FIELDS = 5;
+const MAX_AUTH_FIELD_KEY_LENGTH = 120;
+const MAX_AUTH_FIELD_LABEL_LENGTH = 60;
 const MAX_AUTH_INSTRUCTIONS_LENGTH = 2000;
 const MAX_TOOLS = 40;
 const MAX_TOOL_NAME_LENGTH = 120;
@@ -117,7 +120,13 @@ async function requireOwnedIntegration(
 ) {
   const row = await ctx.db.get(id);
   if (!row || row.userId !== userId) {
-    throw new Error("Integration not found");
+    // Admins see every Composio listing on the Extensions page, whoever
+    // added it. Anyone else shouldn't learn that this one exists.
+    throw new ConvexError(
+      row && (await isAdminIdentity(ctx))
+        ? "Only the person who added this can change it."
+        : "Integration not found",
+    );
   }
   return row;
 }
@@ -174,7 +183,10 @@ function normalizeAuthConfig(args: {
     };
   }
   const fields = (args.authFields ?? [])
-    .map((f) => ({ key: f.key.trim(), label: shownLine(f.label) }))
+    .map((f) => ({
+      key: f.key.trim().slice(0, MAX_AUTH_FIELD_KEY_LENGTH),
+      label: shownLine(f.label).slice(0, MAX_AUTH_FIELD_LABEL_LENGTH),
+    }))
     .filter((f) => f.key.length > 0 && f.label.length > 0)
     .slice(0, MAX_AUTH_FIELDS);
   if (fields.length === 0) {
@@ -522,7 +534,7 @@ export const setEnabled = mutation({
     const userId = await requireUserId(ctx);
     const row = await requireOwnedIntegration(ctx, userId, args.id);
     if (statusOf(row) !== "approved") {
-      throw new Error("Only approved integrations can be toggled.");
+      throw new ConvexError("Only approved integrations can be toggled.");
     }
     await ctx.db.patch(args.id, {
       enabled: args.enabled,
@@ -549,18 +561,19 @@ export const remove = mutation({
 // --- Admin approvals (console Approvals tab) ---------------------------------
 
 /**
- * The approvals queue: every pending request, oldest first so nobody waits
- * behind the newcomers. Returns [] for non-admins instead of throwing — the
- * sidebar badge subscribes to this before the client-side gate settles.
+ * The approvals queue: pending requests, oldest first so nobody waits behind
+ * the newcomers. A very long queue comes in parts: the rest show up as these
+ * are decided. Returns [] for non-admins instead of throwing — the sidebar
+ * badge subscribes to this before the client-side gate settles.
  */
 export const listPendingRequests = query({
   args: {},
   handler: async (ctx) => {
     if (!(await isAdminIdentity(ctx))) return [];
-    const rows = await ctx.db
+    const pending = ctx.db
       .query("integrations")
-      .withIndex("by_status", (q) => q.eq("status", "pending"))
-      .take(MAX_PENDING_REQUESTS);
+      .withIndex("by_status", (q) => q.eq("status", "pending"));
+    const rows = await readWithinBudget(pending, MAX_PENDING_REQUESTS);
     return Promise.all(rows.map((row) => toAdminRequest(ctx, row)));
   },
 });
