@@ -152,6 +152,11 @@ export const SEARCH_SYSTEM_INSTRUCTION =
 export const SEARCH_OFF_SYSTEM_INSTRUCTION =
   "Web search is off. Never imply otherwise or invent live facts. If current or sourced information is required, suggest enabling search and give only stable guidance.";
 
+// For a deployment with no search service: there is no switch to turn on and
+// no page reader. Some playbooks still say to search, so this outranks them.
+export const NO_WEB_SYSTEM_INSTRUCTION =
+  "You can't search the web or open links in this app, even when a playbook says to. Never imply otherwise, invent live facts, or suggest turning web search on. If the answer depends on current or sourced information, say so, give only stable guidance, and tell the user where to check, without guessing a URL. If they share a link, ask them to paste the part they need. Every other tool you have still works, including FES Directory, manufacturer locators, and connected integrations.";
+
 export const WEB_FETCH_SYSTEM_INSTRUCTION =
   "Use `fetchUrl` to read specific URLs, even when search is off. Never claim to have read a page unless it succeeds.";
 
@@ -433,6 +438,7 @@ export function buildLockedSystemPrompt(userName?: string): string {
 
 export function buildSystemPrompt({
   search,
+  webEnabled,
   compactionSummary,
   userPreferences,
   userName,
@@ -451,6 +457,9 @@ export function buildSystemPrompt({
   now,
 }: {
   search: boolean;
+  // Whether this deployment can reach the web at all (it has an Exa key).
+  // Without that there is no page reader, and no search to turn on.
+  webEnabled?: boolean;
   compactionSummary?: string;
   userPreferences?: string;
   userName?: string;
@@ -520,7 +529,7 @@ export function buildSystemPrompt({
     MARKDOWN_IMAGE_SYSTEM_INSTRUCTION,
     LATEX_SYSTEM_INSTRUCTION,
     MATH_SYSTEM_INSTRUCTION,
-    WEB_FETCH_SYSTEM_INSTRUCTION,
+    ...(search || webEnabled ? [WEB_FETCH_SYSTEM_INSTRUCTION] : []),
     WEATHER_SYSTEM_INSTRUCTION,
   ];
   // Document authoring is always available. When the thread already has docs,
@@ -539,10 +548,10 @@ export function buildSystemPrompt({
     sections.push(IMAGE_TOOL_SYSTEM_INSTRUCTION);
   }
   // Always declare the search state explicitly. Leaving it implicit (tool
-  // present vs absent) let the model guess, and the personality rules above
-  // talk about "if search is off" either way, so it would sometimes insist
-  // search was off while it was on. State it outright in both cases.
-  sections.push(search ? SEARCH_SYSTEM_INSTRUCTION : SEARCH_OFF_SYSTEM_INSTRUCTION);
+  // present vs absent) let the model guess, so it would sometimes insist
+  // search was off while it was on. State it outright in every case.
+  if (search) sections.push(SEARCH_SYSTEM_INSTRUCTION);
+  else sections.push(webEnabled ? SEARCH_OFF_SYSTEM_INSTRUCTION : NO_WEB_SYSTEM_INSTRUCTION);
   if (hasLocation === false) {
     sections.push(
       "No user location is available. When they mean 'here', or a search needs a place, ask for the ZIP or city.",
