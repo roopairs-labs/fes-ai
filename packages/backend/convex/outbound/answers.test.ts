@@ -61,7 +61,7 @@ const says = (words: string) => expect.objectContaining({ message: expect.string
 const call = { toolCallId: "call", messages: [] } as never;
 
 const askWeather = async () =>
-  createWeatherTool({ defaultLocation: { timeZone: "America/Los_Angeles" }, onResult: async () => {} }).execute!(
+  createWeatherTool({ defaultLocation: { timeZone: "America/Los_Angeles" }, onResult: async () => {}, onNoResult: async () => {} }).execute!(
     { location: "Fremont" },
     call,
   );
