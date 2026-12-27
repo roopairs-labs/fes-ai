@@ -2,7 +2,7 @@ import type { Transport } from "@axiomhq/logging";
 import type { CaptureResult } from "posthog-js";
 
 /* The one place app analytics (PostHog, Axiom) is scrubbed before anything
-   leaves for a vendor. Two kinds of URL detail must never arrive there:
+   leaves for a vendor. Three kinds of URL detail must never arrive there:
 
    - Invitation tokens. /invite/<token> opens a Service Company's invite.
      Accepting still takes the invited, verified email, but the link is
@@ -11,6 +11,9 @@ import type { CaptureResult } from "posthog-js";
      (pathname, current URL, referrer, session entry URL, initial person
      props, autocaptured hrefs, heatmap keys, request logs), and Clerk can
      carry it percent-encoded inside a redirect_url.
+   - One-time sign-in tickets. Clerk sends people back with one in the query
+     (__clerk_ticket, among its other __clerk_ parameters) and /try passes
+     its own as ticket=. Until it is used, a ticket signs in whoever has it.
    - URL fragments. The chat hands products to /orders in the hash
      (#url=&qty=&title=) precisely so they stay out of server logs; the
      browser SDKs would otherwise read them straight off location.href.
@@ -21,6 +24,7 @@ import type { CaptureResult } from "posthog-js";
 
 const INVITE_TOKEN =
   /((?:\/|%(?:25)*2f)invite(?:\/|%(?:25)*2f))[^/?#&\s"'<>\\]+/gi;
+const SIGN_IN_TICKET = /((?:__clerk_\w+|ticket)(?:=|%(?:25)*3d))[^&#\s"'<>\\]+/gi;
 const URL_FRAGMENT = /((?:https?:\/\/|\/)[^\s"'<>#]*)#[^\s"'<>]*/gi;
 const ENCODED_FRAGMENT = /%(?:25)*23[^&\s"'<>#]*/gi;
 
@@ -29,6 +33,7 @@ export const INVITE_TOKEN_PLACEHOLDER = "[token]";
 export function redactTelemetryString(value: string): string {
   return value
     .replace(INVITE_TOKEN, `$1${INVITE_TOKEN_PLACEHOLDER}`)
+    .replace(SIGN_IN_TICKET, `$1${INVITE_TOKEN_PLACEHOLDER}`)
     .replace(URL_FRAGMENT, "$1")
     .replace(ENCODED_FRAGMENT, "");
 }
@@ -53,6 +58,15 @@ export function redactTelemetry<T>(value: T): T {
     ) as T;
   }
   return value;
+}
+
+/** The request headers an error log keeps, the same ones the proxy logs. */
+const LOGGED_HEADERS = ["host", "referer", "user-agent"];
+
+/** Next hands an error logger every request header, the session cookie
+ *  included, so the log takes only the ones that help find a bug. */
+export function loggedHeaders(headers: NodeJS.Dict<string | string[]>) {
+  return Object.fromEntries(Object.entries(headers).filter(([name]) => LOGGED_HEADERS.includes(name)));
 }
 
 /**

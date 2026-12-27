@@ -19,7 +19,7 @@ import {
 import { uniqueDocumentShortId } from "./documents";
 import { deleteApprovalsForThread } from "./agentApprovals";
 import { deleteQueuedForThread } from "./messageQueue";
-import { clearCompactionSummary } from "./threadCompaction";
+import { clearCompactionSummary, isCompacting } from "./threadCompaction";
 import { clampSearchTerms } from "./searchTerms";
 import { modelKeyValidator } from "./validators";
 import { BRANCH_TOO_LARGE_ERROR, copiedRowFits } from "./messageLimits";
@@ -129,7 +129,11 @@ async function formatThread(ctx: any, thread: any) {
     updatedAt: thread.updatedAt,
     pinnedAt: thread.pinnedAt ?? null,
     model: thread.model ?? null,
-    compactionStatus: thread.compactionStatus ?? "idle",
+    // One that died reads as idle, or the composer would block Send for good.
+    compactionStatus:
+      thread.compactionStatus === "compacting" && !isCompacting(thread)
+        ? "idle"
+        : (thread.compactionStatus ?? "idle"),
     compactionBoundary: thread.compactionBoundary ?? null,
     compactionUpdatedAt: thread.compactionUpdatedAt ?? null,
     compactionMarkers: thread.compactionMarkers ?? [],
