@@ -191,10 +191,16 @@ export const keyForResolver = internalQuery({
     _id: Id<"userModelKeys">;
     keyCipher: string;
     status: ModelKeyStatus;
+    verifiedAt?: number;
   } | null> => {
     const row = await findKey(ctx, userId, provider);
     return row
-      ? { _id: row._id, keyCipher: row.keyCipher, status: row.status }
+      ? {
+          _id: row._id,
+          keyCipher: row.keyCipher,
+          status: row.status,
+          verifiedAt: row.verifiedAt,
+        }
       : null;
   },
 });
