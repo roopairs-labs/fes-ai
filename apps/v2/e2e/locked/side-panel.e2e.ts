@@ -7,7 +7,11 @@ test("locking a chat closes what was open beside it", async ({ browserName, page
   await setReply({
     to: question,
     title,
-    steps: [{ tool: "search_companies", input: { zip: "94539" } }, { text: "Start with the closest one." }],
+    /* The map only opens by itself while the reply is still going. */
+    steps: [
+      { tool: "search_companies", input: { zip: "94539" } },
+      { wait: 3_000, text: "Start with the closest one." },
+    ],
   });
   await signIn();
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -18,7 +22,6 @@ test("locking a chat closes what was open beside it", async ({ browserName, page
   await expect(page.getByRole("button", { name: `Actions for ${title}` })).toBeAttached();
 
   const map = page.getByRole("complementary", { name: "Map" });
-  if (!(await map.isVisible())) await page.getByRole("button", { name: "Map", exact: true }).click();
   await expect(map).toBeVisible();
 
   await lockChat(page);
@@ -31,7 +34,8 @@ test("locking a chat closes what was open beside it", async ({ browserName, page
 
   await page.getByRole("main").getByRole("button", { name: "Unlock" }).click();
   await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
-  await page.getByLabel("Password", { exact: true }).press("Enter");
+  /* The button waits until the chat's lock has loaded. Enter does nothing before that. */
+  await page.getByRole("dialog").getByRole("button", { name: "Unlock", exact: true }).click();
   await expect(page.getByText("Start with the closest one.")).toBeVisible();
   await expect(map).toHaveCount(0);
 });
