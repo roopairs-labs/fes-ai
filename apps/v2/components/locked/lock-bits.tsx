@@ -98,6 +98,8 @@ export function PasswordField({
   value,
   onChange,
   onEnter,
+  onFocus,
+  onBlur,
   placeholder,
   label,
   autoFocus = false,
@@ -107,6 +109,8 @@ export function PasswordField({
   value: string;
   onChange: (value: string) => void;
   onEnter?: () => void;
+  onFocus?: () => void;
+  onBlur?: () => void;
   placeholder: string;
   label: string;
   autoFocus?: boolean;
@@ -132,6 +136,8 @@ export function PasswordField({
         placeholder={placeholder}
         aria-invalid={invalid || undefined}
         onChange={(event) => onChange(event.target.value)}
+        onFocus={onFocus}
+        onBlur={onBlur}
         onKeyDown={(event) => {
           if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
           event.preventDefault();
