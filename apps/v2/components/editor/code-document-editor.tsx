@@ -3,6 +3,9 @@
 import { useEffect, useRef, useState } from "react";
 import { IconMessagePlus } from "@tabler/icons-react";
 
+import { codeSurface } from "@/components/editor/code-surface";
+import type { Surface } from "@/lib/document-sync";
+
 /**
  * A deliberately small source-file editor. Code documents stay raw text so
  * edits and downloads never pick up rich-text transformations.
@@ -10,18 +13,37 @@ import { IconMessagePlus } from "@tabler/icons-react";
 export function CodeDocumentEditor({
   value,
   onChange,
+  onShow,
+  onConnect,
   editable = true,
   stickToBottom = false,
   onAddSelectionToChat,
 }: {
   value: string;
   onChange?: (value: string) => void;
+  /** Newer text was put in, not typed. */
+  onShow?: (value: string) => void;
+  /** Gives a way to put newer text in while someone types. Must be stable. */
+  onConnect?: (surface: Surface | null) => void;
   editable?: boolean;
   stickToBottom?: boolean;
   onAddSelectionToChat?: (selectedText: string) => void;
 }) {
   const editorRef = useRef<HTMLTextAreaElement>(null);
   const [selection, setSelection] = useState("");
+  const isComposing = useRef(false);
+
+  useEffect(() => {
+    const box = editorRef.current;
+    if (!box || !onConnect) return;
+    onConnect(
+      codeSurface(box, {
+        isComposing: () => isComposing.current,
+        onShow: (text) => onShow?.(text),
+      }),
+    );
+    return () => onConnect(null);
+  }, [onConnect, onShow]);
 
   /* Cancelled on re-run: `value` changes per streamed token, and without
      the cleanup every token left one more pending frame, each forcing a
@@ -66,6 +88,12 @@ export function CodeDocumentEditor({
         spellCheck={false}
         wrap="off"
         onChange={(event) => onChange?.(event.target.value)}
+        onCompositionStart={() => {
+          isComposing.current = true;
+        }}
+        onCompositionEnd={() => {
+          isComposing.current = false;
+        }}
         onSelect={refreshSelection}
         onKeyUp={refreshSelection}
         onKeyDown={handleKeyDown}

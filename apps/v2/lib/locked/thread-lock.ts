@@ -268,7 +268,6 @@ export function useLockActions() {
       const minted = await createLock(password);
       const { threadId } = await createLockedThread({
         lock: minted.envelope,
-        lockedTitle: await seal(minted.contentKey, LOCKED_THREAD_TITLE),
       });
       holdKey(threadId, minted.contentKey, minted.envelope.salt);
       rememberLocked(threadId);
