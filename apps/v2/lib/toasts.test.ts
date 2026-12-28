@@ -95,3 +95,45 @@ test("no clock is left running once a toast is gone", async () => {
   await pass(20);
   expect(jest.getTimerCount()).toBe(0);
 });
+
+describe("a delete the server hears about at once", () => {
+  const settle = async () => {
+    for (let i = 0; i < 5; i += 1) await Promise.resolve();
+  };
+  function tellServer(answers: { start?: Promise<void>; restore?: Promise<void> } = {}) {
+    const start = mock(() => answers.start ?? Promise.resolve());
+    const restore = mock(() => answers.restore ?? Promise.resolve());
+    const commit = mock(() => Promise.resolve());
+    requestDelete({ id: "chat", message: "Deleted", start, restore, commit, errorMessage: "Not deleted", restoreErrorMessage: "Not back" });
+    return { start, restore, commit };
+  }
+
+  test("starts right away, and Undo takes that back", async () => {
+    const { start, restore, commit } = tellServer();
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(restore).not.toHaveBeenCalled();
+    undoDelete("chat");
+    expect(restore).toHaveBeenCalledTimes(1);
+    await pass(600);
+    expect(commit).not.toHaveBeenCalled();
+  });
+
+  test("that can't start is off, and nothing has to be taken back", async () => {
+    const { restore, commit } = tellServer({ start: Promise.reject(new Error("no")) });
+    await settle();
+    /* Only the message that says so is still on a clock. */
+    expect(jest.getTimerCount()).toBe(1);
+    expect(restore).not.toHaveBeenCalled();
+    await pass(600);
+    expect(commit).not.toHaveBeenCalled();
+  });
+
+  test("whose Undo fails says so", async () => {
+    tellServer({ restore: Promise.reject(new Error("gone")) });
+    undoDelete("chat");
+    expect(jest.getTimerCount()).toBe(0);
+    await settle();
+    expect(jest.getTimerCount()).toBe(1);
+    await pass(5);
+  });
+});

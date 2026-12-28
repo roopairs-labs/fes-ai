@@ -30,6 +30,7 @@ import {
   updateLoadedPages,
   type PagedStore,
 } from "./paged-lists";
+import { clearThreadMessageCache } from "./message-cache";
 import { ANALYTICS_EVENTS, captureEvent } from "./posthog";
 import { requestDelete, showToast, usePendingDeleteIds } from "./toasts";
 import { looksLikeConvexId } from "./thread-route";
@@ -529,6 +530,8 @@ export function useThreadActions() {
   ).withOptimisticUpdate((store, args) => {
     removeThreadLocally(store, args.threadId);
   });
+  const startDeleteMutation = useMutation(api.threadDeletion.start);
+  const undoDeleteMutation = useMutation(api.threadDeletion.undo);
   const shareThreadMutation = useMutation(api.threads.shareThread);
   /* Not optimistic: until the server answers, the link still works. */
   const unshareThreadMutation = useMutation(api.threads.unshareThread);
@@ -582,16 +585,24 @@ export function useThreadActions() {
           has_folder: folderId !== null,
         });
       },
-      /* Hidden immediately; the hard delete only fires if the undo
-         window on the toast runs out. */
+      /* Hidden immediately, here and on the server; the hard delete fires
+         when the undo window on the toast runs out. */
       requestDelete: (thread: Pick<ThreadSummary, "id" | "title">) =>
         requestDelete({
           id: thread.id,
           message: `Deleted "${thread.title}"`,
           errorMessage: `Couldn't delete "${thread.title}". Try again.`,
+          restoreErrorMessage: `Couldn't bring "${thread.title}" back.`,
+          start: async () => {
+            await startDeleteMutation({ threadId: thread.id });
+            clearThreadMessageCache(thread.id);
+          },
+          restore: () => undoDeleteMutation({ threadId: thread.id }),
           commit: async () => {
             await deleteThreadMutation({ threadId: thread.id });
             editKept(thread.id, null);
+            /* Again: a tab with the chat open may have saved it since. */
+            clearThreadMessageCache(thread.id);
             captureEvent(ANALYTICS_EVENTS.threadDeleted);
           },
         }),
@@ -609,6 +620,8 @@ export function useThreadActions() {
       regenerateTitleMutation,
       setPinnedMutation,
       setFolderMutation,
+      startDeleteMutation,
+      undoDeleteMutation,
       deleteThreadMutation,
       shareThreadMutation,
       unshareThreadMutation,
