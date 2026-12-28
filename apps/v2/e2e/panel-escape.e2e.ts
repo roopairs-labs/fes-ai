@@ -7,6 +7,7 @@ import { expect, test } from "./support/fixtures";
 
 const messageBox = (page: Page) => page.getByPlaceholder("Ask anything");
 const panel = (page: Page) => page.getByRole("button", { name: "Close document" });
+const line = (page: Page) => page.getByText("Lock the door.", { exact: true });
 const downloads = (page: Page) => page.getByRole("menuitem", { name: /\.docx/ });
 
 async function openDocument(page: Page, question: string) {
@@ -25,7 +26,7 @@ test.beforeEach(async ({ setReply, signIn }, { title, project }) => {
   await setReply({
     to: `${title} ${project.name}`,
     steps: [
-      { tool: "createDocument", input: { title: "Closing list", content: "Turn off the hood.\n\nLock the door." } },
+      { tool: "createDocument", input: { title: "Closing list", content: "Turn off the hood.\n\nLock the door.\n\n$$a+b$$" } },
       { text: "Your list is ready." },
     ],
   });
@@ -58,6 +59,26 @@ test("beside the chat, Escape closes a menu first and the panel after it", async
   await expect(panel(page)).toHaveCount(0);
 });
 
+test("with the cursor in the document's text, Escape closes the panel", async ({ page }, { title, project }) => {
+  await openDocument(page, `${title} ${project.name}`);
+  await line(page).click();
+  await expect(page.locator("[contenteditable='true']")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(panel(page)).toHaveCount(0);
+});
+
+test("in a formula's box, Escape closes the box first and the panel after it", async ({ page }, { title, project }) => {
+  await openDocument(page, `${title} ${project.name}`);
+  const formula = page.getByPlaceholder("\\frac{a}{b}");
+  await page.locator("[contenteditable='true'] .katex").click();
+  await expect(formula).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(formula).toHaveCount(0);
+  await expect(panel(page)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(panel(page)).toHaveCount(0);
+});
+
 test("a tip under the pointer doesn't keep the panel open", async ({ page }, { title, project }) => {
   await openDocument(page, `${title} ${project.name}`);
   await page.getByRole("button", { name: "Copy message" }).last().hover();
@@ -67,7 +88,7 @@ test("a tip under the pointer doesn't keep the panel open", async ({ page }, { t
 });
 
 test.describe("on a phone", () => {
-  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 
   test("over the chat, Escape closes a menu first and the panel after it", async ({ page }, { title, project }) => {
     await openDocument(page, `${title} ${project.name}`);
@@ -76,6 +97,14 @@ test.describe("on a phone", () => {
     await page.keyboard.press("Escape");
     await expect(downloads(page)).toHaveCount(0);
     await expect(panel(page)).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(panel(page)).toHaveCount(0);
+  });
+
+  test("after a tap in the document's text, Escape closes the panel", async ({ page }, { title, project }) => {
+    await openDocument(page, `${title} ${project.name}`);
+    await line(page).tap();
+    await expect(page.locator("[contenteditable='true']")).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(panel(page)).toHaveCount(0);
   });

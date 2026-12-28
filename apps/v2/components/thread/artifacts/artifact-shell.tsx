@@ -52,6 +52,11 @@ type ShellProps = {
   children: ReactNode;
 };
 
+/* A document's text marks every Escape as used, whether or not it did anything
+   with it. A text box inside the document, such as a formula's, only its own. */
+const usedByTextBox = ({ defaultPrevented, target }: KeyboardEvent) =>
+  defaultPrevented && !(target instanceof HTMLElement && target.isContentEditable);
+
 /* Escape closes the panel, unless something in front of it takes the key: a
    menu, a dialog, or a text box that has its own use for it. The listener stays
    put while the panel is up, so it runs before the one of anything opened
@@ -70,7 +75,7 @@ function useEscapeToClose(
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.isComposing) return;
       const panel = panelRef?.current;
-      if (event.defaultPrevented || panel?.closest("[inert]")) return;
+      if (usedByTextBox(event) || panel?.closest("[inert]")) return;
       if (overlayOpen(panel)) return;
       onCloseRef.current();
     };
