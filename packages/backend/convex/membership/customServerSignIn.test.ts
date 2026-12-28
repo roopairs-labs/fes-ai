@@ -292,6 +292,8 @@ describe("finishing a sign-in", () => {
     expect(words).toContain("already used");
     expect(words).toContain("Check the connection in Integrations.");
     expect(words).not.toContain("Try connecting again");
+    // Without this, a phone shows the page at a third of its size.
+    expect(words).toContain('<meta name="viewport" content="width=device-width, initial-scale=1">');
     expect(await readServer(t, serverId)).toEqual(connected);
   });
 
