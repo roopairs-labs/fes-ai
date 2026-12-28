@@ -93,6 +93,8 @@ const REPLY_STOPPED = `The reply was stopped or started over before it ran. ${AS
 const REPLY_ENDED = `The reply ended before it ran. ${ASK_AGAIN}`;
 const ON_ANOTHER_CARD = "You already approved this on another card.";
 const ON_NEWER_CARD = "A newer card took its place.";
+const appPaused = (integration: string) =>
+  `${integration} is paused. Resume it on the Integrations page, then ask again.`;
 const signInAgain = (integration: string) =>
   `${integration} needs you to sign in again. Reconnect it on the Integrations page, then ask again.`;
 
@@ -157,9 +159,7 @@ export async function approvalBindingProblem(
   if (!server || server.userId !== row.userId) {
     return `${row.integration} was removed. Add it again on the Integrations page, then ask again.`;
   }
-  if (!server.enabled) {
-    return `${row.integration} is paused. Resume it on the Integrations page, then ask again.`;
-  }
+  if (!server.enabled) return appPaused(row.integration);
   // A reply only gets apps that are signed in and that its agent names
   // (getRequestForStream), so without either the call couldn't be made.
   if (!isSignedIn(server)) return signInAgain(row.integration);
@@ -399,9 +399,10 @@ export const requestApproval = internalMutation({
     }
     await refuseWhenTurnedOff(ctx, args.userId, "integrations");
     const server = await ctx.db.get(args.serverId);
-    if (!server || server.userId !== args.userId || !server.enabled) {
-      throw new Error("Integration not found");
+    if (!server || server.userId !== args.userId) {
+      throw new ConvexError(`${args.integration} was not found`);
     }
+    if (!server.enabled) throw new ConvexError(appPaused(args.integration));
     const serverRevision = await mcpServerRevision(server);
     if (serverRevision !== args.serverRevision) {
       throw new ConvexError("This integration's settings changed. Try again.");
