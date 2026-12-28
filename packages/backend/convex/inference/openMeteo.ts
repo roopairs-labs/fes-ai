@@ -1,6 +1,6 @@
-// A tiny Open-Meteo client for the weather tool. Open-Meteo is free and needs
-// no API key, so this is just two `fetch` calls: geocoding (name -> coords)
-// and the forecast itself. Everything here runs in the default Convex runtime.
+// A tiny Open-Meteo client for the weather tool: two `fetch` calls, geocoding
+// (name -> coords) and the forecast itself. Works without an API key; with one,
+// it uses the paid plan. Everything here runs in the default Convex runtime.
 
 import { callOutbound, isTransientStatus, OutboundTimeoutError } from "../outbound/call";
 import { readJsonCapped, ResponseTooLargeError } from "./urlSafety";
@@ -61,8 +61,20 @@ export type WeatherSnapshot = {
   daily: WeatherDay[];
 };
 
-const GEOCODE_URL = "https://geocoding-api.open-meteo.com/v1/search";
-const FORECAST_URL = "https://api.open-meteo.com/v1/forecast";
+const ENDPOINTS = {
+  geocode: "geocoding-api.open-meteo.com/v1/search",
+  forecast: "api.open-meteo.com/v1/forecast",
+};
+
+/** The link for one request. With OPEN_METEO_API_KEY set it goes to the paid
+ *  plan's servers and has the key in it, so never log it or put it in an error. */
+export function openMeteoUrl(endpoint: keyof typeof ENDPOINTS, query: string): string {
+  const key = process.env.OPEN_METEO_API_KEY?.trim();
+  const address = `${ENDPOINTS[endpoint]}?${query}`;
+  return key
+    ? `https://customer-${address}&apikey=${encodeURIComponent(key)}`
+    : `https://${address}`;
+}
 
 /** For one request, a second try included. */
 const REQUEST_TIMEOUT_MS = 8_000;
@@ -226,7 +238,10 @@ export async function geocode(
   const query = name.trim();
   if (!query) return null;
 
-  const url = `${GEOCODE_URL}?name=${encodeURIComponent(query)}&count=1&language=en&format=json`;
+  const url = openMeteoUrl(
+    "geocode",
+    `name=${encodeURIComponent(query)}&count=1&language=en&format=json`,
+  );
   const data = await readOpenMeteo<GeocodeApiResponse>(url, stop);
   const top = data.results?.[0];
   if (!top) return null;
@@ -361,7 +376,10 @@ export async function forecast({
   if (units.temp === "F") params.set("temperature_unit", "fahrenheit");
   if (units.wind === "mph") params.set("wind_speed_unit", "mph");
 
-  const data = await readOpenMeteo<ForecastApiResponse>(`${FORECAST_URL}?${params}`, stop);
+  const data = await readOpenMeteo<ForecastApiResponse>(
+    openMeteoUrl("forecast", params.toString()),
+    stop,
+  );
   const current = data.current;
   if (!current || current.temperature_2m === undefined) {
     throw new WeatherServiceError("Its answer had no weather in it.");

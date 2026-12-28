@@ -101,10 +101,10 @@ test("the settings strip on a small phone jumps to the chosen tab", async ({ pag
   await signIn();
   await page.goto("/settings");
   await expect(page.getByLabel("Instructions for FES AI")).toBeEnabled();
-  const tab = page.getByRole("tab", { name: "Usage" });
+  const tab = page.getByRole("navigation", { name: "Settings" }).getByRole("button", { name: "Usage" });
   await expect(tab).not.toBeInViewport();
   /* Not click(), which would scroll the strip before the app does. */
-  const strip = await framesSliding(page, "[role=tab]", () => tab.dispatchEvent("click"));
+  const strip = await framesSliding(page, "[role=navigation][aria-label=Settings] button", () => tab.dispatchEvent("click"));
   await expect(tab).toBeInViewport({ ratio: 0.99 });
   expect(strip).toBeGreaterThan(0);
   expect(strip).toBeLessThan(3);
