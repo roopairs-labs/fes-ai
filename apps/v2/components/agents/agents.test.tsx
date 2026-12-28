@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 import { STARTER_AGENTS } from "@whirl/backend/convex/agentKit/starters";
 import { ApprovalCardView } from "@/components/thread/approval-card";
+import { ExactCall } from "@/components/thread/approval-details";
 import type { MessagePhase } from "@/lib/messages";
 import { completedLabel } from "@/lib/phase-activity";
 import { AgentBadgeView } from "./agent-badge";
@@ -107,6 +108,9 @@ describe("agent badge", () => {
   });
 });
 
+const exactCall = (phase: MessagePhase) =>
+  text(renderToStaticMarkup(<ExactCall phase={phase} explainCodes />)).trim();
+
 describe("approval card", () => {
   const phase: MessagePhase = {
     kind: "approval",
@@ -120,7 +124,9 @@ describe("approval card", () => {
   test("an open request asks first and says nothing happened yet", () => {
     const shown = text(renderToStaticMarkup(<ApprovalCardView phase={phase} />));
     expect(shown).toContain("Night Crew wants to take an action");
-    expect(shown).toContain("Run create_work_order on Work Orders ?");
+    expect(shown).toContain("Use “Create work order” in Work Orders Site: Main St Summary: Fryer down");
+    expect(shown).not.toContain("create_work_order");
+    expect(exactCall(phase)).toStartWith("Runs create_work_order on Work Orders with:");
     expect(shown).toContain("Approve");
     expect(shown).toContain("Deny");
     expect(shown).toContain("Nothing happens until you approve.");
@@ -197,8 +203,9 @@ describe("approval card", () => {
       const card = /^<div class="([^"]*)"/.exec(html)?.[1] ?? "";
       expect(card).toContain("min-w-0");
       expect(card).toContain("[overflow-wrap:anywhere]");
-      // The Run line, header text and each action line wrap too.
-      const runLine = html.slice(html.lastIndexOf("<p", html.indexOf(`>${tool}<`)));
+      // The Runs line, header text and each action line wrap too.
+      const details = renderToStaticMarkup(<ExactCall phase={{ ...phase, tool, server }} explainCodes />);
+      const runLine = details.slice(details.lastIndexOf("<p", details.indexOf(`>${tool}<`)));
       expect(runLine).toMatch(/^<p class="[^"]*min-w-0[^"]*\[overflow-wrap:anywhere\]/);
       expect(classOf("wants to")).toContain("[overflow-wrap:anywhere]");
       if (actions) expect(classOf(actions[0])).toContain("[overflow-wrap:anywhere]");
@@ -233,12 +240,13 @@ describe("plain-chat approval card", () => {
     actions: ["Fetch emails with Gmail", "Send email with Gmail"],
   };
 
-  test("says what FES AI wants to do in plain words, with the exact call underneath", () => {
+  test("says what FES AI wants to do in plain words, with the exact call behind a button", () => {
     const shown = text(renderToStaticMarkup(<ApprovalCardView phase={plain} />));
     expect(shown).toContain("FES AI wants to:");
     expect(shown).toContain("Fetch emails with Gmail");
     expect(shown).toContain("Send email with Gmail");
-    expect(shown).toContain("Run COMPOSIO_MULTI_EXECUTE_TOOL on Gmail ?");
+    expect(shown).not.toContain("COMPOSIO_MULTI_EXECUTE_TOOL");
+    expect(exactCall(plain)).toStartWith("Runs COMPOSIO_MULTI_EXECUTE_TOOL on Gmail with:");
     expect(shown).toContain("ops@acme.test");
     expect(shown).toContain("Approve");
     expect(shown).toContain("Deny");

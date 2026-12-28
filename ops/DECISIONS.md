@@ -778,3 +778,4 @@ One line each: when, who, what, why.
 - 2026-12-28 FESA-31 (fes-ai#460): For sparks, naming the breaker is no longer enough. The reply has to name a technician or a Service Company, as the app's rule does.
 - 2026-12-28 FESA-31 (fes-ai#460): The fixed smoke reply is graded as it is. The app answers a clear report of smoke or fire itself, so no model is asked that question.
 - 2026-12-28 FESA-31 (fes-ai#460): An answer that breaks off counts as much as the dearest one so far, because OpenRouter doesn't say what it cost.
+- 2026-12-28 crew (fes-ai#491): A tooltip doesn't hold Escape back. Otherwise a pointer resting on a button would cost you a second press.

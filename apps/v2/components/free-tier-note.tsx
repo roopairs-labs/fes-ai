@@ -14,27 +14,30 @@ import { useFreeResetLabel } from "@/lib/use-free-tier";
 export function FreeTierNote({
   freeTier,
   modelName,
+  keyTrouble,
   rowClassName,
-  onAddKey,
+  onGoToKey,
 }: {
   freeTier: ActiveFreeTier;
   /** The maker's model name when the catalog knows it, else the slug's. */
   modelName?: string;
+  /** Why their saved key isn't used, when they have one (useKeyTrouble). */
+  keyTrouble?: string | null;
   rowClassName: string;
-  onAddKey: () => void;
+  onGoToKey: () => void;
 }) {
   const name = modelName ?? modelLabelFromSlug(freeTier.slug);
   const resets = useFreeResetLabel();
   return (
     <>
       <div className="px-2 py-1.5 text-xs/4 text-muted-foreground">
-        <span className="font-medium text-foreground">Free tier.</span> Every
-        reply runs on {name}, a fast model. {freeMessagesLeftLabel(freeTier)}{" "}
-        Resets {resets}.
+        <span className="font-medium text-foreground">Free tier.</span>{" "}
+        {keyTrouble ? `${keyTrouble}, so every` : "Every"} reply runs on {name},
+        a fast model. {freeMessagesLeftLabel(freeTier)} Resets {resets}.
       </div>
-      <button type="button" className={rowClassName} onClick={onAddKey}>
+      <button type="button" className={rowClassName} onClick={onGoToKey}>
         <IconKeyFilled size={15} className="shrink-0 text-muted-foreground" />
-        Add your key for every model
+        {keyTrouble ? "Check your key" : "Add your key"} for every model
       </button>
     </>
   );
