@@ -111,7 +111,7 @@ describe("the answer doesn't show whether it ran", () => {
     appAnswers(reply);
     const { outcome, reason, heard } = await approved(chat);
     expect({ outcome, reason }).toEqual({ outcome: "unknown", reason: why });
-    expect(heard).toContain("Nobody can tell whether the approved action ran.");
+    expect(heard).toContain("nothing shows whether the approved action ran.");
     expect(heard).toContain('"safe":false');
 
     // Asking again warns that it may run twice.

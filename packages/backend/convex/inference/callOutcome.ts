@@ -75,7 +75,7 @@ function reasonForCard(app: string, failure: McpFailureDiagnostic): string {
 const DID_NOT_RUN_GUIDANCE =
   "The approved action did not run. Tell the user so in one short sentence, with the app's reason in plain words and no error codes. Don't call it again in this reply: another try needs the user to ask for it, and a new approval.";
 const CANNOT_TELL_GUIDANCE =
-  "Nobody can tell whether the approved action ran. Say that in one short sentence, never that it worked or that it didn't, and ask the user to check the app before trying again. Don't call it again in this reply, and don't say that trying again is safe.";
+  "The outcome may be unknown: nothing shows whether the approved action ran. Say that in one short sentence, never that it worked or that it didn't, and ask the user to check the app before trying again. Do not run it again in this reply, and don't say that trying again is safe.";
 export const PARTLY_RAN_GUIDANCE =
   "Some of the approved actions did not work. Tell the user in plain words which did and which didn't, from the answer above. Don't call any of them again in this reply: another try needs the user to ask for it, and a new approval.";
 
