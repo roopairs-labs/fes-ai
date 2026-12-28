@@ -95,3 +95,17 @@ test("a chat you go straight back to has its question form again", async ({ page
   await chat(page, FORM.title).click();
   await expect(form(page)).toBeVisible();
 });
+
+test("a map from the chat you left doesn't open beside the next one", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await ask(page, QUIET.to);
+  await expect(page.getByText("Nothing left to do.")).toBeVisible();
+
+  await leaveBusyChatFor(page, QUIET.title);
+  await expect(page.getByText("Nothing left to do.")).toBeVisible();
+  const map = page.getByRole("complementary", { name: "Map" });
+  await expect(map).toHaveCount(0);
+
+  await chat(page, BUSY.title).click();
+  await expect(map).toBeVisible();
+});

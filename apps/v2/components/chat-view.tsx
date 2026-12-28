@@ -61,6 +61,7 @@ import {
 } from "@/lib/messages";
 import { useModelPref } from "@/lib/model-pref";
 import { EASE_OUT, pinRasterPath, SHED_BLUR } from "@/lib/motion";
+import { OpenChat } from "@/lib/open-chat";
 import { overlayOpen } from "@/lib/open-overlay";
 import {
   findPendingQuestion,
@@ -758,31 +759,33 @@ export function ChatView({
                 {...THREAD_SWAP}
                 className="h-full min-h-0"
               >
-                {threadMissing ? (
-                  <ThreadNotFound onBackHome={openHome} />
-                ) : (
-                  <ThreadErrorBoundary
-                    onBackHome={incognito.enabled ? undefined : openHome}
-                  >
-                    {isLocked ? (
-                      <LockedThread
-                        key={threadId}
-                        threadId={threadId}
-                        onMessages={handleMessages}
-                      />
-                    ) : (
-                      <LiveThread
-                        key={threadId}
-                        threadId={threadId}
-                        onMessages={handleMessages}
-                        authReady={!isLoading}
-                        isAuthenticated={isAuthenticated}
-                        ephemeral={incognito.enabled}
-                        compaction={activeThread ?? undefined}
-                      />
-                    )}
-                  </ThreadErrorBoundary>
-                )}
+                <OpenChat>
+                  {threadMissing ? (
+                    <ThreadNotFound onBackHome={openHome} />
+                  ) : (
+                    <ThreadErrorBoundary
+                      onBackHome={incognito.enabled ? undefined : openHome}
+                    >
+                      {isLocked ? (
+                        <LockedThread
+                          key={threadId}
+                          threadId={threadId}
+                          onMessages={handleMessages}
+                        />
+                      ) : (
+                        <LiveThread
+                          key={threadId}
+                          threadId={threadId}
+                          onMessages={handleMessages}
+                          authReady={!isLoading}
+                          isAuthenticated={isAuthenticated}
+                          ephemeral={incognito.enabled}
+                          compaction={activeThread ?? undefined}
+                        />
+                      )}
+                    </ThreadErrorBoundary>
+                  )}
+                </OpenChat>
               </motion.div>
             )}
           </AnimatePresence>

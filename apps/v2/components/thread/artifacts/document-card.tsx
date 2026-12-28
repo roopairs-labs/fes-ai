@@ -9,6 +9,7 @@ import {
 } from "@/lib/artifact-panel";
 import { useLiveDocument } from "@/lib/live-artifacts";
 import type { MessagePhase } from "@/lib/messages";
+import { useChatIsOpen } from "@/lib/open-chat";
 import { useReportArtifactWorking } from "./artifact-activity";
 import {
   ArtifactCardShell,
@@ -51,11 +52,12 @@ export function DocumentCard({
   /* A freshly-created doc opens itself the first time it streams, so the
      user watches it fill in. Edits don't auto-open (the user may not be
      looking at that doc). */
+  const chatIsOpen = useChatIsOpen();
   useEffect(() => {
-    if (working && !isEdit && phase.documentId) {
+    if (working && !isEdit && phase.documentId && chatIsOpen()) {
       autoOpenStreamingDocument(phase.documentId);
     }
-  }, [working, phase.documentId, isEdit]);
+  }, [working, phase.documentId, isEdit, chatIsOpen]);
 
   if (state === "hidden") return null;
 
