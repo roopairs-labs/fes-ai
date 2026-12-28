@@ -3,6 +3,7 @@ import { api } from "@whirl/backend/convex/_generated/api";
 
 import { interceptConvex } from "./support/convex-traffic";
 import { expect, test as base } from "./support/fixtures";
+import { baseURL } from "./support/server";
 
 /* Undo keeps a chat, whatever another tab still has on its way. */
 
@@ -24,8 +25,8 @@ type Tab = { page: Page; traffic: Awaited<ReturnType<typeof interceptConvex>> };
 
 const test = base.extend<{ tabs: { other: Tab; deleteAndUndo: () => Promise<void> } }>({
   /** The same chat in the list of two tabs. The other tab's clock moves when
-   *  the test says. */
-  tabs: async ({ context, page, setReply, signIn }, provide) => {
+   *  the test says, so it has a browser of its own: tabs share a clock. */
+  tabs: async ({ browser, page, setReply, signIn }, provide) => {
     const traffic = await interceptConvex(page);
     await setReply({ to: NAME, title: NAME, steps: [{ text: ANSWER }] });
     await signIn();
@@ -35,7 +36,8 @@ const test = base.extend<{ tabs: { other: Tab; deleteAndUndo: () => Promise<void
     await expect(page.getByText(ANSWER)).toBeVisible();
     await expect(chat(page)).toBeVisible();
 
-    const otherPage = await context.newPage();
+    const elsewhere = await browser.newContext({ baseURL, storageState: await page.context().storageState() });
+    const otherPage = await elsewhere.newPage();
     const other = { page: otherPage, traffic: await interceptConvex(otherPage) };
     await otherPage.goto("/");
     await expect(chat(otherPage)).toBeVisible();
@@ -51,13 +53,14 @@ const test = base.extend<{ tabs: { other: Tab; deleteAndUndo: () => Promise<void
         await expect.poll(() => traffic.isAnswered(api.threadDeletion.undo)).toBe(true);
       },
     });
+    await elsewhere.close();
   },
 });
 
 test.afterEach(async ({ page }) => {
   await page.reload();
+  await chat(page).click();
   await expect(page.getByText(ANSWER)).toBeVisible();
-  await expect(chat(page)).toBeVisible();
 });
 
 test("Undo also ends the delete another tab is still counting down", async ({ tabs: { other, deleteAndUndo } }) => {

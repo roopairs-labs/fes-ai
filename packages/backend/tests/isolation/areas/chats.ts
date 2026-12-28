@@ -23,6 +23,7 @@ export const chats = defineArea({
       ctx.db.insert("threads", { userId, title: `Walk-in ${title}, ${me.name}`, workspaceId, ...times, ...fields });
     const quiet = await addChat("compressor", { folderId: folder });
     const incognito = await addChat("lease", { incognito: true });
+    await ctx.db.insert("threadDeletions", { threadId: quiet, attempt: `${tag}-delete`, updatedAt: NOW });
     await ctx.db.patch(thread, { folderId: folder, pinnedAt: NOW, shareId: `${tag}-link` });
 
     await fillChat(ctx, side, incognito);
@@ -46,7 +47,8 @@ export const chats = defineArea({
     on.mutation(api.threads.setPinned, (side) => ({ threadId: side.quiet, pinned: true })),
     on.mutation(api.threads.setFolder, (side) => ({ threadId: side.thread, folderId: side.otherFolder })),
     on.mutation(api.threads.setModel, (side) => ({ threadId: side.thread, model: "Fast" })),
-    on.mutation(api.threads.deleteThread, (side) => ({ threadId: side.thread })),
+    on.mutation(api.threads.deleteThread, (side) => ({ threadId: side.thread }), { when: "from an old tab" }),
+    on.mutation(api.threads.deleteThread, (side) => ({ threadId: side.quiet, attempt: `${side.tag}-delete` })),
     on.mutation(api.threadDeletion.start, (side) => ({ threadId: side.thread, attempt: "a", pressedAt: NOW })),
     on.mutation(api.threadDeletion.undo, (side) => ({ threadId: side.quiet, pressedAt: NOW })),
     on.mutation(api.threads.purgeIncognito, (side) => ({ threadId: side.incognito }), { when: "one chat" }),
