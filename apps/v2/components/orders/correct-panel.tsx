@@ -17,7 +17,7 @@ import {
   type CorrectionField,
   type Corrections,
 } from "./correction";
-import { Disclosure, Field, TOUCH_BUTTON } from "./form-bits";
+import { Disclosure, Field, TOUCH_BUTTON, useFold } from "./form-bits";
 import { InlineError } from "./order-actions";
 import { orderErrorText } from "./order-errors";
 import { formatCents, ORDER_LIMITS, parseDollars, type BusyAction } from "./order-model";
@@ -40,11 +40,9 @@ export function CorrectPanel({
   busy: BusyAction | null;
   onCorrect: SendCorrection;
 }) {
-  const [open, setOpen] = useState(false);
+  const { fold, ...box } = useFold();
   const [edits, setEdits] = useState(NO_EDITS);
   const [error, setError] = useState<string | null>(null);
-  const summary = useRef<HTMLElement>(null);
-  const form = useRef<HTMLFormElement>(null);
   const live = recordedOn(order);
   const latest = useRef(live);
   useEffect(() => {
@@ -74,32 +72,24 @@ export function CorrectPanel({
     setError(null);
     try {
       if (!(await onCorrect(result.changes))) return;
-      /* Closing the form would drop its focus. Someone already typing
-         elsewhere keeps theirs. */
-      const { activeElement } = document;
-      const stillHere = activeElement === document.body || form.current?.contains(activeElement);
       setEdits(NO_EDITS);
-      setOpen(false);
-      if (stillHere) summary.current?.focus();
+      fold();
     } catch (failure) {
       setEdits((current) => afterRefusal(current, latest.current, failure));
       setError(orderErrorText(failure, "Couldn't save that correction. Try again."));
-      setOpen(true);
+      box.onOpenChange(true);
     }
   };
 
   return (
     <Disclosure
+      {...box}
       summary={tracked ? "Wrong order number, total or tracking?" : "Wrong order number or total?"}
-      summaryRef={summary}
-      open={open}
-      onOpenChange={setOpen}
     >
       <p className="text-[12.5px]/5 text-muted-foreground">
         Fix it here. The history keeps the old value and who changed it.
       </p>
       <form
-        ref={form}
         noValidate
         className="flex flex-col gap-3"
         onSubmit={(event) => {

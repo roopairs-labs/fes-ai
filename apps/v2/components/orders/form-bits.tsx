@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
@@ -33,6 +33,56 @@ export function Field({
       )}
     </label>
   );
+}
+
+/** Pick one, spelled out. Nothing is picked until the person does. */
+export function Choices<T extends string>({
+  label,
+  options,
+  value,
+  onChange,
+}: {
+  label: string;
+  options: readonly { value: T; label: string }[];
+  value: T | null;
+  onChange: (value: T) => void;
+}) {
+  const name = useId();
+  return (
+    <div
+      role="radiogroup"
+      aria-label={label}
+      className="flex flex-wrap gap-x-4 gap-y-2 sm:grid sm:w-fit sm:grid-cols-[auto_auto]"
+    >
+      {options.map((option) => (
+        <label key={option.value} className="flex cursor-pointer items-center gap-2 text-[13px] coarse:py-1.5">
+          <input
+            type="radio"
+            name={name}
+            checked={value === option.value}
+            onChange={() => onChange(option.value)}
+            className="size-3.5 accent-[var(--primary)] dark:scheme-dark coarse:size-5"
+          />
+          {option.label}
+        </label>
+      ))}
+    </div>
+  );
+}
+
+/** A Disclosure that closes once its form is saved. Closing would drop the
+ *  form's focus, so that goes to the line that opens it. Someone already
+ *  typing elsewhere keeps theirs. */
+export function useFold() {
+  const [open, setOpen] = useState(false);
+  const summaryRef = useRef<HTMLElement>(null);
+  const fold = () => {
+    const box = summaryRef.current?.parentElement;
+    const { activeElement } = document;
+    if (activeElement === document.body || box?.contains(activeElement)) summaryRef.current?.focus();
+    setOpen(false);
+  };
+  return { open, onOpenChange: setOpen, summaryRef, fold };
 }
 
 /** An exception tucked under the usual controls until someone opens it. */

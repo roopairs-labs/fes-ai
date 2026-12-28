@@ -130,6 +130,10 @@ export const orders = defineArea({
       workspaceId: side.workspaceId, id: side.ordered, expectedActorUserId: side.me.userId,
       changes: { orderNumber: { from: "HD-1001", to: "HD-1010" } },
     })),
+    on.mutation(api.procurement.setOutcome, (side) => ({
+      workspaceId: side.workspaceId, id: side.ordered, expectedActorUserId: side.me.userId,
+      expectedSteps: 1, outcome: "cancelled",
+    })),
     on.mutation(api.procurement.reconcile, (side) => ({
       workspaceId: side.workspaceId,
       id: side.approved,

@@ -35,7 +35,7 @@ const REFUSAL: Record<ModuleKey, string> = {
 
 /** Owners and admins always have every module, so a function only they may
  *  call refuses a member by role instead. */
-const REFUSED_BY_ROLE = new Set(["procurement:reconcile", "procurement:correct"]);
+const REFUSED_BY_ROLE = new Set(["procurement:reconcile", "procurement:correct", "procurement:setOutcome"]);
 
 /** These answer while their module is off. */
 const ANSWERS_WHILE_OFF = new Set([

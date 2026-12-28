@@ -40,6 +40,7 @@ import {
 } from "./order-model";
 import { OrderRow } from "./order-row";
 import { OrdersBoundary } from "./orders-boundary";
+import { OUTCOME_TOASTS } from "./outcome";
 import { InterruptedRequest } from "./interrupted-request";
 import {
   clearKept,
@@ -113,8 +114,9 @@ function useMinuteClock(active: boolean) {
 }
 
 function OrdersPanel({ keeper }: { keeper: FormKeeper }) {
-  const { authLoading, isAuthenticated, overview, list, waiting, request, transition, reconcile, correct } =
-    useProcurement();
+  const {
+    authLoading, isAuthenticated, overview, list, waiting, request, transition, reconcile, correct, setOutcome,
+  } = useProcurement();
   const [filter, setFilter] = useState<OrderFilter>("all");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [session, setSession] = useState<RequestSession | null>(null);
@@ -318,7 +320,7 @@ function OrdersPanel({ keeper }: { keeper: FormKeeper }) {
      toast once that panel is closed. True once saved. */
   const settle = async (
     order: PurchaseOrder,
-    action: "reconcile" | "correct",
+    action: "reconcile" | "correct" | "outcome",
     done: string,
     save: (target: OrderTarget) => Promise<null>,
   ) => {
@@ -507,6 +509,11 @@ function OrdersPanel({ keeper }: { keeper: FormKeeper }) {
                   const done = resolution.kind === "paid" ? "Order recorded." : "Request closed.";
                   await settle(selected, "reconcile", done, (target) => reconcile({ ...target, resolution }));
                 }}
+                onOutcome={(outcome, expectedSteps) =>
+                  settle(selected, "outcome", OUTCOME_TOASTS[outcome], (target) =>
+                    setOutcome({ ...target, expectedSteps, outcome }),
+                  )
+                }
                 onCorrect={(changes) =>
                   settle(selected, "correct", "Order corrected.", (target) => correct({ ...target, changes }))
                 }

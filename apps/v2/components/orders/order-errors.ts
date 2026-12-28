@@ -18,6 +18,14 @@ export function orderErrorText(error: unknown, fallback: string): string {
   return errorText(error, fallback);
 }
 
+const LOAD_FALLBACK = "Orders couldn't load right now. If trying again doesn't help, refresh the page.";
+
+/** Why there is no screen at all. Only the server's own refusals explain
+ *  themselves; anything else is a crash, and its message is for us. */
+export function loadErrorText(error: unknown): string {
+  return error instanceof ConvexError ? orderErrorText(error, LOAD_FALLBACK) : LOAD_FALLBACK;
+}
+
 /** True when the server refused because the order no longer says what the
  *  person was looking at. */
 export function orderChanged(error: unknown): boolean {
