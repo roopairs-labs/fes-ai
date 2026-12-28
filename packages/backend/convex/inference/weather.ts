@@ -13,6 +13,7 @@ import {
   type WeatherSnapshot,
   type WeatherUnits,
 } from "./openMeteo";
+import { isWeatherShown, shownWeather, type ShownWeather } from "./shownWeather";
 
 /** Where "here" resolves to, assembled from the user's reported context. */
 export type DefaultLocation = {
@@ -105,7 +106,7 @@ function formatWeatherForModel(
     })),
     widgetNote: visible
       ? "The user sees a live widget with this same data. Use the full hourly and daily forecast to answer precisely; don't dump every number in prose unless they asked for specifics."
-      : "Invisible mode: no widget is shown. This data is for your own reasoning only. The user can't see any of it, so weave whatever's relevant into your reply yourself.",
+      : "No new widget: this chat already has one for this place, with the same days. Answer the question from this data in your reply.",
   };
 }
 
@@ -144,31 +145,37 @@ async function findPlace(
  * A live weather tool backed by Open-Meteo (inference/openMeteo.ts). The model calls
  * it for "what's the weather" style questions: omit `location` for "here"
  * (resolved from the user's precise coordinates when shared, otherwise their
- * timezone city) or pass a place name to look anywhere up. By default the result
- * is shown to the user as a rich widget; the tool returns the same full snapshot
- * so the model can reason over hourly and multi-day forecasts. Pass
- * `display: false` for invisible mode — the data comes back to the model but no
- * widget is shown to the user.
+ * timezone city) or pass a place name to look anywhere up. The tool returns
+ * the full snapshot, so the model can reason over hourly and multi-day forecasts.
+ *
+ * The user sees it as a widget, once per place and day in a chat. `shown` has the
+ * ones already there; for those a new one comes only with `display: true`. The
+ * model has no way to hide the first one, because it hid it for any question about
+ * more than one day.
  */
 export function createWeatherTool({
   defaultLocation,
   units: unitsOverride,
   locale,
+  shown = [],
   onResult,
   onNoResult,
 }: {
   defaultLocation: DefaultLocation;
   units?: WeatherUnits;
   locale?: string;
+  /** The weather cards already in this chat. */
+  shown?: ShownWeather[];
   onResult: (result: WeatherPhasePayload, visible: boolean) => Promise<void>;
   /** There's no place to look up, so the pending card has nothing coming. */
   onNoResult: () => Promise<void>;
 }) {
   const units = unitsOverride ?? unitsForLocale(locale);
+  const thisReply: ShownWeather[] = [];
 
   return tool({
     description:
-      "Get current, hourly, and 7-day weather. Omit location for the user; display defaults to true.",
+      "Get current, hourly, and 7-day weather for a place. The user sees it as a widget. Omit location for the user's own.",
     inputSchema: jsonSchema<{ location?: string; display?: boolean }>({
       type: "object",
       properties: {
@@ -179,13 +186,13 @@ export function createWeatherTool({
         },
         display: {
           type: "boolean",
-          description: "Show the weather widget. Defaults to true.",
+          description:
+            "Leave out. Only when the user asks to see a widget again that is already in this chat: true.",
         },
       },
       additionalProperties: false,
     }),
     execute: async ({ location, display }, { abortSignal: stop }) => {
-      const visible = display !== false;
       const requested = location?.trim();
 
       let latitude: number;
@@ -236,6 +243,11 @@ export function createWeatherTool({
 
       const snapshot = await forecast({ latitude, longitude, place, units, stop });
 
+      const card = shownWeather(snapshot);
+      const visible =
+        !isWeatherShown(thisReply, card) &&
+        (display === true || !isWeatherShown(shown, card));
+      if (visible) thisReply.push(card);
       await onResult({ ...snapshot, approximate }, visible);
 
       return formatWeatherForModel(snapshot, approximate, visible);

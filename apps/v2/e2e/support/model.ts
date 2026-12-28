@@ -6,6 +6,9 @@ import { answerPictures } from "./pictures";
 export type Step = {
   /** How long the model takes to answer, in milliseconds. */
   wait?: number;
+  /** How long it then writes, in milliseconds. Without it, all of the step
+   *  comes at once, and the page may only hear of it once it is done. */
+  takes?: number;
 } & (
   /** Text for the person to read. */
   | { text: string }
@@ -83,7 +86,7 @@ function play(model: string, step: Step): Response {
   const deltas =
     "text" in step
       ? step.text.split(/(?<=\s)/).map((content) => ({ content }))
-      : [{ tool_calls: [toolCall(step)] }];
+      : toolCall(step).map((call) => ({ tool_calls: [call] }));
   const chunks = [
     ...deltas.map((delta) => ({ choices: [{ delta: { role: "assistant", ...delta } }] })),
     {
@@ -92,12 +95,32 @@ function play(model: string, step: Step): Response {
     },
   ];
   const events = chunks.map((chunk) => `data: ${JSON.stringify({ id: "gen-e2e", model, ...chunk })}\n\n`);
-  return new Response(`${events.join("")}data: [DONE]\n\n`, { headers: { "Content-Type": "text/event-stream" } });
+  events.push("data: [DONE]\n\n");
+  const body = step.takes ? spread(events, step.takes) : events.join("");
+  return new Response(body, { headers: { "Content-Type": "text/event-stream" } });
 }
 
-function toolCall({ tool, input }: { tool: string; input: Record<string, unknown> }) {
+/** Sends the events one by one, evenly over this many milliseconds. */
+function spread(events: string[], takes: number): ReadableStream<Uint8Array> {
+  const left = events.map((event) => new TextEncoder().encode(event));
+  return new ReadableStream({
+    async pull(controller) {
+      const event = left.shift();
+      if (!event) return controller.close();
+      await new Promise((done) => setTimeout(done, takes / events.length));
+      controller.enqueue(event);
+    },
+  });
+}
+
+/** The call in one piece, or bit by bit when writing it takes a while. */
+function toolCall({ tool, input, takes }: { tool: string; input: Record<string, unknown>; takes?: number }) {
   const id = `call_${crypto.randomUUID()}`;
-  return { index: 0, id, type: "function", function: { name: tool, arguments: JSON.stringify(input) } };
+  const [first, ...rest] = JSON.stringify(input).match(takes ? /[^]{1,20}/gu : /[^]+/g)!;
+  return [
+    { index: 0, id, type: "function", function: { name: tool, arguments: first } },
+    ...rest.map((piece) => ({ index: 0, function: { arguments: piece } })),
+  ];
 }
 
 function textOf(content: ChatRequest["messages"][number]["content"] | undefined): string {

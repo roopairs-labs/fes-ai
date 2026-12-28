@@ -4,7 +4,10 @@ import http from "node:http";
 import https from "node:https";
 import net from "node:net";
 import { join } from "node:path";
+import { Readable } from "node:stream";
 import { buffer } from "node:stream/consumers";
+import { pipeline } from "node:stream/promises";
+import type { ReadableStream as WebStream } from "node:stream/web";
 
 import { answerClerk, sessionToken } from "./clerk";
 import { answerClerkApi } from "./clerk-api";
@@ -157,6 +160,9 @@ function listen(answer: Answer): http.RequestListener {
       Connection: "close",
       ...Object.fromEntries(response.headers),
     });
-    outgoing.end(Buffer.from(await response.arrayBuffer()));
+    /* A reply can take its time, so each part goes out as it comes. The other
+       side may leave before the end, as it does when someone presses Stop. */
+    const parts = response.body ? Readable.fromWeb(response.body as WebStream) : Readable.from([]);
+    await pipeline(parts, outgoing).catch(() => {});
   };
 }
