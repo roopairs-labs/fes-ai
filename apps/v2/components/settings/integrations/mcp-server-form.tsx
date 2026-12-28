@@ -44,6 +44,15 @@ export type McpServerFormInitial = {
   headerKeys?: string[];
 };
 
+export type McpServerFilledIn = {
+  name: string;
+  url: string;
+  authMode: McpAuthMode;
+  headers: McpHeaderInput[];
+  /** Whether a test of exactly this just went well. */
+  tested: boolean;
+};
+
 /** Add or edit one MCP server. `server` undefined => add mode. */
 export function McpServerForm({
   server,
@@ -59,12 +68,7 @@ export function McpServerForm({
   initial?: McpServerFormInitial;
   /** Something the person should know before they go on. */
   notice?: string;
-  onSave: (args: {
-    name: string;
-    url: string;
-    authMode: McpAuthMode;
-    headers: McpHeaderInput[];
-  }) => Promise<void>;
+  onSave: (filledIn: McpServerFilledIn) => Promise<void>;
   onTest: (args: {
     url: string;
     headers: McpHeaderInput[];
@@ -154,6 +158,7 @@ export function McpServerForm({
 
   const handleSave = async () => {
     if (!canSubmit || saving) return;
+    const tested = result?.ok === true;
     setSaving(true);
     clearResult();
     try {
@@ -162,6 +167,7 @@ export function McpServerForm({
         url: trimmedUrl,
         authMode,
         headers: buildHeaderInputs(),
+        tested,
       });
       onCancel();
     } catch (error) {

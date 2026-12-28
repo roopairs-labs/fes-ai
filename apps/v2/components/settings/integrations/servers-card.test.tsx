@@ -24,6 +24,7 @@ const bindings = { ...(await import("@/lib/mcp-servers")) };
 const ask = (name: string) => async (args: unknown) => {
   asked.push([name, args]);
   if (refusal) throw new ConvexError(refusal);
+  if (name === "addServer") return "added";
   return { ok: true, toolCount: 1, tools: [{ name: "find_assets" }] };
 };
 mock.module("@/lib/mcp-servers", () => ({
@@ -154,6 +155,7 @@ describe("a server removed elsewhere while its form is open", () => {
     expect(asked).toEqual([
       ["testConnection", typed],
       ["addServer", { name: "Tracker", authMode: "headers", ...typed }],
+      ["testConnection", { id: "added", ...typed }],
     ]);
     expect(page.text()).toContain("No servers yet.");
     await page.unmount();
@@ -210,4 +212,53 @@ test("why a save was refused stays until something is changed, the name included
   await page.type("Linear", "Tracker 3");
   expect(page.text()).toContain("Connected · 1 tool");
   await page.unmount();
+});
+
+describe("a test that went well before saving", () => {
+  const NAME_BOX = "Linear";
+  const tests = () => asked.filter(([name]) => name === "testConnection").map(([, args]) => args);
+
+  test("runs again on the saved server, which puts the result on its row", async () => {
+    const page = await open([]);
+    await page.press("Add server");
+    await page.type(NAME_BOX, "Tracker");
+    await page.type(URL_BOX, NEW_URL);
+    await page.press("Test connection");
+    await page.press("Add server");
+    expect(tests()).toEqual([
+      { url: NEW_URL, headers: [] },
+      { id: "added", url: NEW_URL, headers: [] },
+    ]);
+    await page.unmount();
+  });
+
+  test("the same goes for a new address on a server you have", async () => {
+    const page = await open(["Tracker"]);
+    await page.press("Edit Tracker");
+    await page.press("Remove header");
+    await page.type(URL_BOX, NEW_URL);
+    await page.press("Test connection");
+    await page.press("Save");
+    const saved = { id: "Tracker", url: NEW_URL, headers: [] };
+    expect(tests()).toEqual([saved, saved]);
+    await page.unmount();
+  });
+
+  test("isn't run again when something changed after it, or when nothing was tested", async () => {
+    const page = await open([]);
+    await page.press("Add server");
+    await page.type(NAME_BOX, "Tracker");
+    await page.type(URL_BOX, NEW_URL);
+    await page.press("Test connection");
+    await page.type(URL_BOX, `${NEW_URL}/v2`);
+    await page.press("Add server");
+    expect(tests()).toHaveLength(1);
+
+    await page.press("Add server");
+    await page.type(NAME_BOX, "Wiki");
+    await page.type(URL_BOX, NEW_URL);
+    await page.press("Add server");
+    expect(tests()).toHaveLength(1);
+    await page.unmount();
+  });
 });
