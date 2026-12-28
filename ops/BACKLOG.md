@@ -150,6 +150,7 @@ Each branch is pushed and has no pull request. All of them are from Dec 27, so c
 - Chats: with two computers whose clocks disagree, a Delete held up on one can still beat an Undo pressed on the other. Rare. From fes-ai#594. No owner. (FESA-79)
 - Chat: a parts reply should name the store cards that match the model asked about, instead of describing the options in general. Seen by Aside on release 70 with a True T-49 gasket. No owner. (FESA-1)
 - Documents: when a person's save lands after FES AI's edit, the document says the words were changed twice, but the reply above still says the change was made. Saying so in the chat would be new. From fes-ai#605. No owner. (FESA-73)
+- Documents: with the network fully off, a document shows no sign that it's offline or that a line isn't saved yet. The line itself is kept and saved later. Aside's idea on release 73: "You're offline. Changes save when you're back." No owner. (FESA-1)
 
 ### Left over from the December 27 branches, on purpose
 
