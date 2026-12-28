@@ -7,20 +7,21 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { mountInTest } from "../team/mount-in-test";
 
 /* What the agent form says about integrations and skills. Only the lists it reads are
-   stood in for, and only while this file's tests run. */
+   stood in for, and only while this file's tests run. One that hasn't arrived yet is
+   undefined, or null for the ready-made skills. */
 
 let active = false;
-let connected: string[] = [];
+let connected: string[] | undefined = [];
 let paused: string[] = [];
-let installed: { name: string; enabled: boolean; available?: boolean }[] = [];
-let written: { name: string; enabled: boolean }[] = [];
+let installed: { name: string; enabled: boolean; available?: boolean }[] | null = [];
+let written: { name: string; enabled: boolean }[] | undefined = [];
 
 const mcp = { ...(await import("@/lib/mcp-servers")) };
 mock.module("@/lib/mcp-servers", () => ({
   ...mcp,
   useMcpServers: () =>
     active
-      ? { servers: connected.map((name) => ({ name, enabled: !paused.includes(name) })) }
+      ? { servers: connected?.map((name) => ({ name, enabled: !paused.includes(name) })) }
       : mcp.useMcpServers(),
 }));
 const store = { ...(await import("@/lib/skills-data")) };
@@ -121,6 +122,39 @@ describe("integrations in the agent form", () => {
       );
     },
   );
+});
+
+describe("while the lists are still loading", () => {
+  const form = () =>
+    renderToStaticMarkup(
+      <AgentForm initial={EMPTY_AGENT} submitLabel="Create agent" onSave={async () => {}} onCancel={() => {}} />,
+    );
+
+  test("what the agent has is there under its plain name, and nothing is called missing", () => {
+    connected = written = undefined;
+    installed = null;
+    expect(picked("Integrations", ["Gmail"])).toEqual(["Gmail"]);
+    expect(picked("Skills", ["Quote format"])).toEqual(["Quote format"]);
+  });
+
+  test("one list of skills isn't enough to call a skill missing", () => {
+    installed = [];
+    written = undefined;
+    expect(offered("Skills", ["Quote format"])).toEqual(["Quote format"]);
+    installed = null;
+    written = [];
+    expect(offered("Skills", ["Quote format"])).toEqual(["Quote format"]);
+  });
+
+  test("a new agent isn't told there is nothing, until that's known", () => {
+    connected = written = undefined;
+    installed = null;
+    expect(form()).not.toContain("No integrations connected yet.");
+    expect(form()).not.toContain("No skills installed yet.");
+    connected = installed = written = [];
+    expect(form()).toContain("No integrations connected yet.");
+    expect(form()).toContain("No skills installed yet.");
+  });
 });
 
 describe("what chats can't use right now", () => {
