@@ -104,12 +104,19 @@ function isPutIn(last: Int32Array, d: number, k: number): boolean {
 }
 
 const LETTER = "[\\p{L}\\p{N}\\p{M}_]";
+const BETWEEN_DIGITS = [
+  "[.,:/](?=\\p{N})",
+  "[-‐‑–−×xX/]\\.(?=\\p{N})",
+  `[^\\S\\n](?=\\p{N}+/\\p{N}|\\p{N}{3}(?!${LETTER}))`,
+  '["″]?[^\\S\\n]?[xX×][^\\S\\n]?(?=\\p{N})',
+].join("|");
 /** One word or one number, with its sign and whatever holds its parts together:
- *  "6.5", "-4", "1,200", "10:30", "1 1/2", "15%", "WR55X-10943", "don't". Two
- *  changes to parts of one would make a word or number that nobody wrote. */
+ *  "6.5", "-4", "1,200", "10:30", "1 1/2", "15%", "WR55X-10943", "don't", and
+ *  a size, "16×25" or "16 x 25 x 1". Two changes to parts of one would make a
+ *  word or number that nobody wrote. */
 const WHOLE_WORD =
   `(?:[-−+]?\\.?(?=\\p{N}))?${LETTER}` +
-  `(?:${LETTER}|[-‐‑–−'’](?=${LETTER})|\\\\(?=_)|(?<=\\p{N})(?:[.,:/](?=\\p{N})| (?=\\p{N}+/\\p{N})))*` +
+  `(?:${LETTER}|[-‐‑–−'’](?=${LETTER})|\\\\(?=_)|(?<=\\p{N})(?:${BETWEEN_DIGITS}))*` +
   `(?:(?<=\\p{N})%(?!${LETTER}))?`;
 /** An address is one word too: half of one and half of another leads nowhere. */
 const ADDRESS = `https?://[^\\s<>"'()[\\]|]+|[\\p{L}\\p{N}._+-]{1,64}@[\\p{L}\\p{N}.-]+`;
