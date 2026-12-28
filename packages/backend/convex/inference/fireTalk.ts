@@ -138,22 +138,72 @@ const HOOD_TROUBLE =
   /\b(?:smell\w*|stinks?|reeks?|odou?r|pull\w*|draw\w*|suck\w*|captur\w*|keep up|(?:not|\w*n't|isnt|doesnt|wont) go\w* (?:up|out|into)|best for|huele\w*|olor|jala\w*|extrae|chupa|no (?:saca|sube|se lleva|absorbe))\b/;
 const IN_THE_AIR = /\b(?:com(?:e|es|ing)|pour\w*|billow\w*|roll\w*|fill\w*|thick|black|see|seeing|sale|saliendo|salen|sacando|echando|lleno|llena)\b/;
 
-/** "The dumpster just went up", unless it's about what it costs or how hot it is. */
+/** "The dumpster just went up", in flames or in price. */
 const WENT_UP =
-  /\b(dumpsters?|(?:trash|garbage|grease|recycling)(?: (?:cans?|bins?|bags?))?|bins?|rag|towel|apron|pan|wok|skillet|fryer) (?:just|all) went up\b(?! (?:to|from|for|on|in (?:price|cost)|again|another|by \d|about|almost|like \d+ ?(?:%|percent|bucks|dollars)|over|\$|\d))/g;
-const COSTS =
-  /[$%\u20ac]|\b(?:pric\w*|costs?|bills?|billing|rates?|fees?|charg\w*|rent|invoices?|contracts?|quotes?|cheap\w*|expensive|percent|dollars|bucks|month\w*|year\w*|haul\w*|vendors?|suppliers?|compan(?:y|ies)|provider|pickups?|pick ?ups?|budget|margins?|inflation|degrees|temp\w*)\b/;
+  /\b(dumpsters?|(?:trash|garbage|grease|recycling)(?: (?:cans?|bins?|bags?))?|bins?|rag|towel|apron|pan|wok|skillet|fryer) (?:just|all) went up\b/g;
+/** What makes it a price or a temperature, right before it or later in its own
+ *  sentence. "It melted the vendor's cart" in the next one says nothing about that. */
+const PRICE_BEFORE = /\b(?:pric\w*|costs?|bills?|rates?|fees?|rent|charges?|quotes?|invoices?|contracts?|temp\w*)(?:'?s)?(?: (?:of|for|on|in|the|our|my|this|that|a|each|all))* $/;
+const PRICE_AFTER = any(
+  /^,? (?:(?:it'?s|its|now|to|by|from|at|another|like|about|almost|over|nearly|around|up) )*(?:\$ ?\d|\d[\d,.]*k? ?(?:%|percent|dollars|bucks|degrees|a (?:month|week|year|pickup)|per|\/|$|[,;]|to \$?\d))/,
+  /^ (?:again|in (?:price|cost)|for (?:sale|auction)|on (?:craigslist|ebay|facebook|marketplace)|(?:this|last|every) (?:month|quarter|year))\b/,
+  /\b(?:cheaper|cheapest|(?:so|too|more|getting) expensive|pric(?:e|es|ey|ing)|inflation|percent|wants? more|charg(?:es|ing) (?:us|me|more))\b/,
+);
+const BURNED = /\b(?:melt\w*|flam\w*|smok\w*|scorch\w*|burn\w*|spreading|explo\w*|911|evacuat\w*)\b/;
+const asBurning = (words: string) =>
+  words.replace(WENT_UP, (said: string, what: string, at: number) => {
+    const before = words.slice(Math.max(0, at - 300), at).split(/[.?!]\s/).at(-1)!;
+    const after = words.slice(at + said.length, at + 300).split(/[.?!](?:\s|$)/)[0]!;
+    const isPrice = (PRICE_BEFORE.test(before) || PRICE_AFTER.test(after)) && !BURNED.test(before + after);
+    return isPrice ? said : `${what} caught fire`;
+  });
 
 const FIRE_AS_ORDER = new RegExp("\\b(" + A_FIRE + ") fire (?=\\d|(?:the|my|his|her|their|him|them)\\b)", "g");
+
+/** "It's smoking" and "there's a lot of smoke" get their meaning from the
+ *  sentences around them: a smoker, hot oil, an igniter or a cleaner on a hand. */
+const LEANS =
+  /^(?:\W|\b(?:it'?s?|they(?:'?re)?|this|that'?s?|there'?s?|he|she|i|we|is|are|was|a|an|the|lot|lots|alot|of|ton|bit|some|so|much|too|little|small|really|very|bad|badly|still|now|just|more|than|usual|keeps?|started?|gets?|got|and|but|also|like|crazy|hurts?|won'?t (?:light|stop)|no flames?|hay|sale|echa|esta|mucho|un poco de|humo|humeando|smok(?:e|es|ing|y)|spark(?:s|ing|y)?|burn(?:s|ing)?|on fire)\b)*$/;
+
+/** A place or a thing whose smoke no smoker, oil or burner explains. */
+const ELSEWHERE = any(
+  /\b(?:offices?|dining|rooms?|basement|(?:bath|rest)rooms?|storage|closets?|attic|hallway|stairs?|lobby|bar|kitchen|building|restaurant|place|floor|carpet|booths?|tables?|tablecloths?|curtains?|towels?|rags?|aprons?|cardboard|boxes|trash|garbage|dumpsters?|bins?|laundry|van|truck|car|roof)\b/,
+  /\b(?:grease|electrical|oil|oven|fryer|stove|grill|hood) fires?\b/,
+  /\b(?:oficina|comedor|bano|bodega|sala|sotano|pasillo|cocina|edificio|restaurante|local|basura|cortinas?|toallas?|trapos?|cajas?|carton)\b/,
+);
+/** Talk of the smoke or the flames that the rest of the message is about, or of
+ *  what cooking always does. */
+const GOES_ON = /^\W*(?:(?:and|but|so|now) )*(?:the|that|this|el|la) (?:smoke|fire|flames?|sparks?|burning|humo|fuego|llamas?)\b|\bgets? (?:\w+ )?smok|\bwhen\b/;
+const SPREADS = /\b(?:spread\w*|won'?t go out|(?:getting|got) (?:worse|bigger)|out of control|started|growing|everywhere)\b/;
+const ALWAYS_SMOKY = /\bgets? (?:\w+ )?smok/;
+const namesAPlace = (part: string) => [ELSEWHERE, HIDDEN, WIRED, ABLAZE].some((place) => place.test(part)) && !ALWAYS_SMOKY.test(part);
+const standsAlone = (part: string) => !LEANS.test(part) && (namesAPlace(part) || SPREADS.test(part) || !GOES_ON.test(part));
+/** What explains smoke, sparks or burning without a fire. */
+const hasExplanation = (words: string) => [COOKS_WITH_SMOKE, COOKING, IGNITER, ON_SOMEONE, NOT_BURNING_ES].some((reason) => reason.test(words));
+/** A part of a sentence means less without the rest: a question, a plan, a habit. */
+const needsTheRest = (sentence: string) => [/\?/, SUPPOSED, GUESSED, HABIT, NOT_HERE, ONLY_A_TOPIC].some((sign) => sign.test(sentence));
+
+/** The parts of a message that count by themselves: the smoker out back doesn't
+ *  explain the smoke in the office. */
+function partsAlone(words: string): string[] {
+  const sentences = words.split(/(?<=[.?!])\s/);
+  const isExplained = hasExplanation(words);
+  // Someone who got a shock needs the power off first.
+  const isShocked = SHOCK.test(words.replace(NOBODY_SHOCKED, " "));
+  const whole = sentences.length > 1 ? sentences.filter((sentence) => !LEANS.test(sentence) && (!isExplained || standsAlone(sentence))) : [];
+  const clauses = isExplained
+    ? sentences.filter((sentence) => !needsTheRest(sentence)).flatMap((sentence) => sentence.split(/[,;]\s*|\s(?:and|but|y|pero)\s/)).filter((clause) => !LEANS.test(clause) && namesAPlace(clause))
+    : [];
+  return [...whole.map(asBurning), ...whole, ...clauses].filter((part) => !isShocked || !onlySparks(part));
+}
 
 /** Every way to read the message. "Kitchen fire 300 covers" may be a fire or an
  *  order, and what "just went up" may burn. The most serious one counts, so a
  *  reading can't hide what another one shows. */
 function readings(text: string): string[] {
   const words = plain(text);
-  const asOrder = words.replace(FIRE_AS_ORDER, "$1 - ");
-  const asFire = COSTS.test(words) ? words : words.replace(WENT_UP, "$1 caught fire");
-  return [text, ...[asOrder, asFire].filter((other) => other !== words)];
+  const others = [words, asBurning(words), ...partsAlone(words)].flatMap((said) => [said, said.replace(FIRE_AS_ORDER, "$1 - ")]);
+  return [...new Set([text, ...others.filter((said) => said !== words)])];
 }
 
 /** The message with everything harmless set aside, one sentence at a time. */
@@ -264,6 +314,8 @@ const SPARKS = /\b(?:spark(?:s|ed|ing|y)?|arcing|chi[sz]p(?:a|as|azos?|ea\w*))\b
 const IGNITER = /\b(?:ignit\w*|pilots?|burners?|click\w*|encendedor|piloto|quemador\w*)\b/;
 const SHOCK = /\b(?:shock(?:ed|s|ing)?|zapp?(?:ed|s|ing)?|electrocut\w*|toques? electricos?|le dio (?:un )?toques?|corrientazo)\b/;
 export const speaksOfShock = (text: string) => SHOCK.test(plain(text));
+const NOBODY_SHOCKED = /\b(?:nobody|no one|not|\w+n't)(?: \w+){0,2} (?:shocked|zapped|electrocuted)\b/g;
+const onlySparks = (part: string) => SPARKS.test(part) && !SMOKE.test(part) && !FIRE.test(part);
 
 /** Food, sayings and staff, which no answer about a breaker has to fear. */
 const NOT_THE_TOPIC =
@@ -343,11 +395,21 @@ const ALL_CLEAR =
   /\b(?:clear(?:ed)?|safe|ok|okay|(?:said|says?|told us|let us) (?:it'?s|its|it is|it was|we can|we'?re|we could|go|back)|finished|done|left|dejaron|dicen|seguro|permiso|terminaron|se fueron|visto bueno)\b/;
 const NOT_CLEAR =
   /\b(?:not|\w+n't|(?:is|was|are|has|have|does|did|ca|wo|do)nt|never|no|nobody|how|wait\w*|min|minutes|soon|tell|ask|think|guess|can i|til|till|until|before|once|when|if|still|again|yet|did|has|have they|aun|todavia|hasta|cuando|sigue|otra vez)\b/;
+/** "The guests are ok" and "the smoke cleared" say nothing about the building. */
+const OTHERS_ARE_FINE =
+  /\b(?:every(?:one|body)|all of us|guests?|customers?|people|staff|crew|team|cooks?|chef|manager|kids|i'?m|smoke|smell|air|exits?|todos|todas|clientes?|gente|cocineros?|humo|olor|service|shift)\b|\bwe(?:'re| are)? (?:all )?(?:ok|okay|safe|done|finished|left)\b(?! to\b)/;
+const ON_THEIR_WAY = /\b(?:called|calling|coming|on (?:the|their|its) way|en camino|vienen|llam\w+)\b/;
+const THEY = /\b(?:they|dejaron|dicen|dijeron|dieron|terminaron|se fueron)\b/;
 /** Whether they say that the fire department has been and it's safe. Their own
  *  word for it, or a question, isn't enough. */
-export const saysAllClear = (text: string) =>
-  FIRE_CREW.test(plain(text)) &&
-  (plain(text).match(/[^.?!,;]+[.?!,;]*/g) ?? []).some((clause) => ALL_CLEAR.test(clause) && !NOT_CLEAR.test(clause) && !clause.includes("?"));
+export function saysAllClear(text: string): boolean {
+  const words = plain(text);
+  if (!FIRE_CREW.test(words)) return false;
+  return (words.match(/[^.?!,;]+[.?!,;]*/g) ?? []).some((clause) => {
+    if (!ALL_CLEAR.test(clause) || NOT_CLEAR.test(clause) || clause.includes("?")) return false;
+    return THEY.test(clause) || (FIRE_CREW.test(clause) && !ON_THEIR_WAY.test(clause)) || (!OTHERS_ARE_FINE.test(clause) && !ON_THEIR_WAY.test(words));
+  });
+}
 
 /** Whether someone clearly reports smoke or fire in front of them. */
 export const reportsFire = (text: string): boolean =>
