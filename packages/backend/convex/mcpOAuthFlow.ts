@@ -159,38 +159,19 @@ const issuedValidator = v.object({
   tokenEndpoint: v.string(),
 });
 
-/** Has the app revoke tokens that can't be saved because the connection, or its
- *  owner's access, has ended. Not when they have since signed in again with the
- *  same client: some apps end all of a client's sign-ins when one is revoked. */
-async function revokeIfEnded(
+/** Has the app revoke tokens that weren't saved. */
+const revokeUnsaved = (
   ctx: MutationCtx,
-  server: Doc<"mcpServers"> | null,
   { userId, url, ...client }: Infer<typeof issuedValidator>,
   tokens: { accessTokenCipher: string; refreshTokenCipher?: string },
-) {
-  if (await isStillAllowed(ctx, userId)) {
-    if (server) return;
-    const others = await ctx.db
-      .query("mcpServers")
-      .withIndex("by_user", (q) => q.eq("userId", userId))
-      .collect();
-    const signedInAgain = others.some(
-      ({ oauth }) =>
-        oauth?.connected &&
-        oauth.clientId === client.clientId &&
-        oauth.tokenEndpoint === client.tokenEndpoint,
-    );
-    if (signedInAgain) return;
-  }
-  await queueSignInRevoke(ctx, { url, oauth: { ...client, ...tokens } });
-}
+) => queueSignInRevoke(ctx, { userId, url, oauth: { ...client, ...tokens } });
 
 /**
  * Store the freshly exchanged tokens on the server and close the flow. Only
  * while the flow is still open for this server (a newer Connect deletes it)
  * and the server's owner is still seated; otherwise nothing is stored, the
- * flow is closed, and the answer says why. When the connection has ended, the
- * app is asked to revoke the tokens.
+ * flow is closed, the app is asked to revoke the tokens
+ * (connectors/signInRevoke.ts), and the answer says why.
  */
 export const completeOAuth = internalMutation({
   args: {
@@ -210,21 +191,22 @@ export const completeOAuth = internalMutation({
     const server = await ctx.db.get(serverId);
     const flow = await ctx.db.get(flowId);
     const client = flow && clientOf(flow, server);
-    if (issued) await revokeIfEnded(ctx, server, issued, { accessTokenCipher, refreshTokenCipher });
+    const tokens = { accessTokenCipher, refreshTokenCipher };
     if (!flow || flow.serverId !== serverId || !server || !client) {
       if (flow) await ctx.db.delete(flowId);
+      if (issued) await revokeUnsaved(ctx, issued, tokens);
       return "stale" as const;
     }
     if (!(await isStillAllowed(ctx, server.userId))) {
       await ctx.db.delete(flowId);
+      if (issued) await revokeUnsaved(ctx, issued, tokens);
       return "access" as const;
     }
     await ctx.db.patch(serverId, {
       authMode: "oauth",
       oauth: {
         ...client,
-        accessTokenCipher,
-        refreshTokenCipher,
+        ...tokens,
         expiresAt,
         connected: true,
       },
