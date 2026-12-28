@@ -132,6 +132,7 @@ import {
   type McpCallAuthorizer,
   type McpServerConfig,
 } from "./mcp";
+import { runApprovedCall, withApprovedResult } from "./approvedCall";
 import { resolveMcpLifecycleMetadata } from "./mcpMetadata";
 import { findMcpServer, resolveMcpServerConfigs, type SkippedMcpServer } from "./mcpResolve";
 import { createExaAnswerTool } from "./search";
@@ -2668,6 +2669,30 @@ export async function runAssistantTurn(
       turn.enter();
 
       try {
+        scheduleStopPoll();
+        let modelMessages = requestInfo.messages as ModelMessage[];
+        const { approvedCall } = requestInfo;
+        if (approvedCall) {
+          const { approvalId, integration, tool } = approvedCall;
+          const callTool = applyAgentToolPolicy(activeAgent, mcpTools)[MCP_CALL_TOOL_NAME]?.execute;
+          if (callTool) {
+            await runMutation(internal.inference.addAssistantPhase, {
+              ...attempt,
+              phase: {
+                kind: "mcp",
+                contentOffset: text.length,
+                pending: true,
+                server: integration,
+                tool,
+                ...resolveMcpLifecycleMetadata(requestInfo.mcpServers, integration, tool),
+              },
+              idempotencyKey: `approved:${approvalId}`,
+            });
+          }
+          const result = await runApprovedCall(approvedCall, callTool);
+          modelMessages = withApprovedResult(modelMessages, approvedCall, result);
+        }
+
         const result = streamText({
           model,
           abortSignal: abortController.signal,
@@ -2677,7 +2702,7 @@ export async function runAssistantTurn(
           // shorter deadlines, so a slow lookup never trips this.
           timeout: { chunkMs: MODEL_STALL_MS },
           system: systemPrompt,
-          messages: requestInfo.messages as ModelMessage[],
+          messages: modelMessages,
           // Without an agent this is the full set; with one, only its
           // grants survive (integration calls pass the gate in the gateway).
           // Every tool re-checks access right before it runs; on a removed
@@ -3102,7 +3127,6 @@ export async function runAssistantTurn(
 
         // Whether the model quit before saying its answer was done.
         let cutShort = false;
-        scheduleStopPoll();
         for await (const part of result.fullStream) {
           if (stopped) break;
 
@@ -3720,7 +3744,7 @@ export async function runAssistantTurn(
             model,
             systemPrompt,
             messages: [
-              ...(requestInfo.messages as ModelMessage[]),
+              ...modelMessages,
               ...toolMessages,
             ],
             toolNames: completedSteps.flatMap((step) =>
