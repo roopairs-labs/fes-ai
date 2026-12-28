@@ -2486,7 +2486,7 @@ export async function runAssistantTurn(
 
       // A chat running as an agent appends the agent's instructions after
       // the base prompt (agentKit/policy.ts), leaving prompts.ts alone.
-      const systemPrompt = withAgentPrompt(buildSystemPrompt({
+      const baseSystemPrompt = buildSystemPrompt({
         search: searchEnabled,
         webEnabled: exaApiKey !== undefined,
         compactionSummary: requestInfo.compactionSummary,
@@ -2512,7 +2512,13 @@ export async function runAssistantTurn(
         imageToolEnabled: imageToolAllowed,
         threadHtmlArtifacts: requestInfo.threadHtmlArtifacts,
         now: Date.now(),
-      }), requestInfo.agent);
+      });
+      const systemPrompt = withAgentPrompt(
+        localService
+          ? `${baseSystemPrompt}\n\nZIP ${localService.zip} is already known for this service request. Do not ask for a ZIP, city, or location confirmation, even as an optional follow-up, unless a tool reports a conflict with another location the user gave. When there are service cards, finish with what to ask the Service Company when calling.`
+          : baseSystemPrompt,
+        requestInfo.agent,
+      );
       const product = useFirstPartyRouting && storeSearchTool[STORE_SEARCH_TOOL_NAME]
         ? productAskedFor(requestInfo.imageRequest.prompt)
         : null;

@@ -38,14 +38,19 @@ describe("parts and service routing", () => {
 
   test("installation after parts forces a company lookup, not a store search", async () => {
     const app = openApp();
+    const routing: unknown[] = [];
+    const instructions: string[] = [];
     try {
       const answer = await app.ask(
         { ask: "Who can install it near 94538?", before: [{ ask: gasket, calls: [], reply: "Here are the gasket options." }] },
         async (request) => {
-          expect(request).toHaveProperty("tool_choice", { type: "function", function: { name: "find_by_brand" } });
+          routing.push((request as typeof request & { tool_choice?: unknown }).tool_choice);
+          instructions.push(JSON.stringify(request.messages.find(({ role }) => role === "system")?.content));
           return scripted({ reply: "Look for a service company near 94538." })(request, {});
         },
       );
+      expect(routing).toEqual([{ type: "function", function: { name: "find_by_brand" } }]);
+      expect(instructions[0]).toContain("ZIP 94538 is already known for this service request.");
       expect(answer.saved).toEqual([]);
     } finally {
       app.close();
