@@ -29,6 +29,10 @@ export function meter(limits: Limits) {
       dearest = Math.max(dearest, cost);
       used.dollars += cost;
       return response;
+    } catch (error) {
+      // OpenRouter may still charge for an answer that broke off.
+      used.dollars += dearest || UNKNOWN_COST;
+      throw error;
     } finally {
       underWay -= 1;
     }

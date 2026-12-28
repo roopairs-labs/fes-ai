@@ -11,9 +11,16 @@ const FREE_TEXT = new Set(["brand", "equipmentBrand", "equipment", "query", "pla
 
 const words = (value: unknown) => String(value ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
+/** Products are searched by their words, so the order and a plural don't matter. */
+const productWords = (value: unknown) => new Set(words(value).split(" ").map((word) => word.replace(/s$/, "")));
+
 /** Free text counts as the same when one holds the other: "ice machine" and "commercial ice machine". */
 function isSame(name: string, expected: unknown, actual: unknown): boolean {
   if (actual === undefined || actual === null) return false;
+  if (name === "product") {
+    const had = productWords(actual);
+    return [...productWords(expected)].every((word) => had.has(word));
+  }
   if (FREE_TEXT.has(name)) {
     const [a, b] = [words(expected), words(actual)];
     return b.length > 0 && (a.includes(b) || b.includes(a));
