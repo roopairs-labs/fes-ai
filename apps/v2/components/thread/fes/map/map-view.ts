@@ -41,6 +41,9 @@ export type FesMapView = {
   /** What the search was given, for the Request service form in a profile
    *  opened from here. The map itself doesn't use it. */
   requestPrefill?: RequestPrefill;
+  /** The result's place in the chat, so a company's row and its profile share
+   *  one Request service form. */
+  savedPhase?: string;
 };
 
 type ListingsResult = FesResultFor<"fes_listings">;
@@ -118,7 +121,7 @@ export function mapCompanyFromCard(card: CompanyCard): MapCompany {
   };
 }
 
-export function mapViewFromListings(result: ListingsResult, id: string): FesMapView {
+export function mapViewFromListings(result: ListingsResult, id: string, savedPhase?: string): FesMapView {
   const summary = summarizeListings(result);
   return {
     id,
@@ -126,6 +129,7 @@ export function mapViewFromListings(result: ListingsResult, id: string): FesMapV
     origin: summary.origin,
     companies: summary.cards.map(mapCompanyFromCard),
     requestPrefill: listingRequestPrefill(result),
+    savedPhase,
   };
 }
 

@@ -11,7 +11,7 @@ export const TRACKER_KEY = "a-good-key";
 /** The token a sign-in ends with, by the code its page handed back. */
 export const trackerToken = (code: string) => `a-good-token-${code}`;
 
-type Message = { id?: number; method: string };
+type Message = { id?: number; method: string; params?: { arguments?: { site?: string } } };
 
 const asked = new Map<string, string[]>();
 const revoked = new Set<string>();
@@ -31,6 +31,20 @@ const RESULTS: Record<string, unknown> = {
     tools: [{ name: "find_assets", description: "Find assets", inputSchema: { type: "object" } }],
   },
   "tools/call": { content: [{ type: "text", text: "Boiler 4 is due on Friday." }] },
+};
+
+/** Sites that Tracker answers with an error: one where it turns the whole call
+ *  down, and one where it doesn't say how far it got. */
+export const CLOSED_SITE = "Closed site";
+export const BROKEN_SITE = "Broken site";
+const ERRORS: Record<string, object> = {
+  [CLOSED_SITE]: { error: { code: -32602, message: "You can't open equipment at this site." } },
+  [BROKEN_SITE]: {
+    result: {
+      isError: true,
+      content: [{ type: "text", text: JSON.stringify({ error: { code: 403, message: "Something went wrong halfway." } }) }],
+    },
+  },
 };
 
 export async function answerTracker(request: Request): Promise<Response> {
@@ -68,11 +82,12 @@ export async function answerTracker(request: Request): Promise<Response> {
 async function answerMcp(request: Request): Promise<Response> {
   const secret = (request.headers.get("Authorization") ?? "").replace("Bearer ", "");
   const good = secret.startsWith(TRACKER_KEY) || secret.startsWith(trackerToken(""));
-  const { id, method }: Message = await request.json();
+  const { id, method, params }: Message = await request.json();
   note(secret, method);
   if (!good || revoked.has(secret)) return new Response("Unauthorized", { status: 401 });
   if (id === undefined) return new Response(null, { status: 202 });
-  return Response.json({ jsonrpc: "2.0", id, result: RESULTS[method] });
+  const error = method === "tools/call" ? ERRORS[params?.arguments?.site ?? ""] : undefined;
+  return Response.json({ jsonrpc: "2.0", id, ...(error ?? { result: RESULTS[method] }) });
 }
 
 /** The page someone allows FES AI on. The browser shows it, not this server,

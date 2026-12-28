@@ -132,7 +132,7 @@ export function createChatApprovalGate(options: {
       await runMutation(internal.agentApprovals.recordApprovalOutcome, {
         approvalId: approvalId as Id<"agentApprovals">,
         ok,
-        ...(detail ? { delivery: detail.delivery } : {}),
+        ...detail,
       });
     },
     ...(options.onBlocked ? { onBlocked: options.onBlocked } : {}),

@@ -20,6 +20,7 @@ import { approvedLine, cleanWords, describeGatedCall } from "./agentKit/plainWor
 import { appSaysValidator, wordingValidator } from "./agentKit/validators";
 import type { ResolvedAgent } from "./agentKit/spec";
 import { isComposioReady } from "./connectors/state";
+import { signInAgain } from "./inference/callOutcome";
 import { assertOpenAttempt, attemptStreamId, isOpenAttempt } from "./inference/replyAttempt";
 import type { MessagePhase } from "./validators";
 import { requireAgentBinding, resolveAgentBinding, resolveAgentForUser } from "./agents";
@@ -93,9 +94,6 @@ const REPLY_STOPPED = `The reply was stopped or started over before it ran. ${AS
 const REPLY_ENDED = `The reply ended before it ran. ${ASK_AGAIN}`;
 const ON_ANOTHER_CARD = "You already approved this on another card.";
 const ON_NEWER_CARD = "A newer card took its place.";
-const signInAgain = (integration: string) =>
-  `${integration} needs you to sign in again. Reconnect it on the Integrations page, then ask again.`;
-
 /** Whether the person is signed in to this app. If not, no reply gets it. */
 function isSignedIn(server: Doc<"mcpServers">) {
   return server.authMode === "oauth" ? server.oauth?.connected === true : isComposioReady(server);
@@ -419,7 +417,8 @@ export const requestApproval = internalMutation({
     if (!noCard) await closeOtherCards(ctx, args.threadId, call, ON_NEWER_CARD);
     // Read after closeOtherCards, which may have changed a card on this reply.
     const phases = [...((await ctx.db.get(args.assistantId))?.phases ?? [])];
-    const pendingChip = phases.findLastIndex((phase) => phase.kind === "mcp" && phase.pending);
+    // The calls of one reply ask in the order it made them.
+    const pendingChip = phases.findIndex((phase) => phase.kind === "mcp" && phase.pending);
     if (noCard) {
       if (pendingChip >= 0) phases.splice(pendingChip, 1);
       await ctx.db.patch(args.assistantId, { phases, updatedAt: Date.now() });
@@ -634,17 +633,19 @@ export async function voidOpenApprovalsForThread(
 }
 
 /** How an approved call went, for its card and later turns' history.
- *  `delivery`, set when the user lost access mid-call: "not_sent" means the
- *  approval was consumed but no tools/call request left, so the card reads
- *  cancelled; "unknown" means the request left and no answer came back, so
- *  the card says so and the row stays used (never retried on its own). */
+ *  `delivery`: "not_sent" means the approval was consumed but no tools/call
+ *  request left, so the card reads cancelled; "unknown" means the request left
+ *  and nothing shows whether the app did it, so the card says so and the row
+ *  stays used (never retried on its own). `reason` is why it didn't work, for
+ *  the card. */
 export const recordApprovalOutcome = internalMutation({
   args: {
     approvalId: v.id("agentApprovals"),
     ok: v.boolean(),
     delivery: v.optional(v.union(v.literal("not_sent"), v.literal("unknown"))),
+    reason: v.optional(v.string()),
   },
-  handler: async (ctx, { approvalId, ok, delivery }) => {
+  handler: async (ctx, { approvalId, ok, delivery, reason }) => {
     const row = await ctx.db.get(approvalId);
     // The first answer stays. A second one comes from the reply failing
     // afterwards, and says nothing about the action.
@@ -656,7 +657,7 @@ export const recordApprovalOutcome = internalMutation({
     }
     const outcome = delivery === "unknown" ? "unknown" : ok ? "executed" : "failed";
     await ctx.db.patch(approvalId, { outcome });
-    await patchCard(ctx, row, { outcome });
+    await patchCard(ctx, row, { outcome, ...(reason ? { reason } : {}) });
     return null;
   },
 });

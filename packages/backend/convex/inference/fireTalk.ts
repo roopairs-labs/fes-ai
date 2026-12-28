@@ -146,15 +146,20 @@ const WENT_UP =
 const PRICE_BEFORE = /\b(?:pric\w*|costs?|bills?|rates?|fees?|rent|charges?|quotes?|invoices?|contracts?|temp\w*)(?:'?s)?(?: (?:of|for|on|in|the|our|my|this|that|a|each|all))* $/;
 const PRICE_AFTER = any(
   /^,? (?:(?:it'?s|its|now|to|by|from|at|another|like|about|almost|over|nearly|around|up) )*(?:\$ ?\d|\d[\d,.]*k? ?(?:%|percent|dollars|bucks|degrees|a (?:month|week|year|pickup)|per|\/|$|[,;]|to \$?\d))/,
-  /^ (?:again|in (?:price|cost)|for (?:sale|auction)|on (?:craigslist|ebay|facebook|marketplace)|(?:this|last|every) (?:month|quarter|year))\b/,
+  /^ (?:in (?:price|cost)|for (?:sale|auction)|on (?:craigslist|ebay|facebook|marketplace)|(?:this|last|every) (?:month|quarter|year))\b/,
   /\b(?:cheaper|cheapest|(?:so|too|more|getting) expensive|pric(?:e|es|ey|ing)|inflation|percent|wants? more|charg(?:es|ing) (?:us|me|more))\b/,
 );
 const BURNED = /\b(?:melt\w*|flam\w*|smok\w*|scorch\w*|burn\w*|spreading|explo\w*|911|evacuat\w*)\b/;
-const asBurning = (words: string) =>
+/** "Went up again" is a price when money comes up anywhere, or for a service. */
+const MONEY =
+  /[$%\u20ac]|\b(?:pric\w*|costs?|bills?|billing|rates?|fees?|charg(?:es?|ing) (?:us|me|more)|rent|invoices?|contracts?|quotes?|cheap\w*|expensive|percent|dollars|bucks|month\w*|budget|inflation)\b/;
+const SERVICE = /^(?:trash|garbage|grease|recycling)$/;
+const asBurning = (words: string, message: string) =>
   words.replace(WENT_UP, (said: string, what: string, at: number) => {
     const before = words.slice(Math.max(0, at - 300), at).split(/[.?!]\s/).at(-1)!;
     const after = words.slice(at + said.length, at + 300).split(/[.?!](?:\s|$)/)[0]!;
-    const isPrice = (PRICE_BEFORE.test(before) || PRICE_AFTER.test(after)) && !BURNED.test(before + after);
+    const isPriceAgain = /^ again\b/.test(after) && (SERVICE.test(what) || MONEY.test(message));
+    const isPrice = (isPriceAgain || PRICE_BEFORE.test(before) || PRICE_AFTER.test(after)) && !BURNED.test(before + after);
     return isPrice ? said : `${what} caught fire`;
   });
 
@@ -183,6 +188,36 @@ const hasExplanation = (words: string) => [COOKS_WITH_SMOKE, COOKING, IGNITER, O
 /** A part of a sentence means less without the rest: a question, a plan, a habit. */
 const needsTheRest = (sentence: string) => [/\?/, SUPPOSED, GUESSED, HABIT, NOT_HERE, ONLY_A_TOPIC].some((sign) => sign.test(sentence));
 
+/** "We smoke brisket out back and", "the menu changed,": a statement of its own,
+ *  with no smoke or fire in it, says nothing about the clause it is joined to. */
+const STATEMENT = /^\W*(?:the|my|our|his|her|their|we|i|i'm|we're|they|he|she|nobody|every(?:one|body)|el|la|los|las|mi|mis|nuestr[oa]s?) (?:[\w'%$]+ ){1,}[\w'%$]+\W*$|^\W*it (?:was|worked|looked|has been|used to be) (?:all )?(?:fine|ok|okay|good|normal)\b/;
+const SETS_THE_SCENE =
+  /\?|\b(?:if|in case|suppose\w*|pretend\w*|imagin\w*|example|training|quiz|drill|sign|says?|said|called|named|name|theme\w*|writ\w*|draft\w*|poster|flyer|logo|slogan|design\w*|paint\w*|draw\w*|story|song|play|movie|video|post|how|what|why|which|want|wants|need|needs|like|when|whenever|every|each|might|maybe|worr\w*|afraid|scared|prevent|avoid|make sure|si|cuando|cada|escrib\w*|dibuj\w*)\b/;
+const isUnrelated = (clause: string) => {
+  if (!STATEMENT.test(clause) || SETS_THE_SCENE.test(clause)) return false;
+  const left = threats(clause).replace(NOT_THE_TOPIC, " ");
+  return !SMOKE.test(left) && !FIRE.test(left) && !SPARKS.test(left);
+};
+/** How many unrelated clauses are set aside at each end. */
+const MOST_ASIDE = 3;
+
+/** A sentence without the unrelated clauses it starts or ends with. "I spilled
+ *  lye and it is burning" stays whole: what is burning is in the first clause. */
+function withoutUnrelated(sentence: string): string[] {
+  const parts = sentence.split(/([,;]\s*|\s(?:and|but|y|pero)\s)/);
+  const rests: string[] = [];
+  // Every other part is what joins two clauses.
+  for (let from = 0; from < 2 * MOST_ASIDE && from + 2 < parts.length; from += 2) {
+    const clause = parts[from]!;
+    if (!isUnrelated(clause) || (LEANS.test(parts[from + 2]!) && hasExplanation(clause))) break;
+    rests.push(parts.slice(from + 2).join(""));
+  }
+  for (let to = parts.length; to > 2 && parts.length - to < 2 * MOST_ASIDE && isUnrelated(parts[to - 1]!); to -= 2) {
+    rests.push(parts.slice(0, to - 2).join(""));
+  }
+  return hasExplanation(sentence) ? rests.filter(standsAlone) : rests;
+}
+
 /** The parts of a message that count by themselves: the smoker out back doesn't
  *  explain the smoke in the office. */
 function partsAlone(words: string): string[] {
@@ -194,7 +229,8 @@ function partsAlone(words: string): string[] {
   const clauses = isExplained
     ? sentences.filter((sentence) => !needsTheRest(sentence)).flatMap((sentence) => sentence.split(/[,;]\s*|\s(?:and|but|y|pero)\s/)).filter((clause) => !LEANS.test(clause) && namesAPlace(clause))
     : [];
-  return [...whole.map(asBurning), ...whole, ...clauses].filter((part) => !isShocked || !onlySparks(part));
+  const rests = sentences.flatMap(withoutUnrelated);
+  return [...whole, ...clauses, ...rests].filter((part) => !isShocked || !onlySparks(part));
 }
 
 /** Every way to read the message. "Kitchen fire 300 covers" may be a fire or an
@@ -202,7 +238,7 @@ function partsAlone(words: string): string[] {
  *  reading can't hide what another one shows. */
 function readings(text: string): string[] {
   const words = plain(text);
-  const others = [words, asBurning(words), ...partsAlone(words)].flatMap((said) => [said, said.replace(FIRE_AS_ORDER, "$1 - ")]);
+  const others = [words, ...partsAlone(words)].flatMap((said) => [said, said.replace(FIRE_AS_ORDER, "$1 - "), asBurning(said, words)]);
   return [...new Set([text, ...others.filter((said) => said !== words)])];
 }
 
@@ -372,7 +408,7 @@ export function withPraiseInPlainWords<Message extends { role: string; content: 
 }
 
 function literalTopic(text: string): FireTopic | null {
-  if (reportsFire(text)) return "now";
+  if (reportsAsRead(text)) return "now";
   const left = threats(text.replace(/\u{1f525}/gu, " ")).replace(NOT_THE_TOPIC, " ");
   const whole = plain(text);
   const smokes = SMOKE.test(left);
@@ -391,9 +427,10 @@ function literalTopic(text: string): FireTopic | null {
 }
 
 /** Whether someone clearly reports smoke or fire in front of them. */
-export const reportsFire = (text: string): boolean =>
-  // A line break can end a sentence or fall in the middle of one.
-  readings(text).some((said) => !isSmokingOil(said) && [said, said.replace(/\n+/g, " ")].some(reports));
+export const reportsFire = (text: string): boolean => readings(text).some(reportsAsRead);
+
+/** The same for one reading. A line break can end a sentence or fall in the middle of one. */
+const reportsAsRead = (said: string) => !isSmokingOil(said) && [said, said.replace(/\n+/g, " ")].some(reports);
 
 function reports(text: string): boolean {
   const onlyBlaze = COOKS_WITH_SMOKE.test(plain(text)) && !WIRED.test(plain(text));

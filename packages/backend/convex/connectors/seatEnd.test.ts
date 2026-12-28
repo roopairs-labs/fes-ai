@@ -7,6 +7,7 @@ import { encryptSecret } from "../inference/crypto";
 import { deliver, userDeleted, WEBHOOK_SECRET } from "../membership/clerkWebhook.fixtures";
 import { activateSeat } from "../membership/guard";
 import { as, code, mirror, seedAcme, seedWorkspace, setup, type T } from "../membership/invites.fixtures";
+import { OAUTH_FLOW_TTL_MS } from "../mcpOAuthFlow";
 import { SEAT_ENDED_RETRY_DELAYS_MS } from "./rows";
 
 /* When someone's seat ends, their app connections end with it. Cat has one of
@@ -343,6 +344,99 @@ describe("a provider that can't revoke", () => {
     await remove(t, "ann", seats.cat!);
     await settle(t);
     expect(revoked).toEqual(["refresh-1", "access-1"]);
+    expect(await rowsOf(t, "endedSignIns")).toEqual([]);
+  });
+});
+
+describe("tokens that can't be saved", () => {
+  const flow = (serverId: Id<"mcpServers">, state: string) => ({
+    userId: "cat",
+    serverId,
+    state,
+    codeVerifier: "verifier",
+    redirectUri: "https://example.convex.site/mcp/oauth/callback",
+    createdAt: Date.now(),
+  });
+
+  async function refused(t: T, serverId: Id<"mcpServers">) {
+    const [accessTokenCipher, refreshTokenCipher] = await Promise.all(["access-2", "refresh-2"].map((secret) => encryptSecret(secret)));
+    const flowId = await t.run(async (ctx) => {
+      const id = await ctx.db.insert("mcpOAuthFlows", flow(serverId, "state-1"));
+      await ctx.db.delete(id);
+      return id;
+    });
+    const answer = await t.mutation(internal.mcpOAuthFlow.completeOAuth, {
+      flowId,
+      serverId,
+      accessTokenCipher: accessTokenCipher!,
+      refreshTokenCipher,
+      issued: { userId: "cat", url: APP, clientId: "fes-ai", tokenEndpoint: `${APP}/token` },
+    });
+    expect(answer).toBe("stale");
+    await settle(t);
+    expect(await rowsOf(t, "endedSignIns")).toEqual([]);
+  }
+
+  test("are revoked when the seat has ended", async () => {
+    const { t, seats, connected } = await start();
+    await remove(t, "ann", seats.cat!);
+    await settle(t);
+    revoked = [];
+    await refused(t, connected.direct);
+    expect(revoked).toEqual(["refresh-2", "access-2"]);
+  });
+
+  test("are revoked when the person has disconnected or removed the app", async () => {
+    const { t, connected } = await start();
+    await as(t, "cat").mutation(api.mcpOAuthFlow.disconnectOAuth, { id: connected.direct });
+    await refused(t, connected.direct);
+    expect(revoked).toEqual(["refresh-2", "access-2"]);
+
+    revoked = [];
+    await t.run((ctx) => ctx.db.delete(connected.direct));
+    await refused(t, connected.direct);
+    expect(revoked).toEqual(["refresh-2", "access-2"]);
+  });
+
+  test("are left alone while the person is signed in to the same app, or signing in again", async () => {
+    const { t, connected } = await start();
+    await refused(t, connected.direct);
+
+    // Added again, as a new server.
+    const removed = connected.direct;
+    connected.direct = await t.run(async (ctx) => {
+      const { _id, _creationTime, ...row } = (await ctx.db.get(removed))!;
+      await ctx.db.delete(_id);
+      return await ctx.db.insert("mcpServers", row);
+    });
+    await refused(t, removed);
+
+    await as(t, "cat").mutation(api.mcpOAuthFlow.disconnectOAuth, { id: connected.direct });
+    await t.run((ctx) => ctx.db.insert("mcpOAuthFlows", flow(connected.direct, "state-2")));
+    await refused(t, connected.direct);
+    expect(revoked).toEqual([]);
+  });
+
+  test("are revoked when the person started signing in again, but too long ago to finish", async () => {
+    const { t, connected } = await start();
+    await as(t, "cat").mutation(api.mcpOAuthFlow.disconnectOAuth, { id: connected.direct });
+    const createdAt = Date.now() - OAUTH_FLOW_TTL_MS - 1;
+    await t.run((ctx) => ctx.db.insert("mcpOAuthFlows", { ...flow(connected.direct, "state-2"), createdAt }));
+    await refused(t, connected.direct);
+    expect(revoked).toEqual(["refresh-2", "access-2"]);
+  });
+
+  test("aren't sent on a later try once the person has signed in again", async () => {
+    const { t, seats } = await start();
+    answers = { [REVOKE_SIGN_IN]: down };
+    await remove(t, "ann", seats.cat!);
+    await pass(t, 10);
+    expect(revoked).not.toEqual([]);
+    revoked = [];
+    answers = {};
+    await connect(t, "cat", { account: "ca_2", session: "trs_2" });
+    await settle(t);
+    expect(revoked).toEqual([]);
     expect(await rowsOf(t, "endedSignIns")).toEqual([]);
   });
 });

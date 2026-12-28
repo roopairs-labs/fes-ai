@@ -250,7 +250,9 @@ export function SkillsCard() {
         message={
           confirming?.kind === "custom"
             ? "Chats stop using it, and its instructions are deleted for good."
-            : "Chats stop using it. You can add it again any time."
+            : confirming?.item.available === false
+              ? "Chats can't use it right now. You can only add it again if it becomes available again."
+              : "Chats stop using it. You can add it again any time."
         }
         confirmLabel="Remove"
         destructive

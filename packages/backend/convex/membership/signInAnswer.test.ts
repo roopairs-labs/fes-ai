@@ -19,7 +19,8 @@ const BOB = { subject: "bob", issuer: ISSUER, tokenIdentifier: `${ISSUER}|bob` }
 const MCP_URL = "https://mcp.example.com/mcp";
 const AUTH = "https://auth.example.com";
 const ELSEWHERE = "https://login.example.org";
-const EXPIRED = "This sign-in link has expired. Try connecting again.";
+const CLOSED =
+  "This sign-in link was already used or has expired. Check the connection in Integrations.";
 const UNCONFIRMED = UNCONFIRMED_ANSWER.replace("'", "&#39;");
 
 const setup = () => convexTest(schema, modules);
@@ -199,7 +200,7 @@ describe("coming back from the sign-in", () => {
 
     // The sign-in is closed: the same link can't be tried again with another name.
     expect(await openSignIns(t)).toEqual([]);
-    expect(await comeBack(t, state, ["code", "code-1"], right)).toContain(EXPIRED);
+    expect(await comeBack(t, state, ["code", "code-1"], right)).toContain(CLOSED);
     expect(asked).toEqual([]);
 
     // Connecting again works.
@@ -218,7 +219,7 @@ describe("coming back from the sign-in", () => {
 
   test.each<[string, string | null, [string, string][], string]>([
     ["another server", null, [other], UNCONFIRMED],
-    ["a sign-in nobody started", "state-unknown", [], EXPIRED],
+    ["a sign-in nobody started", "state-unknown", [], CLOSED],
   ])("doesn't show a refusal from %s", async (_label, unknown, names, message) => {
     const t = setup();
     const { state } = await atProvider(t);

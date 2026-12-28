@@ -10,7 +10,7 @@ export function PageTitle({
 }) {
   return (
     <h1
-      className={`${quiet ? "text-[30px] sm:text-[38px]" : "text-[44px] sm:text-[60px]"} font-semibold leading-[1.02] tracking-tight text-neutral-900 dark:text-neutral-50`}
+      className={`${quiet ? "text-[30px] sm:text-[38px]" : "text-[44px] sm:text-[60px]"} font-semibold leading-[1.02] tracking-tight text-balance text-neutral-900 dark:text-neutral-50`}
     >
       {children}
     </h1>

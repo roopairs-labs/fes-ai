@@ -61,6 +61,8 @@ export type IntegrationItem = {
   description: string;
   /** What the person should know before connecting. */
   note?: string;
+  /** Its sign-in asks for more than usual, which `note` says. */
+  asksForMore?: boolean;
   /** Composio's categories it sits in. None when all we know is its name. */
   categories: readonly CatalogCategory[];
   /** How people connect it, in plain words: "OAuth", "API key". */
@@ -292,6 +294,7 @@ export function listIntegrations({
       apps.push({
         ...shared,
         note: curated.get(toolkit)?.asksForMore ? ASKS_FOR_MORE : note,
+        asksForMore: curated.get(toolkit)?.asksForMore,
         signIn: curated.get(toolkit)?.signIn,
         connect: { via: "composio", toolkit },
         connection,

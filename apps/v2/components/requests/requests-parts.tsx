@@ -313,6 +313,7 @@ export function RequestDetail({
           </div>
           <input
             aria-label="Note"
+            data-unsaved={note.trim() !== "" || undefined}
             readOnly={busy}
             placeholder="Note (optional)"
             maxLength={500}

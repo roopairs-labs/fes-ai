@@ -28,6 +28,7 @@ export function CompanyPanelBody({
   slug,
   profile,
   requestPrefill,
+  savedPhase,
   fullscreen,
   onBack,
 }: {
@@ -35,6 +36,8 @@ export function CompanyPanelBody({
   profile?: Profile;
   /** What the search it was opened from was given. */
   requestPrefill?: RequestPrefill;
+  /** The saved result it was opened from. */
+  savedPhase?: string;
   fullscreen: boolean;
   /** Set when the profile was opened from the results map. */
   onBack?: () => void;
@@ -82,7 +85,7 @@ export function CompanyPanelBody({
             <FesErrorNotice message={state.message} />
           </div>
         ) : (
-          <CompanyProfileView profile={state.profile} requestPrefill={requestPrefill} />
+          <CompanyProfileView profile={state.profile} requestPrefill={requestPrefill} savedPhase={savedPhase} />
         )}
       </div>
     </>
@@ -90,7 +93,7 @@ export function CompanyPanelBody({
 }
 
 /** The tabbed profile itself, separate from loading so the gallery can show it. */
-export function CompanyProfileView({ profile, requestPrefill }: Omit<CompanyTabProps, "onNavigate">) {
+export function CompanyProfileView({ profile, requestPrefill, savedPhase }: Omit<CompanyTabProps, "onNavigate">) {
   const [tab, setTab] = useState<CompanyTabId>("overview");
   const active = COMPANY_TABS.find((entry) => entry.id === tab) ?? COMPANY_TABS[0];
   const Body = active.Body;
@@ -126,7 +129,7 @@ export function CompanyProfileView({ profile, requestPrefill }: Omit<CompanyTabP
       </nav>
       {/* A container: the side panel stays narrow on a wide screen. */}
       <div role="tabpanel" className="@container flex flex-col gap-6 px-4 py-5 wrap-anywhere">
-        <Body profile={profile} requestPrefill={requestPrefill} onNavigate={setTab} />
+        <Body profile={profile} requestPrefill={requestPrefill} savedPhase={savedPhase} onNavigate={setTab} />
       </div>
     </div>
   );

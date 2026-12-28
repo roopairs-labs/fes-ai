@@ -2,7 +2,7 @@
 // intentionally does not include Bun's ambient types in its client tsconfig.
 import { describe, expect, test } from "bun:test";
 
-import { blockedImageSpec, readImageAttr } from "./gated-image";
+import { blockedImageSpec, readImageAttr, renderedDocumentImageSrc } from "./gated-image";
 
 /* A blocked document image renders as a placeholder that loads nothing, and
    the placeholder carries src, alt and title so copy and paste restores the
@@ -56,5 +56,30 @@ describe("blocked document images", () => {
     };
     expect(readImageAttr(img, "src")).toBe("https://ai.fes.directory/a.png");
     expect(readImageAttr(img, "alt")).toBe("Logo");
+  });
+});
+
+describe("saved document addresses", () => {
+  const origin = "https://our-app.convex.cloud";
+  const id = "f3166d7f-10a4-43d0-a987-2edd9cab71dd";
+  const url = `${origin}/api/storage/${id}`;
+  const origins = [...ORIGINS, `${origin}/api/storage/`];
+
+  test("only the rendered src drops a colon on our storage URL", () => {
+    expect(renderedDocumentImageSrc(`${url}:`, origins)).toBe(url);
+  });
+
+  test.each([
+    url,
+    `${url}::`,
+    `${url}?size=1:`,
+    `${url}#:`,
+    `${url}/:`,
+    `https://other-app.convex.cloud/api/storage/${id}:`,
+    `${ORIGINS[0]}/api/storage/${id}:`,
+    `${origin}/cdn/${id}:`,
+    `${origin}/api/storage/not-a-storage-id:`,
+  ])("does not change %s", (src: string) => {
+    expect(renderedDocumentImageSrc(src, origins)).toBe(src);
   });
 });

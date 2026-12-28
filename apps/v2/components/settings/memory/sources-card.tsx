@@ -49,12 +49,7 @@ export function SourcesCard({
   store: ReturnType<typeof useMemorySources>;
 }) {
   const { data, loading, error, load, remove } = store;
-  const { openThread, closeSettings } = useView();
-
-  const openChat = (threadId: string) => {
-    openThread(threadId);
-    closeSettings();
-  };
+  const { openThread } = useView();
 
   const totalItems = data?.totalItems ?? 0;
   const totalPages = data?.totalPages ?? 0;
@@ -118,7 +113,7 @@ export function SourcesCard({
                         size="icon-sm"
                         aria-label={`Open ${source.threadTitle ?? "this chat"}`}
                         className="text-muted-foreground"
-                        onClick={() => openChat(threadId)}
+                        onClick={() => openThread(threadId)}
                       >
                         <IconArrowUpRight size={16} stroke={2} />
                       </Button>

@@ -27,6 +27,7 @@ function DialogContent({
   keepMounted,
   dim = true,
   backdropClassName,
+  onKeyUp,
   ...props
 }: DialogPrimitive.Popup.Props & {
   /* Keeps the portal in the DOM while closed — heavyweight popups (the
@@ -58,15 +59,30 @@ function DialogContent({
       <DialogPrimitive.Popup
         data-slot="dialog-content"
         className={cn(
+          /* A field that gets the focus scrolls clear of DialogStickyFooter. */
+          "has-data-[slot=dialog-sticky-footer]:scroll-pb-20",
           "raised fixed top-[22vh] left-1/2 z-50 w-[calc(100vw-2rem)] max-w-sm -translate-x-1/2 rounded-xl bg-popover p-4 text-popover-foreground ring-1 ring-border duration-150 outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
           className,
         )}
+        onKeyUp={(event) => {
+          onKeyUp?.(event)
+          if (event.key === "Tab") scrollClearOfStickyFooter(event.currentTarget, event.target)
+        }}
         {...props}
       >
         {children}
       </DialogPrimitive.Popup>
     </DialogPortal>
   )
+}
+
+/* WebKit leaves a field that Tab reached where it is when it's inside the
+   window, also when the sticky footer is on top of it. */
+function scrollClearOfStickyFooter(popup: Element, field: EventTarget) {
+  const footer = popup.querySelector("[data-slot=dialog-sticky-footer]")
+  if (field instanceof Element && footer && !footer.contains(field)) {
+    field.scrollIntoView({ block: "nearest" })
+  }
 }
 
 function DialogHeader({ className, ...props }: React.ComponentProps<"div">) {
@@ -84,6 +100,21 @@ function DialogFooter({ className, ...props }: React.ComponentProps<"div">) {
     <div
       data-slot="dialog-footer"
       className={cn("flex justify-end gap-2 pt-4", className)}
+      {...props}
+    />
+  )
+}
+
+/** The buttons of a form that can be taller than its window. They stay in view
+ *  while the fields scroll, so there's always a way out. */
+function DialogStickyFooter({ className, ...props }: React.ComponentProps<"div">) {
+  return (
+    <div
+      data-slot="dialog-sticky-footer"
+      className={cn(
+        "sticky -bottom-4 z-10 -mx-4 -mb-4 flex items-center justify-end gap-2 border-t border-border bg-popover px-4 py-3",
+        className,
+      )}
       {...props}
     />
   )
@@ -120,6 +151,7 @@ export {
   DialogContent,
   DialogHeader,
   DialogFooter,
+  DialogStickyFooter,
   DialogTitle,
   DialogDescription,
 }
