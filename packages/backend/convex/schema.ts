@@ -164,6 +164,15 @@ export default defineSchema({
     summary: v.string(),
   }).index("by_thread", ["threadId"]),
 
+  // Which delete of a chat can still be finished (threadDeletion.ts). One row
+  // per chat whose owner pressed Delete, with no `attempt` after Undo.
+  threadDeletions: defineTable({
+    threadId: v.id("threads"),
+    attempt: v.optional(v.string()),
+    undoneAt: v.optional(v.number()),
+    updatedAt: v.number(),
+  }).index("by_threadId", ["threadId"]),
+
   // User-created sidebar folders for organizing threads. `order` is the
   // user-chosen position (drag to reorder; lower sorts first). Membership
   // lives on the thread (`threads.folderId`), so a folder row stays tiny no

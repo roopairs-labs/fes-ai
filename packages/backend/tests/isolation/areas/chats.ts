@@ -9,7 +9,7 @@ const SHARE_LINK = "Made for people outside the company: whoever holds the link 
 
 /** Chats, and the folders they are kept in. */
 export const chats = defineArea({
-  files: ["threads", "folders", "threadCleanup"],
+  files: ["threads", "folders", "threadCleanup", "threadDeletion"],
 
   async seed(ctx, side) {
     const { tag, workspaceId, me, thread } = side;
@@ -47,6 +47,8 @@ export const chats = defineArea({
     on.mutation(api.threads.setFolder, (side) => ({ threadId: side.thread, folderId: side.otherFolder })),
     on.mutation(api.threads.setModel, (side) => ({ threadId: side.thread, model: "Fast" })),
     on.mutation(api.threads.deleteThread, (side) => ({ threadId: side.thread })),
+    on.mutation(api.threadDeletion.start, (side) => ({ threadId: side.thread, attempt: "a", pressedAt: NOW })),
+    on.mutation(api.threadDeletion.undo, (side) => ({ threadId: side.quiet, pressedAt: NOW })),
     on.mutation(api.threads.purgeIncognito, (side) => ({ threadId: side.incognito }), { when: "one chat" }),
     on.mutation(api.threads.purgeIncognito, (side) => ({ keep: [side.thread] }), { when: "all but the open ones" }),
     on.mutation(api.threads.shareThread, (side) => ({ threadId: side.quiet })),
