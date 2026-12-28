@@ -129,6 +129,8 @@ function AgentsPage() {
           </div>
           {isAuthenticated && (
             <Button
+              /* The limit can't be checked until it's known how many there are. */
+              disabled={mine === undefined}
               onClick={() =>
                 startNew({ kind: "new", initial: EMPTY_AGENT, title: "New agent" })
               }

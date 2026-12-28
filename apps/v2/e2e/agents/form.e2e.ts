@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Page, WebSocketRoute } from "@playwright/test";
 import { api } from "@whirl/backend/convex/_generated/api";
 
 import { elsewhere } from "../settings/helpers";
@@ -51,6 +51,39 @@ async function holdAnswers(page: Page) {
   };
 }
 
+/** Leaves the person's list of agents out of what the server says, until `arrive`. */
+async function holdAgents(page: Page) {
+  let holding = true;
+  let left = 0;
+  let connection: WebSocketRoute | undefined;
+  await page.routeWebSocket(/\/api\/[^/]+\/sync$/, (socket) => {
+    const convex = socket.connectToServer();
+    const lists = new Set<number>();
+    connection = socket;
+    socket.onMessage((message) => {
+      for (const change of JSON.parse(String(message)).modifications ?? []) {
+        if (change.udfPath === "agents:listAgents") lists.add(change.queryId);
+      }
+      convex.send(message);
+    });
+    convex.onMessage((message) => {
+      const answer = JSON.parse(String(message));
+      if (!holding || answer.type !== "Transition") return socket.send(message);
+      const modifications = answer.modifications.filter((change: { queryId: number }) => !lists.has(change.queryId));
+      left += answer.modifications.length - modifications.length;
+      socket.send(JSON.stringify({ ...answer, modifications }));
+    });
+  });
+  return {
+    held: () => left > 0,
+    /** A new connection asks again, and this time the answer gets through. */
+    async arrive() {
+      holding = false;
+      await connection?.close({ code: 4000, reason: "Ask again" });
+    },
+  };
+}
+
 for (const [size, device] of Object.entries(SIZES)) {
   test.describe(size, () => {
     test.use(device);
@@ -88,6 +121,23 @@ for (const [size, device] of Object.entries(SIZES)) {
 
       await button(page, "Edit Crew 20").click();
       await expect(instructions(page)).toHaveValue(RECIPE.instructions);
+    });
+
+    test("New agent waits until it's known how many there are", async ({ page, signIn }) => {
+      const account = await elsewhere(await signIn());
+      for (let crew = 1; crew <= 20; crew++) {
+        await account.mutation(api.agents.createAgent, { ...RECIPE, name: `Crew ${crew}` });
+      }
+      const agents = await holdAgents(page);
+      await page.goto("/agents");
+      await expect.poll(agents.held).toBe(true);
+      await expect(button(page, "New agent")).toBeDisabled();
+
+      await agents.arrive();
+      await expect(button(page, "Edit Crew 20")).toBeVisible();
+      await button(page, "New agent").click();
+      await expect(page.getByText("You can have up to 20 agents. Delete one first.")).toBeVisible();
+      await expect(windows(page)).toHaveCount(0);
     });
 
     test("a skill the agent has isn't called missing while the list loads", async ({ page, signIn }) => {
