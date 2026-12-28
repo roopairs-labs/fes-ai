@@ -8,7 +8,7 @@ export function randomFrom(seed: number) {
 }
 type Random = ReturnType<typeof randomFrom>;
 
-const NUMBERS = ["6", "60", "6.5", "1,200", "-4", "3/4", "1 1/2", "10:30", "15%", "WR55X-10943", "2026-12-28", "16×25", "1 200"];
+const NUMBERS = ["6", "60", "6.5", "1,200", "-4", "3/4", "1 1/2", "10:30", "15%", "WR55X-10943", "2026-12-28", "16×25", "1 200", "(555) 123-4567"];
 const LINES = ["Milk: # gallons", "- Freezer # F, cooler # F", "| Filter | # | # |", "Call at #. Order #."];
 
 export function randomNumbers(random: Random): string {
@@ -34,6 +34,7 @@ export function retyped(random: Random, text: string): string {
 function numbersIn(text: string): string[] {
   return text
     .replace(/(\d) (?=\d+\/\d|\d{3}(?![\p{L}\d]))/gu, "$1~")
+    .replace(/\((\d{3})\) ?(?=\d{3}[-. ]\d{4}(?!\S?[\p{L}\d]))/gu, " $1~")
     .replace(/-{2,}/g, " -")
     .replace(/-(?![\p{L}\d]|\.\d)|(?<![\p{L}\d])-(?=\p{L})/gu, " ")
     .replace(/(?<!\d)×|×(?!\d)/g, " ")

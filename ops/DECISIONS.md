@@ -792,3 +792,6 @@ One line each: when, who, what, why.
 - 2026-12-28 crew (fes-ai#511): Connected apps stay under "Connected", and show their state in the list too.
 - 2026-12-28 crew (fes-ai#511): Someone signed out, and everyone until the first copy of the catalog is saved, gets the apps we wrote up ourselves.
 - 2026-12-28 crew (fes-ai#511): The page stays mounted behind the chat, so the extra cards someone loaded go again a second after they leave.
+- 2026-12-28 crew (fes-ai#594): 10 minutes, not 20 seconds, for the server's removal. Undo waits while someone's pointer or focus rests on it, so the server has to wait longer than the tab does. The chat can't be found in the meantime.
+- 2026-12-28 crew (fes-ai#594): A reply that was being written goes on, and a document edit still saves, so Undo brings back a whole chat.
+- 2026-12-28 crew (fes-ai#594): Nothing more is deleted than before, and only when its owner presses Delete.
