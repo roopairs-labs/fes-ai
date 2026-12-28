@@ -1,0 +1,30 @@
+"use client";
+
+import { useConvexAuth } from "convex/react";
+
+import { api } from "@whirl/backend/convex/_generated/api";
+import type { ModelKeyStatus } from "@whirl/backend/convex/modelKeys/tables";
+import { useQueryResult } from "@/lib/use-optional-query";
+
+/** Why chats don't use the key someone saved. Each works as a sentence, or
+ *  with ", so" after it. */
+export const KEY_TROUBLE: Record<Exclude<ModelKeyStatus, "valid">, string> = {
+  invalid: "OpenRouter turned your key down",
+  unverified: "We haven't been able to check your OpenRouter key yet",
+};
+
+/** What's wrong with the signed-in user's saved OpenRouter key, for places
+ *  that would otherwise ask them to add one. Null when there's no key or it
+ *  works, undefined until that's known. Only asks while `wanted`. */
+export function useKeyTrouble(wanted = true): string | null | undefined {
+  const { isLoading, isAuthenticated } = useConvexAuth();
+  const { data, failed } = useQueryResult(
+    api.modelKeys.manage.settings,
+    wanted && isAuthenticated ? { provider: "openrouter" } : "skip",
+    "OpenRouter key trouble",
+  );
+  if (!wanted || failed || (!isLoading && !isAuthenticated)) return null;
+  if (data === undefined) return undefined;
+  const status = data?.key?.status;
+  return status && status !== "valid" ? KEY_TROUBLE[status] : null;
+}
