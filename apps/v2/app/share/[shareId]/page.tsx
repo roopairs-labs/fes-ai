@@ -21,6 +21,7 @@ export async function generateMetadata({
     title: "Shared on FES AI",
     description: "A conversation shared from FES AI.",
     path: `/share/${shareId}`,
+    unlisted: true,
   });
 }
 
