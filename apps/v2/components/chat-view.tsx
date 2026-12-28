@@ -701,8 +701,9 @@ export function ChatView({
 
   /* Hopping threads (or heading home) drops the artifact panel — it
      belongs to the conversation that opened it. So does locking the chat,
-     by hand or on its own: the panel would keep showing what the lock hides. */
-  useEffect(() => {
+     by hand or on its own: the panel would keep showing what the lock hides.
+     Before the chat's own effects, or it would shut what they just opened. */
+  useLayoutEffect(() => {
     closeArtifactPanel();
   }, [threadId, isLocked, lockIsOpen]);
 

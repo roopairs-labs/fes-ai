@@ -150,3 +150,16 @@ test.each([
   expect(back.text()).toContain(opened);
   await back.unmount();
 });
+
+test.each([
+  ["a page", pageCard({ htmlId: "page-on-return", pending: true }, false), "Open: page-on-return"],
+  ["a document", documentCard({ documentId: "document-on-return", pending: true }, false), "Open: document-on-return"],
+])("%s opens if you're back before its chat has left the page", async (_what: string, card: ReactNode, opened: string) => {
+  const screen = await mountInTest(fadingChat(true, <OpenFile />));
+  await screen.render(fadingChat(false, card));
+  expect(screen.text()).toContain("Nothing open");
+
+  await screen.render(fadingChat(true, card));
+  expect(screen.text()).toContain(opened);
+  await screen.unmount();
+});

@@ -65,7 +65,7 @@ export function LocatorResults({
 
   const chatIsOpen = useChatIsOpen();
   useEffect(() => {
-    if (live && mappable && !panelCoversChat() && chatIsOpen()) autoOpenMapPanel(view);
+    if (live && mappable && !panelCoversChat() && chatIsOpen) autoOpenMapPanel(view);
   }, [live, mappable, view, chatIsOpen]);
 
   return (

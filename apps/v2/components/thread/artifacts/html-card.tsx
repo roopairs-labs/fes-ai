@@ -74,7 +74,7 @@ export function HtmlCard({
      somewhere the result will actually appear. */
   const chatIsOpen = useChatIsOpen();
   useEffect(() => {
-    if (working && mode === "full" && !isEdit && phase.htmlId && chatIsOpen()) {
+    if (working && mode === "full" && !isEdit && phase.htmlId && chatIsOpen) {
       autoOpenStreamingHtml(phase.htmlId);
     }
   }, [working, mode, isEdit, phase.htmlId, chatIsOpen]);

@@ -64,7 +64,7 @@ export function ListingResults({
 
   const chatIsOpen = useChatIsOpen();
   useEffect(() => {
-    if (live && view.companies.length > 0 && !panelCoversChat() && chatIsOpen()) autoOpenMapPanel(view);
+    if (live && view.companies.length > 0 && !panelCoversChat() && chatIsOpen) autoOpenMapPanel(view);
   }, [live, view, chatIsOpen]);
 
   return (

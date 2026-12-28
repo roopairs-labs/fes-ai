@@ -54,7 +54,7 @@ export function DocumentCard({
      looking at that doc). */
   const chatIsOpen = useChatIsOpen();
   useEffect(() => {
-    if (working && !isEdit && phase.documentId && chatIsOpen()) {
+    if (working && !isEdit && phase.documentId && chatIsOpen) {
       autoOpenStreamingDocument(phase.documentId);
     }
   }, [working, phase.documentId, isEdit, chatIsOpen]);

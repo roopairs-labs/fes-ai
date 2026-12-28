@@ -109,3 +109,26 @@ test("a map from the chat you left doesn't open beside the next one", async ({ p
   await chat(page, BUSY.title).click();
   await expect(map).toBeVisible();
 });
+
+test("back before the chat you left is gone, its map still opens", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await ask(page, QUIET.to);
+  await expect(page.getByText("Nothing left to do.")).toBeVisible();
+
+  await ask(page, BUSY.to);
+  await expect(page).toHaveURL(/\/thread\//);
+  const leaving = page.locator(".chat-transcript > *").filter({ hasText: BUSY.to });
+  await expect(leaving).toBeVisible();
+  const letGo = await holdFades(page);
+  await leaving.evaluate((element) => element.setAttribute("data-left", ""));
+  const map = page.getByRole("complementary", { name: "Map" });
+
+  await chat(page, QUIET.title).click();
+  await expect(page.getByText("Cal West Service Inc")).toBeVisible();
+  await expect(map).toHaveCount(0);
+
+  await chat(page, BUSY.title).click();
+  await expect(leaving).toHaveAttribute("data-left", "");
+  await expect(map).toBeVisible();
+  await letGo();
+});
