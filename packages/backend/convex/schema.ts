@@ -93,8 +93,8 @@ export default defineSchema({
     // exit and on the next app load (see threads:purgeIncognito). The user is
     // still billed normally for inference and search; only the record is dropped.
     incognito: v.optional(v.boolean()),
-    // Set while the owner can still undo a delete. Nothing writes it yet: #501
-    // will, and a rollback from that needs a schema that has it.
+    // Set while the owner can still undo a delete (convex/threadDeletion.ts).
+    // Lists, search, memory and shared links leave the chat out from then on.
     deletedAt: v.optional(v.number()),
     // Sidebar folder this thread lives in. Absent => the thread shows in the
     // regular date groups. Cleared when its folder is deleted (the thread
@@ -173,8 +173,7 @@ export default defineSchema({
     threadId: v.id("threads"),
     attempt: v.optional(v.string()),
     undoneAt: v.optional(v.number()),
-    // `undoneAt` as the clock of the browser it was pressed in had it. Nothing
-    // writes it yet: #594 will, and a rollback from that needs a schema that has it.
+    // `undoneAt` as the clock of the browser it was pressed in had it.
     undoneOn: v.optional(v.object({ clock: v.string(), at: v.number() })),
     updatedAt: v.number(),
   }).index("by_threadId", ["threadId"]),

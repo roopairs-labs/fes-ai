@@ -6,6 +6,7 @@ import { readableMessage } from "./agentKit/plainWords";
 import { wholeText } from "./inference/wholeText";
 import { query } from "./membership/guard";
 import { clampSearchTerms } from "./searchTerms";
+import { isBeingDeleted } from "./sharing/threadAccess";
 
 // How many raw search hits we consider before thread filtering, and how many
 // survive into the tool result. The search index scores by BM25, so the best
@@ -120,7 +121,7 @@ export const searchMessages = internalQuery({
         thread = await ctx.db.get(message.threadId);
         threadCache.set(message.threadId, thread);
       }
-      if (!thread || thread.incognito || thread.lock) continue;
+      if (!thread || thread.incognito || thread.lock || isBeingDeleted(thread)) continue;
       if (message.role === "assistant" && (await answersCopiedQuestion(ctx, message))) continue;
 
       results.push({
@@ -159,7 +160,7 @@ export const resolveThreadTitles = internalQuery({
       if (!threadId) continue;
       const thread = await ctx.db.get(threadId);
       if (!thread) continue;
-      if (thread.userId !== userId || thread.incognito || thread.lock) continue;
+      if (thread.userId !== userId || thread.incognito || thread.lock || isBeingDeleted(thread)) continue;
       titles[raw] = thread.title || "Untitled";
     }
     return titles;
@@ -207,7 +208,7 @@ export const deepSearch = query({
       if (!message.content.trim()) continue;
 
       const thread = await ctx.db.get(message.threadId);
-      if (!thread || thread.incognito || thread.lock) continue;
+      if (!thread || thread.incognito || thread.lock || isBeingDeleted(thread)) continue;
 
       results.push({
         threadId: thread._id,

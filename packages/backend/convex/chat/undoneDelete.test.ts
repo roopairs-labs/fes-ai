@@ -33,9 +33,10 @@ async function setup() {
         );
       }),
     /** Ann's tabs. `pressedAt` is earlier than now on a slow connection. */
-    start: (attempt: string, pressedAt = Date.now(), who = "ann") =>
-      as(who).mutation(api.threadDeletion.start, { threadId, attempt, pressedAt }),
-    undo: (pressedAt = Date.now(), who = "ann") => as(who).mutation(api.threadDeletion.undo, { threadId, pressedAt }),
+    start: (attempt: string, pressedAt = Date.now(), who = "ann", clock?: string) =>
+      as(who).mutation(api.threadDeletion.start, { threadId, attempt, pressedAt, clock }),
+    undo: (pressedAt = Date.now(), who = "ann", clock?: string) =>
+      as(who).mutation(api.threadDeletion.undo, { threadId, pressedAt, clock }),
     finish: (attempt?: string) => as("ann").mutation(api.threads.deleteThread, { threadId, attempt }),
   };
 }
@@ -122,6 +123,26 @@ test("Undo counts, and the next delete too, from a computer whose clock is wrong
   }
   expect(await rows()).toEqual(KEPT);
 });
+
+for (const wrong of [-60 * MINUTE, -5 * SECOND, 5 * SECOND, 60 * MINUTE]) {
+  test(`in one browser the later press wins, with its clock ${wrong / SECOND} seconds off`, async () => {
+    const { start, undo, finish, rows } = await setup();
+    const here = () => Date.now() + wrong;
+    const pressed = here();
+    wait(SECOND);
+    await undo(here(), "ann", "laptop");
+    wait(SECOND);
+    expect(await start("slow", pressed, "ann", "laptop")).toBe(false);
+    expect(await finish("slow")).toBe(false);
+    expect(await rows()).toEqual(KEPT);
+
+    expect(await start("next", here(), "ann", "laptop")).toBe(true);
+    await undo(here(), "ann", "laptop");
+    wait(SECOND);
+    expect(await start("elsewhere", Date.now(), "ann", "phone")).toBe(true);
+    expect(await finish("elsewhere")).toBe(true);
+  });
+}
 
 test("a tab from before the release deletes as before, but not right after a newer tab was used", async () => {
   const untouched = await setup();

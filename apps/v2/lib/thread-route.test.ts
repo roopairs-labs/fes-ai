@@ -2,7 +2,7 @@
 // intentionally does not include Bun's ambient types in its client tsconfig.
 import { describe, expect, test } from "bun:test";
 
-import { mayOpenSentThread } from "./thread-route";
+import { mayOpenSentThread, threadRouteState } from "./thread-route";
 
 describe("a late new-chat send opens the chat only where it started", () => {
   test("still on home: it opens", () => {
@@ -19,5 +19,17 @@ describe("a late new-chat send opens the chat only where it started", () => {
 
   test("no captured page (outside a browser): never navigates", () => {
     expect(mayOpenSentThread(null, null)).toBe(false);
+  });
+});
+
+describe("a chat that isn't there", () => {
+  test("is missing at its address, and where the address isn't known", () => {
+    expect(threadRouteState("chat", false, "/thread/chat")).toBe("missing");
+    expect(threadRouteState("chat", false)).toBe("missing");
+  });
+
+  test("isn't missed once the address has moved on, before the page has", () => {
+    expect(threadRouteState("chat", false, "/")).toBe("loading");
+    expect(threadRouteState("chat", true, "/")).toBe("found");
   });
 });

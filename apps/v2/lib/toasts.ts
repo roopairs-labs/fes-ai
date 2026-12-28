@@ -5,8 +5,9 @@ import { useSyncExternalStore } from "react";
 /* Tiny module-level toast store (mirrors the main app's data/toasts.ts).
    Deletes are "pending" here for the undo window: the thread is hidden
    from useThreads immediately, and the real (hard) Convex delete only
-   runs when the timer commits. Another tab can have the same thread on its
-   own timer, so Undo has to reach the server too: `start` and `restore`. */
+   runs when the timer commits. The server hears about it at the start, so a
+   tab that goes away before then can't bring the thread back, and about Undo,
+   so another tab with the same thread on its own timer can't take it. */
 
 export type Toast = {
   id: number;
@@ -19,6 +20,8 @@ export type Toast = {
    gives someone to take one simple action. */
 const UNDO_WINDOW_MS = 20_000;
 const TICK_MS = 1_000;
+/* An answer sooner than this shows only "Deleted", without a flicker first. */
+const DELETING_AFTER_MS = 400;
 
 let nextId = 1;
 let toasts: Toast[] = [];
@@ -150,7 +153,8 @@ const nothing = async () => {};
 export function requestDelete({
   id,
   message,
-  start = nothing,
+  deletingMessage = "Deleting…",
+  start,
   restore = nothing,
   commit,
   errorMessage = "Couldn't delete that. Try again.",
@@ -158,7 +162,10 @@ export function requestDelete({
   restoreErrorMessage = "Couldn't bring that back.",
 }: {
   id: string;
+  /** Says it's deleted, so it waits until the server knows. */
   message: string;
+  /** Says it's on its way, when the server takes a while. */
+  deletingMessage?: string;
   /** Tells the server at once. False when it was brought back elsewhere since. */
   start?: () => Promise<unknown>;
   /** Tells the server about Undo. */
@@ -168,15 +175,23 @@ export function requestDelete({
   restoredMessage?: string;
   restoreErrorMessage?: string;
 }) {
-  const existing = pending.get(id);
-  if (existing) {
-    clearInterval(existing.timer);
-    toasts = toasts.filter((toast) => toast.id !== existing.toastId);
-    pending.delete(id);
-  }
+  stopDelete(id);
 
   const toastId = nextId++;
-  const timer = startTimer(() => {
+  const show = (message: string) => {
+    const toast: Toast = {
+      id: toastId,
+      message,
+      kind: "delete",
+      action: { label: "Undo", onAction: () => undoDelete(id) },
+    };
+    toasts = toasts.some((shown) => shown.id === toastId)
+      ? toasts.map((shown) => (shown.id === toastId ? toast : shown))
+      : [...toasts, toast];
+    emit();
+  };
+
+  const finish = () => {
     /* The undo affordance can leave now, but the deletion tombstone cannot.
        Keep the row filtered until the mutation settles so stale query data
        never gets one render in which to put it back. */
@@ -193,31 +208,41 @@ export function requestDelete({
           showToast(errorMessage);
         },
       );
-  }, UNDO_WINDOW_MS);
-  pending.set(id, { timer, toastId, restore, restoreErrorMessage });
+  };
 
-  toasts = [
-    ...toasts,
-    {
-      id: toastId,
-      message,
-      kind: "delete",
-      action: { label: "Undo", onAction: () => undoDelete(id) },
-    },
-  ];
+  /* Undo gets its whole time from when the toast says it's deleted. */
+  const countDown = () => {
+    show(message);
+    return startTimer(finish, UNDO_WINDOW_MS);
+  };
+
+  if (!start) {
+    pending.set(id, { timer: countDown(), toastId, restore, restoreErrorMessage });
+    emit();
+    return;
+  }
+
+  const timer = setTimeout(() => show(deletingMessage), DELETING_AFTER_MS);
+  const entry = { timer, toastId, restore, restoreErrorMessage };
+  pending.set(id, entry);
   emit();
 
   const giveUp = (reason: string) => {
-    /* Undone or asked for again since: that one's answer counts. */
-    if (pending.get(id)?.toastId !== toastId) return;
     stopDelete(id);
     showToast(reason);
   };
+  /* Undone or asked for again before the answer: that one's answer counts. */
+  const ifStillOn = (settle: () => void) => {
+    if (pending.get(id) === entry) settle();
+  };
   start().then(
-    (started) => {
-      if (started === false) giveUp(restoredMessage);
-    },
-    () => giveUp(errorMessage),
+    (started) =>
+      ifStillOn(() => {
+        if (started === false) return giveUp(restoredMessage);
+        clearInterval(entry.timer);
+        entry.timer = countDown();
+      }),
+    () => ifStillOn(() => giveUp(errorMessage)),
   );
 }
 
