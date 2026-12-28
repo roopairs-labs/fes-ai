@@ -20,6 +20,7 @@ import {
 import { EASE_OUT } from "@/lib/motion";
 import { onDemand, useOnDemand } from "@/lib/on-demand";
 import { MASK_TEXT } from "@/lib/replay-guard";
+import { useAnchoredQuestion } from "@/lib/use-anchored-question";
 import { useSendGlide } from "@/lib/use-send-glide";
 import { cn } from "@/lib/utils";
 import { isChunkLoadError } from "@/components/errors/client-errors";
@@ -114,7 +115,7 @@ export function ThreadView({
   /* Rollback is a checkpoint action — pointless on the last message, and
      off the table entirely while a reply is still writing itself. */
   const generating = computeIsGenerating(messages);
-  const lastQuestion = messages?.findLast(({ role }) => role === "user");
+  const anchoredQuestion = useAnchoredQuestion(messages);
   /* A fresh send's anchor jump becomes a glide (lib/use-send-glide.ts). */
   const viewportRef = useRef<HTMLDivElement>(null);
   useSendGlide(messages, viewportRef);
@@ -200,7 +201,7 @@ export function ThreadView({
                       <rows.MessageRow
                         key={`${message.id}:${message.streamId ?? ""}`}
                         message={message}
-                        isLastQuestion={message === lastQuestion}
+                        isAnchored={message.id === anchoredQuestion}
                         canRollback={
                           index < messages.length - 1 && !generating
                         }

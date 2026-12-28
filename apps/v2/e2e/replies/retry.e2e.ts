@@ -50,6 +50,14 @@ for (const [size, device] of Object.entries(SIZES)) {
         await expect.poll(() => onScreen(page, question(4))).toBe(true);
       }
 
+      /* An older reply can be written again too, with the later turns left alone. */
+      await setReply({ to: question(1), steps: [{ wait: 500, text: `**new start** ${long("older")}` }] });
+      await page.getByRole("button", { name: "Retry message" }).first().click();
+      await expect(page.getByText("new start", { exact: true })).toBeAttached();
+      await expect(stop).toBeHidden();
+      await expect(page.getByText("third end", { exact: true })).toBeAttached();
+      await expect.poll(() => onScreen(page, "new start")).toBe(true);
+
       const edited = `Changed question, ${project.name} ${size}`;
       await setReply({ to: edited, steps: [{ wait: 500, text: `${long("changed")} **last end**` }] });
       await page.getByText(question(4), { exact: true }).hover();
