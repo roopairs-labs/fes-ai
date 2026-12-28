@@ -1,4 +1,4 @@
-import { cleanWords, COMPOSIO_MULTI_EXECUTE_TOOL, describeGatedCall } from "../agentKit/plainWords";
+import { cleanWords, COMPOSIO_MULTI_EXECUTE_TOOL } from "../agentKit/plainWords";
 import type { McpCallOutcome } from "./mcp";
 import {
   createMcpFailureDiagnostic,
@@ -11,10 +11,10 @@ import {
 
 /* What became of an approved call the app didn't simply do. The card may say
    that it didn't run only when something speaks for the whole call: it was
-   never sent, the request itself was turned down, or its tool can only read. A
-   code or a phrase in an answer can be about one step of work that was partly
-   done, also in Composio's. It explains what went wrong, but it is no evidence
-   that nothing happened. */
+   never sent, or the request itself was turned down. A code or a phrase in an
+   answer can be about one step of work that was partly done, also in
+   Composio's. It explains what went wrong, but it is no evidence that nothing
+   happened. */
 
 /** HTTP answers that turn a whole request down. Not 408, 409 and 424, which can
  *  follow work that was started. */
@@ -34,23 +34,6 @@ const parsed = (text: unknown): unknown => {
     return undefined;
   }
 };
-
-/** Composio's own refusal once FES AI's calls are used up (HTTP 402 in its API
- *  reference), as the whole answer or in its `error`. It comes before any app
- *  is asked. */
-export function isOutOfCalls(answer: string): boolean {
-  const { error } = (parsed(answer) ?? {}) as { error?: unknown };
-  const body = (typeof error === "string" ? parsed(error) : { error }) as
-    | { error?: { status?: unknown; slug?: unknown } }
-    | null
-    | undefined;
-  const { status, slug } = body?.error ?? {};
-  return status === 402 && typeof slug === "string" && slug.startsWith("Metering_");
-}
-
-/** Whether we vouch that this call can't send, change or delete anything. */
-export const onlyReads = (server: { name: string; preset?: string }, tool: string, args: string | undefined) =>
-  describeGatedCall(server, tool, args).wording.every((wording) => wording === "reads");
 
 /** A Composio batch's answer (docs.composio.dev, meta tool multi_execute_tool).
  *  An action that failed has an `error`, or a `response` that says so. */
@@ -116,9 +99,8 @@ export const PARTLY_RAN_GUIDANCE =
   "Some of the approved actions did not work. Tell the user in plain words which did and which didn't, from the answer above. Don't call any of them again in this reply: another try needs the user to ask for it, and a new approval.";
 
 /** What shows whether a call that failed ran: it never left, all of it was
- *  turned down or it could only read, it was answered with some error, or it
- *  got no answer. */
-export type FailedCall = "never sent" | "did nothing" | "answered" | "no answer";
+ *  turned down, it was answered with some error, or it got no answer. */
+export type FailedCall = "never sent" | "turned down" | "answered" | "no answer";
 
 /** What the card says about an approved call that failed, and what the model
  *  reads about it. */
@@ -127,7 +109,7 @@ export function approvedCallFailure(
   failure: McpFailureDiagnostic,
   how: FailedCall,
 ): { outcome: McpCallOutcome; forModel: McpFailureDiagnostic } {
-  const ran = how === "never sent" || how === "did nothing" ? "no" : "unknown";
+  const ran = how === "never sent" || how === "turned down" ? "no" : "unknown";
   const explained = isExplained(failure) || isSignInExpired(failure);
   const reason =
     how === "never sent" && !explained ? `FES AI couldn't reach ${app}.` : reasonForCard(app, failure, ran);

@@ -89,7 +89,7 @@ describe("an app's sign-in was taken back", () => {
     expect(await offered(chat)).toEqual([chat.serverId]);
     expect(heard).toContain("sign-in has expired");
     expect(heard).toContain("Reconnect button");
-    expect((await chat.cards())[0]).toMatchObject({ decision: "approved", outcome: "failed" });
+    expect((await chat.cards())[0]).toMatchObject({ decision: "approved", outcome: "unknown" });
   });
 
   test("loading its tools again doesn't make it look connected, and a call that works does", async () => {
@@ -186,5 +186,5 @@ test("a denied file still leaves the connection working, but does not count as a
   await ask(chat, "Open the cooler plan.");
   expect(await card(chat)).toBe("connected");
   expect(await offered(chat)).toEqual([]);
-  expect((await chat.cards())[0]).toMatchObject({ decision: "approved", outcome: "failed" });
+  expect((await chat.cards())[0]).toMatchObject({ decision: "approved", outcome: "unknown" });
 });

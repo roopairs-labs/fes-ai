@@ -8,9 +8,7 @@ import {
   batchOutcome,
   batchResults,
   isNotAccepted,
-  isOutOfCalls,
   isTurnedDown,
-  onlyReads,
   type BatchResults,
   PARTLY_RAN_GUIDANCE,
 } from "./callOutcome";
@@ -606,8 +604,6 @@ export type McpCallResult = {
   /** The answer was longer than the caller's cap and has been clipped. */
   truncated: boolean;
   failure?: McpFailureDiagnostic;
-  /** Composio turned the call down before it asked the app. */
-  neverRan?: boolean;
 };
 
 /**
@@ -731,7 +727,6 @@ export async function mcpCallTool(
         isError: true,
         truncated: false,
         failure,
-        ...(fromComposio && isOutOfCalls(raw) ? { neverRan: true } : {}),
       };
     }
     return {
@@ -1271,11 +1266,7 @@ export function createMcpGatewayTools({
           },
         );
         const { failure, partly } = result;
-        const didNothing = result.neverRan || onlyReads(server, toolName, rawArgs);
-        const approved =
-          settle && failure
-            ? approvedCallFailure(server.name, failure, didNothing ? "did nothing" : "answered")
-            : undefined;
+        const approved = settle && failure ? approvedCallFailure(server.name, failure, "answered") : undefined;
         const batch = partly ? batchOutcome(partly) : undefined;
         await settle?.(approved?.outcome ?? batch ?? { ok: true });
         // A tool that only turned this call down says nothing about the server.
@@ -1341,7 +1332,7 @@ export function createMcpGatewayTools({
                 : error instanceof McpDeliveryUnknownError
                   ? "no answer"
                   : error instanceof McpCallTurnedDownError
-                    ? "did nothing"
+                    ? "turned down"
                     : "answered",
             )
           : undefined;

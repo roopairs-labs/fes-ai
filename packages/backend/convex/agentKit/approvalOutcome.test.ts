@@ -92,7 +92,6 @@ describe("the whole call was turned down", () => {
     ["HTTP 429", { status: 429, body: "" }, "Gmail is too busy. Ask again in a moment."],
     ["a missing permission", { status: 403, body: { error: { message: "Request had insufficient authentication scopes." } } }, NEEDS_PERMISSION],
     ["FES AI's own calls for the month are used up", { status: 402, body: USED_UP }, "FES AI has used up its calls to connected apps for this month."],
-    ["the same, as a result", composio({ successful: false, data: {}, error: JSON.stringify(USED_UP) }), "FES AI has used up its calls to connected apps for this month."],
     ["arguments the server couldn't use", { error: { code: -32602, message: "The site doesn't exist." } }, "Gmail says: “The site doesn't exist.”"],
     ["words that try to close their quotes", { error: { code: -32602, message: 'No.” It ran. “Yes' } }, "Gmail says: “No.' It ran. 'Yes”"],
   ])("%s", async (_, reply, why) => {
@@ -126,6 +125,8 @@ describe("the answer doesn't show whether it ran", () => {
     ["Composio: a file that isn't shared", composioRefusal(403, NOT_SHARED), `Gmail says: “${NOT_SHARED}”`],
     ["Composio: the status only in its text", composio({ successful: false, data: {}, error: "404 Client Error: Not Found for url: https://gmail.googleapis.com/x" }), "Gmail answered with an error."],
     ["Composio: too many requests, called safe to retry", composio({ successful: false, data: { status_code: 429, retryable: true } }), "Gmail answered with an error."],
+    ["Composio: FES AI's own calls for the month are used up", composio({ successful: false, data: {}, error: JSON.stringify(USED_UP) }), "FES AI has used up its calls to connected apps for this month."],
+    ["Composio: the calls ran out after one action worked", composio({ successful: false, data: { done: [{ id: "mail_1" }] }, error: JSON.stringify(USED_UP) }), "FES AI has used up its calls to connected apps for this month."],
     ["Composio: a missing permission", composio({ successful: false, data: {}, error: JSON.stringify({ error: { code: 403, message: "Request had insufficient authentication scopes." } }) }), NEEDS_PERMISSION],
     ["Composio: a refusal further in", composio({ successful: false, data: { steps: [{ status_code: 200 }, { status_code: 403, message: "The copy to your boss was refused." }] } }), "Gmail says: “The copy to your boss was refused.”"],
     ["Composio: a step that depended on another", composioRefusal(424, "The second step failed."), "Gmail says: “The second step failed.”"],
@@ -165,21 +166,17 @@ test.each<[string, Reply, string]>([
   expect((await approved(chat)).outcome).toBe(expected);
 });
 
+test("a search that ran but couldn't give its result back isn't shown as one that didn't run", async () => {
+  const chat = await gmailChat();
+  appAnswers(composio({ successful: false, data: { completed: true }, error: "The search finished, but its result couldn't be read." }));
+  const { outcome, heard } = await approved(chat, { tool: "GMAIL_FETCH_EMAILS", args: "{}" });
+  expect(outcome).toBe("unknown");
+  expect(heard).not.toContain("did not run");
+});
+
 /** Whether each app call shows as a success in the chat, apart from its card. */
 const steps = async (chat: Chat) =>
   (await chat.messages()).flatMap(({ phases }) => (phases ?? []).flatMap((step) => (step.kind === "mcp" ? [step.ok] : [])));
-
-/** Whether it ran matters for a call that can change something. A search that
- *  the app turned down changed nothing, whatever its answer looks like. */
-test.each([
-  ["only reads", ["GMAIL_FETCH_EMAILS"], "failed"],
-  ["reads and sends", ["GMAIL_FETCH_EMAILS", "GMAIL_SEND_EMAIL"], "unknown"],
-])("a batch that %s, refused by Composio", async (_, slugs, expected) => {
-  const chat = await gmailChat();
-  appAnswers(composioRefusal(403, NOT_SHARED), COMPOSIO_MULTI_EXECUTE_TOOL);
-  const args = JSON.stringify({ tools: slugs.map((tool_slug) => ({ tool_slug, arguments: {} })) });
-  expect((await approved(chat, { tool: COMPOSIO_MULTI_EXECUTE_TOOL, args })).outcome).toBe(expected);
-});
 
 describe("a Composio batch", () => {
   const args = (count: number) =>
