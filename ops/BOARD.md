@@ -2,9 +2,9 @@
 
 Kept by the release owner (FESA-53) and updated with each release. Assignments come from the Captain's roster.
 
-Last change: 2026-12-27 22:09 PT.
+Last change: 2026-12-27 22:26 PT.
 
-67 threads: 44 working, 23 stopped. PRs into `fes/cloud-integration`: 5 open, 524 merged, 4 closed.
+67 threads: 44 working, 23 stopped. PRs into `fes/cloud-integration`: 4 open, 525 merged, 4 closed.
 
 ## Releases to production
 
@@ -89,6 +89,7 @@ Last change: 2026-12-27 22:09 PT.
 | 73 | Dec 27, 21:21 | fes-ai#594 a deleted chat stays deleted when the page is closed, and the app says Deleted only once it is; fes-ai#603 what was typed stays when a document can't be read or saved; fes-ai#557 Retry in a long chat no longer jumps to its first question; fes-ai#604 the backlog | `daea994` | Live. All 42 smoke checks pass with nothing new against release 72, and the live styles match a clean build. What it changes for signed-in people was not checked in production. Going back: not before release 72, and wait 10 minutes after the last delete, or a chat that was just deleted shows up again. |
 | 74 | Dec 27, 21:36 | fes-ai#598 a fire counts as over only when the fire department has been there or said so; fes-ai#607 a warm walk-in cooler loads its own playbook first; fes-ai#605 a line kept twice in a document leaves no stray backslash; fes-ai#610 the backlog | `857ac5c` | Live. All 42 smoke checks pass with nothing new against release 73, and the live styles match a clean build. What it changes for signed-in people was not checked in production. No schema change. |
 | 75 | Dec 27, 21:52 | fes-ai#608 chats say what went wrong when a connected app is down, gone or answers with an error; fes-ai#611 a screen reader gets a diagram's name and a flowchart's steps | `72a3ffd` | Live. All 42 smoke checks pass with nothing new against release 74, and the live styles match a clean build. What it changes for signed-in people was not checked in production. Going back: keep the optional answeredError on an app step in a chat. |
+| 76 | Dec 27, 22:09 | fes-ai#602 a bold heading in a document's table fits its column, and the table's buttons stay off the toolbar | `849e1ce` | Live. All 42 smoke checks pass with nothing new against release 75, and the live styles match a clean build. What it changes for signed-in people was not checked in production. No schema change. |
 
 ## Threads
 
