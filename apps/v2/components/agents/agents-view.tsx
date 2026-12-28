@@ -5,6 +5,7 @@ import { useConvexAuth } from "convex/react";
 import { IconPlus } from "@tabler/icons-react";
 
 import type { Id } from "@whirl/backend/convex/_generated/dataModel";
+import { AGENT_LIMITS } from "@whirl/backend/convex/agentKit/spec";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import {
@@ -84,6 +85,15 @@ function AgentsPage() {
     openHome();
   };
 
+  /* The server refuses one too many. Say so before it's written. */
+  const startNew = (next: Extract<Editing, { kind: "new" }>) => {
+    if (mine && mine.length >= AGENT_LIMITS.perUser) {
+      showToast(`You can have up to ${AGENT_LIMITS.perUser} agents. Delete one first.`);
+      return;
+    }
+    setEditing(next);
+  };
+
   const save = async (input: AgentInput) => {
     if (editing?.kind === "edit") {
       await updateAgent({ id: editing.agent.key as Id<"agents">, ...input });
@@ -116,7 +126,7 @@ function AgentsPage() {
           {isAuthenticated && (
             <Button
               onClick={() =>
-                setEditing({ kind: "new", initial: EMPTY_AGENT, title: "New agent" })
+                startNew({ kind: "new", initial: EMPTY_AGENT, title: "New agent" })
               }
             >
               <IconPlus data-icon="inline-start" />
@@ -140,7 +150,7 @@ function AgentsPage() {
                     onCopy={
                       isAuthenticated
                         ? () =>
-                            setEditing({
+                            startNew({
                               kind: "new",
                               title: `Copy of ${agent.name}`,
                               initial: {
