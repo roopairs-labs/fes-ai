@@ -13,16 +13,20 @@ import { api } from "@whirl/backend/convex/_generated/api";
 import type { Id } from "@whirl/backend/convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
+import { approvalRequest } from "@/lib/approval-request";
 import { errorText } from "@/lib/integrations-data";
 import type { MessagePhase } from "@/lib/messages";
 import { showToast } from "@/lib/toasts";
-import { ApprovalDetails } from "./approval-details";
+import { ApprovalDetails, HiddenCharactersNote } from "./approval-details";
+import { AppsOwnWords, Reaches, RequestedActions } from "./approval-request";
 
 /* An agent, or FES AI in a plain chat, asking to take an action
    (convex/agentApprovals.ts). Nothing has happened yet when this card
    shows: the server holds the call until you approve this exact one. The
-   card says what the call would do in plain words ("FES AI wants to: Send
-   email with Gmail"), with the exact call underneath. Approving continues
+   card says in plain words what the call would do and on whose account, with
+   who gets it and what it says. The tool's own name and the exact values are
+   behind "Show details". Who gets it is also next to the buttons: in a tall
+   card on a small phone, the top is above the screen. Approving continues
    the chat so the call can run (after the current reply, if one is still
    being written); denying closes the card, nothing is sent, and the next
    reply is told you said no. Once decided, the card shows what became of
@@ -108,7 +112,8 @@ export function ApprovalCardView({
   onDecide?: (decision: "approved" | "denied") => void;
 }) {
   const status = statusFor(phase);
-  const actions = phase.actions ?? [];
+  const request = approvalRequest(phase);
+  const app = phase.server ?? "a connected app";
   // Long tool names, server labels and arguments must wrap, never widen the
   // card past a phone screen: every block is min-w-0 and wraps anywhere.
   return (
@@ -116,40 +121,20 @@ export function ApprovalCardView({
       <div className="flex min-w-0 items-center gap-1.5 text-[12.5px]/4 font-medium text-muted-foreground">
         <IconHandStop size={14} stroke={2} className="shrink-0" />
         <span className="min-w-0 [overflow-wrap:anywhere]">
-          {actions.length > 0
+          {phase.actions && phase.actions.length > 0
             ? `${phase.agentName ?? "FES AI"} wants to:`
             : phase.agentName
               ? `${phase.agentName} wants to take an action`
               : "Approval needed"}
         </span>
       </div>
-      {actions.length > 0 ? (
-        <ul className="mt-2 min-w-0 space-y-0.5 text-sm text-foreground">
-          {actions.map((line, index) => (
-            <li key={index} className="min-w-0 font-medium [overflow-wrap:anywhere]">
-              {line}
-            </li>
-          ))}
-        </ul>
-      ) : null}
-      <p
-        className={
-          actions.length > 0
-            ? "mt-2 min-w-0 text-[12px]/4 text-muted-foreground [overflow-wrap:anywhere]"
-            : "mt-2 min-w-0 text-sm text-foreground [overflow-wrap:anywhere]"
-        }
-      >
-        Run <span className="font-medium">{phase.tool}</span>
-        {phase.server ? (
-          <>
-            {" "}on <span className="font-medium">{phase.server}</span>
-          </>
-        ) : null}
-        ?
-      </p>
-      <ApprovalDetails raw={phase.arguments} />
+      <RequestedActions actions={request.actions} account={phase.account === app ? undefined : phase.account} />
+      {phase.appSays ? <AppsOwnWords app={app} says={phase.appSays} /> : null}
+      {request.code ? <HiddenCharactersNote code={request.code} /> : null}
+      <ApprovalDetails phase={phase} explainCodes={!request.code} />
       {/* Always here, so a screen reader hears the answer when it lands. */}
       <div role="status">{status ? <StatusLine {...status} /> : null}</div>
+      {!status && request.reaches.length > 0 ? <Reaches people={request.reaches} /> : null}
       {!status && phase.repeat ? (
         <p className="mt-2.5 flex min-w-0 items-start gap-1.5 text-[12px]/4 font-medium text-amber-700 dark:text-amber-300">
           <IconAlertTriangleFilled size={12} className="mt-0.5 shrink-0" />
@@ -158,10 +143,15 @@ export function ApprovalCardView({
           </span>
         </p>
       ) : null}
+      {!status && request.trust === "outside" ? (
+        <p className="mt-2.5 min-w-0 text-[12px]/4 text-muted-foreground [overflow-wrap:anywhere]">
+          The name in quotes comes from {app}. We can&apos;t check what it does.
+        </p>
+      ) : null}
       {status ? null : (
         <div className="mt-3 flex min-w-0 flex-wrap items-center gap-2">
           <Button size="sm" disabled={busy !== null} onClick={() => onDecide?.("approved")}>
-            {busy === "approved" ? <Spinner /> : approveLabel(actions.length)}
+            {busy === "approved" ? <Spinner /> : approveLabel(request.actions.length)}
           </Button>
           <Button
             size="sm"

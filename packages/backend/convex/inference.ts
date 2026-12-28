@@ -68,6 +68,7 @@ import {
   filterSkillsForAgent,
   PLAIN_CHAT_APPROVAL_KEY,
 } from "./agentKit/policy";
+import { approvedInstruction } from "./agentKit/plainWords";
 import {
   attachmentValidator,
   calcItemValidator,
@@ -104,6 +105,12 @@ function messageTextForSupermemory(message: {
   }
 
   return parts.join("\n\n");
+}
+
+/** Whether we wrote this message, after an approval. Once the person edits it,
+ *  the words are theirs. */
+function isApprovalLine(message: Pick<Doc<"messages">, "approvalContinuation" | "createdAt" | "updatedAt">) {
+  return message.approvalContinuation !== undefined && message.updatedAt === message.createdAt;
 }
 
 /** The prompt shows documents and pages until its budget runs out. */
@@ -491,7 +498,17 @@ export const getRequestForStream = internalQuery({
     const open = await openApprovals(ctx, thread._id, (messages[0] ?? assistant).createdAt);
     const cards = { runNow: approvalContinuation ?? null, deadCards: open.dead };
     let pendingEvents = assistantHistoryEvents({ phases: open.leftOut }, cards);
-    for (const message of quoteCopiedMessages(hydratedHistory, { shareLinks, answering: true })) {
+    const approvalCards = new Map(
+      [...open.leftOut, ...messages.flatMap(({ phases }) => phases ?? [])].flatMap((phase) =>
+        phase.kind === "approval" && phase.approvalId ? [[phase.approvalId, phase] as const] : [],
+      ),
+    );
+    // The chat shows an approval in plain words. The model needs the exact call.
+    const modelHistory = hydratedHistory.map((message) => {
+      const card = isApprovalLine(message) && approvalCards.get(message.approvalContinuation!);
+      return card ? { ...message, content: approvedInstruction(card) } : message;
+    });
+    for (const message of quoteCopiedMessages(modelHistory, { shareLinks, answering: true })) {
       if (message.role === "assistant") {
         pendingEvents.push(
           ...assistantHistoryEvents(message, { shareLinks, lookups, ...cards }),
@@ -654,7 +671,11 @@ export const getRequestForStream = internalQuery({
       threadHtmlArtifacts,
       messages: modelMessages,
       // What the person wrote, oldest first, without files or tool results.
-      said: messages.flatMap(({ role, content }) => (role === "user" ? [content] : [])),
+      // The line after an approval names a tool, and one called "Report smoke
+      // in the kitchen" is no report of smoke.
+      said: messages.flatMap((message) =>
+        message.role === "user" ? [isApprovalLine(message) ? "Approved." : message.content] : [],
+      ),
     };
   },
 });

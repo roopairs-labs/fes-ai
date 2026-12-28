@@ -2,6 +2,7 @@ import { v } from "convex/values";
 
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
+import { readableMessage } from "../agentKit/plainWords";
 import {
   httpAction as publicHttpAction,
   internalMutation,
@@ -43,7 +44,7 @@ export function formatMessageForViewer(message: Doc<"messages">): ViewerMessage 
   return {
     id: message._id,
     role: message.role,
-    content: message.content,
+    content: message.role === "user" ? readableMessage(message.content) : message.content,
     createdAt: message.createdAt,
     ...(message.status ? { status: message.status } : {}),
     attachments: (message.attachments ?? []).map((attachment) => ({

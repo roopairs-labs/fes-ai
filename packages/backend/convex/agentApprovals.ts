@@ -16,6 +16,8 @@ import {
   PLAIN_CHAT_APPROVAL_KEY,
   PLAIN_CHAT_APPROVER_NAME,
 } from "./agentKit/policy";
+import { approvedLine, cleanWords, describeGatedCall } from "./agentKit/plainWords";
+import { appSaysValidator, wordingValidator } from "./agentKit/validators";
 import type { ResolvedAgent } from "./agentKit/spec";
 import { isComposioReady } from "./connectors/state";
 import { assertOpenAttempt, attemptStreamId, isOpenAttempt } from "./inference/replyAttempt";
@@ -97,6 +99,18 @@ const signInAgain = (integration: string) =>
 /** Whether the person is signed in to this app. If not, no reply gets it. */
 function isSignedIn(server: Doc<"mcpServers">) {
   return server.authMode === "oauth" ? server.oauth?.connected === true : isComposioReady(server);
+}
+
+/** Whose account a call to this app runs on, as its card shows it: who signed
+ *  in, or the address of a server the person added themselves. Undefined when
+ *  we don't know. */
+function accountOf(server: Doc<"mcpServers">): string | undefined {
+  if (server.composio) {
+    const name = "status" in server.composio ? server.composio.accountName : null;
+    return cleanWords(name ?? "", 120) || undefined;
+  }
+  if (server.integrationId || !URL.canParse(server.url)) return undefined;
+  return new URL(server.url).host;
 }
 
 /** Why an approval no longer applies and what to do about it, for its card,
@@ -299,8 +313,10 @@ export const requestApproval = internalMutation({
     arguments: v.string(),
     contentOffset: v.optional(v.number()),
     idempotencyKey: v.optional(v.string()),
-    // Plain-word lines for the card (agentKit/policy.ts describeGatedCall).
+    // Plain-word lines for the card (agentKit/plainWords.ts describeGatedCall).
     actions: v.optional(v.array(v.string())),
+    wording: v.optional(v.array(wordingValidator)),
+    appSays: v.optional(appSaysValidator),
     /** The approval the asking reply was started to run, if any. */
     approvalContinuation: v.optional(v.id("agentApprovals")),
     /** The app says this tool only reads. Any app can say so: it only decides
@@ -426,6 +442,7 @@ export const requestApproval = internalMutation({
       createdAt: Date.now(),
     });
 
+    const account = accountOf(server);
     const offset =
       pendingChip >= 0 ? phases[pendingChip].contentOffset : args.contentOffset;
     const card = {
@@ -437,8 +454,11 @@ export const requestApproval = internalMutation({
       // The full arguments: exactly what runs if the user approves.
       arguments: canonical,
       ...(args.actions && args.actions.length > 0
-        ? { actions: args.actions.slice(0, 50).map((line) => line.slice(0, 200)) }
+        ? { actions: args.actions.slice(0, 50).map((line) => line.slice(0, 300)) }
         : {}),
+      ...(args.wording ? { wording: args.wording.slice(0, 50) } : {}),
+      ...(args.appSays ? { appSays: args.appSays } : {}),
+      ...(account ? { account } : {}),
       ...(repeat ? { repeat } : {}),
       ...(offset !== undefined ? { contentOffset: offset } : {}),
     };
@@ -779,12 +799,17 @@ export async function drainApprovalContinuation(
     await ctx.db.patch(row._id, { continuation: undefined });
     // The model that asked can make the call. The chat's own may not: it could
     // be on the Image model by now, which only paints.
-    const model = (await ctx.db.get(row.assistantId))?.model ?? thread.model ?? "Auto";
+    const asked = await ctx.db.get(row.assistantId);
+    const model = asked?.model ?? thread.model ?? "Auto";
+    const actions =
+      cardOf(asked, row._id)?.actions ??
+      describeGatedCall({ name: row.integration }, row.tool, row.arguments).actions;
     await ctx.db.patch(threadId, { updatedAt: now });
     const turn = await appendUserTurn(ctx, {
       threadId,
       userId: row.userId,
-      content: `Approved. Go ahead and run "${row.tool}" on ${row.integration}.`,
+      // For people. The model reads the exact call instead (inference.ts).
+      content: approvedLine(actions, row.integration),
       attachments: undefined,
       mentions: undefined,
       skillMentions: undefined,
