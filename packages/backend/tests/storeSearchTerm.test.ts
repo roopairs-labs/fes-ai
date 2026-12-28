@@ -13,7 +13,7 @@ function chatTerm(words: string, typed: readonly string[]) {
   return decide(words, { open: typed.map(openText), said: typed });
 }
 
-const refused = { kind: "refuse", message: expect.stringContaining("Pass only the brand") };
+const refused = { kind: "refuse" as const, message: expect.stringContaining("Pass only the brand") };
 
 describe("a search made of the person's own words goes out, the way they wrote them", () => {
   test.each<[typed: string, words: string, sent: string]>([

@@ -9,7 +9,7 @@ import {
 
 test("uses snapshotted integration lifecycle descriptions", () => {
   const sheets = {
-    kind: "mcp",
+    kind: "mcp" as const,
     server: "Google Sheets",
     tool: "GOOGLESHEETS_UPDATE_RANGE",
     action: "Updating spreadsheet cells",
@@ -17,7 +17,7 @@ test("uses snapshotted integration lifecycle descriptions", () => {
     ok: true,
   };
   const linear = {
-    kind: "mcp",
+    kind: "mcp" as const,
     server: "Linear",
     tool: "issue_update",
     action: "Updating a Linear issue",
@@ -48,7 +48,7 @@ test("uses snapshotted integration lifecycle descriptions", () => {
 
 test("uses generic MCP labels only when configured copy is unavailable", () => {
   const custom = {
-    kind: "mcp",
+    kind: "mcp" as const,
     server: "My custom server",
     tool: "write",
     ok: true,
@@ -68,7 +68,7 @@ test("uses generic MCP labels only when configured copy is unavailable", () => {
 
 test("ignores empty configured labels", () => {
   const custom = {
-    kind: "mcp",
+    kind: "mcp" as const,
     server: "My custom server",
     tool: "write",
     action: "   ",

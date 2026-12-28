@@ -12,13 +12,13 @@ type Pages = NonNullable<Parameters<typeof buildSystemPrompt>[0]["threadHtmlArti
 const promptWith = (threadDocuments: Documents, threadHtmlArtifacts: Pages = []) =>
   buildSystemPrompt({ search: false, now: 0, threadDocuments, htmlEnabled: true, threadHtmlArtifacts });
 
-const document = (id: string, size: number, rest: Partial<Documents[number]> = {}) => ({
+const document = (id: string, size: number, rest: Partial<Documents[number]> & { link?: string } = {}) => ({
   id,
   title: `Plan ${id}`,
   content: id.repeat(size),
   ...rest,
 });
-const page = (id: string, size: number, rest: Partial<Pages[number]> = {}) => ({
+const page = (id: string, size: number, rest: Partial<Pages[number]> & { link?: string } = {}) => ({
   id,
   title: `Page ${id}`,
   mode: "full",
