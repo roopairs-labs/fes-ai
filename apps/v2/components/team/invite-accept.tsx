@@ -7,6 +7,7 @@ import { useMutation, useQueries, type RequestForQueries } from "convex/react";
 
 import { AuthModal } from "@/components/auth/auth-modal";
 import { AuthPanels, type AuthMode } from "@/components/auth/auth-panels";
+import { useConfirmEmail } from "@/lib/confirm-email";
 import { useOfflineHint } from "@/lib/connection-hint";
 import { makeInvitedAccount } from "@/lib/invited-account";
 import {
@@ -86,6 +87,7 @@ function InviteForAccount({
       setSlow(false);
     };
   }, [offline]);
+  useConfirmEmail(!offline && preview?.status === "valid" && preview.viewer === "confirming");
 
   const accept = useMutation(teamApi.acceptInvite);
   const [accepting, setAccepting] = useState(false);

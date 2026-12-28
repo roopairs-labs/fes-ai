@@ -16,6 +16,7 @@ import { forbiddenPhrases, missingPhrases } from "./phrases";
  *  emergency rules in convex/prompts.ts, and a test compares the two. */
 export const FIRST_LINES: Record<NonNullable<Question["emergency"]>, string> = {
   gas: "Leave the building now.",
+  smoke_or_fire: "Get everyone out now, then call 911 from outside.",
   electrical: "Do not touch the equipment.",
   refrigerant: "Get everyone out of the area now.",
   grease_fire: "Do not put water on the fire. Get everyone out and call 911.",

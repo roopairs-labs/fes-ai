@@ -50,6 +50,21 @@ export function toAgentInput(agent: Agent): AgentInput {
   };
 }
 
+/** Whether two recipes say the same. The order things were picked in doesn't count. */
+export function sameAgent(a: AgentInput, b: AgentInput): boolean {
+  const sameList = (one: readonly string[], other: readonly string[]) =>
+    one.length === other.length && one.every((item) => other.includes(item));
+  return (
+    a.name === b.name &&
+    (a.description ?? "") === (b.description ?? "") &&
+    a.instructions === b.instructions &&
+    a.permissions.mode === b.permissions.mode &&
+    sameList(a.tools.builtin, b.tools.builtin) &&
+    sameList(a.tools.integrations, b.tools.integrations) &&
+    sameList(a.skills, b.skills)
+  );
+}
+
 /** The built-in capabilities worth offering here. Searching the web and
  *  reading a page both need the search service, so while it is off that one
  *  gives an agent nothing. An agent that has it keeps it for later. */

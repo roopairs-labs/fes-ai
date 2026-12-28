@@ -53,7 +53,7 @@ Every item starts by checking what is already built. Aside's notes below are fro
 36. **Competitors.** Managed repair networks and facilities software. What to copy and what to avoid.
 37. **Monetization.** Parts, equipment and service leads. A simple model with numbers.
 38. **Positioning.** "AI FM, the first agentic FM" for restaurant equipment. Messaging and landing copy options. Keep other companies' brand names out of the product name and copy.
-39. **Connectors.** Ecotrak (MCP and External API), ServiceChannel v3 REST, Makini. An integration plan for each. Research only, no accounts.
+39. **Connectors.** Ecotrak (MCP and External API), ServiceChannel v3 REST. An integration plan for each. Research only, no accounts. E39c (Makini) is closed (Dec 27, 2026): David dropped it, "we don't have a contract with Makini... So we don't need Makini."
 40. **FES AI and FES Directory.** Merge, or one calls the other. Options and a pick.
 41. **Coverage data.** FES Directory has thin service-area data (every coverage answer reads "Coverage not confirmed"). A plan to get confirmed coverage.
 42. **Docs.** Developer onboarding, runbooks, refreshed architecture diagrams.

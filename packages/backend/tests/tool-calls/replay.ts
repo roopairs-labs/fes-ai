@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { z } from "zod";
 
 import { createFesClient } from "../../convex/fes/client";
-import type { CompanyCard, CoverageState, FesToolName } from "../../convex/fes/schemas";
+import type { CompanyCard, CoverageState, FesResult, FesToolName } from "../../convex/fes/schemas";
 import { createFesTools, type FesPhaseWrite } from "../../convex/fes/tools";
 
 /* FES Directory as the chat tools see it, with no network: the real client
@@ -183,7 +183,7 @@ export function recordedDirectory({
     /** What stays on the message: result cards and error notices. A duplicate
      *  or skipped call takes its pending card away. */
     onScreen: () =>
-      writes.flatMap((write) =>
+      writes.flatMap<FesResult | { error: string }>((write) =>
         "result" in write ? [write.result] : "error" in write ? [{ error: write.error }] : [],
       ),
   };

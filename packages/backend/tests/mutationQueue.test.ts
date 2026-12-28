@@ -25,7 +25,7 @@ test("runs mutations in launch order without overlap", async () => {
 
   expect(started).toEqual([1]);
   releaseFirst();
-  await expect(Promise.all([first, second])).resolves.toEqual([1, 2]);
+  await expect<Promise<unknown>>(Promise.all([first, second])).resolves.toEqual([1, 2]);
   expect(started).toEqual([1, 2]);
   expect(finished).toEqual([1, 2]);
 });
@@ -45,6 +45,6 @@ test("continues after a queued mutation fails", async () => {
   const second = runMutation({} as never, { id: 2 } as never);
 
   await expect(first).rejects.toThrow("boom");
-  await expect(second).resolves.toBe(2);
+  await expect<Promise<unknown>>(second).resolves.toBe(2);
   expect(calls).toEqual([1, 2]);
 });

@@ -116,6 +116,7 @@ import type * as inference_fireHelp from "../inference/fireHelp.js";
 import type * as inference_fireOrders from "../inference/fireOrders.js";
 import type * as inference_fireTalk from "../inference/fireTalk.js";
 import type * as inference_generateImage from "../inference/generateImage.js";
+import type * as inference_greatNight from "../inference/greatNight.js";
 import type * as inference_historySearch from "../inference/historySearch.js";
 import type * as inference_html from "../inference/html.js";
 import type * as inference_htmlTheme from "../inference/htmlTheme.js";
@@ -408,6 +409,7 @@ declare const fullApi: ApiFromModules<{
   "inference/fireOrders": typeof inference_fireOrders;
   "inference/fireTalk": typeof inference_fireTalk;
   "inference/generateImage": typeof inference_generateImage;
+  "inference/greatNight": typeof inference_greatNight;
   "inference/historySearch": typeof inference_historySearch;
   "inference/html": typeof inference_html;
   "inference/htmlTheme": typeof inference_htmlTheme;

@@ -51,18 +51,18 @@ const STATUS_LOOK: Record<
   Exclude<ConnectorStatusKind, "idle">,
   { icon: Icon; className: string; spin?: boolean }
 > = {
-  connected: { icon: IconCheck, className: "text-emerald-600 dark:text-emerald-400" },
-  last_failed: { icon: IconAlertTriangle, className: "text-amber-600 dark:text-amber-400" },
+  connected: { icon: IconCheck, className: "text-emerald-700 dark:text-emerald-400" },
+  last_failed: { icon: IconAlertTriangle, className: "text-amber-700 dark:text-amber-400" },
   unchecked: { icon: IconKey, className: "text-muted-foreground" },
   paused: { icon: IconPlayerPause, className: "text-muted-foreground" },
   finishing: { icon: IconLoader2, className: "text-muted-foreground", spin: true },
   needs_reconnect: { icon: IconAlertTriangleFilled, className: "text-destructive" },
   error: { icon: IconAlertTriangle, className: "text-destructive" },
-  pending: { icon: IconAlertTriangle, className: "text-amber-600 dark:text-amber-400" },
+  pending: { icon: IconAlertTriangle, className: "text-amber-700 dark:text-amber-400" },
   removing: { icon: IconLoader2, className: "text-muted-foreground", spin: true },
-  removed: { icon: IconShieldCheck, className: "text-emerald-600 dark:text-emerald-400" },
-  revoke_partial: { icon: IconAlertTriangle, className: "text-amber-600 dark:text-amber-400" },
-  revoke_failed: { icon: IconAlertTriangle, className: "text-amber-600 dark:text-amber-400" },
+  removed: { icon: IconShieldCheck, className: "text-emerald-700 dark:text-emerald-400" },
+  revoke_partial: { icon: IconAlertTriangle, className: "text-amber-700 dark:text-amber-400" },
+  revoke_failed: { icon: IconAlertTriangle, className: "text-amber-700 dark:text-amber-400" },
 };
 
 function StatusText({ kind, text }: { kind: ConnectorStatusKind; text: string }) {
@@ -79,6 +79,20 @@ function StatusText({ kind, text }: { kind: ConnectorStatusKind; text: string })
       <span className="min-w-0 [overflow-wrap:anywhere]">{text}</span>
     </span>
   );
+}
+
+/** The button on a card that needs the person: its words, and how its name
+ *  starts for a screen reader. The app's name goes last, since a page can have
+ *  several of these. */
+function fixButton(keys: boolean, pending: boolean): { text: string; spoken: string } {
+  if (keys) {
+    return pending
+      ? { text: "Add keys", spoken: "Add keys for" }
+      : { text: "Replace keys", spoken: "Replace keys for" };
+  }
+  return pending
+    ? { text: "Finish", spoken: "Finish connecting" }
+    : { text: "Reconnect", spoken: "Reconnect" };
 }
 
 /** One line of text that fades out and in as it changes, comes or goes. */
@@ -145,6 +159,7 @@ export function IntegrationCard({
     line.kind === "pending" || line.kind === "needs_reconnect" || line.kind === "error";
   const idle = line.kind === "idle";
   const wide = isWideStatus(line.kind);
+  const fix = fixButton(connection?.signIn === "keys", line.kind === "pending");
 
   return (
     <article className="flex h-full flex-wrap content-start items-start gap-x-3 gap-y-2.5 rounded-xl border border-border bg-surface p-3.5">
@@ -180,19 +195,18 @@ export function IntegrationCard({
           </Button>
         )}
         {connection && owed && connection.signIn && reconnect && (
-          <Button size="sm" disabled={busy} onClick={() => reconnect(item)}>
+          <Button
+            size="sm"
+            disabled={busy}
+            aria-label={`${fix.spoken} ${name}`}
+            onClick={() => reconnect(item)}
+          >
             {connection.signIn === "keys" ? (
               <IconKey size={13} stroke={2} />
             ) : (
               <IconPlugConnected size={13} stroke={2} />
             )}
-            {connection.signIn === "keys"
-              ? line.kind === "pending"
-                ? "Add keys"
-                : "Replace keys"
-              : line.kind === "pending"
-                ? "Finish"
-                : "Reconnect"}
+            {fix.text}
           </Button>
         )}
         {connection && (
@@ -303,7 +317,13 @@ function Reminders({
           {reminderDismissable(reminder.state) && (
             <button
               type="button"
-              onClick={() => onDismiss(reminder)}
+              aria-label={`Dismiss the note about ${name}`}
+              onClick={(event) => {
+                // It goes away with its note, so the keyboard moves to the
+                // card's own button.
+                event.currentTarget.closest("article")?.querySelector("button")?.focus();
+                onDismiss(reminder);
+              }}
               className="cursor-pointer pl-4 text-[12px]/4 text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
             >
               Dismiss

@@ -95,7 +95,7 @@ Both were confirmed on December 27, 2026 by running them on a local Convex backe
 
 Read from each vendor's own pages on December 27, 2026.
 
-- **Open-Meteo** answers weather and the city against ZIP check. Its free service is for non-commercial use only, with fewer than 10,000 calls a day, 5,000 an hour and 600 a minute ([terms](https://open-meteo.com/en/terms)). Which plan or source FES AI should use is a separate decision.
+- **Open-Meteo** answers weather and the city against ZIP check. Its free service is for non-commercial use only, with fewer than 10,000 calls a day, 5,000 an hour and 600 a minute ([terms](https://open-meteo.com/en/terms)). FES AI has a commercial plan: with `OPEN_METEO_API_KEY` set, both go to the plan's own servers.
 - **OpenRouter** gives the provider behind a dictation 60 seconds ([speech to text](https://openrouter.ai/docs/guides/overview/multimodal/stt)). Our limit is longer, so its own answer still gets through. For pictures it states no limit. Its example of a high quality one took 94 seconds ([image generation](https://openrouter.ai/docs/guides/overview/multimodal/image-generation)).
 - **Composio** counts requests for the whole organization over a fixed one-minute window that all its signed-in endpoints share. A tool call can also run into the connected app's own quota ([rate limits](https://docs.composio.dev/reference/rate-limits)).
 - **MCP** says clients should set a time limit on every request, and tell the server when they give up on one ([lifecycle](https://modelcontextprotocol.io/specification/2025-06-18/basic/lifecycle)).

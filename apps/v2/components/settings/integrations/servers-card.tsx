@@ -15,7 +15,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { ToggleSwitch } from "@/components/toggle-switch";
 import { errorText, openAuthPopup } from "@/lib/integrations-data";
-import { useMcpServers, type McpServer } from "@/lib/mcp-servers";
+import { useMcpServers, type McpHeaderInput, type McpServer } from "@/lib/mcp-servers";
 import { formatRelative } from "@/lib/relative-time";
 import { showToast } from "@/lib/toasts";
 import { ArmRemoveButton } from "../arm-remove-button";
@@ -25,7 +25,7 @@ import {
   SettingsRow,
 } from "../settings-rows";
 import { RowSkeletons } from "./installed-row";
-import { McpServerForm } from "./mcp-server-form";
+import { McpServerForm, type McpServerFilledIn } from "./mcp-server-form";
 
 /* Bring-your-own MCP servers. Strictly the hand-added kind — store installs
    are integrations and have cards of their own on the Integrations page,
@@ -145,6 +145,16 @@ export function ServersCard({
     );
   };
 
+  /* A test of something that isn't saved yet is recorded nowhere. Once it's
+     saved, the same test again puts "Connected" on its row. */
+  const recordTest = (saved: { id: McpServer["id"]; url: string; headers: McpHeaderInput[] }) => {
+    testConnection(saved).catch(() => {});
+  };
+  const add = async ({ tested, ...server }: McpServerFilledIn) => {
+    const id = await addServer(server);
+    if (tested) recordTest({ id, url: server.url, headers: server.headers });
+  };
+
   if (hideWhenEmpty && !rows?.length && editing === null) return null;
   return (
     <section>
@@ -168,9 +178,7 @@ export function ServersCard({
         {editing === "new" && (
           <div className="p-4">
             <McpServerForm
-              onSave={async (args) => {
-                await addServer(args);
-              }}
+              onSave={add}
               onTest={(args) => testConnection(args)}
               onCancel={() => setEditing(null)}
             />
@@ -275,15 +283,12 @@ export function ServersCard({
                     notice={gone ? REMOVED_NOTICE : undefined}
                     onSave={async (args) => {
                       if (gone) {
-                        await addServer(args);
+                        await add(args);
                         return;
                       }
-                      await updateServer({
-                        id: server.id,
-                        name: args.name,
-                        url: args.url,
-                        headers: args.headers,
-                      });
+                      const { name, url, headers } = args;
+                      await updateServer({ id: server.id, name, url, headers });
+                      if (args.tested) recordTest({ id: server.id, url, headers });
                     }}
                     onTest={(args) =>
                       testConnection(gone ? args : { id: server.id, ...args })

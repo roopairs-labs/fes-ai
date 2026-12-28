@@ -2,7 +2,10 @@
 
 Checked 23 Dec 2026. Backs the facility software entries in the integration
 registry, `packages/backend/convex/integrationRegistry/entries.ts`, which the
-Integrations page shows.
+Integrations page shows. Which way an app connects is decided by
+[the rule in connectors-config.md](connectors-config.md#how-any-app-connects):
+Composio first, then the vendor's own MCP server when anyone can connect to it.
+We build a connector of our own only when a real customer asks.
 
 **How each row was checked.** An unauthenticated MCP `initialize` POST to the
 URL, then the discovery documents the server pointed at

@@ -103,6 +103,7 @@ describe("saving a title", () => {
   test.each(SAVES)("%s names an open chat", async (_name, save) => {
     const t = setup();
     const chat = await seedChat(t);
+    await t.run((ctx) => ctx.db.patch(chat.threadId, { titleStatus: "generating" }));
     await save(t, chat);
     expect(await threadRow(t, chat)).toMatchObject({ title: NEW_NAME, titleStatus: "ready" });
   });

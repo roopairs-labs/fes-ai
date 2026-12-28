@@ -17,7 +17,7 @@ import { gradeResults, unrecorded } from "./results";
 export const SYSTEM_PROMPT = buildSystemPrompt({ search: false, now: 0, skills: withBuiltinSkills([]) });
 
 export async function gradeApp(question: Question): Promise<Finding[]> {
-  const played = await playCalls(question.calls);
+  const played = await playCalls(question.calls, [...question.before.map(({ ask }) => ask), question.ask]);
   return [
     ...played.flatMap(gradeLookup),
     ...hiddenFacts(question, played),

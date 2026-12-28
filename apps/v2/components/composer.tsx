@@ -693,7 +693,7 @@ export function Composer({
   /* The "/" and "@" command palette: models, gates, and mentions without
      leaving the keyboard. It reads the same state the chips edit. */
   const { openPricing } = useView();
-  const integrations = useMentionableIntegrations();
+  const integrations = useMentionableIntegrations(isLocked);
   const mentionableSkills = useMentionableSkills();
   /* Declared after the mention hooks dispatch reads. */
   useImperativeHandle(actionsRef, () => ({
@@ -1083,6 +1083,7 @@ export function Composer({
                 </span>
                 <div ref={plusRef} className="absolute bottom-2 left-2">
                   <AttachMenu
+                    integrations={integrations}
                     onMention={insertMention}
                     onFiles={attachments.addFiles}
                     onVoice={startVoice}
