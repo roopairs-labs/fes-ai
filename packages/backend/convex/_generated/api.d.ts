@@ -37,6 +37,8 @@ import type * as clerk from "../clerk.js";
 import type * as compaction from "../compaction.js";
 import type * as composerGates from "../composerGates.js";
 import type * as composio from "../composio.js";
+import type * as connectors_appAccess from "../connectors/appAccess.js";
+import type * as connectors_authConfigs from "../connectors/authConfigs.js";
 import type * as connectors_catalog from "../connectors/catalog.js";
 import type * as connectors_composioApi from "../connectors/composioApi.js";
 import type * as connectors_errors from "../connectors/errors.js";
@@ -324,6 +326,8 @@ declare const fullApi: ApiFromModules<{
   compaction: typeof compaction;
   composerGates: typeof composerGates;
   composio: typeof composio;
+  "connectors/appAccess": typeof connectors_appAccess;
+  "connectors/authConfigs": typeof connectors_authConfigs;
   "connectors/catalog": typeof connectors_catalog;
   "connectors/composioApi": typeof connectors_composioApi;
   "connectors/errors": typeof connectors_errors;

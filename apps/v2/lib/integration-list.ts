@@ -59,7 +59,7 @@ export type IntegrationItem = {
   id: string;
   name: string;
   description: string;
-  /** What the person needs from the vendor first. */
+  /** What the person should know before connecting. */
   note?: string;
   category: string;
   logo: ItemLogo;
@@ -79,7 +79,11 @@ export type IntegrationSources = {
   entries?: readonly IntegrationEntry[];
   /** Undefined while loading, as in the queries. Pass empty lists for someone
    *  signed out. */
-  overview: Pick<ConnectorsOverview, "configured" | "connections" | "revocations"> | undefined;
+  overview:
+    | (Pick<ConnectorsOverview, "configured" | "connections" | "revocations"> & {
+        curated?: ConnectorsOverview["curated"];
+      })
+    | undefined;
   store: readonly StoreIntegration[] | null;
   installed: readonly InstalledIntegration[] | null;
   servers: readonly McpServer[] | undefined;
@@ -87,6 +91,11 @@ export type IntegrationSources = {
 
 /** Most marks are drawn for a white page, in dark mode too. */
 const WHITE = "#fff";
+
+/** In place of an app's own note while its sign-in isn't the small one that the
+ *  note describes (backend connectors/authConfigs.ts). */
+const ASKS_FOR_MORE =
+  "Right now this app's sign-in asks for more than FES AI uses. Read the list before you allow it.";
 
 /** Where Composio serves an app's logo. Search results carry this address,
  *  but a saved connection doesn't. */
@@ -222,6 +231,9 @@ export function listIntegrations({
   const apps: IntegrationItem[] = [];
   const comingSoon: ComingSoonItem[] = [];
 
+  const asksForMore = new Set(
+    overview?.curated?.filter((card) => card.asksForMore).map((card) => card.slug),
+  );
   const listedToolkits = new Set<string>();
   for (const entry of entries) {
     const { id, name, description, category } = entry;
@@ -241,6 +253,7 @@ export function listIntegrations({
       if (overview?.configured === false && !connection && reminders.length === 0) continue;
       apps.push({
         ...shared,
+        note: asksForMore.has(toolkit) ? ASKS_FOR_MORE : note,
         connect: { via: "composio", toolkit },
         connection,
         reminders,

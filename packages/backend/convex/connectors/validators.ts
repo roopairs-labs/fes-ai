@@ -66,6 +66,9 @@ export const composioInstallValidator = v.object({
    *  One per row, reused for every attempt, its MCP URL never stored;
    *  queued for deletion with the row (rows.removeRowWithProviderCleanup). */
   linkSessionId: v.optional(v.string()),
+  /** The auth config that session signs people in with, when it is one of ours
+   *  (authConfigs.ts). A link session from before it is replaced. */
+  linkAuthConfigId: v.optional(v.string()),
   attempt: v.optional(connectAttemptValidator),
   lastCheckedAt: v.optional(v.number()),
   error: v.optional(v.string()),
