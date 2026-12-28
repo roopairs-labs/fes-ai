@@ -99,6 +99,8 @@ export function createChatApprovalGate(options: {
           tool: action.tool,
           arguments: action.arguments,
           actions: action.actions,
+          wording: action.wording,
+          appSays: action.appSays,
           ...(action.toolCallId
             ? { idempotencyKey: `${turn.assistantId}:${action.toolCallId}` }
             : {}),

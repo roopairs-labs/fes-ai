@@ -215,6 +215,39 @@ describe("the tool scan's sign-in", () => {
     expect(await flowOf(t, id)).toEqual(stored);
   });
 
+  test("works for an hour, then asks for a new one", async () => {
+    const t = setup();
+    await seatBob(t);
+    const id = await begin(t);
+    await comeBack(t, { code: "bob" });
+    await t.run(async (ctx) => await ctx.db.patch(id, { createdAt: Date.now() - HOUR - 1_000 }));
+    sent = [];
+    expect(await scan(t, MCP_URL, id)).toEqual({
+      ok: false,
+      tools: [],
+      error: "That sign-in has expired. Connect again.",
+    });
+    expect(sent).toEqual([]);
+  });
+
+  test("isn't kept after that hour", async () => {
+    vi.useFakeTimers();
+    try {
+      const t = setup();
+      await seatBob(t);
+      const id = await begin(t);
+      await comeBack(t, { code: "bob" });
+      vi.advanceTimersByTime(HOUR - 1_000);
+      await t.finishInProgressScheduledFunctions();
+      expect(await flowOf(t, id)).toMatchObject({ status: "connected" });
+      vi.advanceTimersByTime(1_000);
+      await t.finishInProgressScheduledFunctions();
+      expect(await flowOf(t, id)).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   test("two answers at once store only the first", async () => {
     const t = setup();
     await seatBob(t);

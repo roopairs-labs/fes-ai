@@ -54,11 +54,14 @@ function freeFacts(perDay: PublicOffer["freeMessagesPerDay"]) {
 export function FreeOffer({
   offer,
   action,
+  keyTrouble,
   tone = "app",
   className,
 }: {
   offer: PublicOffer;
   action: ReactNode;
+  /** Why the reader's saved key isn't used, when they have one. */
+  keyTrouble?: string | null;
   tone?: keyof typeof TONES;
   className?: string;
 }) {
@@ -96,8 +99,10 @@ export function FreeOffer({
       </article>
       {freeMessagesPerDay !== null && (
         <p className={cn("mt-4 text-[13px]/5", styles.muted)}>
-          Want another model or more messages? Add your own OpenRouter key in
-          Settings and pay OpenRouter directly.
+          Want another model or more messages?{" "}
+          {keyTrouble
+            ? `${keyTrouble}. Check your key in Settings > Models.`
+            : "Add your own OpenRouter key in Settings and pay OpenRouter directly."}
         </p>
       )}
     </div>

@@ -8,6 +8,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { IconMessagePlus } from "@tabler/icons-react";
 
 import { DocumentTables } from "@/components/editor/document-table";
+import { DocumentText } from "@/components/editor/document-text";
 import {
   EditHighlight,
   clearEditHighlight,
@@ -118,7 +119,8 @@ export function MarkdownEditor({
     editable,
     extensions: [
       /* LinkGuard below opens links, in both views. */
-      StarterKit.configure({ link: { openOnClick: false } }),
+      StarterKit.configure({ link: { openOnClick: false }, text: false }),
+      DocumentText,
       /* Markdown `![alt](url)` images round-trip through tiptap-markdown
          once the node is registered. */
       GatedImage,

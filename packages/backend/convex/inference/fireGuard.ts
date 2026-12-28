@@ -91,7 +91,20 @@ const ordersOut = (sentence: string) => {
 /** A line that introduces the next one: a heading, or one ending in a colon. */
 const INTRODUCES = /^\s*#{1,6}\s|[:\uff1a][*_\s]*$|^\s*(?:[-*+]|\d+[.)])\s*$/;
 const LIST_ITEM = /^\s*(?:[-*+]|\d+[.)])\s/;
-const NOT_THIS = /\b(?:do not|don'?t|never|not to do|avoid|no hagan?|nunca|eviten?|no)\b[^:]*:?\W*$/i;
+/** A line whose list says what not to do: "Do not:", "Until they arrive, don't
+ *  touch any of these:", "No hagan nada de esto:". Every word of its last clause
+ *  has to be known, because "No problem, do these:" and "Don't forget to:" ask
+ *  for what comes next. */
+const FORBIDS = new RegExp(
+  "(?:^[^\\p{L}]*(?:(?:here'?s|here is|this is|important|some) )*(?:(?:things?|what) (?:not to do|to avoid)|(?:(?:lo|cosas) )?que no (?:deben? |hay que )?hacer)|" +
+    "(?:^|[.,;:!?]|\\b(?:and|y)\\b)[^\\p{L}.,;:!?]*(?:(?:please|also|important|you|everyone|staff|people|por favor|tambien) )*(?:" +
+    "(?:do not|don'?t|(?:should|must) not|never|avoid)(?: (?:do|doing|touch\\w*|us(?:e|ing)|go(?:ing)?|(?:re-?)?enter\\w*|return\\w*|open\\w*|unplug\\w*|try\\w*|attempt\\w*|turn\\w*|switch\\w*|flip\\w*|reset\\w*|mov(?:e|ing)|pour\\w*|put\\w*|throw\\w*|operat\\w*|restart\\w*|handl\\w*))?|" +
+    "eviten?|(?:no|nunca)(?:(?=[^\\p{L}]*$)| (?:se |l[oa]s? |le )?(?:us(?:en|es|ar)|(?:hag|hac|deb|to(?:c|qu)|apagu?|vuelv|volv|entr|regres|abr|mue?v|ech|intent|acer(?:c|qu)|desconect|desenchuf|prend|enci?end|revis)(?:[ae][ns]?|[aei]r))(?:l[oa]s?|se|te|le)?)))" +
+    "(?: (?:do|any|anything|of|these|this|those|the|following|things?|it|them|back|in|inside|into|to|for|on|near|yourself|yourselves|now|yet|ever|again|building|kitchen|equipment|unit|fire|area|while you wait|hacer|nada|de|esto|estas?|lo|siguiente|cosas|a|al|la|el|entrar|cocina|equipo|para|ahora|mientras|esperan?))*[^\\p{L}]*$",
+  "u",
+);
+/** Brackets that don't change what the line asks for: "(even if it looks fine)". */
+const ASIDES = /\((?![^()]*\b(?:do|instead|but|only|just|except|unless|haz|hagan?|solo|pero|sino)\b)[^()]*\)/g;
 /** Where a sentence ends: at a line break, or at a full stop with a space after it. */
 const SENTENCE_END = /\n|[.!?\u2026]+[*_"'\u2019\u201d)\]]*(?=\s)/g;
 /** A sentence longer than this is read in parts. */
@@ -161,9 +174,7 @@ export function createFireGuard(said: readonly string[], { silent = false }: { s
     }
     const level = wary && topic === "maybe" ? "now" : topic;
     if (!inList) intro = "";
-    // "Safe checks (no opening panels):" introduces what to do. A list of don'ts reads as one with its brackets and without.
-    const heading = plain(intro);
-    const isForbidden = NOT_THIS.test(heading) && NOT_THIS.test(heading.replace(/\([^()]*\)/g, " "));
+    const isForbidden = FORBIDS.test(plain(intro).replace(ASIDES, " "));
     const alone = isForbidden ? `${intro.replace(/[:\uff1a]/g, " ")} ${item}` : item;
     // "No te detengas" starts over, whatever the line before it says.
     const startsOver = isForbidden || /^\W*(?:do not|don'?t|never|nobody|no|nunca|nadie)\b/.test(plain(item));

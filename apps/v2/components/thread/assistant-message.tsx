@@ -35,6 +35,7 @@ import {
   type ModelKeyProblem,
 } from "@/lib/messages";
 import { freeCapCopy, freeResetAt, resetTimeLabel } from "@/lib/free-tier";
+import { useKeyTrouble } from "@/lib/key-trouble";
 import { buildMessageRenderPlan } from "@/lib/message-render-plan";
 import { useIsImageModelKey } from "@/lib/model-catalog";
 import { useModelKey } from "@/lib/model-key";
@@ -104,6 +105,7 @@ const MODEL_KEY_COPY: Record<
 function errorCopy(
   error: MessageError,
   freeCapResets: string | null,
+  hasKey: boolean,
 ): {
   headline: string;
   subline: string;
@@ -117,7 +119,7 @@ function errorCopy(
     case "model_key":
       return MODEL_KEY_COPY[error.problem];
     case "free_cap":
-      return freeCapCopy(error.reason, freeCapResets);
+      return freeCapCopy(error.reason, freeCapResets, hasKey);
     case "overload":
       return {
         headline: "FES AI is a little overloaded right now.",
@@ -452,7 +454,8 @@ function ErrorBanner({
   /* Until the count resets, a retry only hits the cap again. The way out is
      the same as for a missing key: Settings > Models. */
   const freeCapped = freeCapResets !== null;
-  const { headline, subline } = errorCopy(error, freeCapResets);
+  const hasKey = Boolean(useKeyTrouble(freeCapped));
+  const { headline, subline } = errorCopy(error, freeCapResets, hasKey);
 
   return (
     <div className="flex w-full max-w-md flex-col gap-3 rounded-2xl bg-well px-4 py-3.5 shadow-[inset_0_0_0_1px_var(--well-outline),inset_0_1px_0_0_var(--well-highlight)]">
@@ -478,7 +481,7 @@ function ErrorBanner({
             onClick={openModelKey}
             className={PRIMARY_PILL}
           >
-            {freeCapped ? "Add my key" : "Open Settings"}
+            {!freeCapped ? "Open Settings" : hasKey ? "Check my key" : "Add my key"}
           </button>
         )}
         {modelKey &&
