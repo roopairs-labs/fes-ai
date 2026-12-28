@@ -26,14 +26,15 @@ import { withPostHog } from "./posthog";
 const holds = new Set<object>();
 
 /** Whether releasing the last hold should turn recording back on. False
- *  when recording wasn't running in the first place. */
+ *  when it was off in the first place. */
 let resumeOnRelease = false;
 
 /** PostHog can arrive after a surface asked for this. By then the surface may
- *  be gone, or another one may have stopped the recording already. */
+ *  be gone, or another one may have stopped the recording already. It starts
+ *  recording a moment after it arrives, so what counts is whether it may. */
 function stop(posthog: PostHog) {
   if (holds.size === 0 || resumeOnRelease) return;
-  resumeOnRelease = posthog.sessionRecordingStarted();
+  resumeOnRelease = !posthog.config.disable_session_recording;
   /* If this fails, the masking in the markup is the backstop. */
   if (resumeOnRelease) posthog.stopSessionRecording();
 }
