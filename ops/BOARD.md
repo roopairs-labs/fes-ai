@@ -122,7 +122,7 @@ Last change: 2026-12-27 07:42 PT.
 | E38 | Positioning | FESA-13 | Claude Opus 5.6 | fes/cloud/positioning | docs/fes/cloud/positioning.md | stopped |  |
 | E39a | Connectors: Ecotrak | FESA-15 | Claude Fable 5.2 | fes/cloud/connector-ecotrak | docs/fes/cloud/connectors/ecotrak.md | stopped |  |
 | E39b | Connectors: ServiceChannel | FESA-3 | Claude Opus 5.6 | fes/cloud/connector-servicechannel | docs/fes/cloud/connectors/servicechannel.md | stopped |  |
-| E39c | Connectors: Makini | FESA-5 | Claude Fable 5.2 | fes/cloud/connector-makini | docs/fes/cloud/connectors/makini.md | stopped |  |
+| E39c | Connectors: Makini | FESA-5 | Claude Fable 5.2 | fes/cloud/connector-makini | docs/fes/cloud/connectors/makini.md | closed: Makini dropped (David, Dec 27) |  |
 | E40 | FES AI and FES Directory | FESA-7 | Claude Opus 5.6 | fes/cloud/fes-ai-directory | docs/fes/cloud/fes-ai-and-directory.md | stopped |  |
 | E41 | Coverage data | FESA-9 | Claude Fable 5.2 | fes/cloud/coverage-data | docs/fes/cloud/coverage-data-plan.md | stopped |  |
 | E42 | Docs | FESA-10 | Claude Opus 5.6 | fes/cloud/dev-docs | docs/fes/cloud/dev-onboarding.md, docs/fes/cloud/runbooks/**, docs/fes/cloud/architecture.md | stopped |  |
