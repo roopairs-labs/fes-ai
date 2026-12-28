@@ -3,6 +3,8 @@ import { answerPictures } from "./pictures";
 /* OpenRouter's side of a chat: replies a test wrote, streamed the way
    OpenRouter streams them. It also says whether a key works. */
 
+type ToolCall = { tool: string; input: Record<string, unknown> };
+
 export type Step = {
   /** How long the model takes to answer, in milliseconds. */
   wait?: number;
@@ -13,7 +15,9 @@ export type Step = {
   /** Text for the person to read. */
   | { text: string }
   /** A tool call. The reply goes on to its next step once the tool answers. */
-  | { tool: string; input: Record<string, unknown> }
+  | ToolCall
+  /** Several tool calls at once. */
+  | { calls: ToolCall[] }
   /** OpenRouter refusing the request with this HTTP status. */
   | { status: number; message: string }
 );
@@ -86,7 +90,7 @@ function play(model: string, step: Step): Response {
   const deltas =
     "text" in step
       ? step.text.split(/(?<=\s)/).map((content) => ({ content }))
-      : toolCall(step).map((call) => ({ tool_calls: [call] }));
+      : ("calls" in step ? step.calls : [step]).flatMap(toolCall).map((call) => ({ tool_calls: [call] }));
   const chunks = [
     ...deltas.map((delta) => ({ choices: [{ delta: { role: "assistant", ...delta } }] })),
     {
@@ -114,12 +118,12 @@ function spread(events: string[], takes: number): ReadableStream<Uint8Array> {
 }
 
 /** The call in one piece, or bit by bit when writing it takes a while. */
-function toolCall({ tool, input, takes }: { tool: string; input: Record<string, unknown>; takes?: number }) {
+function toolCall({ tool, input, takes }: ToolCall & { takes?: number }, index: number) {
   const id = `call_${crypto.randomUUID()}`;
   const [first, ...rest] = JSON.stringify(input).match(takes ? /[^]{1,20}/gu : /[^]+/g)!;
   return [
-    { index: 0, id, type: "function", function: { name: tool, arguments: first } },
-    ...rest.map((piece) => ({ index: 0, function: { arguments: piece } })),
+    { index, id, type: "function", function: { name: tool, arguments: first } },
+    ...rest.map((piece) => ({ index, function: { arguments: piece } })),
   ];
 }
 

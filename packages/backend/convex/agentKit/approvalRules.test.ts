@@ -201,6 +201,23 @@ describe("a card", () => {
     await expect(ask(chat, changed ?? {})).rejects.toThrow();
     expect(await chat.t.run((ctx) => ctx.db.query("agentApprovals").collect())).toEqual([]);
   });
+
+  test("takes the place of the step that asked first, when a reply asks for two things", async () => {
+    const chat = await askingChat();
+    const { t, request } = chat;
+    await t.run((ctx) =>
+      ctx.db.patch(request.assistantId, {
+        phases: [10, 20].map((contentOffset) => ({ kind: "mcp" as const, pending: true, contentOffset })),
+      }),
+    );
+    const sites = ['{"site":"Main St"}', '{"site":"Oak Ave"}'];
+    for (const site of sites) await ask(chat, { arguments: site });
+    const reply = await t.run((ctx) => ctx.db.get(request.assistantId));
+    expect(reply?.phases).toMatchObject([
+      { kind: "approval", arguments: sites[0], contentOffset: 10 },
+      { kind: "approval", arguments: sites[1], contentOffset: 20 },
+    ]);
+  });
 });
 
 describe("pressing Approve", () => {
