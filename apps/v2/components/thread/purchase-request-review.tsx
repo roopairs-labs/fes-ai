@@ -357,6 +357,10 @@ const ASKED_BEFORE: Record<OrderStatus, string> = {
   refunded: "You already asked for this, and the store refunded it.",
 };
 
+/** Orders says the same about an approved order whose buyer left the team. */
+const NOBODY_BUYING =
+  "You already asked for this. It was approved, but nobody is buying it anymore. An owner needs to check it.";
+
 /** What the request was really for. The form can change that before it's sent,
  *  and the message above it can be edited after. */
 function AskedFor({ quantity, title }: Pick<Asked, "quantity" | "title">) {
@@ -370,11 +374,11 @@ function AskedFor({ quantity, title }: Pick<Asked, "quantity" | "title">) {
 /** What became of the request this message already made. Only a closed one can
  *  be asked for again here, so nobody buys the same thing twice by accident. */
 export function AskedBefore({
-  asked: { id, status, quantity, title },
+  asked: { id, status, buyerGone, quantity, title },
   onAgain,
   onDone,
 }: {
-  asked: Pick<Asked, "id" | "status" | "quantity" | "title">;
+  asked: Pick<Asked, "id" | "status" | "buyerGone" | "quantity" | "title">;
   onAgain: () => void;
   onDone: () => void;
 }) {
@@ -384,7 +388,7 @@ export function AskedBefore({
       <p className="flex items-start gap-2 text-[13px]/5">
         <StepDot status={status} />
         <span className="min-w-0 pt-0.5">
-          {ASKED_BEFORE[status]}
+          {buyerGone ? NOBODY_BUYING : ASKED_BEFORE[status]}
           <AskedFor quantity={quantity} title={title} />
         </span>
       </p>
