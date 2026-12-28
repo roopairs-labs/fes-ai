@@ -30,8 +30,10 @@ export function SectionStrip() {
       nav
       label="Settings"
       /* Bleeds into the pane's px-4 so the row of chips runs edge to edge
-         and reads as scrollable, with the padding restored inside. */
-      className="-mx-4 mb-5 overflow-x-auto px-4 pb-0.5 [scrollbar-width:none] md:hidden"
+         and reads as scrollable, with the padding restored inside. The
+         padding above and below is for the chips' outline, which would be
+         cut off otherwise. */
+      className="-mx-4 -mt-0.5 mb-5 overflow-x-auto px-4 py-0.5 [scrollbar-width:none] md:hidden"
     />
   );
 }

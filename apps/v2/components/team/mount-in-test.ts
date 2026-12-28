@@ -87,6 +87,7 @@ const page = {
     return focused && this.body.contains(focused) ? focused : this.body;
   },
   addEventListener() {},
+  removeEventListener() {},
   createElement: (name: string) => new PageNode(ELEMENT, name.toUpperCase()),
   createElementNS: (_: string, name: string) => new PageNode(ELEMENT, name),
   createTextNode: (text: string) => new PageNode(TEXT, "#text", text),
