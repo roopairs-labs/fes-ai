@@ -27,11 +27,11 @@ resolved every OAuth server correctly.
 | MaintainX | `https://mcp.maintainx.com/mcp` | OAuth 2.1 + PKCE. AS issuer `https://mcp.maintainx.com/mcp`, authorize at `app.getmaintainx.com/api/mcp/oauth/authorize`. Scopes `mcp:read offline_access` | Open | **Yes** (201, then sign-in page loads) | **Connect** (one click) |
 | FMX | `https://mcp.iris.gofmx.com/mcp/tools/mcp` | OAuth + PKCE, public client (`token_endpoint_auth_methods: none`). Scopes `openid email api_read_all api_write_all offline_access` | Open | **Yes** (201, then sign-in page loads) | **Connect** (one click) |
 | Limble | `https://mcp.limblecmms.com/mcp` | No OAuth. Headers `Limble-Client-ID` and `Limble-Client-Secret` (a Limble API key pair a Super User creates) | n/a | n/a | **Add API keys** (prefilled form; values go through the encrypted header path) |
-| Ecotrak | `https://api.ecotrak.com/mcp` | OAuth + PKCE. PRM at `api.ecotrak.com/.well-known/oauth-protected-resource`, AS `https://api.ecotrak.com/oauth`, scopes `openid email profile offline_access`. Also supports client ID metadata documents | Open, but redirect allowlist | **No**: `invalid_redirect_uri`, "Redirect URI is not allowed" | Coming soon |
-| Square | `https://mcp.squareup.com/mcp` | OAuth + PKCE. AS `https://mcp.squareup.com` | Open, but redirect allowlist | **No**: "domain not in allowlist". Square's docs point to an allowlist request form | Coming soon |
-| ServiceChannel | none found | Official REST API with OAuth (see `servicechannel-connector.md`) | n/a | n/a | Coming soon (our own connector, plan only) |
-| UpKeep | none found | REST API, Enterprise plan | n/a | n/a | Coming soon |
-| Toast | none found (registry entries are third party) | Standard API, read only, restaurant-created credentials | n/a | n/a | Coming soon |
+| Ecotrak | `https://api.ecotrak.com/mcp` | OAuth + PKCE. PRM at `api.ecotrak.com/.well-known/oauth-protected-resource`, AS `https://api.ecotrak.com/oauth`, scopes `openid email profile offline_access`. Also supports client ID metadata documents | Open, but redirect allowlist | **No**: `invalid_redirect_uri`, "Redirect URI is not allowed" | Not available yet |
+| Square | `https://mcp.squareup.com/mcp` | OAuth + PKCE. AS `https://mcp.squareup.com` | Open, but redirect allowlist | **No**: "domain not in allowlist". Square's docs point to an allowlist request form | Connects through Composio |
+| ServiceChannel | none found | Official REST API with OAuth (see `servicechannel-connector.md`) | n/a | n/a | Not available yet (our own connector, plan only) |
+| UpKeep | none found | REST API, Enterprise plan | n/a | n/a | Not available yet |
+| Toast | none found (registry entries are third party) | Standard API, read only, restaurant-created credentials | n/a | n/a | Not available yet |
 
 FMX's protected-resource document lives at a non-standard path
 (`/mcp/tools/.well-known/oauth-protected-resource`, named in its
@@ -46,7 +46,7 @@ same `resource` value, so no code change was needed.
 - **Only takes callback addresses it has approved:** Ecotrak, Square. We don't
   ask for that (David, December 27, 2026: level 3 in `connectors-config.md`).
   Square connects through Composio, which has its own sign-in for it. Ecotrak
-  stays "Coming soon".
+  says "Not available yet".
 - **Needs keys from the customer, no vendor step:** Limble.
 - **No official MCP:** ServiceChannel, Corrigo, UpKeep, Toast. Composio's
   catalog doesn't have them either (checked December 27, 2026).
