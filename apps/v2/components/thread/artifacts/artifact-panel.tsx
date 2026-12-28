@@ -55,6 +55,8 @@ import { documentUrl } from "@/lib/share";
 import { showToast } from "@/lib/toasts";
 import type { SaveDocument } from "@/lib/document-sync";
 import { useDocumentText } from "@/lib/use-document-text";
+import { retryFailedReads } from "@/lib/use-optional-query";
+import { SectionErrorFallback } from "@/components/errors/section-error-boundary";
 import { Button } from "@/components/ui/button";
 import {
   CloseButton,
@@ -169,6 +171,7 @@ function OpenArtifact() {
             slug={target.slug}
             profile={target.profile}
             requestPrefill={target.back?.requestPrefill}
+            savedPhase={target.savedPhase}
             fullscreen={isFullscreen}
             onBack={
               target.back
@@ -221,7 +224,8 @@ function PanelLoading() {
   );
 }
 
-const tellEditLost = () => showToast("Couldn't save your last changes.");
+const tellUnsaved = () =>
+  showToast("Couldn't save your last changes. Open the document again to keep them.");
 const BOTH_KEPT = "The same words were changed twice at once, so both versions are in the document.";
 const tellBothKept = () => showToast(BOTH_KEPT);
 
@@ -241,7 +245,7 @@ function DocumentPanelBody({
 }) {
   /* On /debug the doc comes from canned fixtures (no auth to save back). */
   const fixtures = useIsFixtureArtifacts();
-  const doc = useLiveDocument(documentId);
+  const { data: doc, failed: isUnreadable } = useLiveDocument(documentId);
   const updateContent = useMutation(api.documents.updateDocumentContent);
   const save = useCallback(
     (edit: Parameters<SaveDocument>[0]) =>
@@ -251,6 +255,7 @@ function DocumentPanelBody({
   const ensureShareId = useMutation(api.documents.ensureDocumentShareId);
   const [editor, setEditor] = useState<Editor | null>(null);
 
+  const couldNotOpen = isUnreadable && doc === undefined;
   const streaming = doc?.status === "streaming";
   const isCode = doc?.format === "code";
   const {
@@ -263,10 +268,11 @@ function DocumentPanelBody({
     bothKept,
     dismissBothKept,
   } = useDocumentText({
+    documentId,
     copy: doc === undefined ? undefined : { text: doc?.content ?? "", version: doc?.updatedAt ?? 0 },
     streaming,
     save,
-    onLost: tellEditLost,
+    onUnsaved: tellUnsaved,
     onBothKept: tellBothKept,
   });
 
@@ -325,7 +331,7 @@ function DocumentPanelBody({
             label="Copy share link"
           />
         ) : null}
-        {doc === null ? null : isCode && displayValue !== null ? (
+        {doc === null || couldNotOpen ? null : isCode && displayValue !== null ? (
           <CodeDownloadButton fileName={fileName} content={displayValue} />
         ) : (
           <DocumentDownloadMenu editor={editor} name={`${title}.md`} />
@@ -336,6 +342,8 @@ function DocumentPanelBody({
       <div className="relative min-h-0 flex-1">
         {doc === null ? (
           <PanelNote text="This document isn't available anymore." />
+        ) : couldNotOpen ? (
+          <SectionErrorFallback label="This document" onRetry={retryFailedReads} />
         ) : displayValue === null ? (
           <PanelLoading />
         ) : (
@@ -372,6 +380,12 @@ function DocumentPanelBody({
       </div>
       {failed && doc ? (
         <DocumentNotice text="Your last changes aren't saved." action="Try again" onAction={retry} />
+      ) : isUnreadable && doc ? (
+        <DocumentNotice
+          text="Changes made somewhere else can't show here right now."
+          action="Try again"
+          onAction={retryFailedReads}
+        />
       ) : null}
       {bothKept && doc ? (
         <DocumentNotice text={BOTH_KEPT} action="Got it" onAction={dismissBothKept} />
@@ -388,7 +402,7 @@ function HtmlPanelBody({
   htmlId: string;
   fullscreen: boolean;
 }) {
-  const live = useLiveHtmlArtifact(htmlId);
+  const { data: live, failed } = useLiveHtmlArtifact(htmlId);
   const [frameError, setFrameError] = useState<string | null>(null);
   const building =
     live?.status === "pending" ||
@@ -432,7 +446,9 @@ function HtmlPanelBody({
         <CloseButton onClose={closeArtifactPanel} label="Close page" />
       </header>
       <div className="min-h-0 flex-1">
-        {live === undefined ? (
+        {failed && live === undefined ? (
+          <SectionErrorFallback label="This page" onRetry={retryFailedReads} />
+        ) : live === undefined ? (
           <PanelLoading />
         ) : live === null ? (
           <PanelNote text="This page isn't available anymore." />

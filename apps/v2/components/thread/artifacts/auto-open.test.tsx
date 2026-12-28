@@ -23,6 +23,10 @@ mock.module("convex/react", () => ({
     active
       ? rows.get(Object.values(args as Record<string, string>)[0])
       : convex.useQuery(query, args),
+  useQueries: (requests: Record<string, { args: Record<string, string> }>) =>
+    active
+      ? Object.fromEntries(Object.entries(requests).map(([key, { args }]) => [key, rows.get(Object.values(args)[0])]))
+      : convex.useQueries(requests as never),
 }));
 
 const { closeArtifactPanel, useArtifactPanel } = await import("@/lib/artifact-panel");

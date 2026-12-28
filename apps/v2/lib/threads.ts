@@ -31,6 +31,8 @@ import {
   type PagedStore,
 } from "./paged-lists";
 import { newClientSendId } from "./client-send-id";
+import { clockId } from "./clock-id";
+import { clearThreadMessageCache } from "./message-cache";
 import { ANALYTICS_EVENTS, captureEvent } from "./posthog";
 import { requestDelete, showToast, usePendingDeleteIds } from "./toasts";
 import { looksLikeConvexId } from "./thread-route";
@@ -585,25 +587,34 @@ export function useThreadActions() {
           has_folder: folderId !== null,
         });
       },
-      /* Hidden immediately; the hard delete only fires if the undo
-         window on the toast runs out, and nobody pressed Undo or Delete
-         for this chat in another tab since. */
+      /* Hidden immediately, here and on the server; the hard delete fires
+         when the undo window on the toast runs out, unless someone pressed
+         Undo or Delete for this chat in another tab since. */
       requestDelete: (thread: Pick<ThreadSummary, "id" | "title">) => {
         const attempt = newClientSendId();
         requestDelete({
           id: thread.id,
           message: `Deleted "${thread.title}"`,
           errorMessage: `Couldn't delete "${thread.title}". Try again.`,
+          deletingMessage: `Deleting "${thread.title}"…`,
           restoredMessage: `"${thread.title}" was brought back in another tab.`,
           restoreErrorMessage: `Couldn't bring "${thread.title}" back.`,
-          start: () =>
-            startDeleteMutation({
+          start: async () => {
+            const started = await startDeleteMutation({
               threadId: thread.id,
               attempt,
               pressedAt: Date.now(),
-            }),
+              clock: clockId(),
+            });
+            if (started) clearThreadMessageCache(thread.id);
+            return started;
+          },
           restore: () =>
-            undoDeleteMutation({ threadId: thread.id, pressedAt: Date.now() }),
+            undoDeleteMutation({
+              threadId: thread.id,
+              pressedAt: Date.now(),
+              clock: clockId(),
+            }),
           commit: async () => {
             const deleted = await deleteThreadMutation({
               threadId: thread.id,
@@ -611,6 +622,8 @@ export function useThreadActions() {
             });
             if (deleted === false) return;
             editKept(thread.id, null);
+            /* Again: a tab with the chat open may have saved it since. */
+            clearThreadMessageCache(thread.id);
             captureEvent(ANALYTICS_EVENTS.threadDeleted);
           },
         });

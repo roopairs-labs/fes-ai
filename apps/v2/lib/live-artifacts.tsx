@@ -1,9 +1,10 @@
 "use client";
 
-import { createContext, useContext, type ReactNode } from "react";
-import { useQuery } from "convex/react";
+import { createContext, useContext, useState, type ReactNode } from "react";
 import { api } from "@whirl/backend/convex/_generated/api";
 import type { Id } from "@whirl/backend/convex/_generated/dataModel";
+
+import { useQueryResult } from "./use-optional-query";
 
 /* Live bodies for the artifacts a message phase points at. The cards and
    the side panel read the same reactive rows, so a streaming document
@@ -88,40 +89,48 @@ export function useIsFixtureArtifacts(): boolean {
   return useContext(FixtureContext) !== null;
 }
 
-/** The live `documents` row: `undefined` while loading, `null` if missing. */
-export function useLiveDocument(
-  documentId: string | undefined,
-): LiveDocument | null | undefined {
+type LiveRow<Row> = {
+  /** `undefined` while loading, `null` if missing. */
+  data: Row | null | undefined;
+  /** It can't be read right now. What had loaded before stays in `data`, so an
+   *  open editor or page doesn't go away with it. */
+  failed: boolean;
+};
+
+/** The live `documents` row. */
+export function useLiveDocument(documentId: string | undefined): LiveRow<LiveDocument> {
   const fixtures = useContext(FixtureContext);
-  const queried = useQuery(
+  const read = useQueryResult(
     api.documents.getDocument,
     !fixtures && documentId
       ? { documentId: documentId as Id<"documents"> }
       : "skip",
+    "Document",
   );
-  if (fixtures) {
-    if (!documentId) return undefined;
-    return fixtures.documents[documentId] ?? null;
-  }
-  return queried;
+  const kept = useKeptRow<LiveDocument>(documentId, read);
+  if (!fixtures) return kept;
+  return { data: documentId ? (fixtures.documents[documentId] ?? null) : undefined, failed: false };
 }
 
-/** The live `htmlArtifacts` row: `undefined` while loading, `null` if missing. */
-export function useLiveHtmlArtifact(
-  htmlId: string | undefined,
-): LiveHtmlArtifact | null | undefined {
+/** The live `htmlArtifacts` row. */
+export function useLiveHtmlArtifact(htmlId: string | undefined): LiveRow<LiveHtmlArtifact> {
   const fixtures = useContext(FixtureContext);
-  const queried = useQuery(
+  const read = useQueryResult(
     api.html.getHtmlArtifact,
     // sandboxedPreview: this client opens tokenless visuals only in the
     // sandboxed wrapper, so the server may send them (html:getHtmlArtifact).
     !fixtures && htmlId
       ? { htmlId: htmlId as Id<"htmlArtifacts">, sandboxedPreview: true }
       : "skip",
+    "Visualization",
   );
-  if (fixtures) {
-    if (!htmlId) return undefined;
-    return fixtures.html[htmlId] ?? null;
-  }
-  return queried;
+  const kept = useKeptRow<LiveHtmlArtifact>(htmlId, read);
+  if (!fixtures) return kept;
+  return { data: htmlId ? (fixtures.html[htmlId] ?? null) : undefined, failed: false };
+}
+
+function useKeptRow<Row>(id: string | undefined, { data, failed }: LiveRow<Row>): LiveRow<Row> {
+  const [last, setLast] = useState({ id, data });
+  if (last.id !== id || (data !== undefined && last.data !== data)) setLast({ id, data });
+  return { data: data === undefined && last.id === id ? last.data : data, failed };
 }

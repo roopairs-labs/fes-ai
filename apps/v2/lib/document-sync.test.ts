@@ -58,10 +58,9 @@ function openTab(server: Server, random: (below: number) => number) {
           later(() => resolve(answer));
         }),
       ),
-    { onFailed: () => {}, onBothKept: () => {}, onLost: () => {} },
   );
   server.followers.push((copy) => later(() => sync.receive(copy)));
-  sync.open();
+  sync.open({ onFailed: () => {}, onBothKept: () => {}, onUnsaved: () => {} });
   sync.start(server.copy, { isWriting: false });
   sync.attach(surface);
   return { tab, sync };

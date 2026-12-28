@@ -12,6 +12,7 @@ import {
 import { IconAlertTriangleFilled, IconLoader2 } from "@tabler/icons-react";
 import { AnimatePresence, motion } from "motion/react";
 
+import type { EditedTags } from "@/lib/edited-tags";
 import {
   computeIsGenerating,
   type ChatMessage,
@@ -20,6 +21,7 @@ import {
 import { EASE_OUT } from "@/lib/motion";
 import { onDemand, useOnDemand } from "@/lib/on-demand";
 import { MASK_TEXT } from "@/lib/replay-guard";
+import { useAnchoredQuestion } from "@/lib/use-anchored-question";
 import { useFollowsReply } from "@/lib/use-follows-reply";
 import { useSendGlide } from "@/lib/use-send-glide";
 import { cn } from "@/lib/utils";
@@ -71,6 +73,7 @@ export type EditHandler = (
   message: ChatMessage,
   content: string,
   opened?: unknown,
+  tags?: EditedTags,
 ) => void | Promise<unknown>;
 
 export function ThreadView({
@@ -115,6 +118,7 @@ export function ThreadView({
   /* Rollback is a checkpoint action — pointless on the last message, and
      off the table entirely while a reply is still writing itself. */
   const generating = computeIsGenerating(messages);
+  const anchoredQuestion = useAnchoredQuestion(messages);
   /* A fresh send's anchor jump becomes a glide (lib/use-send-glide.ts). */
   const viewportRef = useRef<HTMLDivElement>(null);
   useSendGlide(messages, viewportRef);
@@ -201,6 +205,7 @@ export function ThreadView({
                       <rows.MessageRow
                         key={`${message.id}:${message.streamId ?? ""}`}
                         message={message}
+                        isAnchored={message.id === anchoredQuestion}
                         canRollback={
                           index < messages.length - 1 && !generating
                         }

@@ -60,6 +60,7 @@ const SHARED: Readonly<Record<string, Shared>> = {
       "mcpOAuthFlows: removed",
       "integrationScanFlows: removed",
       "composioCleanup: added (names the victim)",
+      "endedSignIns: added (names the victim)",
     ],
   },
   "membership/members:setRole": { by: ["owner"], changes: ["memberships: changed", LOGGED] },

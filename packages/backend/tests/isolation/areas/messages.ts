@@ -79,6 +79,13 @@ export const messages = defineArea({
       { when: "a new chat with an agent" },
     ),
     on.mutation(api.messages.updateUserMessage, (side) => ({ threadId: side.chat, messageId: side.question, content: TEXT })),
+    on.mutation(
+      api.messages.updateUserMessage,
+      (side) => ({
+        threadId: side.chat, messageId: side.question, content: TEXT, integrations: side.integrations, skills: side.skills,
+      }),
+      { when: "that names an app and a skill" },
+    ),
     on.mutation(api.messages.prepareAssistantRetryFromUser, (side) => ({ threadId: side.chat, userMessageId: side.question })),
     on.mutation(api.messages.resetAssistantMessage, (side) => ({ threadId: side.chat, messageId: side.reply })),
     on.mutation(api.messages.answerQuestionPhase, (side) => ({

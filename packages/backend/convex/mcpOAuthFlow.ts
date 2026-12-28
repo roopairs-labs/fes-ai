@@ -1,5 +1,5 @@
 import { Autumn } from "autumn-js";
-import { ConvexError, v } from "convex/values";
+import { ConvexError, type Infer, v } from "convex/values";
 
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -24,6 +24,7 @@ import {
   UNCONFIRMED_ANSWER,
 } from "./inference/mcpOAuth";
 import { mcpServerRevision } from "./agentKit/binding";
+import { queueSignInRevoke } from "./connectors/signInRevoke";
 import { siteUrl } from "./site";
 import {
   action,
@@ -123,6 +124,9 @@ const clientOf = (flow: Doc<"mcpOAuthFlows">, server: Doc<"mcpServers"> | null) 
 /** How long a Connect's sign-in link stays usable. */
 export const OAUTH_FLOW_TTL_MS = 60 * 60 * 1000;
 
+export const isFlowExpired = ({ createdAt }: Doc<"mcpOAuthFlows">) =>
+  Date.now() - createdAt > OAUTH_FLOW_TTL_MS;
+
 /** Look up an in-flight flow (and its server) by the OAuth `state` param. A
  *  flow older than OAUTH_FLOW_TTL_MS is deleted and treated as missing, so a
  *  leaked `state` doesn't stay usable. A mutation for that delete. */
@@ -140,7 +144,7 @@ export const getFlowAndServer = internalMutation({
       .withIndex("by_state", (q) => q.eq("state", state))
       .unique();
     if (!flow) return null;
-    if (Date.now() - flow.createdAt > OAUTH_FLOW_TTL_MS) {
+    if (isFlowExpired(flow)) {
       await ctx.db.delete(flow._id);
       return null;
     }
@@ -150,11 +154,27 @@ export const getFlowAndServer = internalMutation({
   },
 });
 
+const issuedValidator = v.object({
+  userId: v.string(),
+  url: v.string(),
+  clientId: v.string(),
+  clientSecretCipher: v.optional(v.string()),
+  tokenEndpoint: v.string(),
+});
+
+/** Has the app revoke tokens that weren't saved. */
+const revokeUnsaved = (
+  ctx: MutationCtx,
+  { userId, url, ...client }: Infer<typeof issuedValidator>,
+  tokens: { accessTokenCipher: string; refreshTokenCipher?: string },
+) => queueSignInRevoke(ctx, { userId, url, oauth: { ...client, ...tokens } });
+
 /**
  * Store the freshly exchanged tokens on the server and close the flow. Only
  * while the flow is still open for this server (a newer Connect deletes it)
  * and the server's owner is still seated; otherwise nothing is stored, the
- * flow is closed, and the answer says why.
+ * flow is closed, the app is asked to revoke the tokens
+ * (connectors/signInRevoke.ts), and the answer says why.
  */
 export const completeOAuth = internalMutation({
   args: {
@@ -163,29 +183,33 @@ export const completeOAuth = internalMutation({
     accessTokenCipher: v.string(),
     refreshTokenCipher: v.optional(v.string()),
     expiresAt: v.optional(v.number()),
+    /** Whom and what the tokens were issued to, for when the row is gone. */
+    issued: v.optional(issuedValidator),
   },
   returns: v.union(v.literal("stored"), v.literal("stale"), v.literal("access")),
   handler: async (
     ctx,
-    { flowId, serverId, accessTokenCipher, refreshTokenCipher, expiresAt },
+    { flowId, serverId, accessTokenCipher, refreshTokenCipher, expiresAt, issued },
   ) => {
     const server = await ctx.db.get(serverId);
     const flow = await ctx.db.get(flowId);
     const client = flow && clientOf(flow, server);
+    const tokens = { accessTokenCipher, refreshTokenCipher };
     if (!flow || flow.serverId !== serverId || !server || !client) {
       if (flow) await ctx.db.delete(flowId);
+      if (issued) await revokeUnsaved(ctx, issued, tokens);
       return "stale" as const;
     }
     if (!(await isStillAllowed(ctx, server.userId))) {
       await ctx.db.delete(flowId);
+      if (issued) await revokeUnsaved(ctx, issued, tokens);
       return "access" as const;
     }
     await ctx.db.patch(serverId, {
       authMode: "oauth",
       oauth: {
         ...client,
-        accessTokenCipher,
-        refreshTokenCipher,
+        ...tokens,
         expiresAt,
         connected: true,
       },
@@ -451,6 +475,13 @@ export const finishOAuth = action({
         ? await encryptSecret(tokens.refreshToken)
         : undefined,
       expiresAt: tokens.expiresAt,
+      issued: {
+        userId,
+        url: server.url,
+        clientId: client.clientId,
+        clientSecretCipher: client.clientSecretCipher,
+        tokenEndpoint: client.tokenEndpoint,
+      },
     });
     if (stored === "access") throw new ConvexError("Your FES AI access has ended.");
     if (stored === "stale") throw new ConvexError(LINK_CLOSED);

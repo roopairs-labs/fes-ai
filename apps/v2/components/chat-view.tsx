@@ -32,6 +32,7 @@ import {
   takeComposerPrefill,
 } from "@/lib/composer-prefill";
 import { registerQuoteInsert } from "@/lib/composer-ingest";
+import type { EditedTags } from "@/lib/edited-tags";
 import { isStarter } from "@/lib/fes-starters";
 import { claimSharedText } from "@/lib/share-target";
 import {
@@ -207,7 +208,11 @@ export function ChatView({
   );
   const routeState = incognito.enabled
     ? "none"
-    : threadRouteState(routeThreadId, routeExists);
+    : threadRouteState(
+        routeThreadId,
+        routeExists,
+        typeof window === "undefined" ? undefined : window.location.pathname,
+      );
   const threadMissing = routeState === "missing";
   const threadKnown = routeState === "none" || routeState === "found";
 
@@ -1010,9 +1015,9 @@ const LiveThread = memo(function LiveThread({
     [retryAssistant, threadId],
   );
   const handleEdit = useCallback(
-    async (message: ChatMessage, content: string) => {
+    async (message: ChatMessage, content: string, _opened?: unknown, tags?: EditedTags) => {
       try {
-        await editUserMessage(threadId, message.id, content);
+        await editUserMessage(threadId, message.id, content, tags);
       } catch (error) {
         // The server's own words for a refusal ("too long to save").
         showToast(sendFailureMessage(error, GENERIC_EDIT_FAILURE));
