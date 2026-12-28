@@ -12,9 +12,12 @@ const downloads = (page: Page) => page.getByRole("menuitem", { name: /\.docx/ })
 async function openDocument(page: Page, question: string) {
   await page.goto("/");
   await messageBox(page).fill(question);
-  await messageBox(page).press("Enter");
-  /* It opens by itself only when the page is quick enough to see it being written. */
-  await page.getByRole("button", { name: "Closing list Document Open" }).click();
+  await page.getByRole("button", { name: "Send message" }).click();
+  /* It opens by itself when the page is quick enough to see it being written,
+     and on a phone the card is then under it. */
+  const card = page.getByRole("button", { name: "Closing list Document Open" });
+  await expect(panel(page).or(card).first()).toBeVisible();
+  if (!(await panel(page).isVisible())) await card.click();
   await expect(panel(page)).toBeVisible();
 }
 
@@ -57,7 +60,7 @@ test("beside the chat, Escape closes a menu first and the panel after it", async
 
 test("a tip under the pointer doesn't keep the panel open", async ({ page }, { title, project }) => {
   await openDocument(page, `${title} ${project.name}`);
-  await page.getByRole("button", { name: "Copy", exact: true }).last().hover();
+  await page.getByRole("button", { name: "Copy message" }).last().hover();
   await expect(page.locator("[data-slot='tooltip-content']")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(panel(page)).toHaveCount(0);
