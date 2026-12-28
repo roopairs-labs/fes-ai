@@ -66,6 +66,7 @@ await standIn("convex/react", {
   useConvexAuth: () => ({ isLoading: false, isAuthenticated: signedIn }),
   useQuery: (query: never, args: never) => (args === "skip" ? undefined : ANSWERS[getFunctionName(query)]),
   useQueries: () => ({}),
+  usePaginatedQuery: () => ({ results: [], status: "Exhausted", loadMore() {} }),
   useMutation: () => async () => null,
   useAction: () => async () => null,
 });
@@ -81,6 +82,8 @@ await standIn("@/components/ui/dropdown-menu", {
   DropdownMenu: inline,
   DropdownMenuContent: inline,
   DropdownMenuTrigger: inline,
+  DropdownMenuRadioGroup: inline,
+  DropdownMenuRadioItem: inline,
   DropdownMenuItem: ({ children }: { children: ReactNode }) => {
     offered.push(words(renderToStaticMarkup(<>{children}</>)));
     return null;

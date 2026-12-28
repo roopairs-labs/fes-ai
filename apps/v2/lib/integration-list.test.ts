@@ -4,20 +4,21 @@ import { describe, expect, test } from "bun:test";
 
 import type { Id } from "@whirl/backend/convex/_generated/dataModel";
 import {
+  browseApps,
   catalogItem,
-  groupApps,
+  comingSoonIn,
   groupConnected,
-  isListed,
   listIntegrations,
   matchesSearch,
   mentionTargets,
   needsAttention,
   ownServers,
+  searchApps,
   type IntegrationSources,
 } from "./integration-list";
+import type { ConnectorCard } from "./connectors-data";
 import type { InstalledIntegration, StoreIntegration } from "./integrations-data";
 import type { McpServer } from "./mcp-servers";
-import { FALLBACK_CATEGORY } from "./store-categories";
 
 const MAINTAINX = "https://mcp.maintainx.com/mcp";
 
@@ -110,19 +111,40 @@ function card(name: string, patch: Partial<IntegrationSources> = {}) {
 }
 
 describe("before anything is connected", () => {
-  test("every app offers Connect and none looks connected", () => {
+  test("every app offers Connect or says it can't yet, and none looks connected", () => {
     const { apps } = list();
     expect(apps.length).toBeGreaterThan(0);
     for (const app of apps) {
-      expect(app.connect).not.toBeNull();
+      expect(app.connect === null).toBe(app.notReady === true);
       expect(app.connection).toBeNull();
     }
   });
 
   test("coming soon apps are kept apart", () => {
     const { apps, soon } = list();
-    expect(soon.map(({ name }) => name)).toContain("Square");
-    expect(apps.some(({ name }) => name === "Square")).toBe(false);
+    expect(soon.map(({ name }) => name)).toEqual(["Roopairs"]);
+    expect(apps.some(({ name }) => name === "Roopairs")).toBe(false);
+  });
+
+  test("apps nobody is working on say so, and Square connects through Composio", () => {
+    const { apps } = list();
+    expect(apps.filter((app) => app.notReady).map(({ name }) => name)).toEqual([
+      "Ecotrak",
+      "ServiceChannel",
+      "Corrigo",
+      "UpKeep",
+      "Toast",
+    ]);
+    expect(card("Square").connect).toEqual({ via: "composio", toolkit: "square" });
+  });
+
+  test("each says how people connect it", () => {
+    const curated = [{ slug: "gmail", name: "Gmail", description: "", logoUrl: null, categories: [], signIn: "OAuth" }];
+    expect(card("Gmail", { overview: overview({ curated }) }).signIn).toBe("OAuth");
+    expect(card("MaintainX").signIn).toBe("OAuth");
+    expect(card("Limble").signIn).toBe("API key");
+    expect(card("Ecotrak").signIn).toBeUndefined();
+    expect(card("Acme Parts", { store: [listing({ authMode: "none" })] }).signIn).toBe("No sign-in");
   });
 
   test("a connection is unknown, not missing, until the server answers", () => {
@@ -242,19 +264,21 @@ describe("an app through Composio", () => {
   });
 
   test("a coming soon app someone already connected isn't also coming soon", () => {
-    const connected = overview({ connections: [composio("square", { name: "Square" })] });
-    expect(card("Square", { overview: connected }).connection?.status).toBe("connected");
-    expect(list({ overview: connected }).soon.some(({ name }) => name === "Square")).toBe(false);
+    const connected = overview({ connections: [composio("roopairs", { name: "Roopairs" })] });
+    expect(card("Roopairs", { overview: connected }).connection?.status).toBe("connected");
+    expect(list({ overview: connected }).soon.some(({ name }) => name === "Roopairs")).toBe(false);
   });
 });
 
 describe("an approved listing", () => {
-  test("opens its own dialog, under Other until it has a category", () => {
+  test("opens its own dialog, in no category until it has one", () => {
     expect(card("Acme Parts", { store: [listing()] })).toMatchObject({
       connect: { via: "listing", id: "listing" },
       connection: null,
-      category: FALLBACK_CATEGORY,
+      categories: [],
     });
+    const filed = card("Acme Parts", { store: [listing({ category: "Business & finance" })] });
+    expect(filed.categories).toEqual(["Finance & Accounting"]);
   });
 
   test("isn't a second card for an app we list ourselves", () => {
@@ -292,7 +316,7 @@ describe("logos", () => {
   test("our own list shows the ones we bundle, on a tile", () => {
     expect(card("Gmail").logo).toEqual({ url: "/logos/gmail.svg", tile: "#fff" });
     expect(card("Limble").logo).toEqual({ url: "/logos/limble.svg", tile: "#040723" });
-    expect(list().soon.find(({ id }) => id === "square")?.logo).toEqual({
+    expect(card("Square").logo).toEqual({
       url: "/logos/square.svg",
       tile: "#fff",
     });
@@ -314,27 +338,12 @@ describe("logos", () => {
 });
 
 describe("finding an app", () => {
-  test("every word has to match, in any order, across name, text and group", () => {
+  test("every word has to match, in any order, across name, text and category", () => {
     const gmail = card("Gmail");
     expect(matchesSearch(gmail, "GMAIL")).toBe(true);
-    expect(matchesSearch(gmail, "calendar gmail")).toBe(true);
+    expect(matchesSearch(gmail, "communication gmail")).toBe(true);
     expect(matchesSearch(gmail, "gmail invoices")).toBe(false);
     expect(matchesSearch(gmail, "")).toBe(true);
-  });
-
-  test("More apps leaves out what the page already has", () => {
-    const more = (slug: string, name: string) => ({
-      slug,
-      name,
-      description: "",
-      logoUrl: null,
-      categories: [],
-    });
-    const listed = list();
-    expect(isListed(more("gmail", "Gmail"), listed)).toBe(true);
-    expect(isListed(more("square", "Square"), listed)).toBe(true);
-    expect(isListed(more("maintainx_v2", "MaintainX"), listed)).toBe(true);
-    expect(isListed(more("jira", "Jira"), listed)).toBe(false);
   });
 
   test("an app nobody can connect yet says so on its card", () => {
@@ -342,14 +351,77 @@ describe("finding an app", () => {
     expect(catalogItem({ ...jobber, notReady: true }).notReady).toBe(true);
     expect(catalogItem(jobber).notReady).toBeFalsy();
   });
+});
 
-  test("groups keep the page's order, and an empty one isn't there", () => {
-    const { apps } = list({ store: [listing()] });
-    const titles = groupApps(apps).map(({ title }) => title);
-    expect(titles[0]).toBe("Email and calendar");
-    expect(titles.at(-1)).toBe(FALLBACK_CATEGORY);
-    expect(titles).not.toContain("POS");
-    expect(new Set(titles).size).toBe(titles.length);
+describe("Composio's catalog", () => {
+  const app = (slug: string, patch: Partial<ConnectorCard> = {}): ConnectorCard => ({
+    slug,
+    name: slug,
+    description: `About ${slug}.`,
+    logoUrl: null,
+    categories: [],
+    signIn: "API key",
+    ...patch,
+  });
+  const names = (items: { name: string }[]) => items.map(({ name }) => name);
+
+  test("keeps Composio's order, and an app we wrote up keeps its own card", () => {
+    const items = browseApps([app("github"), app("gmail"), app("jira")], list(), "CRM", 24);
+    expect(names(items)).toEqual(["github", "Gmail", "jira"]);
+    expect(items[1]).toMatchObject({
+      logo: { url: "/logos/gmail.svg" },
+      note: expect.stringContaining("Google will ask"),
+      signIn: "API key",
+    });
+  });
+
+  test("apps that aren't in it come after the first page, and stay there as more loads", () => {
+    const cards = [app("github"), app("jira"), app("asana"), app("linear")];
+    const first = names(browseApps(cards.slice(0, 2), list(), null, 2));
+    const more = names(browseApps(cards, list(), null, 2));
+    expect(first.slice(0, 3)).toEqual(["github", "jira", "MaintainX"]);
+    expect(first).toContain("Limble");
+    expect(more).toEqual([...first, "asana", "linear"]);
+  });
+
+  test("a category has only its own of them", () => {
+    const store = [listing({ category: "Communication" })];
+    const items = browseApps([app("jira")], list({ store }), "Collaboration & Communication", 24);
+    expect(names(items)).toEqual(["jira", "Acme Parts"]);
+    expect(comingSoonIn(list().soon, "CRM")).toEqual([]);
+    expect(names(comingSoonIn(list().soon, "Productivity & Project Management"))).toEqual(["Roopairs"]);
+  });
+
+  test("an app that is also somewhere else shows once, with the connection people use today", () => {
+    const items = browseApps([app("maintainx", { name: "Maintainx" }), app("jira")], list(), null, 24);
+    expect(items.filter(({ name }) => name.toLowerCase() === "maintainx").map(({ connect }) => connect)).toEqual([
+      { via: "oauth", url: MAINTAINX },
+    ]);
+  });
+
+  test("a connected app shows its connection in its place", () => {
+    const connections = [composio("jira", { name: "Jira" })];
+    const [, jira] = browseApps([app("github"), app("jira")], list({ overview: overview({ connections }) }), "CRM", 24);
+    expect(jira?.connection?.status).toBe("connected");
+    expect(jira?.description).toBe("About jira.");
+  });
+
+  test("a search has the page's own matches first, and each app once", () => {
+    const cards = [app("google_docs"), app("gmail"), app("googledrive")];
+    expect(names(searchApps(cards, list(), "google"))).toEqual([
+      "Google Calendar",
+      "Google Sheets",
+      "Google Drive",
+      "google_docs",
+      "Gmail",
+    ]);
+    expect(names(searchApps([], list(), "limble"))).toEqual(["Limble"]);
+  });
+
+  test("before the first copy is saved, the page has the apps we wrote up", () => {
+    const listed = list();
+    expect(browseApps([], listed, null, 24)).toEqual(listed.apps);
+    expect(names(browseApps([], listed, "CRM", 24))).toEqual(["HubSpot", "Salesforce"]);
   });
 });
 

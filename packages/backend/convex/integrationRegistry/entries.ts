@@ -1,16 +1,14 @@
 import type { IntegrationEntry } from "./types";
 
-/* Every connector FES AI offers. To add one, add an entry here.
-   tests/integrationRegistry.test.ts fails if an entry is incomplete or listed
-   twice, and screens show entries in this order.
+/* The apps we wrote up ourselves: their logos, wording and setup. To add one,
+   add an entry here. tests/integrationRegistry.test.ts fails if an entry is
+   incomplete or listed twice.
 
-   An app is "live", with a Connect button, only after someone has signed in to
-   it from FES AI and used it. Until then it is "coming-soon". The ones that
-   were live before that rule (December 27, 2026) stay live.
-
-   The Composio apps were picked for food equipment service businesses: mail
-   and calendar for dispatch, sheets and drive for price lists and manuals,
-   accounting, CRM, and texting.
+   This list doesn't decide what people can connect. Every app that is ready in
+   Composio is on the Integrations page, with an entry or without
+   (connectors/sync.ts). An app that isn't in Composio needs one, because this
+   is where its address is. docs/fes/connectors-config.md has the rule for which
+   apps we add.
 
    Listings an admin approves in the console are not here. They live in the
    `integrations` table. */
@@ -25,7 +23,7 @@ export const INTEGRATIONS: readonly IntegrationEntry[] = [
     id: "gmail",
     name: "Gmail",
     description: "Search, read and send email.",
-    category: "Email and calendar",
+    category: "Collaboration & Communication",
     logo: { file: "gmail.svg" },
     source: GOOGLE,
     status: "live",
@@ -36,7 +34,7 @@ export const INTEGRATIONS: readonly IntegrationEntry[] = [
     id: "googlecalendar",
     name: "Google Calendar",
     description: "Check your calendar, and add or change events.",
-    category: "Email and calendar",
+    category: "Scheduling & Booking",
     logo: { file: "googlecalendar.svg" },
     source: GOOGLE,
     status: "live",
@@ -47,7 +45,7 @@ export const INTEGRATIONS: readonly IntegrationEntry[] = [
     id: "googlesheets",
     name: "Google Sheets",
     description: "Read and update spreadsheets.",
-    category: "Files",
+    category: "Document & File Management",
     logo: { file: "googlesheets.svg" },
     source: GOOGLE,
     status: "live",
@@ -58,7 +56,7 @@ export const INTEGRATIONS: readonly IntegrationEntry[] = [
     id: "googledrive",
     name: "Google Drive",
     description: "Find, read and organize files.",
-    category: "Files",
+    category: "Document & File Management",
     logo: { file: "googledrive.svg" },
     source: GOOGLE,
     status: "live",
@@ -69,7 +67,7 @@ export const INTEGRATIONS: readonly IntegrationEntry[] = [
     id: "outlook",
     name: "Outlook",
     description: "Read and send email, and manage your calendar.",
-    category: "Email and calendar",
+    category: "Collaboration & Communication",
     logo: { file: "outlook.svg" },
     source: { from: "composio", why: "Microsoft's own MCP server is billed by use." },
     status: "live",
@@ -80,7 +78,7 @@ export const INTEGRATIONS: readonly IntegrationEntry[] = [
     id: "slack",
     name: "Slack",
     description: "Read channels and send messages.",
-    category: "Messaging",
+    category: "Collaboration & Communication",
     logo: { file: "slack.svg" },
     source: {
       from: "composio",
@@ -93,7 +91,7 @@ export const INTEGRATIONS: readonly IntegrationEntry[] = [
     id: "quickbooks",
     name: "QuickBooks",
     description: "Work with customers, invoices, bills and payments.",
-    category: "Accounting",
+    category: "Finance & Accounting",
     logo: { file: "quickbooks.svg" },
     source: {
       from: "composio",
@@ -132,7 +130,7 @@ export const INTEGRATIONS: readonly IntegrationEntry[] = [
     id: "notion",
     name: "Notion",
     description: "Search, read and edit pages and databases.",
-    category: "Files",
+    category: "Productivity & Project Management",
     logo: { file: "notion.svg" },
     source: {
       from: "composio",
@@ -145,7 +143,7 @@ export const INTEGRATIONS: readonly IntegrationEntry[] = [
     id: "airtable",
     name: "Airtable",
     description: "Read and update bases, tables and records.",
-    category: "Files",
+    category: "Productivity & Project Management",
     logo: { file: "airtable.svg" },
     source: {
       from: "composio",
@@ -158,7 +156,7 @@ export const INTEGRATIONS: readonly IntegrationEntry[] = [
     id: "twilio",
     name: "Twilio",
     description: "Send text messages and look up past ones.",
-    category: "Messaging",
+    category: "Collaboration & Communication",
     logo: { file: "twilio.svg" },
     source: { from: "composio", why: "Twilio's own MCP server only searches its documentation." },
     status: "live",
@@ -168,7 +166,7 @@ export const INTEGRATIONS: readonly IntegrationEntry[] = [
     id: "maintainx",
     name: "MaintainX",
     description: "Read work orders, requests, assets, parts and PMs.",
-    category: "CMMS and facility",
+    category: "Productivity & Project Management",
     logo: { file: "maintainx.png" },
     source: { from: "vendor", why: "MaintainX runs its own MCP server, open to any app." },
     status: "live",
@@ -179,7 +177,7 @@ export const INTEGRATIONS: readonly IntegrationEntry[] = [
     id: "fmx",
     name: "FMX",
     description: "Look up work requests, equipment, inventory and PMs.",
-    category: "CMMS and facility",
+    category: "Productivity & Project Management",
     logo: { file: "fmx.svg" },
     source: { from: "vendor", why: "FMX runs its own MCP server, open to any app." },
     status: "live",
@@ -190,7 +188,7 @@ export const INTEGRATIONS: readonly IntegrationEntry[] = [
     id: "limble",
     name: "Limble",
     description: "Look up tasks, work orders, assets, parts and vendors.",
-    category: "CMMS and facility",
+    category: "Productivity & Project Management",
     logo: { file: "limble.svg", tile: "#040723" },
     source: {
       from: "vendor",
@@ -211,37 +209,37 @@ export const INTEGRATIONS: readonly IntegrationEntry[] = [
     id: "ecotrak",
     name: "Ecotrak",
     description: "Find assets, try troubleshooting steps, create work orders.",
-    category: "CMMS and facility",
+    category: "Productivity & Project Management",
     logo: { file: "ecotrak.png" },
     source: {
       from: "vendor",
       why: "Ecotrak runs its own MCP server, but it only lets in apps that it has approved.",
     },
-    status: "coming-soon",
+    status: "not-available",
   },
   {
     id: "servicechannel",
     name: "ServiceChannel",
     description: "Find and create work orders, notes and status.",
-    category: "CMMS and facility",
+    category: "Productivity & Project Management",
     logo: { file: "servicechannel.svg" },
     source: { from: "ours", why: "ServiceChannel has no MCP server and isn't in Composio." },
-    status: "coming-soon",
+    status: "not-available",
   },
   {
     id: "corrigo",
     name: "Corrigo",
     description: "Work orders, assets and locations.",
-    category: "CMMS and facility",
+    category: "Productivity & Project Management",
     logo: { file: "corrigo.png" },
     source: { from: "ours", why: "Corrigo has no MCP server and isn't in Composio." },
-    status: "coming-soon",
+    status: "not-available",
   },
   {
     id: "roopairs",
     name: "Roopairs",
     description: "Look up jobs, clients, estimates and invoices.",
-    category: "Field service",
+    category: "Productivity & Project Management",
     logo: { file: "roopairs.svg" },
     source: {
       from: "vendor",
@@ -253,30 +251,31 @@ export const INTEGRATIONS: readonly IntegrationEntry[] = [
     id: "square",
     name: "Square",
     description: "Look up locations, orders, payments and items.",
-    category: "POS",
+    category: "Finance & Accounting",
     logo: { file: "square.svg" },
     source: {
       from: "composio",
       why: "Square's own MCP server only lets in apps that it has approved.",
     },
-    status: "coming-soon",
+    status: "live",
+    connect: { kind: "composio", toolkit: "square" },
   },
   {
     id: "upkeep",
     name: "UpKeep",
     description: "Work orders, assets and parts.",
-    category: "CMMS and facility",
+    category: "Productivity & Project Management",
     logo: { file: "upkeep.svg" },
     source: { from: "ours", why: "UpKeep has no MCP server and isn't in Composio." },
-    status: "coming-soon",
+    status: "not-available",
   },
   {
     id: "toast",
     name: "Toast",
     description: "Locations, hours, sales and who is on shift.",
-    category: "POS",
+    category: "Finance & Accounting",
     logo: { file: "toast.svg" },
     source: { from: "ours", why: "Toast has no MCP server and isn't in Composio." },
-    status: "coming-soon",
+    status: "not-available",
   },
 ];
