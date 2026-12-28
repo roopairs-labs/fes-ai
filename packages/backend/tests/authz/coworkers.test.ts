@@ -50,7 +50,18 @@ const SHARED: Readonly<Record<string, Shared>> = {
   "membership/invites:resend": { by: ADMINS, changes: ["invites: changed"] },
   "membership/invites:revoke": { by: ADMINS, changes: ["invites: changed"] },
   "membership/invites:setRole": { by: ["owner"], changes: ["invites: changed"] },
-  "membership/members:remove": { by: ADMINS, changes: ["memberships: changed", LOGGED] },
+  // Removing someone also disconnects their apps (connectors/seatEnd.ts).
+  "membership/members:remove": {
+    by: ADMINS,
+    changes: [
+      "memberships: changed",
+      LOGGED,
+      "mcpServers: removed",
+      "mcpOAuthFlows: removed",
+      "integrationScanFlows: removed",
+      "composioCleanup: added (names the victim)",
+    ],
+  },
   "membership/members:setRole": { by: ["owner"], changes: ["memberships: changed", LOGGED] },
   "membership/workspaceSettings:rename": { by: ADMINS, changes: ["workspaces: changed"] },
   "procurement:transition": { by: ADMINS, changes: ["purchaseOrders: changed"] },
