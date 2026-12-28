@@ -1,5 +1,6 @@
 import { IconSearch, type Icon } from "@tabler/icons-react";
 
+import { SearchStatus } from "@/components/search-status";
 import { cn } from "@/lib/utils";
 
 /* Shared bones for the settings pane: a section heading, a bordered card
@@ -83,22 +84,25 @@ export function SettingsCard({
 
 /** A search field styled as a card row — drop it in as a SettingsCard's
  *  first child and the divider hairline comes free. Escape clears.
- *  `trailing` pins extra controls (a filter button) after the input. */
+ *  `trailing` pins extra controls (a filter button) after the input.
+ *  `found` is what a screen reader says once the typing pauses. */
 export function SettingsSearchRow({
   value,
   onChange,
   placeholder,
   trailing,
+  found = "",
   "aria-label": ariaLabel,
 }: {
   value: string;
   onChange: (value: string) => void;
   placeholder: string;
   trailing?: React.ReactNode;
+  found?: string;
   "aria-label"?: string;
 }) {
   return (
-    <div className="flex h-11 items-center gap-2.5 px-4">
+    <div className="flex h-11 items-center gap-2.5 rounded-t-[inherit] px-4 transition-shadow has-[input:focus]:shadow-[inset_0_0_0_1px_var(--ring)]">
       <IconSearch size={16} className="shrink-0 text-muted-foreground" />
       <input
         value={value}
@@ -114,6 +118,7 @@ export function SettingsSearchRow({
         className="h-full min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
       />
       {trailing && <span className="flex shrink-0 items-center">{trailing}</span>}
+      <SearchStatus text={found} />
     </div>
   );
 }
