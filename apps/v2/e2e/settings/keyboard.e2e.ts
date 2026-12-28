@@ -122,6 +122,19 @@ test.describe("with a key saved", () => {
     await expect(key(page)).toBeVisible();
   });
 
+  test("Escape on top of it closes the search and leaves the question", async ({ page }) => {
+    await page.getByRole("button", { name: "Remove OpenRouter key" }).press("Enter");
+    await page.keyboard.press("ControlOrMeta+k");
+    const search = page.getByRole("dialog", { name: "Search chats" });
+    await expect(search.getByRole("textbox")).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(search).toBeHidden();
+    await expect(question(page)).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(question(page)).toHaveCount(0);
+    await expect(page).toHaveURL("/settings/models");
+  });
+
   test("the button beside the question works on the first click", async ({ page }) => {
     await trash(page).click();
     await expect(question(page)).toBeVisible();

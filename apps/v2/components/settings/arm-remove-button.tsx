@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { IconTrash } from "@tabler/icons-react";
 
 import { Button } from "@/components/ui/button";
+import { overlayOpen } from "@/lib/open-overlay";
 
 /* What a press beside the question can be meant for. */
 const CONTROL = "button, a, input, textarea, select, label";
@@ -50,17 +51,20 @@ export function ArmRemoveButton({
     };
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape" && event.key !== "Tab") return;
+      /* Search, a menu or a window on top takes the key itself. */
+      if (event.defaultPrevented || overlayOpen(button.current?.closest("[role='dialog']"))) return;
       /* Or Escape would close Settings too. */
       if (event.key === "Escape") event.preventDefault();
       setArmed(false);
     };
     document.addEventListener("pointerdown", onPress, true);
     document.addEventListener("click", onPress, true);
-    document.addEventListener("keydown", onKeyDown);
+    /* Before whatever is on top closes itself, so it can still be seen. */
+    document.addEventListener("keydown", onKeyDown, true);
     return () => {
       document.removeEventListener("pointerdown", onPress, true);
       document.removeEventListener("click", onPress, true);
-      document.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("keydown", onKeyDown, true);
     };
   }, [armed]);
 
