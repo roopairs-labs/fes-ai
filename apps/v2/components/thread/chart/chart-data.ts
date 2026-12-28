@@ -10,6 +10,8 @@ import type { ChartSpec } from "@/lib/chart-spec";
    list of values per series). */
 
 export const PLOT_HEIGHT = 244;
+/** The part of it under the plot, with room for one line of names. */
+export const X_AXIS_HEIGHT = 30;
 /** Pies read as a disc, not a field — they get their own shorter box. */
 export const PIE_HEIGHT = 200;
 export const HBAR_ROW = 30;
@@ -25,6 +27,16 @@ export function plotHeight(
   if (type === "pie") return PIE_HEIGHT;
   if (type === "hbar") return hbarHeight(categoryCount);
   return PLOT_HEIGHT;
+}
+
+/** The room around a plot. An axis' own name takes some of it. */
+export function plotMargin(spec: ChartSpec) {
+  return {
+    top: 8,
+    right: 8,
+    bottom: spec.xLabel ? 16 : 0,
+    left: spec.yLabel ? 8 : 0,
+  };
 }
 
 /** The 2px of card tone that separates touching fills — stacked segments,

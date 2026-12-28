@@ -28,6 +28,8 @@ import {
   isStacked,
   type ChartSpec,
 } from "@/lib/chart-spec";
+import { BarName } from "./bar-name";
+import { extraDepth, type BarNames } from "./bar-names";
 import {
   ANIMATION_MS,
   AXIS_PROPS,
@@ -38,8 +40,10 @@ import {
   MARK_GAP,
   PIE_HEIGHT,
   PLOT_HEIGHT,
+  plotMargin,
   toRows,
   toSlices,
+  X_AXIS_HEIGHT,
   yDomain,
 } from "./chart-data";
 import { ChartTooltip } from "./chart-tooltip";
@@ -76,6 +80,7 @@ export function ChartPlot({
   colors,
   activeSeries,
   draw,
+  barNames,
 }: {
   spec: ChartSpec;
   colors: string[];
@@ -84,6 +89,8 @@ export function ChartPlot({
   /** Play the entrance. False on a cold mount, so re-opening a thread
    *  paints its charts at rest rather than replaying every one. */
   draw: boolean;
+  /** Where the names under a bar chart go. Null for every other chart. */
+  barNames: BarNames | null;
 }) {
   const rows = useMemo(() => toRows(spec), [spec]);
   const slices = useMemo(() => toSlices(spec), [spec]);
@@ -125,12 +132,7 @@ export function ChartPlot({
       : undefined,
   };
 
-  const margin = {
-    top: 8,
-    right: 8,
-    bottom: spec.xLabel ? 16 : 0,
-    left: spec.yLabel ? 8 : 0,
-  };
+  const margin = plotMargin(spec);
 
   if (spec.type === "pie") {
     const total = formatChartValue(
@@ -297,7 +299,16 @@ export function ChartPlot({
   const axes = (
     <>
       <CartesianGrid {...GRID_PROPS} vertical={false} />
-      <XAxis {...AXIS_PROPS} dataKey={CATEGORY_KEY} interval="preserveStartEnd">
+      <XAxis
+        {...AXIS_PROPS}
+        dataKey={CATEGORY_KEY}
+        interval="preserveStartEnd"
+        {...(barNames && {
+          height: X_AXIS_HEIGHT + extraDepth(barNames),
+          interval: 0,
+          tick: <BarName names={spec.categories ?? []} layout={barNames} />,
+        })}
+      >
         {xCaption}
       </XAxis>
       <YAxis {...yAxis} domain={yDomain(spec)} />
@@ -307,7 +318,7 @@ export function ChartPlot({
   if (spec.type === "bar") {
     return (
       <div className="mt-3 w-full">
-        <ResponsiveContainer width="100%" height={PLOT_HEIGHT}>
+        <ResponsiveContainer width="100%" height={PLOT_HEIGHT + extraDepth(barNames)}>
           <BarChart
             data={rows}
             margin={margin}
