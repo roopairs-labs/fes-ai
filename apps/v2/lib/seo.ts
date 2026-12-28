@@ -20,12 +20,15 @@ export function publicPageMetadata({
   description = DEFAULT_DESCRIPTION,
   path,
   image,
+  unlisted = false,
 }: {
   title: string;
   description?: string;
   path: string;
   /** A card of the page's own; the site-wide one otherwise. */
   image?: SocialImage;
+  /** For a page people open by its link only: search engines leave it out. */
+  unlisted?: boolean;
 }): Metadata {
   const card: SocialImage = image ?? {
     url: OG_IMAGE_PATH,
@@ -36,6 +39,7 @@ export function publicPageMetadata({
   return {
     title: { absolute: title },
     description,
+    ...(unlisted ? { robots: { index: false, follow: false } } : {}),
     alternates: { canonical: path },
     openGraph: {
       type: "website",

@@ -68,6 +68,8 @@ export type IntegrationItem = {
   /** Null for a listing that was taken down after the person connected it. */
   connect: ItemConnect | null;
   keys?: ItemKeys;
+  /** Nobody can connect it yet, so it has no Connect button. */
+  notReady?: boolean;
   /** Null when not connected, undefined until we know. */
   connection: Connection | null | undefined;
   /** Disconnects FES AI is still following up at the app, newest first. */
@@ -347,6 +349,7 @@ export function catalogItem(
     logo: { url: card.logoUrl, tile: WHITE },
     verified: false,
     connect: { via: "composio", toolkit: card.slug },
+    notReady: card.notReady,
     connection,
     reminders,
   };
@@ -383,11 +386,18 @@ export function matchesSearch(
 export const groupApps = (apps: readonly IntegrationItem[]) =>
   groupByCategory(apps, [...INTEGRATION_CATEGORIES, ...STORE_CATEGORY_ORDER]);
 
-/** The Connected view: what the person has connected, then what they
- *  disconnected and FES AI is still following up. */
+/** Whether the person finished connecting it. Paused, or in need of a new
+ *  sign-in, it still counts: they did connect it. */
+export function isConnected({ connection }: Pick<IntegrationItem, "connection">): boolean {
+  return connection != null && connection.status !== "pending";
+}
+
+/** The Connected view: what the person has connected, what they started to,
+ *  then what they disconnected and FES AI is still following up. */
 export const groupConnected = (apps: readonly IntegrationItem[]) =>
   [
-    { title: "Connected", items: apps.filter((app) => app.connection) },
+    { title: "Connected", items: apps.filter(isConnected) },
+    { title: "Not finished", items: apps.filter((app) => app.connection && !isConnected(app)) },
     {
       title: "Recently disconnected",
       items: apps.filter((app) => !app.connection && app.reminders.length > 0),

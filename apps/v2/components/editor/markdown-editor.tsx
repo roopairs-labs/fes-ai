@@ -8,38 +8,27 @@ import { AnimatePresence, motion } from "motion/react";
 import { IconMessagePlus } from "@tabler/icons-react";
 
 import { DocumentTables } from "@/components/editor/document-table";
+import { DocumentText } from "@/components/editor/document-text";
 import {
   EditHighlight,
   clearEditHighlight,
   flashEditHighlight,
 } from "@/components/editor/edit-highlight";
 import { getMarkdown } from "@/components/editor/editor-markdown";
+import type { Range } from "@/components/editor/document-changes";
 import { GatedImage } from "@/components/editor/gated-image";
 import { BlockMath, InlineMath } from "@/components/editor/math-extension";
+import { markdownSurface } from "@/components/editor/markdown-surface";
 import { MarkdownToolbar } from "@/components/editor/markdown-toolbar";
 import { TableMenu } from "@/components/editor/table-menu";
 import { LinkGuard } from "@/components/thread/link-guard";
+import type { Surface } from "@/lib/document-sync";
 import { normalizeMathDelimiters } from "@/lib/normalize-math";
 
 /* Lives in its own module so consumers that only need the accessor (the
    download menu) don't drag TipTap in behind it. Re-exported here because
    this is where callers expect to find it. */
 export { getMarkdown };
-
-/** The text inserted going from `prev` to `next` (the changed middle span). */
-function insertedSpan(prev: string, next: string): string {
-  const max = Math.min(prev.length, next.length);
-  let p = 0;
-  while (p < max && prev[p] === next[p]) p += 1;
-  let s = 0;
-  while (
-    s < max - p &&
-    prev[prev.length - 1 - s] === next[next.length - 1 - s]
-  ) {
-    s += 1;
-  }
-  return next.slice(p, next.length - s);
-}
 
 /** A floating "add to chat" button anchored to the current text selection. */
 type SelectionAnchor = {
@@ -58,18 +47,18 @@ type SelectionAnchor = {
  */
 export function MarkdownEditor({
   value,
-  revision = 0,
   onChange,
+  onConnect,
   editable = true,
   onEditorReady,
   stickToBottom = false,
-  highlightEdits = false,
   onAddSelectionToChat,
 }: {
   value: string;
-  /** Goes up to show `value` again after typing, even if it's the same text. */
-  revision?: number;
   onChange?: (markdown: string) => void;
+  /** Gives a way to put newer text in while someone types, with a highlight
+   *  over what changed. Must be stable. */
+  onConnect?: (surface: Surface | null) => void;
   editable?: boolean;
   /** Surfaces the editor instance (e.g. so a parent toolbar can export it). */
   onEditorReady?: (editor: Editor | null) => void;
@@ -78,12 +67,6 @@ export function MarkdownEditor({
    * streams a document in, so the panel follows the text being written.
    */
   stickToBottom?: boolean;
-  /**
-   * When true, an externally-driven `value` change (whirl revising a
-   * document) flashes a highlight over exactly the region that changed, so
-   * the edit is seen as it lands rather than appearing out of nowhere.
-   */
-  highlightEdits?: boolean;
   /**
    * When provided, selecting text reveals a floating "add to chat" button
    * that hands the selected markdown back so the user can ask whirl to
@@ -136,7 +119,8 @@ export function MarkdownEditor({
     editable,
     extensions: [
       /* LinkGuard below opens links, in both views. */
-      StarterKit.configure({ link: { openOnClick: false } }),
+      StarterKit.configure({ link: { openOnClick: false }, text: false }),
+      DocumentText,
       /* Markdown `![alt](url)` images round-trip through tiptap-markdown
          once the node is registered. */
       GatedImage,
@@ -167,9 +151,11 @@ export function MarkdownEditor({
     },
   });
 
-  /* Swap in fresh content when the source changes underneath us (opening a
-     different doc, whirl streaming one in, or whirl revising it).
-     emitUpdate stays off so this never loops back as an edit. */
+  /* Swap in fresh content when `value` changes underneath us (opening a
+     different doc, or whirl streaming one in). Changes to a document someone
+     can type in come through `onConnect` instead.
+     emitUpdate stays off so this never loops back as an edit, and undo can't
+     go back to half a document. */
   const flashTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [sweepNonce, setSweepNonce] = useState(0);
   useEffect(() => {
@@ -177,48 +163,40 @@ export function MarkdownEditor({
     const current = getMarkdown(editor);
     if (current === normalized) return;
 
-    /* Figure out what changed *before* swapping content, to highlight it. */
-    const inserted = highlightEdits ? insertedSpan(current, normalized) : "";
-    editor.commands.setContent(normalized, { emitUpdate: false });
+    editor
+      .chain()
+      .setMeta("addToHistory", false)
+      .setContent(normalized, { emitUpdate: false })
+      .run();
 
-    /* Both frames are cancelled on re-run: `normalized` changes per
-       streamed chunk, and uncancelled copies piled up — each one a forced
-       layout read, a decoration pass, and a re-render on the same tick. */
-    let tailFrame = 0;
-    let flashFrame = 0;
-    /* Follow the tail as a document streams in. */
-    if (stickToBottom) {
-      tailFrame = requestAnimationFrame(() => {
-        const el = containerRef.current;
-        if (el) el.scrollTop = el.scrollHeight;
-      });
-    }
-    /* Paint the changed region; if we can't anchor it (pure deletion, or a
-       block-level change we can't map), fall back to a soft full-surface
-       sweep. */
-    if (highlightEdits) {
-      flashFrame = requestAnimationFrame(() => {
-        const painted = inserted.trim()
-          ? flashEditHighlight(editor, [inserted])
-          : false;
-        if (!painted) setSweepNonce((n) => n + 1);
-        if (flashTimer.current) clearTimeout(flashTimer.current);
-        flashTimer.current = setTimeout(() => clearEditHighlight(editor), 1600);
-      });
-    }
-    return () => {
-      cancelAnimationFrame(tailFrame);
-      cancelAnimationFrame(flashFrame);
-    };
+    /* Follow the tail as a document streams in. The frame is cancelled on
+       re-run: `normalized` changes per streamed chunk, and uncancelled
+       copies piled up, each one a forced layout read on the same tick. */
+    if (!stickToBottom) return;
+    const tailFrame = requestAnimationFrame(() => {
+      const el = containerRef.current;
+      if (el) el.scrollTop = el.scrollHeight;
+    });
+    return () => cancelAnimationFrame(tailFrame);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [normalized, revision, editor]);
+  }, [normalized, editor]);
 
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    if (!editor || !onConnect) return;
+    /* Paint what changed. Words that only went away leave nothing to paint,
+       so a soft sweep over the whole surface shows it. */
+    const flash = (changed: Range[]) => {
+      if (changed.length > 0) flashEditHighlight(editor, changed);
+      else setSweepNonce((n) => n + 1);
       if (flashTimer.current) clearTimeout(flashTimer.current);
-    },
-    [],
-  );
+      flashTimer.current = setTimeout(() => clearEditHighlight(editor), 1600);
+    };
+    onConnect(markdownSurface(editor, flash));
+    return () => {
+      if (flashTimer.current) clearTimeout(flashTimer.current);
+      onConnect(null);
+    };
+  }, [editor, onConnect]);
 
   useEffect(() => {
     /* Quietly (`false`): TipTap reports this switch as an edit otherwise, and

@@ -110,6 +110,9 @@ export type ComposioToolkit = {
   categories: string[];
   noAuth: boolean;
   managedAuth: boolean;
+  /** People can only sign in through an OAuth app that we'd have to register
+   *  first, so nobody can connect it yet. */
+  needsOwnApp: boolean;
 };
 
 type Json = Record<string, unknown>;
@@ -120,6 +123,22 @@ function str(value: unknown): string | undefined {
 
 function obj(value: unknown): Json {
   return value !== null && typeof value === "object" ? (value as Json) : {};
+}
+
+/** The kinds of sign-in that go through an OAuth app registered with the
+ *  provider. DCR_OAUTH isn't one: the provider makes the app by itself
+ *  (https://docs.composio.dev/docs/apps-and-toolkits/provider-mcps). */
+const OAUTH_APP_SCHEMES = new Set(["OAUTH1", "OAUTH2"]);
+
+/** How people can sign in to a toolkit. The list of toolkits and a single one
+ *  say it in different fields. */
+function authSchemes(item: Json): string[] {
+  const schemes = Array.isArray(item.auth_schemes)
+    ? item.auth_schemes
+    : Array.isArray(item.auth_config_details)
+      ? item.auth_config_details.map((detail) => obj(detail).mode)
+      : [];
+  return schemes.map((scheme) => str(scheme)?.toUpperCase()).filter((s) => s !== undefined);
 }
 
 function parseToolkit(item: Json): ComposioToolkit | null {
@@ -133,14 +152,23 @@ function parseToolkit(item: Json): ComposioToolkit | null {
         .slice(0, 3)
     : [];
   const managed = item.composio_managed_auth_schemes;
+  const managedAuth = Array.isArray(managed) && managed.length > 0;
+  const noAuth = item.no_auth === true;
+  const schemes = authSchemes(item);
   return {
     slug,
     name: str(item.name) ?? slug,
     description: str(meta.description) ?? "",
     logoUrl: str(meta.logo),
     categories,
-    noAuth: item.no_auth === true,
-    managedAuth: Array.isArray(managed) && managed.length > 0,
+    noAuth,
+    managedAuth,
+    // Composio not saying how is no reason to refuse.
+    needsOwnApp:
+      !noAuth &&
+      !managedAuth &&
+      schemes.length > 0 &&
+      schemes.every((scheme) => OAUTH_APP_SCHEMES.has(scheme)),
   };
 }
 

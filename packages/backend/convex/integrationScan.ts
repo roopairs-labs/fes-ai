@@ -78,11 +78,22 @@ export const beginScanFlow = internalMutation({
       .take(50);
     await Promise.all(stale.map((row) => ctx.db.delete(row._id)));
 
-    return await ctx.db.insert("integrationScanFlows", {
+    const flowId = await ctx.db.insert("integrationScanFlows", {
       ...args,
       status: "pending",
       createdAt: Date.now(),
     });
+    await ctx.scheduler.runAfter(FLOW_TTL_MS, internal.integrationScan.expireScanFlow, { flowId });
+    return flowId;
+  },
+});
+
+/** A scan's sign-in and its token go after an hour, used or not. */
+export const expireScanFlow = internalMutation({
+  args: { flowId: v.id("integrationScanFlows") },
+  handler: async (ctx, { flowId }) => {
+    if (await ctx.db.get(flowId)) await ctx.db.delete(flowId);
+    return null;
   },
 });
 
@@ -101,7 +112,8 @@ export const getFlowByState = internalQuery({
 export const getFlowInternal = internalQuery({
   args: { id: v.id("integrationScanFlows") },
   handler: async (ctx, { id }): Promise<Doc<"integrationScanFlows"> | null> => {
-    return await ctx.db.get(id);
+    const flow = await ctx.db.get(id);
+    return flow && Date.now() - flow.createdAt <= FLOW_TTL_MS ? flow : null;
   },
 });
 

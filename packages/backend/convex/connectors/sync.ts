@@ -83,7 +83,16 @@ async function runSync(ctx: ActionCtx): Promise<{ synced: number }> {
   );
   const toolkits = results
     .map((r) => (r.status === "fulfilled" ? r.value : null))
-    .filter((t): t is ComposioToolkit => t !== null);
+    .filter((t): t is ComposioToolkit => t !== null)
+    .map(({ slug, name, description, logoUrl, categories, noAuth, managedAuth }) => ({
+      slug,
+      name,
+      description,
+      logoUrl,
+      categories,
+      noAuth,
+      managedAuth,
+    }));
   if (toolkits.length > 0) {
     await ctx.runMutation(internal.connectors.sync.upsertToolkits, {
       toolkits,

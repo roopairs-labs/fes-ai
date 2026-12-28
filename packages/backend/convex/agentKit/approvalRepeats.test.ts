@@ -12,6 +12,7 @@ import {
   gmailChat,
   LIST,
   obeysTheRecord,
+  onTheWay,
   record,
 } from "./approvalChat.fixtures";
 
@@ -130,7 +131,7 @@ describe("asking for an action again", () => {
     };
     await chat.say("Yes, go ahead and send it.");
     expect(answers[0]).toMatch(/Not run yet: the user has already approved/);
-    expect(answers[1]).toContain("email sent");
+    expect(answers[1]).toMatch(/Not run again/);
     expect((await chat.cards()).map(shown)).toEqual(["executed"]);
     expect(chat.sent).toEqual([WARM]);
   });
@@ -248,13 +249,9 @@ describe("a card that can't run any more makes way for a new one", () => {
   /** Approved, and then the chat goes back to the card before that reply ran it. */
   const rolledBack = async (chat: Chat, card: Card) => {
     const [, asking] = await chat.messages();
-    chat.model = async () => {
-      await chat.as.mutation(api.threads.rollbackToMessage, {
-        threadId: chat.threadId,
-        messageId: asking._id,
-      });
-      return "Never mind.";
-    };
+    onTheWay("before the approval is used", () =>
+      chat.as.mutation(api.threads.rollbackToMessage, { threadId: chat.threadId, messageId: asking._id }),
+    );
     await chat.approve(card);
     expect((await chat.cards()).map(shown)).toEqual(["cancelled"]);
   };

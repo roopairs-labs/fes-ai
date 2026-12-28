@@ -7,11 +7,13 @@ import {
   catalogItem,
   groupApps,
   groupConnected,
+  isConnected,
   isListed,
   listIntegrations,
   matchesSearch,
   mentionTargets,
   needsAttention,
+  ownServerItem,
   ownServers,
   type IntegrationSources,
 } from "./integration-list";
@@ -337,6 +339,12 @@ describe("finding an app", () => {
     expect(isListed(more("jira", "Jira"), listed)).toBe(false);
   });
 
+  test("an app nobody can connect yet says so on its card", () => {
+    const jobber = { slug: "jobber", name: "Jobber", description: "", logoUrl: null, categories: [] };
+    expect(catalogItem({ ...jobber, notReady: true }).notReady).toBe(true);
+    expect(catalogItem(jobber).notReady).toBeFalsy();
+  });
+
   test("groups keep the page's order, and an empty one isn't there", () => {
     const { apps } = list({ store: [listing()] });
     const titles = groupApps(apps).map(({ title }) => title);
@@ -361,6 +369,28 @@ describe("what the person already has", () => {
       ["Recently disconnected", ["Slack"]],
     ]);
     expect(groupConnected(list().apps)).toEqual([]);
+  });
+
+  test("an app they never finished signing in to has a group of its own", () => {
+    const { apps } = list({
+      overview: overview({ connections: [composio("gmail"), composio("slack", { status: "pending" })] }),
+      servers: [server({ oauthConnected: false })],
+    });
+    const groups = groupConnected(apps).map(({ title, items }) => [title, items.map(({ name }) => name)]);
+    expect(groups).toEqual([
+      ["Connected", ["Gmail"]],
+      ["Not finished", expect.arrayContaining(["Slack", "MaintainX"])],
+    ]);
+  });
+
+  test("a server of their own is connected once there's nothing left to sign in to", () => {
+    const connected = (patch: Partial<McpServer>) => isConnected(ownServerItem(server(patch)));
+    expect(connected({ authMode: "headers", oauthConnected: false })).toBe(true);
+    expect(connected({})).toBe(true);
+    expect(connected({ oauthConnected: false })).toBe(false);
+    // They did connect these, and one of them needs a new sign-in.
+    expect(connected({ enabled: false })).toBe(true);
+    expect(connected({ needsReauth: true, oauthConnected: false })).toBe(true);
   });
 
   test("their own servers are the ones without a card", () => {
