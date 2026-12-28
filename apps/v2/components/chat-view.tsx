@@ -203,11 +203,7 @@ export function ChatView({
   );
   const routeState = incognito.enabled
     ? "none"
-    : threadRouteState(
-        routeThreadId,
-        routeExists,
-        typeof window === "undefined" ? undefined : window.location.pathname,
-      );
+    : threadRouteState(routeThreadId, routeExists);
   const threadMissing = routeState === "missing";
   const threadKnown = routeState === "none" || routeState === "found";
 

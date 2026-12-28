@@ -5,8 +5,8 @@ import { useSyncExternalStore } from "react";
 /* Tiny module-level toast store (mirrors the main app's data/toasts.ts).
    Deletes are "pending" here for the undo window: the thread is hidden
    from useThreads immediately, and the real (hard) Convex delete only
-   runs when the timer commits. The server hears about it at the start, so a
-   tab that goes away before then can't bring the thread back. */
+   runs when the timer commits. Undo cancels the timer — the server never
+   hears about it. */
 
 export type Toast = {
   id: number;
@@ -24,12 +24,7 @@ let nextId = 1;
 let toasts: Toast[] = [];
 const pending = new Map<
   string,
-  {
-    timer: ReturnType<typeof startTimer>;
-    toastId: number;
-    restore: () => Promise<unknown>;
-    restoreErrorMessage: string;
-  }
+  { timer: ReturnType<typeof startTimer>; toastId: number }
 >();
 let pendingIds: ReadonlySet<string> = new Set();
 
@@ -143,28 +138,18 @@ export function dismissUpdateToast() {
   dismissToast(id);
 }
 
-const nothing = async () => {};
-
 /* Hide `id` now, show an undoable toast, and hard-commit after the window
    passes untouched. Re-requesting the same id restarts its window. */
 export function requestDelete({
   id,
   message,
-  start = nothing,
-  restore = nothing,
   commit,
   errorMessage = "Couldn't delete that. Try again.",
-  restoreErrorMessage = "Couldn't bring that back.",
 }: {
   id: string;
   message: string;
-  /** Tells the server at once. If that fails, nothing was deleted. */
-  start?: () => Promise<unknown>;
-  /** Takes `start` back. */
-  restore?: () => Promise<unknown>;
   commit: () => Promise<unknown>;
   errorMessage?: string;
-  restoreErrorMessage?: string;
 }) {
   const existing = pending.get(id);
   if (existing) {
@@ -192,7 +177,7 @@ export function requestDelete({
         },
       );
   }, UNDO_WINDOW_MS);
-  pending.set(id, { timer, toastId, restore, restoreErrorMessage });
+  pending.set(id, { timer, toastId });
 
   toasts = [
     ...toasts,
@@ -204,26 +189,12 @@ export function requestDelete({
     },
   ];
   emit();
-
-  start().catch(() => {
-    /* Undone or asked for again since: that one's answer counts. */
-    if (pending.get(id)?.toastId !== toastId) return;
-    stopDelete(id);
-    showToast(errorMessage);
-  });
 }
 
-/* Shows `id` again and takes its toast away. */
-function stopDelete(id: string) {
+export function undoDelete(id: string) {
   const entry = pending.get(id);
   if (!entry) return;
   clearInterval(entry.timer);
   pending.delete(id);
   dismissToast(entry.toastId);
-  return entry;
-}
-
-export function undoDelete(id: string) {
-  const entry = stopDelete(id);
-  entry?.restore().catch(() => showToast(entry.restoreErrorMessage));
 }

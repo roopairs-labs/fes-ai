@@ -19,7 +19,6 @@ import {
 } from "./supermemory";
 import { accessGateFor, isAccessDenial } from "./membership/accessGate";
 import { ACCESS_ENDED_NOTICE, action, query } from "./membership/guard";
-import { isBeingDeleted } from "./sharing/threadAccess";
 
 // One index per rolling 24h, per user, on paid plans.
 export const INDEX_COOLDOWN_MS = 24 * 60 * 60 * 1000;
@@ -70,9 +69,9 @@ async function lastCompleteStartedAt(
   return lastComplete?.startedAt ?? 0;
 }
 
-// Memory never holds incognito, locked or deleted chats.
+// Memory never holds incognito or locked chats.
 const staysOutOfMemory = (thread: Doc<"threads">) =>
-  Boolean(thread.incognito || thread.lock || isBeingDeleted(thread));
+  Boolean(thread.incognito || thread.lock);
 
 async function collectThreadIdsSince(
   ctx: QueryCtx | MutationCtx,
