@@ -25,6 +25,8 @@ export type ConnectorCard = {
   categories: string[];
   /** Its sign-in asks for more than its card says (authConfigs.ts). */
   asksForMore?: boolean;
+  /** Nobody can connect it yet (composioApi.ts, needsOwnApp). */
+  notReady?: boolean;
 };
 
 /** "finishing": connected at Composio, but its session isn't pinned to the
@@ -251,6 +253,7 @@ export const searchCatalog = action({
         description: t.description,
         logoUrl: t.logoUrl ?? null,
         categories: t.categories,
+        notReady: t.needsOwnApp,
       }));
     } catch (error) {
       throw userFacing(error, "Couldn't search connectors. Try again.");

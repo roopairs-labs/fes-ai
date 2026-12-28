@@ -24,15 +24,16 @@ export type IntegrationLogo = {
 };
 
 /** Where the connection comes from. Each app has one source: the first of these
- *  that works for us, and `why` says how we got there. No screen shows it, but
+ *  that works for us (David's order, docs/fes/connectors-config.md), and `why`
+ *  says how we got there. No screen shows it, but
  *  it is in the JavaScript we serve, so nothing private goes in it. FES data is
  *  built into chat, so it has no entry. */
 export type IntegrationSource = {
   from:
-    /** The vendor's own MCP server. */
-    | "vendor"
     /** Composio, which runs the sign-in and the tools. */
     | "composio"
+    /** The vendor's own MCP server. */
+    | "vendor"
     /** A server we build. */
     | "ours";
   why: string;
