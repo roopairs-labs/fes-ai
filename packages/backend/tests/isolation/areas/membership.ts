@@ -142,6 +142,8 @@ export const membership = defineArea({
     "membership/inviteEmail:giveUp": SCHEDULED,
     "membership/members:bootstrapOwner": "Internal. It seats people on the platform admin list, in the platform workspace only.",
     "membership/accountEvents:appointOwner": "Internal. An operator runs it by hand, and it refuses while the workspace has an owner.",
+    "membership/accountEvents:endDeletedSeats": "Internal. An operator runs it by hand, across every company on purpose.",
+    "membership/accountEvents:endDeletedSeatsBatch": "Internal. One step of endDeletedSeats.",
     "membership/access:requestAccess": "Names no workspace. It files a request under the caller's own verified email.",
     "membership/access:askAgain": "Names no workspace. It reopens the caller's own request.",
     "membership/invites:preview": "Made for people outside the workspace: whoever holds the link sees what it is for.",

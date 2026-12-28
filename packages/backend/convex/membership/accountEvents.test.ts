@@ -339,6 +339,147 @@ describe("when someone deletes their account", () => {
   });
 });
 
+describe("accounts deleted before their seat ended with them", () => {
+  const cleanup = (t: T, args: { dryRun?: boolean } = {}) =>
+    t.action(internal.membership.accountEvents.endDeletedSeats, args);
+
+  test("lose it when an operator asks, however many accounts come first", async () => {
+    const t = setup();
+    await t.run(async (ctx) => {
+      for (let i = 0; i < 150; i++) {
+        await ctx.db.insert("clerkUsers", { subject: `other_${i}`, primaryEmailVerified: false, eventAt: 1, updatedAt: 1 });
+      }
+    });
+    const { workspaceId } = await company(t, { ann: "owner", olga: "owner", bob: "admin", cat: "member" });
+    await deletedEarlier(t, "olga");
+    await deletedEarlier(t, "cat");
+    await deletedEarlier(t, "stranger");
+    expect(await roster(t, workspaceId)).toEqual({ ann: "owner", olga: "owner", bob: "admin", cat: "member" });
+
+    expect(await cleanup(t)).toEqual({ ended: 2, withoutOwner: [] });
+    expect(await roster(t, workspaceId)).toEqual({ ann: "owner", olga: "removed", bob: "admin", cat: "removed" });
+    expect(await cleanup(t)).toEqual({ ended: 0, withoutOwner: [] });
+  });
+
+  test("a last owner keeps theirs and the workspace is listed once, until someone is appointed", async () => {
+    const t = setup();
+    const { workspaceId, seats } = await company(t, { ann: "owner", olga: "owner", bob: "admin" });
+    await deletedEarlier(t, "ann");
+    await deletedEarlier(t, "olga");
+    expect(await cleanup(t)).toEqual({ ended: 0, withoutOwner: [workspaceId] });
+    expect(await roster(t, workspaceId)).toEqual({ ann: "owner", olga: "owner", bob: "admin" });
+
+    await t.mutation(internal.membership.accountEvents.appointOwner, { membershipId: seats.bob! });
+    expect(await cleanup(t)).toEqual({ ended: 2, withoutOwner: [] });
+    expect(await roster(t, workspaceId)).toEqual({ ann: "removed", olga: "removed", bob: "owner" });
+  });
+
+  test("a last owner loses theirs too when nobody else is left, so they can come back", async () => {
+    const t = setup();
+    const { workspaceId, seats } = await company(t, { ann: "owner", bob: "member", cat: "member" });
+    // Bob still has an account, but no longer a seat here.
+    await as(t, "ann").mutation(api.membership.members.remove, { membershipId: seats.bob! });
+    await deletedEarlier(t, "ann");
+    await deletedEarlier(t, "cat");
+    await mirror(t, "ann_again", { email: "ann@acme.test" });
+    const { requestId } = await as(t, "ann_again").mutation(api.membership.access.requestAccess, { name: "Ann" });
+    const letBackIn = () =>
+      codeOf(
+        as(t, "ops").mutation(api.membership.access.decideRequest, {
+          requestId,
+          decision: "approve",
+          placement: { kind: "existing_workspace", workspaceId, role: "admin" },
+        }),
+      );
+    expect(await letBackIn()).toBe("EMAIL_SEAT_TAKEN");
+
+    expect(await cleanup(t)).toEqual({ ended: 2, withoutOwner: [] });
+    expect(await letBackIn()).toBe("ok");
+    expect(await roster(t, workspaceId)).toEqual({ ann: "removed", bob: "removed", cat: "removed", ann_again: "admin" });
+    // Being let in never makes someone an owner, so we appoint her as well.
+    const again = await t.run((ctx) => ctx.db.query("memberships").withIndex("by_user", (q) => q.eq("userId", "ann_again")).unique());
+    await t.mutation(internal.membership.accountEvents.appointOwner, { membershipId: again!._id });
+    expect(await roster(t, workspaceId)).toMatchObject({ ann: "removed", ann_again: "owner" });
+  });
+
+  test("someone who still has an account keeps theirs, whatever a second row about them says", async () => {
+    const t = setup();
+    const { workspaceId } = await company(t, { ann: "owner", bob: "admin" });
+    await t.run((ctx) => ctx.db.insert("clerkUsers", { subject: "bob", primaryEmailVerified: false, deleted: true, eventAt: 1, updatedAt: 1 }));
+    expect(await cleanup(t)).toEqual({ ended: 0, withoutOwner: [] });
+    expect(await roster(t, workspaceId)).toEqual({ ann: "owner", bob: "admin" });
+  });
+
+  test("each one that ends gets a line in its own workspace's log, once", async () => {
+    const t = setup();
+    const acme = await company(t, { ann: "owner", cat: "member" });
+    const diner = await company(t, { kim: "owner", lee: "admin" });
+    for (const who of ["cat", "kim", "lee"]) await deletedEarlier(t, who);
+    await cleanup(t);
+    await cleanup(t);
+    const ended = (userId: string, role: Role) => ({ by: "FES AI", kind: "member_removed", userId, name: "Pat Lee", role });
+    expect(await log(t, acme.workspaceId)).toEqual([ended("cat", "member")]);
+    expect(await log(t, diner.workspaceId)).toEqual([ended("kim", "owner"), ended("lee", "admin")]);
+  });
+
+  test("a dry run gives the same answer and changes nothing", async () => {
+    const t = setup();
+    await company(t, { ann: "owner", olga: "owner", cat: "member" });
+    await company(t, { kim: "owner", lee: "admin" });
+    // To the address cat had stopped using, because one with a seat can't be invited.
+    await mirror(t, "cat", { email: "cat@new.test" });
+    await invite(t, "ann", "cat@acme.test");
+    for (const who of ["olga", "cat", "kim"]) await deletedEarlier(t, who);
+    const everything = () =>
+      t.run(async (ctx) => [
+        await ctx.db.query("memberships").collect(),
+        await ctx.db.query("invites").collect(),
+        await ctx.db.query("workspaceEvents").collect(),
+      ]);
+    const before = await everything();
+    const answer = await cleanup(t, { dryRun: true });
+    expect(await everything()).toEqual(before);
+    expect(answer).toEqual({ ended: 2, withoutOwner: [expect.any(String)] });
+    expect(await cleanup(t)).toEqual(answer);
+    expect(await everything()).not.toEqual(before);
+  });
+
+  test("the answer adds up what every batch did", async () => {
+    const t = setup();
+    const alone = await company(t, { ann: "owner", bob: "admin", cat: "member" });
+    const shared = await company(t, { gus: "owner" });
+    await deletedEarlier(t, "ann");
+    await deletedEarlier(t, "cat");
+    await t.run(async (ctx) => {
+      for (let i = 0; i < 230; i++) {
+        const gone = { userId: `gone_${i}`, email: `gone_${i}@acme.test`, role: i % 2 ? ("owner" as const) : ("member" as const) };
+        await ctx.db.insert("clerkUsers", { subject: gone.userId, primaryEmailVerified: false, deleted: true, eventAt: 1, updatedAt: 1 });
+        await ctx.db.insert("memberships", { workspaceId: shared.workspaceId, ...gone, status: "active", createdAt: 1, updatedAt: 1 });
+      }
+    });
+
+    expect(await cleanup(t)).toEqual({ ended: 231, withoutOwner: [alone.workspaceId] });
+    expect(await roster(t, alone.workspaceId)).toEqual({ ann: "owner", bob: "admin", cat: "removed" });
+    expect(Object.values(await roster(t, shared.workspaceId)).filter((role) => role !== "removed")).toEqual(["owner"]);
+  });
+
+  test("open invites to them are withdrawn, unless they were sent after the deletion", async () => {
+    const t = setup();
+    const { workspaceId } = await company(t, { ann: "owner", cat: "member", eve: "member" });
+    // Each address is invited while nobody with a seat uses it, or it would be refused.
+    await invite(t, "ann", "cat@new.test");
+    for (const who of ["cat", "eve"]) await mirror(t, who, { email: `${who}@new.test` });
+    for (const email of ["cat@acme.test", "dee@acme.test"]) await invite(t, "ann", email);
+    for (const who of ["cat", "eve"]) await deletedEarlier(t, who);
+    vi.setSystemTime(Date.now() + 60_000);
+    await mirror(t, "eve_again", { email: "eve@new.test" });
+    const newer = await invite(t, "ann", "eve@new.test");
+    await cleanup(t);
+    expect(await accept(t, "eve_again", newer)).toBe("ok");
+    expect(await openInvites(t)).toEqual([[workspaceId, "dee@acme.test"], [workspaceId, "eve@new.test"]]);
+  });
+});
+
 describe("a seat left over from before", () => {
   test.each(["removing it", "making them a member"])(
     "%s by hand withdraws every open invite to them, also one sent after the deletion",
