@@ -104,6 +104,7 @@ import type * as inference_attachments from "../inference/attachments.js";
 import type * as inference_bestEffort from "../inference/bestEffort.js";
 import type * as inference_billing from "../inference/billing.js";
 import type * as inference_bindingRead from "../inference/bindingRead.js";
+import type * as inference_callOutcome from "../inference/callOutcome.js";
 import type * as inference_chart from "../inference/chart.js";
 import type * as inference_chartBinding from "../inference/chartBinding.js";
 import type * as inference_chatApprovalGate from "../inference/chatApprovalGate.js";
@@ -403,6 +404,7 @@ declare const fullApi: ApiFromModules<{
   "inference/bestEffort": typeof inference_bestEffort;
   "inference/billing": typeof inference_billing;
   "inference/bindingRead": typeof inference_bindingRead;
+  "inference/callOutcome": typeof inference_callOutcome;
   "inference/chart": typeof inference_chart;
   "inference/chartBinding": typeof inference_chartBinding;
   "inference/chatApprovalGate": typeof inference_chatApprovalGate;
