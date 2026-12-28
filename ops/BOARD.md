@@ -2,9 +2,9 @@
 
 Kept by the release owner (FESA-53) and updated with each release. Assignments come from the Captain's roster.
 
-Last change: 2026-12-27 20:02 PT.
+Last change: 2026-12-27 20:15 PT.
 
-67 threads: 44 working, 23 stopped. PRs into `fes/cloud-integration`: 30 open, 482 merged, 1 closed.
+67 threads: 44 working, 23 stopped. PRs into `fes/cloud-integration`: 28 open, 490 merged, 1 closed.
 
 ## Releases to production
 
@@ -81,6 +81,7 @@ Last change: 2026-12-27 20:02 PT.
 | 65 | Dec 27, 19:20 | fes-ai#522 an expired app sign-in is noticed at the first refused call, with a Reconnect button in the chat; fes-ai#540 on phones and tablets names, emails and buttons stay whole; fes-ai#530 what a stored document holds stays out of the deploy log however Convex words it; fes-ai#532 a page view leaves out the tab's title, and a locked chat opened early isn't recorded | `2d2eb5e` | Live. All 42 smoke checks pass with nothing new against release 64, and the live styles match a clean build. What it changes for signed-in people was not checked in production. Going back: keep the optional field reconnectServerId on a chat's app call in validators.ts. |
 | 66 | Dec 27, 19:36 | fes-ai#544 a weather question about several days shows the card too; fes-ai#539 on Orders a slow purchase request can be closed, and closing the form keeps what was typed; fes-ai#529 white words on the site's blue buttons are easier to read; fes-ai#531 plan buttons wait for the prices, and no plan is marked before we know it; fes-ai#536 the keyboard stays in a window after a click beside it; fes-ai#555 the dimming behind an open window reaches the right edge; fes-ai#556 the page for no connection shows the FES AI logo; fes-ai#548 a browser test that failed by chance; fes-ai#533 the backlog says what stays for after launch; fes-ai#568 CLAUDE.md says work is tracked in GitHub and Capy only | `a7a0b3f` | Live. All 42 smoke checks pass with nothing new against release 65, and the live styles match a clean build. What it changes for signed-in people was not checked in production. fes-ai#501 was taken out before the release and comes back in a later one. |
 | 67 | Dec 27, 19:48 | fes-ai#500 Integrations keeps its own copy of Composio's whole catalog, saved once a day, so every ready app can be found and connected; fes-ai#574 Leave and Remove say that your own saved chats stay in your account | `3391ba0` | Live. All 42 smoke checks pass with nothing new against release 66, and the live styles match a clean build. What it changes for signed-in people was not checked in production, and the first save from the real Composio wasn't tried before. Going back: keep the tables composioShelves and composioCatalogSync, and the three optional fields and three indexes on composioToolkits. |
+| 68 | Dec 27, 20:01 | fes-ai#580 a fire in one sentence is no longer hidden by a price word in another; fes-ai#577 an edit made to an older text never makes a number nobody wrote; fes-ai#511 Integrations shows every app that's ready in Composio; fes-ai#554 leaving an incognito chat for a saved one asks before it deletes; fes-ai#535 one small read that fails no longer hides the chat or the sidebar; fes-ai#542 what you type in a document reads the same when it's opened again; fes-ai#570 cards in a shared chat keep their order; fes-ai#575 a continued shared chat still says that a list was hidden; fes-ai#569 locking a chat says when the two passwords differ; fes-ai#578 an app that can't be reached is named, with no server URL to check | `35e9022` | Live. All 42 smoke checks pass with nothing new against release 67, and the live styles match a clean build. What it changes for signed-in people was not checked in production. No schema change. Pages opened before this release keep the old merge in the browser until they are reloaded. |
 
 ## Threads
 
