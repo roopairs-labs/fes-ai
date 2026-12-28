@@ -9,6 +9,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { api } from "@whirl/backend/convex/_generated/api";
 import type { Id } from "@whirl/backend/convex/_generated/dataModel";
 import { AuthModal } from "@/components/auth/auth-modal";
+import { matchCount, SearchStatus } from "@/components/search-status";
 import { SettingsCard, SettingsRow } from "@/components/settings/settings-rows";
 import { Button } from "@/components/ui/button";
 import { useCatalogRefresh, useConnectorsOverview } from "@/lib/connectors-data";
@@ -84,6 +85,19 @@ function IntegrationsPage() {
   const [more, setMore] = useState(false);
   const [dialog, setDialog] = useState<PageDialog | null>(null);
   const [authOpen, setAuthOpen] = useState(false);
+  const chips = useRef<HTMLDivElement>(null);
+  const moreApps = useRef<HTMLDivElement>(null);
+
+  /* Both of these buttons go away once they're pressed, so the keyboard first
+     moves to what they lead to. */
+  const showAll = () => {
+    chips.current?.querySelector("button")?.focus();
+    setFilter("all");
+  };
+  const showMore = () => {
+    moreApps.current?.focus({ preventScroll: true });
+    setMore(true);
+  };
 
   const { busy, actions } = useCardActions({
     blocked: signedOut ? () => setAuthOpen(true) : locked ? openPricing : null,
@@ -164,7 +178,8 @@ function IntegrationsPage() {
   const soon = filter === "all" ? listed.soon.filter((entry) => matchesSearch(entry, q)) : [];
   // "Connected" lists the person's own servers too, below the cards.
   const onlyOwn = filter === "connected" && !q && own.length > 0;
-  const nothing = !onlyOwn && attention.length + groups.length + soon.length === 0;
+  const matches = attention.length + groups.flatMap((group) => group.items).length + soon.length;
+  const nothing = !onlyOwn && matches === 0;
 
   return (
     <div className="flex min-h-0 flex-1 overflow-y-auto px-4 [scrollbar-gutter:stable_both-edges] md:px-6">
@@ -179,19 +194,30 @@ function IntegrationsPage() {
               you connect.
             </p>
           </div>
-          <SearchBox value={query} onChange={setQuery} />
+          <SearchBox filled={query !== ""} onChange={setQuery} />
+          <SearchStatus
+            text={
+              !q
+                ? ""
+                : matches === 0
+                  ? `Nothing matching “${q}”.`
+                  : matchCount(matches, "integration", q)
+            }
+          />
         </header>
 
         {!signedOut && (
-          <StoreTabs
-            className="mt-6"
-            value={filter}
-            onChange={setFilter}
-            tabs={[
-              { value: "all", label: "All" },
-              { value: "connected", label: "Connected", count: connected || undefined },
-            ]}
-          />
+          <div ref={chips} className="mt-6">
+            <StoreTabs
+              label="Filter integrations"
+              value={filter}
+              onChange={setFilter}
+              tabs={[
+                { value: "all", label: "All" },
+                { value: "connected", label: "Connected", count: connected || undefined },
+              ]}
+            />
+          </div>
         )}
 
         {locked && (
@@ -231,23 +257,31 @@ function IntegrationsPage() {
                 <HiddenReminders hidden={overview.hiddenRevocations} />
               )}
               {nothing && !(more && filter === "all") && (
-                <NothingFound query={q} filter={filter} onShowAll={() => setFilter("all")} />
+                <NothingFound query={q} filter={filter} onShowAll={showAll} />
               )}
-              {filter === "all" &&
-                canSearchMore &&
-                (more ? (
-                  <MoreApps query={q} listed={listed} busy={busy} actions={actions} />
-                ) : (
-                  <div className="mb-7 flex flex-wrap items-center justify-between gap-x-4 gap-y-3 px-1">
-                    <p className="text-[13px] text-muted-foreground">
-                      Don&apos;t see your app? There are more that we haven&apos;t tested yet.
-                    </p>
-                    <Button variant="secondary" size="sm" onClick={() => setMore(true)}>
-                      <IconSearch size={13} stroke={2} />
-                      {q ? `Look for “${q}”` : "Show more apps"}
-                    </Button>
-                  </div>
-                ))}
+              {filter === "all" && canSearchMore && (
+                <div
+                  ref={moreApps}
+                  tabIndex={-1}
+                  role="group"
+                  aria-label="More apps"
+                  className="outline-none"
+                >
+                  {more ? (
+                    <MoreApps query={q} listed={listed} busy={busy} actions={actions} />
+                  ) : (
+                    <div className="mb-7 flex flex-wrap items-center justify-between gap-x-4 gap-y-3 px-1">
+                      <p className="text-[13px] text-muted-foreground">
+                        Don&apos;t see your app? There are more that we haven&apos;t tested yet.
+                      </p>
+                      <Button variant="secondary" size="sm" onClick={showMore}>
+                        <IconSearch size={13} stroke={2} />
+                        {q ? `Look for “${q}”` : "Show more apps"}
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              )}
             </motion.div>
           </AnimatePresence>
           {!signedOut && !locked && <AdvancedServers own={own} filter={filter} />}
@@ -265,32 +299,38 @@ function IntegrationsPage() {
   );
 }
 
-function SearchBox({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+/* The box keeps its own text. If React held it, the page redrawing just as
+   text lands here, which it does while the list loads, would put the old text
+   back before React heard of the new. */
+function SearchBox({ filled, onChange }: { filled: boolean; onChange: (value: string) => void }) {
   const input = useRef<HTMLInputElement>(null);
+  const clear = () => {
+    if (input.current) input.current.value = "";
+    onChange("");
+  };
   return (
     <label className="flex h-9 w-full max-w-[260px] items-center gap-2 rounded-full bg-well px-3.5 shadow-[inset_0_0_0_1px_var(--well-outline),inset_0_1px_0_0_var(--well-highlight)] transition-shadow focus-within:shadow-[inset_0_0_0_1px_var(--ring)] max-md:max-w-full">
       <IconSearch size={15} stroke={2} className="shrink-0 text-muted-foreground" />
       <input
         ref={input}
         type="search"
-        value={value}
         onChange={(event) => onChange(event.target.value)}
         onKeyDown={(event) => {
-          if (event.key === "Escape" && value) {
+          if (event.key === "Escape" && filled) {
             event.stopPropagation();
-            onChange("");
+            clear();
           }
         }}
         placeholder="Search integrations"
         aria-label="Search integrations"
         className="w-full min-w-0 bg-transparent text-[13px] outline-none placeholder:text-muted-foreground [&::-webkit-search-cancel-button]:hidden"
       />
-      {value && (
+      {filled && (
         <button
           type="button"
           aria-label="Clear search"
           onClick={() => {
-            onChange("");
+            clear();
             input.current?.focus();
           }}
           className="-mr-1.5 flex size-6 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors duration-150 hover:bg-foreground/[0.06] hover:text-foreground coarse:-mr-2.5 coarse:size-8"

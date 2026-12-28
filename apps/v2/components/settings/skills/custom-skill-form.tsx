@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 
+import { Field } from "@/components/orders/form-bits";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
@@ -11,19 +12,14 @@ import { showToast } from "@/lib/toasts";
 
 /* Write or edit one custom skill. `skill` undefined => add mode. The
    instructions are the skill — the model pulls them in whenever the name or
-   description sounds relevant to the conversation. */
+   description sounds relevant to the conversation.
+ *
+ * It takes the place of the button that opened it, so the cursor starts in the
+ * name. Saving stays possible with something missing, and says what. */
 
 const MAX_NAME_LENGTH = 60;
 const MAX_DESCRIPTION_LENGTH = 240;
 const MAX_INSTRUCTIONS_LENGTH = 100_000;
-
-function FieldLabel({ children }: { children: React.ReactNode }) {
-  return (
-    <span className="text-xs font-medium text-muted-foreground">
-      {children}
-    </span>
-  );
-}
 
 export function CustomSkillForm({
   skill,
@@ -42,17 +38,26 @@ export function CustomSkillForm({
   const [description, setDescription] = useState(skill?.description ?? "");
   const [instructions, setInstructions] = useState(skill?.instructions ?? "");
   const [saving, setSaving] = useState(false);
+  const [tried, setTried] = useState(false);
+  const nameBox = useRef<HTMLInputElement>(null);
+  const instructionsBox = useRef<HTMLTextAreaElement>(null);
 
   const trimmedName = name.trim();
   const trimmedInstructions = instructions.trim();
-  const canSubmit = trimmedName.length > 0 && trimmedInstructions.length > 0;
+  const noName = tried && !trimmedName;
+  const noInstructions = tried && !trimmedInstructions;
   const changed =
     name !== (skill?.name ?? "") ||
     description !== (skill?.description ?? "") ||
     instructions !== (skill?.instructions ?? "");
 
   const handleSave = async () => {
-    if (!canSubmit || saving) return;
+    if (saving) return;
+    if (!trimmedName || !trimmedInstructions) {
+      setTried(true);
+      (trimmedName ? instructionsBox : nameBox).current?.focus();
+      return;
+    }
     setSaving(true);
     try {
       await onSave({
@@ -69,18 +74,19 @@ export function CustomSkillForm({
 
   return (
     <div className="flex flex-col gap-3" data-unsaved={changed || undefined}>
-      <label className="flex flex-col gap-1.5">
-        <FieldLabel>Name</FieldLabel>
+      <Field label="Name" error={noName ? "Give the skill a name." : undefined}>
         <Input
+          ref={nameBox}
+          autoFocus
           value={name}
           onChange={(event) => setName(event.target.value)}
           placeholder="Weekly report format"
           maxLength={MAX_NAME_LENGTH}
+          aria-invalid={noName || undefined}
         />
-      </label>
+      </Field>
 
-      <label className="flex flex-col gap-1.5">
-        <FieldLabel>Description</FieldLabel>
+      <Field label="Description">
         <Input
           value={description}
           onChange={(event) => setDescription(event.target.value)}
@@ -91,11 +97,14 @@ export function CustomSkillForm({
           Every chat sees the name and description, and reads the instructions
           when they fit the question.
         </p>
-      </label>
+      </Field>
 
-      <label className="flex flex-col gap-1.5">
-        <FieldLabel>Instructions</FieldLabel>
+      <Field
+        label="Instructions"
+        error={noInstructions ? "Write what chats should do." : undefined}
+      >
         <textarea
+          ref={instructionsBox}
           value={instructions}
           onChange={(event) =>
             setInstructions(
@@ -104,10 +113,11 @@ export function CustomSkillForm({
           }
           rows={6}
           maxLength={MAX_INSTRUCTIONS_LENGTH}
+          aria-invalid={noInstructions || undefined}
           placeholder="e.g. When I ask for a weekly report, structure it as: wins, blockers, next week. Keep it under 300 words."
           className="w-full resize-y rounded-lg bg-well px-3 py-2.5 text-[13px]/5 shadow-[inset_0_0_0_1px_var(--well-outline),inset_0_1px_0_0_var(--well-highlight)] outline-none transition-shadow placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring"
         />
-      </label>
+      </Field>
 
       <div className="mt-1 flex items-center justify-end gap-2">
         <Button variant="ghost" size="sm" disabled={saving} onClick={onCancel}>
@@ -115,7 +125,7 @@ export function CustomSkillForm({
         </Button>
         <Button
           size="sm"
-          disabled={!canSubmit || saving}
+          disabled={saving}
           className="min-w-[84px]"
           onClick={() => void handleSave()}
         >
