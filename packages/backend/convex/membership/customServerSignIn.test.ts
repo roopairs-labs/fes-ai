@@ -29,7 +29,8 @@ const MCP_URL = "https://mcp.example.com/mcp";
 const AUTH = "https://auth.example.com";
 const TOKEN_URL = `${AUTH}/token`;
 const STATE = "state-1";
-const EXPIRED = "This sign-in link has expired. Try connecting again.";
+const CLOSED =
+  "This sign-in link was already used or has expired. Check the connection in Integrations.";
 const UNCONFIRMED = "Nothing was connected. We couldn't confirm which service this sign-in came from.";
 
 const setup = () => convexTest(schema, modules);
@@ -203,7 +204,7 @@ describe("the provider's redirect back", () => {
 
   test.each([
     ["the code", { state: STATE }, "Try connecting again. The server didn't finish this sign-in."],
-    ["the state", { code: "code-1" }, EXPIRED],
+    ["the state", { code: "code-1" }, CLOSED],
   ])("goes nowhere without %s", async (_label, query, message) => {
     const t = setup();
     await bobAtProvider(t);
@@ -249,7 +250,7 @@ describe("finishing a sign-in", () => {
     expect(await comeBack(t, ALICE)).toBe(
       "Someone else started this sign-in, so nothing was connected.",
     );
-    expect(await comeBack(t, BOB)).toBe(EXPIRED);
+    expect(await comeBack(t, BOB)).toBe(CLOSED);
     expect(asked).toEqual([]);
     expect(await readServer(t, serverId)).toEqual(before);
     expect(await openSignIns(t)).toEqual([]);
@@ -273,8 +274,24 @@ describe("finishing a sign-in", () => {
     await comeBack(t, BOB, { code: "first" });
     const connected = await readServer(t, serverId);
 
-    expect(await comeBack(t, BOB, { code: "second" })).toBe(EXPIRED);
+    expect(await comeBack(t, BOB, { code: "second" })).toBe(CLOSED);
     expect(asked.map((request) => request.body.code)).toEqual(["first"]);
+    expect(await readServer(t, serverId)).toEqual(connected);
+  });
+
+  test("opened again once it's connected, says to check the connection", async () => {
+    const t = setup();
+    const { serverId } = await bobAtProvider(t);
+    fakeProvider();
+    await comeBack(t, BOB);
+    const connected = await readServer(t, serverId);
+
+    const page = await fromProvider(t, { state: STATE, code: "code-1" });
+    expect(page.headers.get("Location")).toBeNull();
+    const words = await page.text();
+    expect(words).toContain("already used");
+    expect(words).toContain("Check the connection in Integrations.");
+    expect(words).not.toContain("Try connecting again");
     expect(await readServer(t, serverId)).toEqual(connected);
   });
 
@@ -287,7 +304,7 @@ describe("finishing a sign-in", () => {
       await ctx.db.patch(open._id, { createdAt: Date.now() - OAUTH_FLOW_TTL_MS - 1_000 });
     });
 
-    expect(await comeBack(t, BOB)).toBe(EXPIRED);
+    expect(await comeBack(t, BOB)).toBe(CLOSED);
     expect(asked).toEqual([]);
   });
 
@@ -299,7 +316,7 @@ describe("finishing a sign-in", () => {
       return Response.json({ access_token: "access-1" });
     });
 
-    expect(await comeBack(t, BOB)).toBe(EXPIRED);
+    expect(await comeBack(t, BOB)).toBe(CLOSED);
     expect((await readServer(t, serverId)).oauth).toBeUndefined();
     expect(await openSignIns(t)).toMatchObject([{ state: "state-2" }]);
   });
@@ -416,7 +433,7 @@ test("disconnecting a server closes its open sign-in", async () => {
   const asked = fakeProvider();
   await t.withIdentity(BOB).mutation(api.mcpOAuthFlow.disconnectOAuth, { id: serverId });
   expect(await openSignIns(t)).toEqual([]);
-  expect(await finish(t, BOB, {})).toBe(EXPIRED);
+  expect(await finish(t, BOB, {})).toBe(CLOSED);
   expect(asked).toEqual([]);
   expect((await readServer(t, serverId)).oauth?.connected).not.toBe(true);
 });

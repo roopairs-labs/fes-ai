@@ -370,7 +370,10 @@ export const startOAuth = action({
   },
 });
 
-const LINK_EXPIRED = "This sign-in link has expired. Try connecting again.";
+/** A link that was used, replaced by a newer Connect or left too long is gone, so
+ *  nothing here can tell which. After a used one, the server may be connected. */
+const LINK_CLOSED =
+  "This sign-in link was already used or has expired. Check the connection in Integrations.";
 const UNFINISHED = "Try connecting again. The server didn't finish this sign-in.";
 const turnedDown = (code: string) =>
   `Try connecting again. The server turned this sign-in down (${code}).`;
@@ -406,7 +409,7 @@ export const finishOAuth = action({
     const found = await ctx.runMutation(internal.mcpOAuthFlow.getFlowAndServer, {
       state,
     });
-    if (!found) throw new ConvexError(LINK_EXPIRED);
+    if (!found) throw new ConvexError(LINK_CLOSED);
     const { flow, server } = found;
     if (flow.userId !== userId) {
       await ctx.runMutation(internal.mcpOAuthFlow.closeOAuthFlow, { flowId: flow._id });
@@ -419,7 +422,7 @@ export const finishOAuth = action({
       throw new ConvexError(UNCONFIRMED_ANSWER);
     }
     const client = clientOf(flow, server);
-    if (!client) throw new ConvexError(LINK_EXPIRED);
+    if (!client) throw new ConvexError(LINK_CLOSED);
 
     const clientSecret = client.clientSecretCipher
       ? await decryptSecret(client.clientSecretCipher)
@@ -445,7 +448,7 @@ export const finishOAuth = action({
       expiresAt: tokens.expiresAt,
     });
     if (stored === "access") throw new ConvexError("Your FES AI access has ended.");
-    if (stored === "stale") throw new ConvexError(LINK_EXPIRED);
+    if (stored === "stale") throw new ConvexError(LINK_CLOSED);
     return { name: server.name };
   },
 });
@@ -570,7 +573,7 @@ export const mcpOAuthCallback = publicHttpAction(async (ctx, request) => {
   const found = state
     ? await ctx.runMutation(internal.mcpOAuthFlow.getFlowAndServer, { state })
     : null;
-  if (!found) return fail(LINK_EXPIRED);
+  if (!found) return fail(LINK_CLOSED);
   const { flow } = found;
   if (!answerIsFrom(flow, answer)) {
     await ctx.runMutation(internal.mcpOAuthFlow.closeOAuthFlow, { flowId: flow._id });
