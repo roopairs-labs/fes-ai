@@ -27,6 +27,7 @@ import {
   signedInIdentity,
 } from "./membership/guard";
 import { isTransientStatus } from "./outbound/call";
+import { refuseWhenTurnedOff } from "./workspaceModules";
 
 // The user-facing side of the integration store: browsing approved
 // integrations, installing one, and managing the installs. Registration and
@@ -412,6 +413,7 @@ export const install = action({
   handler: async (ctx, args): Promise<{ serverId: Id<"mcpServers"> }> => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new ConvexError("Not authenticated");
+    await refuseWhenTurnedOff(ctx, identity.subject, "integrations");
 
     // Same gate as mcpServers.testConnection / mcpOAuthFlow.startOAuth: skip
     // only when Autumn isn't configured (local dev without billing).

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
-import { findBuiltinSkill } from "../builtinSkills";
+import { BUILTIN_SKILLS, findBuiltinSkill } from "../builtinSkills";
 import schema from "../schema";
 
 /* What an agent chat can load, through the production turn: the message is
@@ -179,6 +179,15 @@ describe("built-in playbooks", () => {
       content: "Check the door gasket first.",
       phases: [{ kind: "skill", name: PLAYBOOK, ok: true }],
     });
+  }, 30_000);
+
+  test("one asked for by its whole line in the prompt loads, and its chip has the name alone", async () => {
+    const { description } = BUILTIN_SKILLS.find(({ name }) => name === PLAYBOOK)!;
+    const line = `${PLAYBOOK}: ${description}`;
+    const turn = await runTurn(await setup(), "starter:equipment-help", [line]);
+    expect(turn.prompt).toContain(inJson(line));
+    expect(turn.loaded[0]).toContain(inJson(findBuiltinSkill(PLAYBOOK)!.instructions));
+    expect(turn.reply?.phases).toMatchObject([{ kind: "skill", name: PLAYBOOK, ok: true }]);
   }, 30_000);
 
   test("a custom skill named like a playbook never replaces it", async () => {

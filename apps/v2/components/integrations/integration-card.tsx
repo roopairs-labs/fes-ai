@@ -51,18 +51,18 @@ const STATUS_LOOK: Record<
   Exclude<ConnectorStatusKind, "idle">,
   { icon: Icon; className: string; spin?: boolean }
 > = {
-  connected: { icon: IconCheck, className: "text-emerald-600 dark:text-emerald-400" },
-  last_failed: { icon: IconAlertTriangle, className: "text-amber-600 dark:text-amber-400" },
+  connected: { icon: IconCheck, className: "text-emerald-700 dark:text-emerald-400" },
+  last_failed: { icon: IconAlertTriangle, className: "text-amber-700 dark:text-amber-400" },
   unchecked: { icon: IconKey, className: "text-muted-foreground" },
   paused: { icon: IconPlayerPause, className: "text-muted-foreground" },
   finishing: { icon: IconLoader2, className: "text-muted-foreground", spin: true },
   needs_reconnect: { icon: IconAlertTriangleFilled, className: "text-destructive" },
   error: { icon: IconAlertTriangle, className: "text-destructive" },
-  pending: { icon: IconAlertTriangle, className: "text-amber-600 dark:text-amber-400" },
+  pending: { icon: IconAlertTriangle, className: "text-amber-700 dark:text-amber-400" },
   removing: { icon: IconLoader2, className: "text-muted-foreground", spin: true },
-  removed: { icon: IconShieldCheck, className: "text-emerald-600 dark:text-emerald-400" },
-  revoke_partial: { icon: IconAlertTriangle, className: "text-amber-600 dark:text-amber-400" },
-  revoke_failed: { icon: IconAlertTriangle, className: "text-amber-600 dark:text-amber-400" },
+  removed: { icon: IconShieldCheck, className: "text-emerald-700 dark:text-emerald-400" },
+  revoke_partial: { icon: IconAlertTriangle, className: "text-amber-700 dark:text-amber-400" },
+  revoke_failed: { icon: IconAlertTriangle, className: "text-amber-700 dark:text-amber-400" },
 };
 
 function StatusText({ kind, text }: { kind: ConnectorStatusKind; text: string }) {
@@ -79,6 +79,20 @@ function StatusText({ kind, text }: { kind: ConnectorStatusKind; text: string })
       <span className="min-w-0 [overflow-wrap:anywhere]">{text}</span>
     </span>
   );
+}
+
+/** The button on a card that needs the person: its words, and how its name
+ *  starts for a screen reader. The app's name goes last, since a page can have
+ *  several of these. */
+function fixButton(keys: boolean, pending: boolean): { text: string; spoken: string } {
+  if (keys) {
+    return pending
+      ? { text: "Add keys", spoken: "Add keys for" }
+      : { text: "Replace keys", spoken: "Replace keys for" };
+  }
+  return pending
+    ? { text: "Finish", spoken: "Finish connecting" }
+    : { text: "Reconnect", spoken: "Reconnect" };
 }
 
 /** One line of text that fades out and in as it changes, comes or goes. */
@@ -111,11 +125,13 @@ function Fade({
   );
 }
 
+/** A card has no button for an action that's left out. While Integrations is
+ *  off for someone, disconnecting is all they can do. */
 export type CardActions = {
-  connect: (item: IntegrationItem) => void;
+  connect?: (item: IntegrationItem) => void;
   /** Sign in again, finish a sign-in, or replace keys. */
-  reconnect: (item: IntegrationItem) => void;
-  setEnabled: (item: IntegrationItem, enabled: boolean) => void;
+  reconnect?: (item: IntegrationItem) => void;
+  setEnabled?: (item: IntegrationItem, enabled: boolean) => void;
   disconnect: (item: IntegrationItem, revoke: boolean) => void;
   dismiss: (reminder: Revocation) => void;
 };
@@ -131,6 +147,7 @@ export function IntegrationCard({
   actions: CardActions;
 }) {
   const { connection, logo, reminders, name } = item;
+  const { connect, reconnect } = actions;
   const account = connection?.account ?? "";
   const line = connectorStatusLine({
     name,
@@ -142,6 +159,7 @@ export function IntegrationCard({
     line.kind === "pending" || line.kind === "needs_reconnect" || line.kind === "error";
   const idle = line.kind === "idle";
   const wide = isWideStatus(line.kind);
+  const fix = fixButton(connection?.signIn === "keys", line.kind === "pending");
 
   return (
     <article className="flex h-full flex-wrap content-start items-start gap-x-3 gap-y-2.5 rounded-xl border border-border bg-surface p-3.5">
@@ -161,32 +179,31 @@ export function IntegrationCard({
 
       <div className="flex shrink-0 items-center gap-1 self-center">
         {connection === undefined && <Skeleton className="h-7 w-[84px] rounded-full" />}
-        {connection === null && (
+        {connection === null && connect && (
           <Button
             variant="secondary"
             size="sm"
             disabled={busy}
             aria-label={`Connect ${name}`}
-            onClick={() => actions.connect(item)}
+            onClick={() => connect(item)}
           >
             <IconPlug size={13} stroke={2} />
             Connect
           </Button>
         )}
-        {connection && owed && connection.signIn && (
-          <Button size="sm" disabled={busy} onClick={() => actions.reconnect(item)}>
+        {connection && owed && connection.signIn && reconnect && (
+          <Button
+            size="sm"
+            disabled={busy}
+            aria-label={`${fix.spoken} ${name}`}
+            onClick={() => reconnect(item)}
+          >
             {connection.signIn === "keys" ? (
               <IconKey size={13} stroke={2} />
             ) : (
               <IconPlugConnected size={13} stroke={2} />
             )}
-            {connection.signIn === "keys"
-              ? line.kind === "pending"
-                ? "Add keys"
-                : "Replace keys"
-              : line.kind === "pending"
-                ? "Finish"
-                : "Reconnect"}
+            {fix.text}
           </Button>
         )}
         {connection && (
@@ -234,7 +251,9 @@ function ConnectionMenu({
   actions: CardActions;
 }) {
   const { status, signIn } = connection;
-  const canPause = status === "connected" || status === "paused";
+  const { disconnect } = actions;
+  const setEnabled = status === "connected" || status === "paused" ? actions.setEnabled : undefined;
+  const signInAgain = signIn && !owed ? actions.reconnect : undefined;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -244,25 +263,25 @@ function ConnectionMenu({
         <IconDots size={16} />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" sideOffset={4} className="w-60 p-1">
-        {canPause && (
-          <DropdownMenuItem onClick={() => actions.setEnabled(item, status === "paused")}>
+        {setEnabled && (
+          <DropdownMenuItem onClick={() => setEnabled(item, status === "paused")}>
             {status === "paused" ? <IconPlayerPlay size={15} /> : <IconPlayerPause size={15} />}
             {status === "paused" ? "Resume" : "Pause"}
           </DropdownMenuItem>
         )}
-        {signIn && !owed && (
-          <DropdownMenuItem onClick={() => actions.reconnect(item)}>
+        {signInAgain && (
+          <DropdownMenuItem onClick={() => signInAgain(item)}>
             {signIn === "keys" ? <IconKey size={15} /> : <IconPlugConnected size={15} />}
             {signIn === "keys" ? "Replace keys" : "Sign in again"}
           </DropdownMenuItem>
         )}
-        {(canPause || (signIn && !owed)) && <DropdownMenuSeparator />}
-        <DropdownMenuItem variant="destructive" onClick={() => actions.disconnect(item, false)}>
+        {(setEnabled || signInAgain) && <DropdownMenuSeparator />}
+        <DropdownMenuItem variant="destructive" onClick={() => disconnect(item, false)}>
           <IconPlugConnectedX size={15} />
           Disconnect
         </DropdownMenuItem>
         {offersRevoke(connection) && (
-          <DropdownMenuItem variant="destructive" onClick={() => actions.disconnect(item, true)}>
+          <DropdownMenuItem variant="destructive" onClick={() => disconnect(item, true)}>
             <IconShieldX size={15} />
             Disconnect and revoke access
           </DropdownMenuItem>
@@ -295,7 +314,13 @@ function Reminders({
           {reminderDismissable(reminder.state) && (
             <button
               type="button"
-              onClick={() => onDismiss(reminder)}
+              aria-label={`Dismiss the note about ${name}`}
+              onClick={(event) => {
+                // It goes away with its note, so the keyboard moves to the
+                // card's own button.
+                event.currentTarget.closest("article")?.querySelector("button")?.focus();
+                onDismiss(reminder);
+              }}
               className="cursor-pointer pl-4 text-[12px]/4 text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
             >
               Dismiss

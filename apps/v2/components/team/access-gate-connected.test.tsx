@@ -5,6 +5,7 @@ import { act, isValidElement, type ComponentProps, type ReactNode } from "react"
 import { getFunctionName } from "convex/server";
 import { renderToStaticMarkup } from "react-dom/server";
 
+import { FIRST_MESSAGE_MS, STILL_CONFIRMING } from "@/lib/confirm-email";
 import { OFFLINE_HINT_DELAY_MS } from "@/lib/connection-hint";
 import { storageInTest } from "@/lib/storage-in-test";
 import { ME_TIMEOUT_MS, type AccessMe, type OpenInvite } from "@/lib/team-access";
@@ -19,6 +20,8 @@ const EMAIL = "dana@acme.test";
 
 let active = false;
 let me: AccessMe | undefined;
+/** What our server says is switched on. */
+let features: { inviteEmail: boolean } | undefined;
 /** What the screen asked Clerk or our server to do. */
 let asked: unknown[][] = [];
 /** How our server answers what it is asked. */
@@ -52,7 +55,7 @@ mock.module("convex/react", () => ({
       return reply();
     };
   },
-  useQueries: (requests: unknown) => (active ? { me } : convex.useQueries(requests as never)),
+  useQueries: (requests: unknown) => (active ? { me, features } : convex.useQueries(requests as never)),
   useConvexConnectionState: () =>
     active
       ? { isWebSocketConnected: connected, hasEverConnected: true, connectionCount: 1 }
@@ -326,6 +329,15 @@ describe("someone who asks for access", () => {
     expect(page.text()).toStartWith("Request received");
     expect(page.focused()).toBe("Request received");
     await page.unmount();
+  });
+
+  test("hears about an email only once our server says that approvals are emailed", () => {
+    expect(gate(waiting).text).not.toContain("email you");
+    features = { inviteEmail: false };
+    expect(gate(waiting).text).not.toContain("email you");
+    features = { inviteEmail: true };
+    expect(gate(waiting).text).toContain("If we approve your beta request, we'll email you an invite.");
+    features = undefined;
   });
 
   test("and comes back later keeps the focus where the page put it", async () => {
@@ -713,5 +725,85 @@ describe("waiting", () => {
     expect(page.text()).toStartWith("Request access");
     expect(page.text()).toEndWith("Account Sign out");
     await page.unmount();
+  });
+
+  describe("for an address our server never heard about", () => {
+    const realFetch = globalThis.fetch;
+    let requests: unknown[] = [];
+    beforeEach(() => {
+      requests = [];
+      globalThis.fetch = (async (input: string) => {
+        requests.push(input);
+        return new Response(null, { status: 204 });
+      }) as unknown as typeof fetch;
+    });
+    afterEach(() => {
+      globalThis.fetch = realFetch;
+    });
+
+    test("asks once, after giving Clerk's own message a moment", async () => {
+      const page = await visit({ email: null, invites: [] });
+      await pass(FIRST_MESSAGE_MS - 1);
+      expect(requests).toEqual([]);
+      await pass(1);
+      expect(requests).toEqual(["/api/confirm-email"]);
+      await page.hear({ email: null, invites: [] });
+      await pass(ME_TIMEOUT_MS);
+      expect(requests).toHaveLength(1);
+      await page.unmount();
+    });
+
+    test("doesn't ask when the address comes in time, for someone who left, or for anyone who needs none", async () => {
+      const inTime = await visit({ email: null, invites: [] });
+      await pass(FIRST_MESSAGE_MS - 1);
+      await inTime.hear({ email: EMAIL, invites: [] });
+      await pass(ME_TIMEOUT_MS);
+      await inTime.unmount();
+
+      const left = await visit({ email: null, invites: [] });
+      await left.unmount();
+      await pass(ME_TIMEOUT_MS);
+
+      for (const other of [{ email: null, member: seat }, { email: null, mode: "public" as const }, {}]) {
+        const page = await visit(other);
+        await pass(ME_TIMEOUT_MS);
+        await page.unmount();
+      }
+      expect(requests).toEqual([]);
+    });
+
+    test("a request sent before it is there goes through by itself once it is", async () => {
+      const page = await visit({ email: null, invites: [] });
+      await pass(ME_TIMEOUT_MS);
+      let refusals = 1;
+      reply = async () => {
+        if (refusals-- > 0) throw { data: { code: "EMAIL_NOT_CONFIRMED", message: "From our server." } };
+      };
+      await page.submit("Request access");
+      expect(page.text()).toContain("Sending");
+      await pass(1_000);
+      expect(page.text()).not.toContain("Sending");
+      expect(page.text()).not.toContain("From our server.");
+      expect(asked).toEqual([
+        ["membership/access:requestAccess", { name: "Dana Ortiz" }],
+        ["membership/access:requestAccess", { name: "Dana Ortiz" }],
+      ]);
+      await page.unmount();
+    });
+
+    test("and one that can't go through says what to do", async () => {
+      const page = await visit({ email: null, invites: [] });
+      await pass(ME_TIMEOUT_MS);
+      reply = async () => {
+        throw { data: { code: "EMAIL_NOT_CONFIRMED", message: "From our server." } };
+      };
+      await page.submit("Request access");
+      await pass(1_000);
+      await pass(2_000);
+      await pass(4_000);
+      expect(page.text()).toContain(STILL_CONFIRMING);
+      expect(page.text()).not.toContain("Sending");
+      await page.unmount();
+    });
   });
 });

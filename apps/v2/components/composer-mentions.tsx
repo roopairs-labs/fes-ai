@@ -52,6 +52,7 @@ export function MentionHighlight({
                   name={segment.mention.name}
                   logoUrl={segment.mention.logoUrl}
                   iconSvg={segment.mention.iconSvg}
+                  tile={segment.mention.tile}
                   size={13}
                   className="max-w-none"
                 />

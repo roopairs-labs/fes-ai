@@ -1,14 +1,14 @@
+import { openMeteoUrl } from "../inference/openMeteo";
 import { readJsonCapped } from "../inference/urlSafety";
 
 /* "I'm in Buffalo, NY 11211": 11211 is Brooklyn, 290 miles away. The model
    used to search the ZIP silently (QA prompt 10). When a lookup carries both
    a ZIP and a city, resolve the two and, if they are clearly different
    places, hand the model a question for the user instead of results. One
-   free geocoder (Open-Meteo, no key, the one the weather tool uses) answers
-   both. Any failure means "no conflict": this check can never block a
-   search on its own. */
+   geocoder (Open-Meteo, the one the weather tool uses) answers both. Any
+   failure means "no conflict": this check can never block a search on its
+   own. */
 
-const GEOCODE_URL = "https://geocoding-api.open-meteo.com/v1/search";
 /** Beyond this, a city and a ZIP are different places for a service call. */
 export const CONFLICT_MILES = 50;
 const TIMEOUT_MS = 3_000;
@@ -165,7 +165,10 @@ function toPoint(row: GeoRow | undefined): Point | null {
 
 async function search(name: string, deps: PlaceGeoDeps): Promise<GeoRow[]> {
   const doFetch = deps.fetch ?? fetch;
-  const url = `${GEOCODE_URL}?name=${encodeURIComponent(name)}&count=10&language=en&format=json&countryCode=US`;
+  const url = openMeteoUrl(
+    "geocode",
+    `name=${encodeURIComponent(name)}&count=10&language=en&format=json&countryCode=US`,
+  );
   const response = await doFetch(url, { signal: AbortSignal.timeout(deps.timeoutMs ?? TIMEOUT_MS) });
   if (!response.ok) return [];
   const data = (await readJsonCapped(response)) as { results?: GeoRow[] };

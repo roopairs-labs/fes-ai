@@ -88,13 +88,21 @@ export async function openIncognitoChats() {
   );
 }
 
+/* A sweep asks the browser which chats are open, then deletes the rest. A
+   chat started in between isn't on that list, so a first message waits. */
+let sweeping: Promise<void> = Promise.resolve();
+
+/** Settles once no sweep is under way. */
+export const sweepsDone = () => sweeping;
+
 /** Deletes the incognito chats that no open tab is using. */
 export function useIncognitoSweep() {
   const purge = useMutation(api.threads.purgeIncognito);
-  return useCallback(
-    async () => purge({ keep: await openIncognitoChats() }),
-    [purge],
-  );
+  return useCallback(() => {
+    const sweep = openIncognitoChats().then((keep) => purge({ keep }));
+    sweeping = Promise.allSettled([sweeping, sweep]).then(() => {});
+    return sweep;
+  }, [purge]);
 }
 
 export function useIncognitoActions() {

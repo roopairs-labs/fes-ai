@@ -49,7 +49,7 @@ One line each: when, who, what, why.
 - 2026-12-27 FESA-60 (fes-ai#17): Validate with `z.fromJSONSchema` from the zod version already installed. Why: no new dependency.
 - 2026-12-27 FESA-60 (fes-ai#17): Build the answer variants from the contract file instead of listing them by hand. Why: a new value in the contract fails here until chat can read it.
 - 2026-12-27 FESA-60 (fes-ai#17): Leave `fesTranscripts.test.ts` as it is. Why: it already covers the recorded answers, so I did not repeat that check.
-- 2026-12-27 07:21 UTC, Captain: each connector has one source, picked in this order: built in, the vendor's official MCP, Composio, our own MCP server. It is recorded in the registry and never shown to users. Why: direct connections keep a third party from holding credentials, and a server of our own can be reused in other products (Aside's recommendation, FESA-CONN-1226-10).
+- 2026-12-27 07:21 UTC, Captain: each connector has one source, picked in this order: built in, the vendor's official MCP, Composio, our own MCP server. It is recorded in the registry and never shown to users. Why: direct connections keep a third party from holding credentials, and a server of our own can be reused in other products (Aside's recommendation, FESA-CONN-1226-10). **Order replaced by David's rule, Dec 27: see [How any app connects](../docs/fes/connectors-config.md#how-any-app-connects).**
 - 2026-12-27 07:21 UTC, Captain: a connector shows Connect only after a person has signed in to it end to end; until then it is listed as coming soon. Why: a button that fails at sign-in is worse than no button.
 - 2026-12-27 FESA-58 (fes-ai#37): Same address means the exact saved address, not the same host. One host can serve many servers.
 - 2026-12-27 FESA-58 (fes-ai#37): A blank saved value refuses the edit instead of being dropped. A server never loses its key without saying so.
@@ -750,3 +750,25 @@ One line each: when, who, what, why.
 - 2026-12-27 FESA-55 (fes-ai#432): Approving someone again reuses the company the first approval made, as long as nobody has joined it. Once someone else is invited there, another name means another company, with a workspace of its own.
 - 2026-12-27 FESA-55 (fes-ai#432): Only our own staff approve, as today.
 - 2026-12-27 FESA-55 (fes-ai#432): Once this has been used, production can't go back past release 38, which is the first that knows these invites.
+- 2026-12-27 FESA-35 (fes-ai#457): An edit in the same reply can still miss once, when the model looks for the em dash it wrote and the saved text has a hyphen. It gets the current text back and tries again, so I left that alone.
+- 2026-12-27 FESA-42 (fes-ai#419): Touch only. With the layer there for a mouse too, you couldn't select a phone number by dragging from just left of it.
+- 2026-12-27 FESA-42 (fes-ai#419): 33px, not 44, for a chat inside an open folder. The folder clips what sticks out of it.
+- 2026-12-27 FESA-42 (fes-ai#419): 36px, not 44, for the links. The phone number and "Directions" are 12px apart, and a taller area would make the comparison table scroll.
+- 2026-12-27 FESA-29 (fes-ai#402): A sign-in someone already had open can still finish. Chats don't use the app while Integrations is off.
+- 2026-12-27 FESA-29 (fes-ai#402): What's still connected can be disconnected and nothing else, so nobody is stuck with an app they can't remove.
+- 2026-12-27 FESA-29 (fes-ai#402): A suggested app in an older reply stays, without its button.
+- 2026-12-27 FESA-29 (fes-ai#402): No red dot for an expired sign-in while it's off. They can't sign in again until it's back on.
+- 2026-12-27 FESA-29 (fes-ai#402): The developer console isn't covered. It can still list the tools of a server whose address someone types. That uses nothing they've connected and adds nothing to their chats.
+- 2026-12-27 FESA-16 (fes-ai#398): A panel dragged wide gets narrower before it covers the chat. It covers only when even its narrowest, 320px, doesn't fit.
+- 2026-12-27 FESA-16 (fes-ai#398): Documents and pages still open by themselves while they're being written. In a narrow window that now covers the chat, as on a phone, even if you're typing your next message. What you typed is kept.
+- 2026-12-27 FESA-36 (fes-ai#458): The message waits, instead of the server sparing new chats. The server could leave every chat from the last minute alone. But then a chat you left in its first minute would stay there until a later visit. This way none is left behind.
+- 2026-12-27 FESA-36 (fes-ai#458): It waits for the whole cleanup, which is one short trip to the server, and only for a message sent right after "Go incognito". If the connection is down, the message couldn't go out either.
+- 2026-12-27 David: how an app connects: Composio if it's publicly there, else the app's own MCP server, else our own plugin; people can always add their own MCP server; no paid middleman in between. Replaces the 07:21 UTC order. Full text in docs/fes/connectors-config.md.
+- 2026-12-27 David: Makini is dropped (E39c closed): "we don't have a contract with Makini... So we don't need Makini."
+- 2026-12-28 FESA-40 (fes-ai#391): Giving up goes by the charge's age, even if it was never sent. At worst we miss a charge. The customer never pays twice.
+- 2026-12-28 FESA-40 (fes-ai#391): If Autumn can't be read for all eight tries (about 4 hours 40 minutes), the charge is given up on and logged. Before, the plan would have been asked for all of it.
+- 2026-12-28 FESA-32 (fes-ai#465): A new field instead of showing everyone `abandoned`. The screen that is live offers the settling form to anyone whose order says so, and the server would refuse them.
+- 2026-12-28 FESA-32 (fes-ai#465): The words don't name the former buyer, because that person can be the one reading.
+- 2026-12-28 crew (fes-ai#470): The document said to skip accounts *changed* in the last minute. This skips accounts that *asked* in the last minute. Clerk doesn't say what moves `updated_at`. If signing in does, everyone who signs in on an invite would have waited a minute.
+- 2026-12-28 crew (fes-ai#470): 3 seconds, because Clerk's own message about a new account takes about one, and noticing an outage takes two.
+- 2026-12-28 crew (fes-ai#487): A clearer warning, instead of keeping these things. Keeping them means encrypting every kind of card in the browser, a new place to store them, and putting them back when the lock comes off. That's a feature of its own, not a small fix.

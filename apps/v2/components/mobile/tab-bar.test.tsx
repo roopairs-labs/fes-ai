@@ -4,6 +4,8 @@ import { afterAll, expect, mock, test } from "bun:test";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
+import { ALL_MODULES } from "@/lib/module-preferences";
+
 /* Where the phone's More menu goes, and which tab says "you are here". The
    bar runs for real; its data hooks are stood in for, and the menu is drawn
    open, only while this file's tests run. */
@@ -29,7 +31,7 @@ async function standIn(path: string, stubs: Record<string, (...args: never[]) =>
 const words = (node: ReactNode) => renderToStaticMarkup(<>{node}</>).replace(/<[^>]+>/g, "").trim();
 const inline = ({ children }: { children?: ReactNode }) => <>{children}</>;
 await standIn("@/lib/view", { useView: () => view });
-await standIn("@/lib/module-preferences-data", { useNavModules: () => ({ agents: true, orders: true, requests: true, members: true }) });
+await standIn("@/lib/module-preferences-data", { useNavModules: () => ({ ...ALL_MODULES, members: true }) });
 await standIn("@/lib/integrations-data", { useExpiredIntegrations: () => [] });
 await standIn("@/lib/incognito", { useIncognitoState: () => ({ enabled: false }) });
 await standIn("@/components/ui/dropdown-menu", {
