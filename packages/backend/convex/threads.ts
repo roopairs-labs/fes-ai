@@ -27,6 +27,8 @@ import { BRANCH_TOO_LARGE_ERROR, copiedRowFits } from "./messageLimits";
 import { appError, mutationGeneric, queryGeneric } from "./membership/guard";
 import { bumpTranscriptRevision, LOCKED_THREAD_TITLE } from "./lockedThreads";
 import { hiddenFiles, sharedWords } from "./sharing/hiddenFiles";
+import { leftOutCards } from "./sharing/leftOutCards";
+import { chartsIn } from "./sharing/sharedCharts";
 import { canUseThread, decideThreadAccess } from "./sharing/threadAccess";
 import { messageFileRefs, recordFileThreads } from "./uploads/ownership";
 
@@ -758,12 +760,19 @@ function isFinishedDocument(doc: any) {
 /**
  * The share page's cards for one message, pointed at the fork's own copies. A
  * card takes its title and mode from the copied file, as the page does. One
- * whose file was not copied is dropped.
+ * whose file was not copied is dropped. A chart is all in its card.
  */
 function forkArtifactPhases(phases: any[] | undefined, copies: Map<string, any>) {
   const out: any[] = [];
-  for (const card of publicArtifactPhases(phases)) {
-    const copy = copies.get(card.refId);
+  for (const phase of phases ?? []) {
+    const [drawn] = chartsIn([phase]);
+    if (drawn && !drawn.live) {
+      const { chart, contentOffset } = drawn;
+      out.push({ kind: "chart", chart, ...(contentOffset !== null ? { contentOffset } : {}) });
+      continue;
+    }
+    const [card] = publicArtifactPhases([phase]);
+    const copy = card && copies.get(card.refId);
     if (!copy) continue;
     out.push({
       kind: card.kind,
@@ -1373,8 +1382,9 @@ export const getThreadArtifacts = queryGeneric({
 });
 
 // Phases the public share page is allowed to surface: only the artifact cards
-// (documents + visualizations). Reasoning text, search sources, MCP/tool names
-// and weather are deliberately stripped so a shared link never leaks them.
+// (documents + visualizations). Reasoning text, search sources and MCP/tool names
+// are deliberately stripped so a shared link never leaks them. Charts come from
+// chartsIn, and leftOutCards names what else isn't there.
 function publicArtifactPhases(phases: any[] | undefined) {
   if (!phases?.length) return [];
   const out: Array<{
@@ -1425,7 +1435,8 @@ function sharePageContents(messages: any[]) {
  * live, read-only view of the conversation (it tracks the real thread). Returns
  * a deliberately trimmed payload — message text + the documents/visualizations
  * whirl authored — and never reasoning, sources, or tool details. A photo or file
- * sent with a question is only named (hiddenFiles).
+ * sent with a question is only named (hiddenFiles), and so is a card that isn't
+ * shown, such as a company list (leftOutCards).
  */
 export const getSharedThread = queryGeneric({
   args: {
@@ -1564,6 +1575,8 @@ export const getSharedThread = queryGeneric({
       createdAt: number;
       artifacts: ReturnType<typeof publicArtifactPhases>;
       images: string[];
+      charts: Pick<ReturnType<typeof chartsIn>[number], "chart" | "contentOffset">[];
+      leftOut: ReturnType<typeof leftOutCards>;
       attachments: ReturnType<typeof hiddenFiles>;
     }> = [];
     for (const m of shown) {
@@ -1573,10 +1586,22 @@ export const getSharedThread = queryGeneric({
           ? documents[p.refId] !== undefined
           : visualizations[p.refId] !== undefined,
       );
+      const charts: (typeof messages)[number]["charts"] = [];
+      for (const { chart, contentOffset, index, live } of chartsIn(m.phases)) {
+        if (!live) {
+          charts.push({ chart, contentOffset });
+          continue;
+        }
+        // Withheld like a visual that reads live data, with the same card.
+        const refId = `${m._id}:${index}`;
+        visualizations[refId] = { title: chart.title, content: "", kind: "inline", runtime: "html", shortId: null, dataLocked: true };
+        artifacts.push({ kind: "html", refId, op: "create", editCount: null, contentOffset });
+      }
       const images = await generatedImageUrls(m);
       const attachments = hiddenFiles(m);
+      const leftOut = leftOutCards(m.phases);
       const hasText = Boolean(m.content && m.content.trim());
-      if (!hasText && artifacts.length === 0 && images.length === 0 && attachments.length === 0) continue;
+      if (!hasText && [artifacts, images, charts, leftOut, attachments].every(({ length }) => length === 0)) continue;
       messages.push({
         id: m._id as string,
         role: m.role as "user" | "assistant",
@@ -1584,6 +1609,8 @@ export const getSharedThread = queryGeneric({
         createdAt: m.createdAt as number,
         artifacts,
         images,
+        charts,
+        leftOut,
         attachments,
       });
     }

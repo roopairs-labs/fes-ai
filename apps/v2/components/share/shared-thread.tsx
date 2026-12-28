@@ -22,18 +22,18 @@ import {
   FixtureArtifactsProvider,
   type FixtureArtifacts,
 } from "@/lib/live-artifacts";
-import type { ChatMessage, MessagePhase } from "@/lib/messages";
 import { useOnDemand } from "@/lib/on-demand";
 import { threadTranscriptPath } from "@/lib/share";
 import type { SharedThreadPayload } from "@/lib/thread-transcript";
 import { showToast } from "@/lib/toasts";
 import { NotAvailable } from "./not-available";
+import { sharedMessages } from "./shared-messages";
 
 /* The public face of a shared conversation: the real thread view, wearing
    its read-only manners. The unauthenticated getSharedThread query hands
-   back a trimmed payload (messages plus completed documents and
-   visualizations — never reasoning or sources, and only a label for a photo
-   or file the owner sent); the artifact bodies ride in through the fixture
+   back a trimmed payload (messages plus completed documents, visualizations
+   and charts — never reasoning or sources, and only a label for a photo or
+   file the owner sent); the artifact bodies ride in through the fixture
    provider, so the same cards and side panel work without auth and without
    touching Convex per-artifact.
 
@@ -92,48 +92,7 @@ export function SharedThread({ shareId }: { shareId: string }) {
         ]),
       ),
     };
-    const messages: ChatMessage[] = thread.messages.map((message) => {
-      const phases: MessagePhase[] = message.artifacts.map((artifact) =>
-        artifact.kind === "document"
-          ? {
-              kind: "document",
-              documentId: artifact.refId,
-              op: artifact.op,
-              editCount: artifact.editCount ?? undefined,
-              title: thread.documents[artifact.refId]?.title,
-              ok: true,
-            }
-          : {
-              kind: "html",
-              htmlId: artifact.refId,
-              op: artifact.op,
-              editCount: artifact.editCount ?? undefined,
-              title: thread.visualizations[artifact.refId]?.title,
-              mode: thread.visualizations[artifact.refId]?.kind,
-              ok: true,
-            },
-      );
-      /* Whirl-painted pictures ride the payload as plain URLs — an image
-         phase puts them through the same MorphingImage cards as a live
-         thread. (?? guards a payload from a backend that predates the
-         field.) */
-      const images = message.images ?? [];
-      if (images.length > 0) {
-        phases.push({ kind: "image", images, ok: true });
-      }
-      return {
-        id: message.id,
-        role: message.role,
-        content: message.content,
-        createdAt: message.createdAt,
-        attachments: message.attachments,
-        ...(message.role === "assistant"
-          ? { status: "complete" as const }
-          : {}),
-        ...(phases.length > 0 ? { phases } : {}),
-      };
-    });
-    return { fixtures, messages };
+    return { fixtures, messages: sharedMessages(thread) };
   }, [thread]);
 
   return (
