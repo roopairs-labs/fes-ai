@@ -96,7 +96,7 @@ const ROUTES: Readonly<Record<string, Route>> = {
   "GET /mcp/oauth/callback": {
     request: () => ({ path: "/mcp/oauth/callback?code=made-up&state=made-up" }),
     answers: 200,
-    says: "This sign-in link has expired",
+    says: "This sign-in link was already used or has expired",
   },
   "GET /mcp/oauth/scan-callback": {
     request: () => ({ path: "/mcp/oauth/scan-callback?code=made-up&state=made-up" }),

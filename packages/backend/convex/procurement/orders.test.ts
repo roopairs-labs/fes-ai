@@ -160,7 +160,7 @@ describe("team procurement", () => {
     const first = await bob.mutation(request, { ...args, requestKey: CHAT_KEY });
     const { title, quantity, maxCents, shipTo } = args;
     expect(await find()).toEqual({
-      id: first, status: "requested", askAgainKey: `${CHAT_KEY}_02`,
+      id: first, status: "requested", buyerGone: false, askAgainKey: `${CHAT_KEY}_02`,
       title, quantity, maxCents, shipTo, url: "https://www.homedepot.com/p/battery/123456789",
     });
     await alice.mutation(transition, { workspaceId, id: first, event: "decline" });
@@ -209,6 +209,21 @@ describe("team procurement", () => {
     await t.run((ctx) => ctx.db.patch(first, { status: "delivered" }));
     expect(await find()).toMatchObject({ id: second, status: "declined", askAgainKey: `${CHAT_KEY}_03` });
     expect(await ask(`${CHAT_KEY}_03`)).toBeTruthy();
+  });
+
+  test("a chat card says when the buyer is gone, until an owner settles it", async () => {
+    const { alice, bob, devon, workspaceId, args } = await fixture();
+    const find = () => bob.query(chatReceipt, { workspaceId, expectedActorUserId: "bob", requestKey: CHAT_KEY });
+    const id = await bob.mutation(request, { ...args, requestKey: CHAT_KEY });
+    await devon.mutation(transition, { workspaceId, id, event: "approve" });
+    expect(await find()).toMatchObject({ status: "approved", buyerGone: false });
+
+    const { membershipId } = (await alice.query(api.membership.members.list, {})).find((row) => row.userId === "devon")!;
+    await alice.mutation(api.membership.members.remove, { membershipId });
+    expect(await find()).toMatchObject({ status: "approved", buyerGone: true });
+
+    await alice.mutation(api.procurement.reconcile, { workspaceId, id, resolution: { kind: "not_placed", confirmed: true } });
+    expect(await find()).toMatchObject({ status: "cancelled", buyerGone: false });
   });
 
   test("a chat card never finds someone else's request, or another message's", async () => {

@@ -128,3 +128,23 @@ test("a form open in another tab keeps its text, and says its details weren't th
   await expect(second.review.getByText("You already asked for this. It's waiting for approval.")).toBeVisible();
   expect((await ordersOf(owner)).map(({ maxCents }) => maxCents)).toEqual([45_000]);
 });
+
+test("a card says nobody is buying its request once the buyer has left the team", async ({ page, signIn, chat: { owner } }) => {
+  const { open, review, limit, address, send, sent } = cardOn(page);
+  const asker = await page.context().cookies();
+  const buyer = await signIn({ seat: "admin", workspaceId: teamOf(owner), firstName: "Ada", lastName: "Ortiz" });
+  await page.context().addCookies(asker);
+  await open.click();
+  await limit.fill("450");
+  await address.fill(ADDRESS);
+  await send.click();
+  await expect(sent).toBeVisible();
+  const [{ _id: id }] = await ordersOf(owner);
+  await (await actAs(buyer)).mutation(api.procurement.transition, { workspaceId: teamOf(owner), id, event: "approve" });
+  await expect(review.getByText("It's approved and waiting to be bought.")).toBeVisible();
+
+  const mia = await actAs(owner);
+  const team = await mia.query(api.membership.members.list, {});
+  await mia.mutation(api.membership.members.remove, { membershipId: team.find(({ userId }) => userId === buyer.id)!.membershipId });
+  await expect(review.getByText("nobody is buying it anymore. An owner needs to check it.")).toBeVisible();
+});

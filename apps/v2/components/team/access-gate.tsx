@@ -77,8 +77,8 @@ export function BetaLanding({
       <div className="flex flex-col items-center text-center">
         <FesLogo size={40} />
         <h1 className="mt-4 text-2xl font-semibold tracking-tight">FES AI</h1>
-        <p className="mt-2 text-sm text-muted-foreground">
-          Your AI facility manager for restaurant equipment: troubleshoot problems and find Service Companies near you.
+        <p className="mt-2 text-sm text-balance text-muted-foreground">
+          Your AI for restaurant equipment: troubleshoot problems and find Service Companies near you.
         </p>
         <span className="mt-4 rounded-full bg-foreground/[0.07] px-2.5 py-1 text-xs font-medium">Private beta</span>
         <div className="mt-6 flex w-full flex-col gap-2">

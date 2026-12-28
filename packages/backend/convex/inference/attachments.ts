@@ -135,11 +135,11 @@ function wrapAttachmentText(attachment: AttachmentForPrompt) {
     attachment.name,
     attachment.type || null,
     `${attachment.size} bytes`,
-    attachment.url ? `hosted at ${attachment.url}` : null,
   ]
     .filter(Boolean)
     .join(", ");
   return [
+    ...(attachment.url ? [`Attachment URL: ${attachment.url}`] : []),
     `===== BEGIN ATTACHMENT: ${descriptor} =====`,
     attachment.text,
     `===== END ATTACHMENT: ${attachment.name} =====`,
@@ -296,7 +296,7 @@ function lookupResults(saved: FesResult | LocatorResult | StoreSearchResult): st
     if (saved.tool === STORE_SEARCH_TOOL_NAME) {
       return saved.output.status === "searched" ? storesForModel(saved.input.term, saved.output.stores) : null;
     }
-    return saved.tool === LOCATOR_TOOL_NAME ? summarizeLocatorForModel(saved.output) : summarizeForModel(saved);
+    return saved.tool === LOCATOR_TOOL_NAME ? summarizeLocatorForModel(saved.output) : summarizeForModel(saved, { serviceFallback: false });
   } catch {
     return null; // Saved in a shape this version can't read.
   }
@@ -337,16 +337,16 @@ export function assistantHistoryEvents(
     const listed = generatedImages
       .map((attachment) =>
         attachment.url
-          ? `${attachment.name} (${attachment.url})`
+          ? `${attachment.name}: ${attachment.url}`
           : attachment.name,
       )
-      .join(", ");
+      .join("\n");
     events.push(
       `whirl generated ${
         generatedImages.length === 1
           ? "an image"
           : `${generatedImages.length} images`
-      } in the reply above: ${listed}`,
+      } in the reply above:\n${listed}`,
     );
   }
   // Documents and HTML artifacts made that turn are recorded with their
@@ -598,14 +598,14 @@ export function messageContentForModel(
         const ordinal = imageOrdinals.get(attachment);
         parts.push({
           type: "text",
-          text: `Image ${ordinal} (the user refers to it as @${attachment.name}${
-            attachment.url ? `, hosted at ${attachment.url}` : ""
-          }):`,
+          text: `Image ${ordinal} (the user refers to it as @${attachment.name}):${
+            attachment.url ? `\nAttachment URL: ${attachment.url}` : ""
+          }`,
         });
       } else if (attachment.url) {
         parts.push({
           type: "text",
-          text: `[Image attachment "${attachment.name}", hosted at ${attachment.url}:]`,
+          text: `[Image attachment "${attachment.name}"]\nAttachment URL: ${attachment.url}`,
         });
       }
       parts.push({
@@ -643,7 +643,7 @@ export function messageContentForModel(
       if (attachment.url) {
         parts.push({
           type: "text",
-          text: `[File attachment "${attachment.name}" (${mediaType}), hosted at ${attachment.url}:]`,
+          text: `[File attachment "${attachment.name}" (${mediaType})]\nAttachment URL: ${attachment.url}`,
         });
       }
       parts.push({

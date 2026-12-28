@@ -88,6 +88,25 @@ export function QuoteSelectionPopover() {
     };
   }, []);
 
+  /* The selected text can leave the page, on a card that changes once it's
+     answered for example. The selection goes with it, and not every time with a
+     selectionchange. */
+  const shown = target !== null;
+  useEffect(() => {
+    if (!shown) return;
+    const hideWithoutSelection = () => {
+      if (window.getSelection()?.isCollapsed !== false) setTarget(null);
+    };
+    hideWithoutSelection();
+    const changes = new MutationObserver(hideWithoutSelection);
+    changes.observe(document.body, {
+      childList: true,
+      characterData: true,
+      subtree: true,
+    });
+    return () => changes.disconnect();
+  }, [shown]);
+
   const handleQuote = useCallback(() => {
     if (!target) return;
     if (insertComposerQuote(quoted(target.text))) {

@@ -296,7 +296,7 @@ describe("a sign-in under way while the address changes", () => {
     const error = await asBob(t)
       .action(api.mcpOAuthFlow.finishOAuth, { state: "state-1", code: "code-1", iss: [] })
       .catch(dataOf);
-    expect(error).toBe("This sign-in link has expired. Try connecting again.");
+    expect(error).toBe("This sign-in link was already used or has expired. Check the connection in Integrations.");
     expect(sent).toEqual([]);
     const row = await read(t, id);
     expect(row.oauth?.connected).toBe(false);

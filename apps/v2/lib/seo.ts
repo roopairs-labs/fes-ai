@@ -3,9 +3,9 @@ import type { Metadata } from "next";
 import { SITE_NAME } from "@/lib/site";
 
 export { SITE_NAME, SITE_URL } from "@/lib/site";
-export const DEFAULT_TITLE = "FES AI · Your AI FM for restaurant equipment";
+export const DEFAULT_TITLE = "FES AI · Your AI for restaurant equipment";
 export const DEFAULT_DESCRIPTION =
-  "Request beta access to FES AI, your AI facility manager for restaurant equipment. Find Service Companies, compare parts and track team purchases.";
+  "Request beta access to FES AI, your AI for restaurant equipment. Find Service Companies, compare parts and track team purchases.";
 export const OG_IMAGE_PATH = "/fes-ai-og.png";
 
 export type SocialImage = {

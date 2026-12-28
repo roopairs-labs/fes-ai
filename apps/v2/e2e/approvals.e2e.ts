@@ -1,4 +1,4 @@
-import type { Locator } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 import { expect, test } from "./support/fixtures";
 
@@ -22,6 +22,16 @@ const placeOf = (element: Locator, text: string) =>
     throw new Error(`"${text}" isn't there.`);
   }, text);
 
+async function connectLimble(page: Page) {
+  await page.goto("/integrations");
+  await page.getByRole("button", { name: "Connect Limble" }).click();
+  const keys = page.getByRole("dialog", { name: "Connect Limble" });
+  await keys.getByLabel("Client ID").fill("an-id");
+  await keys.getByLabel("Client Secret").fill("a-secret");
+  await keys.getByRole("button", { name: "Connect" }).click();
+  await expect(page.getByText("Connected just now")).toBeVisible();
+}
+
 for (const [size, viewport] of Object.entries(SIZES)) {
   test(`on a ${size}, an approval card says plainly what happens and to whom, and keeps the exact call behind a button`, async ({ page, setReply, signIn }, { project }) => {
     const ask = `Ask Jordan to fix the walk-in cooler. (${project.name}, ${size})`;
@@ -32,13 +42,7 @@ for (const [size, viewport] of Object.entries(SIZES)) {
       steps: [{ tool: "mcp_call_tool", input: call }, { text: "Approve it and I'll add the task." }],
     });
     await signIn();
-    await page.goto("/integrations");
-    await page.getByRole("button", { name: "Connect Limble" }).click();
-    const keys = page.getByRole("dialog", { name: "Connect Limble" });
-    await keys.getByLabel("Client ID").fill("an-id");
-    await keys.getByLabel("Client Secret").fill("a-secret");
-    await keys.getByRole("button", { name: "Connect" }).click();
-    await expect(page.getByText("Connected just now")).toBeVisible();
+    await connectLimble(page);
 
     await page.setViewportSize(viewport);
     await page.goto("/");
@@ -89,3 +93,21 @@ for (const [size, viewport] of Object.entries(SIZES)) {
     await expect(details).toHaveCount(0);
   });
 }
+
+test("two approval cards in one reply come in the order it asked", async ({ page, setReply, signIn }, { project }) => {
+  const ask = `Get both walk-ins fixed. (${project.name})`;
+  const titles = ["Fix the walk-in at Main St", "Fix the walk-in at Oak Ave"];
+  const calls = titles.map((title) => ({
+    tool: "mcp_call_tool",
+    input: { integration: "Limble", tool: "create_task", arguments: JSON.stringify({ title }) },
+  }));
+  await setReply({ to: ask, steps: [{ calls }, { text: "Approve both and I'll add the tasks." }] });
+  await signIn();
+  await connectLimble(page);
+  await page.goto("/");
+  await page.getByPlaceholder("Ask anything").fill(ask);
+  await page.getByPlaceholder("Ask anything").press("Enter");
+  await expect(page.getByText("Approve both and I'll add the tasks.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Approve" })).toHaveCount(2);
+  await expect(page.locator("dd").filter({ hasText: "Fix the walk-in" })).toHaveText(titles);
+});
