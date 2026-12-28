@@ -2,9 +2,9 @@
 
 Kept by the release owner (FESA-53) and updated with each release. Assignments come from the Captain's roster.
 
-Last change: 2026-12-27 16:56 PT.
+Last change: 2026-12-27 17:07 PT.
 
-67 threads: 44 working, 23 stopped. PRs into `fes/cloud-integration`: 33 open, 407 merged, 1 closed.
+67 threads: 44 working, 23 stopped. PRs into `fes/cloud-integration`: 29 open, 412 merged, 1 closed.
 
 ## Releases to production
 
@@ -67,6 +67,7 @@ Last change: 2026-12-27 16:56 PT.
 | 51 | Dec 27, 16:26 | fes-ai#463 a playbook loads when the model asks for it with its description, so a suggested question no longer shows "Couldn't load"; fes-ai#462 documents: how apps connect, and Makini dropped | `ba7f8aa` | Live. All 41 smoke checks pass with nothing new against release 50, and the live styles match a clean build. What it changes shows only to a signed-in person, so it was not checked in production, and no model was asked anything. |
 | 52 | Dec 27, 16:35 | fes-ai#464 weather comes from Open-Meteo's paid servers when there is a key; fes-ai#414 Integrations and Skills work better with a keyboard and a screen reader, and the search box keeps its word while the page loads; fes-ai#466 a beta request says that a yes comes by email, when invite emails are on; fes-ai#391 billing: a charge that is sent again takes its amount once (billing is off) | `1f8d5b7` | Live. All 41 smoke checks pass with nothing new against release 51, and the live styles match a clean build. What it changes shows only to a signed-in person, so it was not checked in production. |
 | 53 | Dec 27, 16:46 | fes-ai#448 "@" and "+" in a chat offer every app you connected; fes-ai#465 the whole team is told when nobody is buying an order anymore | `8c89975` | Live. All 41 smoke checks pass with nothing new against release 52, and the live styles match a clean build. What it changes shows only to a signed-in person, so it was not checked in production. |
+| 54 | Dec 27, 16:55 | fes-ai#470 someone gets in when Clerk's message about their new account never reached us; fes-ai#481 for someone coming back, our staff are offered the workspace they left | `db8dc08` | Live. All 42 smoke checks pass with nothing new against release 53, and the live styles match a clean build. What it changes shows only to a signed-in person or to our own staff, so it was not checked in production. |
 
 ## Threads
 

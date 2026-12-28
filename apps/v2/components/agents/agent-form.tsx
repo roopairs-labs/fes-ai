@@ -14,7 +14,7 @@ import { ChoiceCapsules } from "@/components/settings/choice-capsules";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
-import { offeredGrants, type AgentInput } from "@/lib/agents";
+import { offeredGrants, sameAgent, type AgentInput } from "@/lib/agents";
 import { useCustomSkills } from "@/lib/custom-skills";
 import { useDeploymentFeatures } from "@/lib/deployment-features";
 import { errorText } from "@/lib/integrations-data";
@@ -68,25 +68,47 @@ function toggle(list: readonly string[], value: string): string[] {
     : [...list, value];
 }
 
+/** Something the user has, and whether a chat can use it right now. */
+type Owned = { name: string; enabled: boolean };
+
 /** Names the form offers: what the user has now, plus anything the recipe
- *  already names that is no longer installed, so editing never drops it
- *  silently. */
-function withSaved(
-  available: string[],
+ *  already names that is no longer there, so editing never drops it silently.
+ *  What a chat can't use says so, because the agent doesn't get it either. */
+function choices(
+  owned: readonly Owned[],
   saved: readonly string[],
+  hints: { paused: string; gone: string; goneHint: string },
 ): ToggleChipOption[] {
-  const seen = new Set(available.map((name) => name.toLowerCase()));
+  /* A chat goes by the name alone, so one that is on speaks for its namesakes. */
+  const byName = new Map<string, Owned>();
+  for (const one of owned) {
+    const key = one.name.trim().toLowerCase();
+    if (!byName.get(key)?.enabled) byName.set(key, one);
+  }
+  /* The recipe's own spelling is the chip's value, so a name it already has
+     shows as picked and can be taken off, whatever its letters are now. */
+  const spelled = new Map(saved.map((name) => [name.trim().toLowerCase(), name]));
   return [
-    ...available.map((name) => ({ value: name, label: name })),
+    ...[...byName].map(([key, { name, enabled }]) => {
+      const value = spelled.get(key) ?? name;
+      return enabled ? { value, label: name } : { value, label: `${name} (paused)`, hint: hints.paused };
+    }),
     ...saved
-      .filter((name) => !seen.has(name.toLowerCase()))
-      .map((name) => ({
-        value: name,
-        label: `${name} (not connected)`,
-        hint: "Connect it again for this agent to use it.",
-      })),
+      .filter((name) => !byName.has(name.trim().toLowerCase()))
+      .map((name) => ({ value: name, label: `${name} (${hints.gone})`, hint: hints.goneHint })),
   ];
 }
+
+const INTEGRATION_CHOICES = {
+  paused: "Resume it in Integrations for this agent to use it.",
+  gone: "not connected",
+  goneHint: "Connect it again for this agent to use it.",
+};
+const SKILL_CHOICES = {
+  paused: "Resume it in Settings > Skills for this agent to use it.",
+  gone: "not available",
+  goneHint: "It was deleted, or isn't available right now. This agent works without it.",
+};
 
 export function AgentForm({
   initial,
@@ -108,21 +130,18 @@ export function AgentForm({
   const integrationsOff = useTurnedOff("integrations");
 
   const integrationOptions = useMemo(
-    () =>
-      withSaved(
-        (servers ?? []).map((server) => server.name),
-        draft.tools.integrations,
-      ),
+    () => choices(servers ?? [], draft.tools.integrations, INTEGRATION_CHOICES),
     [servers, draft.tools.integrations],
   );
   const skillOptions = useMemo(
     () =>
-      withSaved(
+      choices(
         [
-          ...(installedSkills ?? []).map((skill) => skill.name),
-          ...(customSkills ?? []).map((skill) => skill.name),
+          ...(installedSkills ?? []).filter((skill) => skill.available !== false),
+          ...(customSkills ?? []),
         ],
         draft.skills,
+        SKILL_CHOICES,
       ),
     [installedSkills, customSkills, draft.skills],
   );
@@ -148,7 +167,7 @@ export function AgentForm({
   };
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-4" data-unsaved={!sameAgent(draft, initial) || undefined}>
       <label className="flex flex-col gap-1.5">
         <FieldLabel>Name</FieldLabel>
         <Input
