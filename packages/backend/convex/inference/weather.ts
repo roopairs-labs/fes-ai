@@ -1,11 +1,15 @@
 import { jsonSchema, tool } from "ai";
 
+import { cityName, comparePlaces, placeState, splitZip } from "../fes/placeCheck";
 import {
   cityFromTimeZone,
   forecast,
   geocode,
+  searchUsPlaces,
+  toGeocodeResult,
   unitsForLocale,
   weatherCodeLabel,
+  type GeocodeResult,
   type WeatherSnapshot,
   type WeatherUnits,
 } from "./openMeteo";
@@ -106,7 +110,38 @@ function formatWeatherForModel(
 }
 
 /**
- * A live weather tool backed by Open-Meteo (no API key needed). The model calls
+ * Finds a place by name. Open-Meteo knows "Fremont, CA" and "94538" but nothing
+ * for the two together, so a name with a ZIP that isn't found is looked up by
+ * the ZIP. That has to agree with the city or state beside it: a typo in a ZIP
+ * must not show another city's weather.
+ */
+async function findPlace(
+  name: string,
+  stop?: AbortSignal,
+): Promise<GeocodeResult | { error: string }> {
+  const found = await geocode(name, stop);
+  if (found) return found;
+  const unknown = { error: `I couldn't find a place called "${name}".` };
+  const { place, zip } = splitZip(name);
+  if (!zip) return unknown;
+
+  const city = cityName(place);
+  const [zipRows, cityRows] = await Promise.all([
+    searchUsPlaces(zip, stop),
+    city ? searchUsPlaces(city, stop) : [],
+  ]);
+  const { zipPoint, cityPoint, same } = comparePlaces({ zip, place }, zipRows, cityRows);
+  if (!zipPoint) return unknown;
+  /* A neighborhood or small town it doesn't know, in the ZIP's own state. */
+  const sameState = !cityPoint && placeState(place) === zipPoint.state;
+  if (!place || same || sameState) return toGeocodeResult(zipRows[0]!, name);
+  return {
+    error: `ZIP ${zip} is in ${zipPoint.label}, which doesn't match "${place}". Ask the user which one they mean, and don't give any weather until they answer.`,
+  };
+}
+
+/**
+ * A live weather tool backed by Open-Meteo (inference/openMeteo.ts). The model calls
  * it for "what's the weather" style questions: omit `location` for "here"
  * (resolved from the user's precise coordinates when shared, otherwise their
  * timezone city) or pass a place name to look anywhere up. By default the result
@@ -159,13 +194,10 @@ export function createWeatherTool({
       let approximate = false;
 
       if (requested) {
-        // A named place: geocode it.
-        const match = await geocode(requested, stop);
-        if (!match) {
+        const match = await findPlace(requested, stop);
+        if ("error" in match) {
           await onNoResult();
-          return {
-            error: `I couldn't find a place called "${requested}".`,
-          };
+          return match;
         }
         latitude = match.latitude;
         longitude = match.longitude;
