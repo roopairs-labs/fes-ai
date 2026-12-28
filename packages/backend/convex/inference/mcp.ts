@@ -998,7 +998,7 @@ export function createMcpGatewayTools({
         search: {
           type: "string",
           description:
-            'Words for what you need, such as "create invoice". Returns the closest tools with their inputs. Use it when the list is too long to show every tool.',
+            'Finds tools, not what is in the app. Words for what the tool should do, such as "create invoice". Returns the closest tools with their inputs. Use it when the list is too long to show every tool.',
         },
       },
       required: ["integration"],

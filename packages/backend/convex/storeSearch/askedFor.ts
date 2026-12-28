@@ -1,3 +1,4 @@
+import { hasEmergencySearchTerms } from "../inference/searchSafety";
 import { ownLines } from "../inference/webLinks";
 import { MAX_WORDS } from "./chatTerm";
 import { openText } from "./privateText";
@@ -40,9 +41,6 @@ const ASKS = [
   String.raw`^\s*(?<name>[^.?!;:\n]{2,80}?)\s+(?:prices?|pricing|cost)\s*\??\s*$`,
 ].map((ask) => new RegExp(ask, "giu"));
 
-/** A search box has no place under "leave the building now". */
-const EMERGENCY =
-  /\b(?:smell(?:s|ed|ing)?|smok(?:e(?!\s+(?:detector|alarm))|es|ing)|fire(?![\s-]+(?:extinguisher|suppression|blanket|alarm|rated|inspect|marshal))|flames?(?!\s+(?:sens|rod))|spark(?:s|ed|ing)|(?<!wood[\s-])burn(?:s|ed|ing|t)(?!\s+(?:out|up))|hiss(?:es|ing)?|ammonia|carbon\s+monoxide|alarm\s+(?:is|keeps|went)|gas\s+leak(?:s|ing)?|leaking\s+(?:gas|propane|refrigerant)|shock(?:ed)?|electrocuted|bleeding|hurt|injured|cut\s+(?:his|her|my|their)|choking|chest\s+pain|passed\s+out|dizzy|911)\b/iu;
 const WRITING = /\b(?:write|draft|compose|rewrite|translate|summarize)\b/iu;
 /** Sellers near a place are companies, and FES Directory has those. */
 const NEAR_A_PLACE = /\b(?:near(?:by|est)?|close(?:st)?\s+to|around\s+here|local(?:ly)?)\b/iu;
@@ -75,7 +73,7 @@ const MAX_MESSAGE = 4_000;
 export function productAskedFor(message: string): string | null {
   // What openText cut out leaves a gap, and nothing is named across one.
   const text = openText(ownLines(message)).replace(/\s{3,}|\s*\n\s*/g, "\n").replaceAll("\u2019", "'");
-  if (text.length > MAX_MESSAGE || EMERGENCY.test(text) || WRITING.test(text)) return null;
+  if (text.length > MAX_MESSAGE || hasEmergencySearchTerms(text) || WRITING.test(text)) return null;
   for (const ask of ASKS) {
     for (const { groups } of text.matchAll(ask)) {
       const asked = groups!.name;

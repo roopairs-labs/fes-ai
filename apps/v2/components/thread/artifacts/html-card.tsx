@@ -21,6 +21,7 @@ import {
   type LiveHtmlArtifact,
 } from "@/lib/live-artifacts";
 import type { MessagePhase } from "@/lib/messages";
+import { useChatIsOpen } from "@/lib/open-chat";
 import { useReportArtifactWorking } from "./artifact-activity";
 import {
   ARTIFACT_SETTLE_MS,
@@ -71,11 +72,12 @@ export function HtmlCard({
 
   /* A full page streaming in opens its panel once, so the wait happens
      somewhere the result will actually appear. */
+  const chatIsOpen = useChatIsOpen();
   useEffect(() => {
-    if (working && mode === "full" && !isEdit && phase.htmlId) {
+    if (working && mode === "full" && !isEdit && phase.htmlId && chatIsOpen) {
       autoOpenStreamingHtml(phase.htmlId);
     }
-  }, [working, mode, isEdit, phase.htmlId]);
+  }, [working, mode, isEdit, phase.htmlId, chatIsOpen]);
 
   if (state === "hidden") return null;
 

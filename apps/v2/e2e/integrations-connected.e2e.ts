@@ -71,7 +71,7 @@ test("a server added or disconnected in that view keeps its row", async ({ page,
   await expect(connected).toHaveText(/^Connected\s*1$/);
 
   const popups = page.waitForEvent("popup");
-  await press("Connect");
+  await press("Connect Tracker");
   const popup = await popups;
   const closed = popup.waitForEvent("close");
   await popup.getByRole("link", { name: "Allow FES AI" }).click();

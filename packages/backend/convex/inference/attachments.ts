@@ -297,7 +297,7 @@ function lookupResults(saved: FesResult | LocatorResult | StoreSearchResult): st
     if (saved.tool === STORE_SEARCH_TOOL_NAME) {
       return saved.output.status === "searched" ? storesForModel(saved.input.term, saved.output.stores) : null;
     }
-    return saved.tool === LOCATOR_TOOL_NAME ? summarizeLocatorForModel(saved.output) : summarizeForModel(saved);
+    return saved.tool === LOCATOR_TOOL_NAME ? summarizeLocatorForModel(saved.output) : summarizeForModel(saved, { serviceFallback: false });
   } catch {
     return null; // Saved in a shape this version can't read.
   }

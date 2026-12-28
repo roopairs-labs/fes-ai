@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   IconAlertTriangle,
   IconAlertTriangleFilled,
@@ -44,9 +44,7 @@ function hostOf(url: string) {
 }
 
 export function statusLine(server: McpServer): React.ReactNode {
-  const host = (
-    <span className="text-muted-foreground/70">{hostOf(server.url)}</span>
-  );
+  const host = hostOf(server.url);
   // Same order as the integration rows: expired outranks whatever error text
   // came back with it, because only one of the two says what to do.
   if (server.needsReauth) {
@@ -73,7 +71,7 @@ export function statusLine(server: McpServer): React.ReactNode {
     return (
       <>
         {host} ·{" "}
-        <span className="text-amber-600 dark:text-amber-400">
+        <span className="text-amber-700 dark:text-amber-400">
           <IconAlertTriangle size={11} className="mr-0.5 -mt-px inline" />
           Not connected yet
         </span>
@@ -84,7 +82,7 @@ export function statusLine(server: McpServer): React.ReactNode {
     return (
       <>
         {host} ·{" "}
-        <span className="text-emerald-600 dark:text-emerald-400">
+        <span className="text-emerald-700 dark:text-emerald-400">
           <IconCheck size={11} className="mr-0.5 -mt-px inline" />
           Connected {formatRelative(server.lastConnectedAt)}
         </span>
@@ -92,6 +90,27 @@ export function statusLine(server: McpServer): React.ReactNode {
     );
   }
   return <>{host} · Not tested yet</>;
+}
+
+/** The button that takes the focus next. A new object each time, so the same
+ *  one can take it twice. */
+type NextFocus = { opener: string } | null;
+const ADD = "add";
+
+/** A button that opens a form. The focus is gone once that form closes, or
+ *  once a server is removed with its row, and then one of these takes it. */
+function OpenerButton({
+  opener,
+  nextFocus,
+  ...props
+}: { opener: string; nextFocus: NextFocus } & React.ComponentProps<typeof Button>) {
+  const button = useRef<HTMLButtonElement>(null);
+  const turn = nextFocus?.opener === opener ? nextFocus : null;
+  useEffect(() => {
+    // Someone who has already gone on to something else keeps their place.
+    if (turn && document.activeElement === document.body) button.current?.focus();
+  }, [turn]);
+  return <Button ref={button} {...props} />;
 }
 
 /** The server whose form is open, as it was then, and its place in the list. */
@@ -120,6 +139,11 @@ export function ServersCard({
   // null = no editor; "new" = add form; otherwise the server being edited.
   const [editing, setEditing] = useState<"new" | Editing | null>(null);
   const edited = editing === "new" ? null : editing;
+  const [nextFocus, setNextFocus] = useState<NextFocus>(null);
+  const closeForm = (opener: string) => {
+    setEditing(null);
+    setNextFocus({ opener });
+  };
 
   // Store installs are integrations, not servers — they have their own cards.
   const ownServers = servers?.filter((server) => !server.fromStore && !hide?.(server));
@@ -153,6 +177,7 @@ export function ServersCard({
   const add = async ({ tested, ...server }: McpServerFilledIn) => {
     const id = await addServer(server);
     if (tested) recordTest({ id, url: server.url, headers: server.headers });
+    closeForm(id);
   };
 
   if (hideWhenEmpty && !rows?.length && editing === null) return null;
@@ -163,14 +188,16 @@ export function ServersCard({
         description="Point FES AI at any remote (HTTP) MCP server. Its tools join every chat."
         control={
           editing === "new" || removed ? undefined : (
-            <Button
+            <OpenerButton
+              opener={ADD}
+              nextFocus={nextFocus}
               variant="secondary"
               size="sm"
               onClick={() => setEditing("new")}
             >
               <IconPlus size={14} stroke={2} />
               Add server
-            </Button>
+            </OpenerButton>
           )
         }
       />
@@ -180,7 +207,7 @@ export function ServersCard({
             <McpServerForm
               onSave={add}
               onTest={(args) => testConnection(args)}
-              onCancel={() => setEditing(null)}
+              onCancel={() => closeForm(ADD)}
             />
           </div>
         )}
@@ -213,6 +240,7 @@ export function ServersCard({
                         <Button
                           size="sm"
                           className="mr-1"
+                          aria-label={`Reconnect ${server.name}`}
                           onClick={() => connect(server)}
                         >
                           <IconPlugConnected size={13} stroke={2} />
@@ -224,6 +252,7 @@ export function ServersCard({
                             variant="secondary"
                             size="sm"
                             className="mr-1"
+                            aria-label={`Connect ${server.name}`}
                             onClick={() => connect(server)}
                           >
                             <IconPlug size={13} stroke={2} />
@@ -231,7 +260,9 @@ export function ServersCard({
                           </Button>
                         )
                       )}
-                      <Button
+                      <OpenerButton
+                        opener={server.id}
+                        nextFocus={nextFocus}
                         variant="ghost"
                         size="icon-sm"
                         aria-label={`Edit ${server.name}`}
@@ -239,11 +270,15 @@ export function ServersCard({
                         onClick={() => setEditing({ server, index })}
                       >
                         <IconPencil size={15} stroke={2} />
-                      </Button>
+                      </OpenerButton>
                       <ArmRemoveButton
                         label={server.name}
                         onRemove={() => {
-                          removeServer({ id: server.id }).catch(
+                          const neighbor = [rows[index + 1], rows[index - 1]].find(
+                            (row) => row && row.id !== edited?.server.id,
+                          );
+                          removeServer({ id: server.id }).then(
+                            () => setNextFocus({ opener: neighbor?.id ?? ADD }),
                             (error: unknown) =>
                               showToast(
                                 errorText(
@@ -270,7 +305,7 @@ export function ServersCard({
                               ),
                             );
                           }}
-                          aria-label={`${server.enabled ? "Pause" : "Resume"} ${server.name}`}
+                          aria-label={server.name}
                         />
                       </span>
                     </div>
@@ -289,6 +324,7 @@ export function ServersCard({
                       const { name, url, headers } = args;
                       await updateServer({ id: server.id, name, url, headers });
                       if (args.tested) recordTest({ id: server.id, url, headers });
+                      closeForm(server.id);
                     }}
                     onTest={(args) =>
                       testConnection(gone ? args : { id: server.id, ...args })
@@ -302,7 +338,7 @@ export function ServersCard({
                           ),
                       );
                     }}
-                    onCancel={() => setEditing(null)}
+                    onCancel={() => closeForm(gone ? ADD : server.id)}
                   />
                 )}
               </SettingsRow>
