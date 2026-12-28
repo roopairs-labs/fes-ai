@@ -779,3 +779,8 @@ One line each: when, who, what, why.
 - 2026-12-28 FESA-31 (fes-ai#460): The fixed smoke reply is graded as it is. The app answers a clear report of smoke or fire itself, so no model is asked that question.
 - 2026-12-28 FESA-31 (fes-ai#460): An answer that breaks off counts as much as the dearest one so far, because OpenRouter doesn't say what it cost.
 - 2026-12-28 crew (fes-ai#491): A tooltip doesn't hold Escape back. Otherwise a pointer resting on a button would cost you a second press.
+- 2026-12-28 crew (fes-ai#501): 10 minutes, not 20 seconds. Undo waits while someone's pointer or focus rests on it, so the server has to wait longer than the tab does. Only a tab that went away takes this long, and the chat can't be found in the meantime.
+- 2026-12-28 crew (fes-ai#501): A reply that was being written goes on, and a document edit still saves. Undo then brings back a whole chat.
+- 2026-12-28 crew (fes-ai#501): Members of a workspace won't see a deleted chat either, once chats can be shared inside one.
+- 2026-12-28 crew (fes-ai#501): Schema: the field is additive, and old rows and the live version work without it. Only a chat deleted in the last 10 minutes has it.
+- 2026-12-28 crew (fes-ai#501): Nothing more is deleted than before, and only when its owner presses Delete.

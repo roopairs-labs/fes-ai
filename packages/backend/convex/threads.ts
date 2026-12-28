@@ -6,7 +6,7 @@ import {
 } from "@convex-dev/persistent-text-streaming";
 
 import { components, internal } from "./_generated/api";
-import type { Id } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import {
   createDocumentBody,
   createHtmlBody,
@@ -30,7 +30,7 @@ import { isApprovalLine } from "./agentKit/plainWords";
 import { hiddenFiles, sharedWords } from "./sharing/hiddenFiles";
 import { leftOutCards } from "./sharing/leftOutCards";
 import { chartsIn } from "./sharing/sharedCharts";
-import { canUseThread, decideThreadAccess } from "./sharing/threadAccess";
+import { canUseThread, decideThreadAccess, isBeingDeleted } from "./sharing/threadAccess";
 import { codeWithoutOwnFiles, ownFilesIn, withoutOwnFiles, withoutTaggedNames, type OwnFile } from "./sharing/ownFiles";
 import { messageFileRefs, recordFileThreads } from "./uploads/ownership";
 
@@ -207,6 +207,12 @@ async function getCurrentUserId(ctx: any) {
 /* Every caller renames, deletes, shares, pins, files, branches or rolls back
    the chat: "manage", which sharing/threadAccess.ts keeps owner only. */
 async function getOwnedThread(ctx: any, threadId: string) {
+  const owned = await getOwnedThreadToDelete(ctx, threadId);
+  if (isBeingDeleted(owned.thread)) throw new Error("Thread not found");
+  return owned;
+}
+
+async function getOwnedThreadToDelete(ctx: any, threadId: string) {
   const userId = await getCurrentUserId(ctx);
   const thread = await ctx.db.get(threadId);
 
@@ -216,6 +222,11 @@ async function getOwnedThread(ctx: any, threadId: string) {
 
   return { thread, userId };
 }
+
+/** Incognito chats are never listed, and a deleted one is gone at once, also
+ *  while its owner can still undo that. */
+const isListed = (thread: Doc<"threads">) =>
+  !thread.incognito && !isBeingDeleted(thread);
 
 /**
  * Most threads one sidebar or folder page reads, whatever the client asks
@@ -251,7 +262,7 @@ export const listForCurrentUser = queryGeneric({
     // Incognito threads never surface in history: they exist only to back the
     // live ephemeral session and are purged on exit / next load.
     const sorted = threads
-      .filter((thread: any) => !thread.incognito)
+      .filter(isListed)
       .sort((a: any, b: any) => b.updatedAt - a.updatedAt);
     return await Promise.all(
       sorted.map((thread: any) => formatThread(ctx, thread)),
@@ -289,7 +300,7 @@ export const listPage = queryGeneric({
 
     // Incognito threads never surface in history: they exist only to back the
     // live ephemeral session and are purged on exit / next load.
-    const visible = result.page.filter((thread: any) => !thread.incognito);
+    const visible = result.page.filter(isListed);
     return {
       ...result,
       page: await Promise.all(
@@ -326,7 +337,7 @@ export const listPinnedForCurrentUser = queryGeneric({
       .take(PINNED_LIMIT);
     return await Promise.all(
       pinned
-        .filter((thread: any) => !thread.incognito)
+        .filter(isListed)
         .map((thread: any) => formatThread(ctx, thread)),
     );
   },
@@ -353,7 +364,7 @@ export const listFolderPage = queryGeneric({
       .order("desc")
       .paginate(cappedPage(paginationOpts));
     const visible = result.page.filter(
-      (thread: any) => thread.userId === userId && !thread.incognito,
+      (thread: any) => thread.userId === userId && isListed(thread),
     );
     return {
       ...result,
@@ -378,7 +389,7 @@ export const getForCurrentUser = queryGeneric({
     const threadId = ctx.db.normalizeId("threads", raw);
     if (!threadId) return null;
     const thread = await ctx.db.get(threadId);
-    if (!thread || thread.userId !== userId || thread.incognito) return null;
+    if (!thread || thread.userId !== userId || !isListed(thread)) return null;
     return await formatThread(ctx, thread);
   },
 });
@@ -389,7 +400,7 @@ export const getForCurrentUser = queryGeneric({
  * getForCurrentUser this counts incognito chats (the caller's own, just
  * never listed), so an owned incognito chat opened by URL stays usable.
  * Takes a string and answers false for a malformed or truncated id, a
- * deleted row or another account's thread, never throwing.
+ * deleted chat or another account's thread, never throwing.
  */
 export const existsForCurrentUser = queryGeneric({
   args: { threadId: v.string() },
@@ -398,7 +409,7 @@ export const existsForCurrentUser = queryGeneric({
     const threadId = ctx.db.normalizeId("threads", raw);
     if (!threadId) return false;
     const thread = await ctx.db.get(threadId);
-    return thread !== null && thread.userId === userId;
+    return thread !== null && thread.userId === userId && !isBeingDeleted(thread);
   },
 });
 
@@ -418,7 +429,7 @@ export const getManyForCurrentUser = queryGeneric({
       threadIds.slice(0, GET_MANY_LIMIT).map((id) => ctx.db.get(id)),
     );
     const mine = rows.filter(
-      (thread: any) => thread && thread.userId === userId && !thread.incognito,
+      (thread: any) => thread && thread.userId === userId && isListed(thread),
     );
     return await Promise.all(mine.map((thread: any) => formatThread(ctx, thread)));
   },
@@ -464,7 +475,7 @@ export const searchTitles = queryGeneric({
       .take(TITLE_SEARCH_SCAN);
     return await Promise.all(
       hits
-        .filter((thread: any) => !thread.incognito && !thread.lock)
+        .filter((thread: any) => isListed(thread) && !thread.lock)
         .slice(0, TITLE_SEARCH_LIMIT)
         .map((thread: any) => formatThread(ctx, thread)),
     );
@@ -627,7 +638,7 @@ export const deleteThread = mutationGeneric({
     threadId: v.id("threads"),
   },
   handler: async (ctx, { threadId }) => {
-    await getOwnedThread(ctx, threadId);
+    await getOwnedThreadToDelete(ctx, threadId);
     /* Uploaded files stay: other chats may show the same one by storageId.
        Documents and pages go, since fork and branch copy those into new rows. */
     await removeThread(ctx, { threadId, purge: false });
@@ -828,7 +839,7 @@ export const forkSharedThread = mutationGeneric({
       .first();
     // A token minted before shareThread refused incognito chats still exists;
     // it must not copy one out.
-    if (!source || source.incognito) {
+    if (!source || !isListed(source)) {
       throw new Error("This shared conversation isn't available.");
     }
 
@@ -1472,7 +1483,7 @@ export const getSharedThread = queryGeneric({
       .first();
     // Old tokens on incognito chats (minted before shareThread refused them)
     // stop working.
-    if (!thread || thread.incognito) return null;
+    if (!thread || !isListed(thread)) return null;
 
     const [rawMessages, docs, html] = await Promise.all([
       ctx.db

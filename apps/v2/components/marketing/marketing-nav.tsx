@@ -54,7 +54,7 @@ function ChatLink({ className = "" }: { className?: string }) {
   return (
     <Link
       href="/"
-      className={`inline-flex h-9 w-fit items-center gap-1.5 rounded-full bg-[#0c82f2] px-4 text-[13px] font-medium text-white transition hover:bg-[#0b76dc] active:scale-[0.97] ${className}`}
+      className={`inline-flex h-9 w-fit items-center gap-1.5 rounded-full bg-[#0a6fd1] px-4 text-[13px] font-medium text-white transition hover:bg-[#095fb4] active:scale-[0.97] ${className}`}
     >
       <IconMessageCircleFilled size={14} />
       Chat

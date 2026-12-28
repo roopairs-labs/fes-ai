@@ -21,6 +21,7 @@ test.describe("on a phone", () => {
   test("a page opens itself when it's made, and not when its chat is opened again", async ({ page, setReply, signIn }) => {
     await signIn();
     await ask(page, setReply, "Make me a maintenance page", {
+      takes: 3_000,
       tool: "createHtmlPage",
       input: { title: "Maintenance plan", html: "<h1>Plan</h1><p>Clean the coils.</p>" },
     });
@@ -89,7 +90,9 @@ test("Copy share link says so when the browser won't copy", async ({ page, setRe
     navigator.clipboard.writeText = () => Promise.reject(new DOMException("Blocked", "NotAllowedError"));
   });
   await signIn();
+  /* The document opens by itself while it's being written. */
   await ask(page, setReply, "Write me a maintenance plan", {
+    takes: 3_000,
     tool: "createDocument",
     input: { title: "Maintenance plan", content: "Clean the coils every quarter." },
   });
