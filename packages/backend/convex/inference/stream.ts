@@ -2824,13 +2824,15 @@ export async function runAssistantTurn(
               onResult: persistDocument,
             }),
             editDocument: createEditDocumentTool({
-              applyEdits: async ({ documentId, edits }) =>
+              documents: requestInfo.threadDocuments,
+              applyEdits: async ({ documentId, edits, shown }) =>
                 runMutation(internal.documents.applyDocumentEdits, {
                   ...attempt,
                   documentId,
                   userId: customerId,
                   threadId: requestInfo.threadId,
                   edits,
+                  shown,
                 }),
               onResult: persistDocument,
               onNoChange: async () => {
