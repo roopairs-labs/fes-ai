@@ -12,6 +12,7 @@ import {
   type Icon,
 } from "@tabler/icons-react";
 
+import { SectionErrorFallback } from "@/components/errors/section-error-boundary";
 import { autoOpenStreamingHtml, openHtmlPanel } from "@/lib/artifact-panel";
 import { openHtmlArtifactInNewTab } from "@/lib/html-export";
 import { useIsLatestVisualCard } from "@/lib/latest-visual";
@@ -21,6 +22,7 @@ import {
   type LiveHtmlArtifact,
 } from "@/lib/live-artifacts";
 import type { MessagePhase } from "@/lib/messages";
+import { retryFailedReads } from "@/lib/use-optional-query";
 import { useReportArtifactWorking } from "./artifact-activity";
 import {
   ARTIFACT_SETTLE_MS,
@@ -54,9 +56,10 @@ export function HtmlCard({
   /** The message settled — the card must not stay in a working state. */
   messageTerminal?: boolean;
 }) {
-  const live = useLiveHtmlArtifact(phase.htmlId);
+  const { data: live, failed } = useLiveHtmlArtifact(phase.htmlId);
+  const couldNotLoad = failed && live === undefined;
   const state = deriveHtmlCardState(phase, live, messageTerminal);
-  const working = state === "working";
+  const working = state === "working" && !couldNotLoad;
   const { icon, verbs } = htmlWorkingLook(phase, live);
   const mode = phase.mode ?? live?.kind;
   const isEdit = (phase.op ?? "create") === "edit";
@@ -78,6 +81,15 @@ export function HtmlCard({
   }, [working, mode, isEdit, phase.htmlId]);
 
   if (state === "hidden") return null;
+  if (couldNotLoad) {
+    return (
+      <SectionErrorFallback
+        label={mode === "full" ? "This page" : "This visualization"}
+        variant="inline"
+        onRetry={retryFailedReads}
+      />
+    );
+  }
 
   const title = phase.title?.trim() || live?.title?.trim() || "Visualization";
   const wide = finished && mode === "inline" && latest;

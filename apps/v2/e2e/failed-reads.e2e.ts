@@ -65,17 +65,20 @@ test("a chat and the sidebar stay when everything around them fails to load", as
   await page.reload();
   await expect(answer).toBeVisible();
   await expect(messageBox(page)).toBeEditable();
-  for (const missing of ["This document", "This visualization", "Your folders"]) {
+  for (const missing of ["This visualization", "Your folders"]) {
     await expect(page.getByText(`${missing} couldn't load.`)).toBeVisible();
   }
   await expect(folder).toBeVisible();
   await expect(chatRow).toBeAttached();
+  /* It has its name from the reply, and opens. The document says what's wrong. */
+  await expect(page.getByRole("button", { name: /Visit notes/ })).toBeVisible();
 
   EXTRAS.forEach(convex.heal);
-  for (let left = 4; left > 0; left -= 1) {
-    await expect(tryAgain(page)).toHaveCount(left);
-    await tryAgain(page).first().click();
-  }
+  /* The folders and the visual come back together, the agents on their own. */
+  await expect(tryAgain(page)).toHaveCount(3);
+  await tryAgain(page).first().click();
+  await expect(tryAgain(page)).toHaveCount(1);
+  await tryAgain(page).click();
   await expect(tryAgain(page)).toHaveCount(0);
   await expect(page.getByRole("button", { name: /Visit notes/ })).toBeVisible();
   await expect(page.frameLocator("main iframe").getByText("12 F at noon")).toBeVisible();

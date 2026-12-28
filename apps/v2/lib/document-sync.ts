@@ -30,13 +30,13 @@ export type SaveDocument = (edit: { content: string; base: string; shownBase?: s
   bothKept: boolean;
 }>;
 
-type Listeners = {
+export type Listeners = {
   /** Whether the last save failed, and what was typed is only here. */
   onFailed: (failed: boolean) => void;
   /** The same words were changed twice at once. Both versions are in the text. */
   onBothKept: (isClosed: boolean) => void;
-  /** An edit was dropped after the editor closed. */
-  onLost: () => void;
+  /** An edit couldn't be saved after the editor closed. It's still here. */
+  onUnsaved: () => void;
 };
 
 /**
@@ -63,11 +63,9 @@ export class DocumentSync {
   private unsentSince: number | null = null;
   private composingTimer: ReturnType<typeof setTimeout> | undefined;
   private isClosed = false;
+  private listeners: Listeners = { onFailed: () => {}, onBothKept: () => {}, onUnsaved: () => {} };
 
-  constructor(
-    private readonly save: SaveDocument,
-    private readonly listeners: Listeners,
-  ) {}
+  constructor(private readonly save: SaveDocument) {}
 
   get isAttached() {
     return this.surface !== null;
@@ -77,7 +75,23 @@ export class DocumentSync {
     return this.shownBase !== null && this.text !== this.shownBase;
   }
 
-  open() {
+  /** Whether something typed isn't on the server yet, as far as anyone knows. */
+  get isUnsent() {
+    return this.sending !== null || this.isUnsaved;
+  }
+
+  /** Closed, with nothing left to keep it for. */
+  get isDone() {
+    return this.isClosed && !this.isUnsent;
+  }
+
+  /** What an editor that opens now has to show. */
+  get current() {
+    return this.text;
+  }
+
+  open(listeners: Listeners) {
+    this.listeners = listeners;
     this.isClosed = false;
   }
 
@@ -102,6 +116,8 @@ export class DocumentSync {
     if (!this.isUnsaved) this.shownBase = shown;
     this.text = shown;
     this.takeNewer();
+    /* Left over from before it was closed. */
+    if (this.isUnsaved && !this.sending) this.saveSoon();
   }
 
   detach() {
@@ -178,7 +194,7 @@ export class DocumentSync {
     this.listeners.onFailed(didFail && this.isUnsaved);
     if (!this.isUnsaved) this.stopWaiting();
     else if (!didFail && !this.saveTimer) this.send();
-    else if (didFail && this.isClosed) this.listeners.onLost();
+    else if (didFail && this.isClosed) this.listeners.onUnsaved();
   }
 
   private takeNewer() {
