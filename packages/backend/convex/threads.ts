@@ -6,7 +6,7 @@ import {
 } from "@convex-dev/persistent-text-streaming";
 
 import { components, internal } from "./_generated/api";
-import type { Id } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import {
   createDocumentBody,
   createHtmlBody,
@@ -21,6 +21,7 @@ import { approvedCallMayBeSent, rollBackApprovals } from "./agentApprovals";
 import { settleIfJobDies } from "./jobWatch";
 import { removeThread } from "./threadCleanup";
 import { clearCompactionSummary, isCompacting } from "./threadCompaction";
+import { isBeingDeleted } from "./threadDeletion";
 import { clampSearchTerms } from "./searchTerms";
 import { modelKeyValidator } from "./validators";
 import { BRANCH_TOO_LARGE_ERROR, copiedRowFits } from "./messageLimits";
@@ -213,6 +214,12 @@ async function getOwnedThread(ctx: any, threadId: string) {
   return { thread, userId };
 }
 
+/** Incognito chats are never listed, and a deleted one is gone at once, also
+ *  while its owner can still undo that. A tab that has it open keeps it until
+ *  then, so Undo has nothing to repair there. */
+const isListed = (thread: Doc<"threads">) =>
+  !thread.incognito && !isBeingDeleted(thread);
+
 /**
  * Most threads one sidebar or folder page reads, whatever the client asks
  * for (the client asks for 100 or 50). A fixed read budget per page: each
@@ -247,7 +254,7 @@ export const listForCurrentUser = queryGeneric({
     // Incognito threads never surface in history: they exist only to back the
     // live ephemeral session and are purged on exit / next load.
     const sorted = threads
-      .filter((thread: any) => !thread.incognito)
+      .filter(isListed)
       .sort((a: any, b: any) => b.updatedAt - a.updatedAt);
     return await Promise.all(
       sorted.map((thread: any) => formatThread(ctx, thread)),
@@ -285,7 +292,7 @@ export const listPage = queryGeneric({
 
     // Incognito threads never surface in history: they exist only to back the
     // live ephemeral session and are purged on exit / next load.
-    const visible = result.page.filter((thread: any) => !thread.incognito);
+    const visible = result.page.filter(isListed);
     return {
       ...result,
       page: await Promise.all(
@@ -322,7 +329,7 @@ export const listPinnedForCurrentUser = queryGeneric({
       .take(PINNED_LIMIT);
     return await Promise.all(
       pinned
-        .filter((thread: any) => !thread.incognito)
+        .filter(isListed)
         .map((thread: any) => formatThread(ctx, thread)),
     );
   },
@@ -349,7 +356,7 @@ export const listFolderPage = queryGeneric({
       .order("desc")
       .paginate(cappedPage(paginationOpts));
     const visible = result.page.filter(
-      (thread: any) => thread.userId === userId && !thread.incognito,
+      (thread: any) => thread.userId === userId && isListed(thread),
     );
     return {
       ...result,
@@ -414,7 +421,7 @@ export const getManyForCurrentUser = queryGeneric({
       threadIds.slice(0, GET_MANY_LIMIT).map((id) => ctx.db.get(id)),
     );
     const mine = rows.filter(
-      (thread: any) => thread && thread.userId === userId && !thread.incognito,
+      (thread: any) => thread && thread.userId === userId && isListed(thread),
     );
     return await Promise.all(mine.map((thread: any) => formatThread(ctx, thread)));
   },
@@ -460,7 +467,7 @@ export const searchTitles = queryGeneric({
       .take(TITLE_SEARCH_SCAN);
     return await Promise.all(
       hits
-        .filter((thread: any) => !thread.incognito && !thread.lock)
+        .filter((thread: any) => isListed(thread) && !thread.lock)
         .slice(0, TITLE_SEARCH_LIMIT)
         .map((thread: any) => formatThread(ctx, thread)),
     );
@@ -817,7 +824,7 @@ export const forkSharedThread = mutationGeneric({
       .first();
     // A token minted before shareThread refused incognito chats still exists;
     // it must not copy one out.
-    if (!source || source.incognito) {
+    if (!source || !isListed(source)) {
       throw new Error("This shared conversation isn't available.");
     }
 
@@ -1440,7 +1447,7 @@ export const getSharedThread = queryGeneric({
       .first();
     // Old tokens on incognito chats (minted before shareThread refused them)
     // stop working.
-    if (!thread || thread.incognito) return null;
+    if (!thread || !isListed(thread)) return null;
 
     const [rawMessages, docs, html] = await Promise.all([
       ctx.db

@@ -14,6 +14,7 @@ import {
 } from "./artifactContent";
 import { assertStillAllowed, isStillAllowed, mutation, query } from "./membership/guard";
 import { liveParentThread, requireLiveParentThread } from "./artifactParent";
+import { isBeingDeleted } from "./threadDeletion";
 import { fileNameLine } from "./listingText";
 
 /** A single targeted edit: replace one exact, unique snippet with another. */
@@ -94,7 +95,7 @@ export const getSharedDocument = query({
     if (!doc || doc.status === "streaming") return null;
     // Only while its chat exists and isn't incognito (artifactParent.ts).
     const parent = await liveParentThread(ctx, doc.threadId, doc.userId);
-    if (!parent || parent.incognito) return null;
+    if (!parent || parent.incognito || isBeingDeleted(parent)) return null;
     const content = await readDocumentBody(ctx, doc);
     if (!content.trim()) return null;
     return {
