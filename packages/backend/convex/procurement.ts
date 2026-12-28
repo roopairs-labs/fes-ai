@@ -64,12 +64,14 @@ export const listOrders = query({
       : orders.withIndex("by_workspaceId", (q) => q.eq("workspaceId", workspaceId)))
       .order("desc")
       .paginate({ ...args.paginationOpts, numItems: pageSize(args.paginationOpts.numItems) });
-    const abandoned = roleAtLeast(role, PERMISSIONS.orders.reconcile)
-      ? await abandonedOn(ctx, result.page)
-      : new Set<string>();
+    const abandoned = await abandonedOn(ctx, result.page);
+    const canReconcile = roleAtLeast(role, PERMISSIONS.orders.reconcile);
     return {
       ...result,
-      page: result.page.map((order) => ({ ...order, abandoned: abandoned.has(order._id) })),
+      page: result.page.map((order) => {
+        const buyerGone = abandoned.has(order._id);
+        return { ...order, buyerGone, abandoned: buyerGone && canReconcile };
+      }),
     };
   },
 });
@@ -87,8 +89,12 @@ export const orderById = query({
     if (!id) return null;
     const order = await ctx.db.get(id);
     if (!order || order.workspaceId !== workspaceId) return null;
-    const recovery = roleAtLeast(role, PERMISSIONS.orders.reconcile) ? await recoveryFor(ctx, order) : null;
-    return { ...order, recovery };
+    const recovery = await recoveryFor(ctx, order);
+    return {
+      ...order,
+      buyerGone: recovery === "abandoned",
+      recovery: roleAtLeast(role, PERMISSIONS.orders.reconcile) ? recovery : null,
+    };
   },
 });
 
@@ -287,7 +293,8 @@ async function recoveryFor(ctx: QueryCtx, order: Doc<"purchaseOrders">) {
   return recoveryOf(order, buyer);
 }
 
-// The owner's list flags the same abandoned checkouts orderById reports.
+// The list flags the same abandoned checkouts orderById reports. Everyone
+// is told the buyer is gone, and only an owner is offered the way to settle it.
 // One seat lookup per distinct buyer on the page, never per row, and never
 // a roster scan, so a large workspace reads the same few seats.
 async function abandonedOn(ctx: QueryCtx, page: Doc<"purchaseOrders">[]) {

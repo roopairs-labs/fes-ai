@@ -10,6 +10,7 @@ import {
   isListed,
   listIntegrations,
   matchesSearch,
+  mentionTargets,
   needsAttention,
   ownServers,
   type IntegrationSources,
@@ -358,6 +359,80 @@ describe("what the person already has", () => {
     const { apps } = list({ servers });
     expect(ownServers(servers, apps).map(({ name }) => name)).toEqual(["Ours"]);
     expect(ownServers(undefined, apps)).toEqual([]);
+  });
+});
+
+describe("what the person can tag in a chat", () => {
+  const targets = (patch: Partial<IntegrationSources>) =>
+    mentionTargets({ overview: overview(), installed: [], servers: [], ...patch });
+  const names = (patch: Partial<IntegrationSources>) => targets(patch).map(({ name }) => name);
+  /** How the server lists an app connected through Composio or the store. */
+  const saved = (id: string, name: string, patch: Partial<McpServer> = {}) =>
+    server({
+      id: serverId(id),
+      name,
+      url: "https://example.com/mcp",
+      authMode: "headers",
+      fromStore: true,
+      ...patch,
+    });
+  const own = (name: string, patch: Partial<McpServer> = {}) =>
+    saved(name, name, { fromStore: false, ...patch });
+
+  test("an app they signed in to, with its logo", () => {
+    const servers = [saved("gmail-row", "Gmail")];
+    const connections = [composio("gmail")];
+    expect(targets({ servers, overview: overview({ connections }) })).toEqual([
+      {
+        serverId: serverId("gmail-row"),
+        name: "Gmail",
+        logoUrl: "/logos/gmail.svg",
+        iconSvg: undefined,
+        tile: "#fff",
+      },
+    ]);
+  });
+
+  test("not one whose sign-in never finished or stopped working, or that is paused", () => {
+    const servers = [
+      saved("gmail-row", "Gmail"),
+      saved("slack-row", "Slack"),
+      saved("notion-row", "Notion"),
+      saved("hubspot-row", "HubSpot", { enabled: false }),
+    ];
+    const connections = [
+      composio("gmail"),
+      composio("slack", { status: "pending" }),
+      composio("notion", { status: "needs_reconnect" }),
+      composio("hubspot"),
+    ];
+    expect(names({ servers, overview: overview({ connections }) })).toEqual(["Gmail"]);
+    expect(names({ servers, overview: undefined })).toEqual([]);
+  });
+
+  test("an app with its own server goes by the name they gave it", () => {
+    const servers = [server({ name: "Our work orders" })];
+    expect(targets({ servers })).toMatchObject([
+      { name: "Our work orders", logoUrl: "/logos/maintainx.png" },
+    ]);
+  });
+
+  test("an approved listing", () => {
+    const servers = [saved("acme-row", "Acme Parts")];
+    expect(names({ servers, installed: [installed()] })).toEqual(["Acme Parts"]);
+    expect(names({ servers, installed: [installed({ oauthConnected: false })] })).toEqual([]);
+  });
+
+  test("their own servers, without a logo, once they can sign in", () => {
+    const servers = [
+      own("Shop directory"),
+      own("Paused", { enabled: false }),
+      own("Signed in", { authMode: "oauth" }),
+      own("Never signed in", { authMode: "oauth", oauthConnected: false }),
+      own("Expired", { authMode: "oauth", needsReauth: true }),
+    ];
+    expect(names({ servers })).toEqual(["Shop directory", "Signed in"]);
+    expect(targets({ servers })[0]!.logoUrl).toBeNull();
   });
 });
 
