@@ -159,7 +159,7 @@ const taught = new WeakSet<MarkdownIt>();
    columns than fit scrolls sideways. This is only for the screen. TipTap's own
    `cellMinWidth` would also go into the Word and PDF files, where the table has
    to fit the page, and would stop a column from being dragged narrower. */
-const COLUMN_WIDTH = 112;
+const COLUMN_WIDTH = 116;
 
 const DocumentTable = Table.extend({
   addNodeView() {

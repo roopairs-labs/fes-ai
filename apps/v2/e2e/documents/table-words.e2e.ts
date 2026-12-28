@@ -51,6 +51,19 @@ test.describe("on a phone", () => {
       "| Walk-in cooler | 38 F | 41 F | Opening manager |",
     ]);
     expect(await brokenWords(table)).toEqual([]);
+    const indent = await table.getByText("Temperature reading").evaluate((heading) => {
+      const range = document.createRange();
+      const text = heading.firstChild!;
+      const left = (word: string) => {
+        const at = text.textContent!.indexOf(word);
+        range.setStart(text, at);
+        range.setEnd(text, at + word.length);
+        return range.getBoundingClientRect().left;
+      };
+      return left("reading") - left("Temperature");
+    });
+    /* A space that no longer fits beside the word moves to the next line and indents it. */
+    expect(indent).toBeCloseTo(0, 0);
   });
 });
 
