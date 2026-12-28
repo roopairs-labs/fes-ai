@@ -460,6 +460,7 @@ export const disconnectOAuth = mutation({
     if (!server || server.userId !== identity.subject) {
       throw new ConvexError(SERVER_GONE);
     }
+    await closeOAuthFlows(ctx, id);
     if (server.oauth) {
       await ctx.db.patch(id, {
         oauth: {
