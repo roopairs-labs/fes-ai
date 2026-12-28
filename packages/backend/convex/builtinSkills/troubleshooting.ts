@@ -58,7 +58,9 @@ export const TROUBLESHOOTING_SKILLS: BuiltinSkill[] = [
   {
     name: "Walk-in cooler or freezer warm",
     description:
-      "Playbook for a walk-in cooler or walk-in freezer running warm, icing up, or not holding temperature.",
+      "Playbook for a walk-in cooler or freezer running warm, icing up, or not holding temperature. " +
+      "A walk-in cooler at 50 degrees is a warm cooler. Unless another emergency takes priority, " +
+      "call load_skill with the exact name Walk-in cooler or freezer warm before writing the food-safety and equipment checks.",
     instructions: playbook({
       goal: "Help an operator protect the food in a warm walk-in cooler or freezer first, then get it back in range.",
       foodSafety: true,
