@@ -2023,9 +2023,9 @@ export const canNameThread = internalQuery({
 });
 
 /* A locked chat's name is sealed, and its row keeps the placeholder. A chat its
-   owner has named since the title was asked for keeps that name. */
+   owner has named since the title was asked for is "ready", and keeps that name. */
 const awaitsTitle = (thread: Doc<"threads">) =>
-  !thread.lock && thread.titleStatus === "generating";
+  !thread.lock && thread.titleStatus !== "ready";
 
 export const setThreadTitle = internalMutation({
   args: {

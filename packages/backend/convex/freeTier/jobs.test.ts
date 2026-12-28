@@ -90,7 +90,6 @@ async function chat(t: T, { who = "bob", said = ["Why is our walk-in cooler warm
     const threadId = await ctx.db.insert("threads", {
       userId: who,
       title: "Warm cooler",
-      titleStatus: "generating",
       compactionStatus: "compacting",
       createdAt: now,
       updatedAt: now,
