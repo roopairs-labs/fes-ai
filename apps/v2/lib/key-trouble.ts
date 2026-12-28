@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { useConvexAuth } from "convex/react";
 
 import { api } from "@whirl/backend/convex/_generated/api";
@@ -18,11 +19,15 @@ export const KEY_TROUBLE: Record<Exclude<ModelKeyStatus, "valid">, string> = {
  *  works, undefined until that's known. Only asks while `wanted`. */
 export function useKeyTrouble(wanted = true): string | null | undefined {
   const { isLoading, isAuthenticated } = useConvexAuth();
-  const { data, failed } = useQueryResult(
+  /* A failed request stops asking. While one is open, "Try again" in Settings >
+     Models would get the same failure back. */
+  const [failed, setFailed] = useState(false);
+  const { data, failed: failedNow } = useQueryResult(
     api.modelKeys.manage.settings,
-    wanted && isAuthenticated ? { provider: "openrouter" } : "skip",
+    wanted && isAuthenticated && !failed ? { provider: "openrouter" } : "skip",
     "OpenRouter key trouble",
   );
+  if (failedNow && !failed) setFailed(true);
   if (!wanted || failed || (!isLoading && !isAuthenticated)) return null;
   if (data === undefined) return undefined;
   const status = data?.key?.status;
