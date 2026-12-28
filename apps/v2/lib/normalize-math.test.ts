@@ -38,3 +38,17 @@ test("a formula in LaTeX's own brackets is still a formula", () => {
     expect(normalizeMathDelimiters(`So \\(${formula}\\) holds.`)).toBe(`So $$${formula}$$ holds.`);
   }
 });
+
+test("blanks after a dollar sign, a dollar sign with a backslash and link addresses stay as they are", () => {
+  for (const text of [
+    "US$____, CA$____",
+    "US$\\_\\_\\_\\_ = CA$\\_\\_\\_\\_",
+    "Set \\$HOME=/tmp and \\$PATH",
+    "[Valve](https://en.wiki.test/Valve_\\(mechanics\\)) and [pump](https://web.test/?a=$x&b=$y)",
+  ]) {
+    expect(normalizeMathDelimiters(text)).toBe(text);
+  }
+  expect(normalizeMathDelimiters("\\(f[x](y)\\) and [pump](https://web.test/a), $x^2$")).toBe(
+    "$$f[x](y)$$ and [pump](https://web.test/a), $$x^2$$",
+  );
+});
