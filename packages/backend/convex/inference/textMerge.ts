@@ -111,10 +111,11 @@ const BETWEEN_DIGITS = [
   '["″]?[^\\S\\n]?[xX×][^\\S\\n]?(?=\\p{N})',
 ].join("|");
 /** One word or one number, with its sign and whatever holds its parts together:
- *  "6.5", "-4", "1,200", "10:30", "1 1/2", "15%", "WR55X-10943", "don't", and
- *  a size, "16×25" or "16 x 25 x 1". Two changes to parts of one would make a
- *  word or number that nobody wrote. */
+ *  "6.5", "-4", "1,200", "10:30", "1 1/2", "15%", "WR55X-10943", "don't", a
+ *  size, "16×25" or "16 x 25 x 1", and "(555) 123-4567". Two changes to parts
+ *  of one would make a word or number that nobody wrote. */
 const WHOLE_WORD =
+  `\\(\\p{N}{3}\\)[^\\S\\n]?\\p{N}{3}[-‐‑–−. ]\\p{N}{4}(?!\\S?${LETTER}|%)|` +
   `(?:[-−+]?\\.?(?=\\p{N}))?${LETTER}` +
   `(?:${LETTER}|[-‐‑–−'’](?=${LETTER})|\\\\(?=_)|(?<=\\p{N})(?:${BETWEEN_DIGITS}))*` +
   `(?:(?<=\\p{N})%(?!${LETTER}))?`;
@@ -351,15 +352,26 @@ function wholeLines(words: string[], groups: Group[], isClash: (group: Group) =>
 const TABLE_RULE = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
 const LIST_OR_ROW = /^\s*([-*+]\s|\d+[.)]\s|\|)/;
 
+/** A backslash at the end of a line is a line break, if a line follows it.
+ *  Two of them are one that someone wrote. */
+const LINE_BREAK = /(?<!\\)(?:\\\\)*\\$/;
+const STRAY_BREAK = /(?<=(?<!\\)(?:\\\\)*)\\(?=\n[^\S\n]*(?:\n|$)|$)/g;
+
+/** Takes away the line breaks that lost the line below them in a merge. */
+function withoutStrayBreaks(text: string, ...written: string[]): string {
+  return written.some((side) => side.search(STRAY_BREAK) >= 0) ? text : text.replace(STRAY_BREAK, "");
+}
+
 /** Two versions of the same lines. An empty line goes between them, unless
- *  they're items of one list or rows of one table: without it Markdown reads
- *  two paragraphs as one. */
+ *  they're items of one list, rows of one table or lines of one paragraph:
+ *  without it Markdown reads two paragraphs as one. */
 function bothVersions(first: string, second: string, isCode: boolean): string {
   if (!first.trim()) return second;
   if (!second.trim()) return first;
   const lines = first.split("\n");
   const isTable = lines.some((line) => line.includes("|") && TABLE_RULE.test(line));
-  const goesOn = !isTable && LIST_OR_ROW.test(lines[lines.length - 1]) && LIST_OR_ROW.test(second);
+  const last = lines[lines.length - 1];
+  const goesOn = LINE_BREAK.test(last) || (!isTable && LIST_OR_ROW.test(last) && LIST_OR_ROW.test(second));
   return `${first}${isCode || goesOn ? "\n" : "\n\n"}${second}`;
 }
 
@@ -426,5 +438,6 @@ export function mergeText(
     },
     joinLines,
   );
-  return { text: merged.join("\n"), bothKept };
+  const text = merged.join("\n");
+  return { text: options.isCode ? text : withoutStrayBreaks(text, mine, theirs), bothKept };
 }
