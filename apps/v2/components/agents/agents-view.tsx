@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useConvexAuth } from "convex/react";
 import { IconPlus } from "@tabler/icons-react";
 
@@ -77,6 +77,7 @@ function AgentsPage() {
   const { search: searchOn } = useDeploymentFeatures();
   const [editing, setEditing] = useState<Editing | null>(null);
   const [deleting, setDeleting] = useState<Agent | null>(null);
+  const form = useRef<HTMLDivElement>(null);
 
   const start = (agent: Agent) => {
     setNextChatAgent(agent.key);
@@ -186,10 +187,12 @@ function AgentsPage() {
         )}
       </div>
 
+      {/* Escape or a click beside the window doesn't throw away what was typed,
+          the way Settings keeps a half-written skill. Cancel still does. */}
       <Dialog
         open={editing !== null}
         onOpenChange={(open) => {
-          if (!open) setEditing(null);
+          if (!open && !form.current?.querySelector("[data-unsaved]")) setEditing(null);
         }}
       >
         <DialogContent className="top-[6vh] max-h-[88dvh] max-w-lg overflow-y-auto">
@@ -203,7 +206,7 @@ function AgentsPage() {
             </DialogDescription>
           </DialogHeader>
           {editing && (
-            <div className="mt-3">
+            <div ref={form} className="mt-3">
               <AgentForm
                 key={editing.kind === "edit" ? editing.agent.key : editing.title}
                 initial={
