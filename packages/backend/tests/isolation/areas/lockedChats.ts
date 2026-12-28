@@ -61,7 +61,12 @@ export const lockedChats = defineArea({
     on.query(api.lockedThreads.transcriptRevisionFor, (side) => ({ threadId: side.locked }), {
       acmeGets: (answer) => answer === REVISION.Acme,
     }),
-    on.mutation(api.lockedThreads.createLockedThread, () => ({ lock: NEW_LOCK, lockedTitle: SEALED })),
+    on.mutation(api.lockedThreads.createLockedThread, () => ({ lock: NEW_LOCK })),
+    on.mutation(
+      api.lockedThreads.createLockedThread,
+      () => ({ lock: NEW_LOCK, lockedTitle: SEALED }),
+      { when: "from an old tab" },
+    ),
     on.mutation(api.lockedThreads.lockThread, (side) => ({
       threadId: side.unlocked, lock: NEW_LOCK, lockedTitle: SEALED, bodies: bodiesOf(side.everything),
     })),
