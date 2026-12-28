@@ -102,6 +102,7 @@ import type * as http from "../http.js";
 import type * as imageWorker from "../imageWorker.js";
 import type * as inference from "../inference.js";
 import type * as inference_accessGuard from "../inference/accessGuard.js";
+import type * as inference_allClear from "../inference/allClear.js";
 import type * as inference_approvedCall from "../inference/approvedCall.js";
 import type * as inference_askQuestion from "../inference/askQuestion.js";
 import type * as inference_attachments from "../inference/attachments.js";
@@ -410,6 +411,7 @@ declare const fullApi: ApiFromModules<{
   imageWorker: typeof imageWorker;
   inference: typeof inference;
   "inference/accessGuard": typeof inference_accessGuard;
+  "inference/allClear": typeof inference_allClear;
   "inference/approvedCall": typeof inference_approvedCall;
   "inference/askQuestion": typeof inference_askQuestion;
   "inference/attachments": typeof inference_attachments;

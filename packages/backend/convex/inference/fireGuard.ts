@@ -1,6 +1,7 @@
+import { saysAllClear } from "./allClear";
 import { helpsPeople } from "./fireHelp";
 import { sendsSomeone } from "./fireOrders";
-import { type FireTopic, fireTopic, isOnSomeone, isUnderTheHood, plain, reportsFire, saysAllClear, speaksOfShock } from "./fireTalk";
+import { type FireTopic, fireTopic, isOnSomeone, isUnderTheHood, plain, reportsFire, speaksOfShock } from "./fireTalk";
 
 /* No reply about smoke or fire may send someone to a breaker, a panel, a plug
    or a switch, or back inside. The rules in prompts.ts say so too, but a small

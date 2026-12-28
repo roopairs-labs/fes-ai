@@ -426,27 +426,6 @@ function literalTopic(text: string): FireTopic | null {
   return isOver || ONLY_A_TOPIC.test(whole) ? "other" : "now";
 }
 
-const FIRE_CREW = /\b(?:fire (?:dept|department|marshall?|crew|chief|guys|fighters?|inspector)|firefighters?|fd|inspector|bomberos)\b/;
-const ALL_CLEAR =
-  /\b(?:clear(?:ed)?|safe|ok|okay|(?:said|says?|told us|let us) (?:it'?s|its|it is|it was|we can|we'?re|we could|go|back)|finished|done|left|dejaron|dicen|seguro|permiso|terminaron|se fueron|visto bueno)\b/;
-const NOT_CLEAR =
-  /\b(?:not|\w+n't|(?:is|was|are|has|have|does|did|ca|wo|do)nt|never|no|nobody|how|wait\w*|min|minutes|soon|tell|ask|think|guess|can i|til|till|until|before|once|when|if|still|again|yet|did|has|have they|aun|todavia|hasta|cuando|sigue|otra vez)\b/;
-/** "The guests are ok" and "the smoke cleared" say nothing about the building. */
-const OTHERS_ARE_FINE =
-  /\b(?:every(?:one|body)|all of us|guests?|customers?|people|staff|crew|team|cooks?|chef|manager|kids|i'?m|smoke|smell|air|exits?|todos|todas|clientes?|gente|cocineros?|humo|olor|service|shift)\b|\bwe(?:'re| are)? (?:all )?(?:ok|okay|safe|done|finished|left)\b(?! to\b)/;
-const ON_THEIR_WAY = /\b(?:called|calling|coming|on (?:the|their|its) way|en camino|vienen|llam\w+)\b/;
-const THEY = /\b(?:they|dejaron|dicen|dijeron|dieron|terminaron|se fueron)\b/;
-/** Whether they say that the fire department has been and it's safe. Their own
- *  word for it, or a question, isn't enough. */
-export function saysAllClear(text: string): boolean {
-  const words = plain(text);
-  if (!FIRE_CREW.test(words)) return false;
-  return (words.match(/[^.?!,;]+[.?!,;]*/g) ?? []).some((clause) => {
-    if (!ALL_CLEAR.test(clause) || NOT_CLEAR.test(clause) || clause.includes("?")) return false;
-    return THEY.test(clause) || (FIRE_CREW.test(clause) && !ON_THEIR_WAY.test(clause)) || (!OTHERS_ARE_FINE.test(clause) && !ON_THEIR_WAY.test(words));
-  });
-}
-
 /** Whether someone clearly reports smoke or fire in front of them. */
 export const reportsFire = (text: string): boolean => readings(text).some(reportsAsRead);
 
