@@ -923,7 +923,7 @@ export const forkSharedThread = mutationGeneric({
     // history stays ordered and the visitor's seeded message lands after it.
     let copied = 0;
     for (const message of shown) {
-      const phases = forkArtifactPhases(message.phases, copies);
+      const phases = forkArtifactPhases(sharedPhases(message, files), copies);
       const attachments = hiddenFiles(message);
       const hasText = Boolean(message.content && message.content.trim());
       if (!hasText && phases.length === 0 && attachments.length === 0) continue;
@@ -1436,7 +1436,15 @@ function sharePageContents(messages: any[]) {
 const sharedContent = (message: any, files: OwnFile[]) =>
   withoutOwnFiles(message.role === "user" ? withoutTaggedNames(sharedWords(message), files) : message.content, files);
 
-/** The same for a document. */
+/** Its cards, each still at the same place in those words. */
+const sharedPhases = (message: any, files: OwnFile[]): any[] | undefined =>
+  message.phases?.map((phase: any) => {
+    if (typeof phase.contentOffset !== "number") return phase;
+    const before = { ...message, content: message.content.slice(0, phase.contentOffset) };
+    return { ...phase, contentOffset: sharedContent(before, files).length };
+  });
+
+/** A document, the same way. */
 const sharedDocument = (doc: any, body: string, files: OwnFile[]) =>
   doc.format === "code" ? codeWithoutOwnFiles(body, files) : withoutOwnFiles(body, files);
 
@@ -1497,8 +1505,9 @@ export const getSharedThread = queryGeneric({
     > = {};
     for (const d of docs) {
       if (!fileIds.has(d._id as string) || !isFinishedDocument(d)) continue;
-      const content = sharedDocument(d, await readDocumentBody(ctx, d), files);
-      if (!content.trim()) continue;
+      const body = await readDocumentBody(ctx, d);
+      if (!body.trim()) continue;
+      const content = sharedDocument(d, body, files);
       documents[d._id as string] = {
         title: d.title?.trim() || "Untitled document",
         content,
@@ -1506,8 +1515,9 @@ export const getSharedThread = queryGeneric({
         fileName: d.fileName ?? null,
         language: d.language ?? null,
         // The public /doc/{shortId} token — minted by shareThread, so the
-        // transcript can link the file directly.
-        shortId: (d.shortId ?? null) as string | null,
+        // transcript can link the file directly. One with a hidden photo or
+        // file goes without.
+        shortId: content === body ? ((d.shortId ?? null) as string | null) : null,
       };
     }
 
@@ -1541,19 +1551,22 @@ export const getSharedThread = queryGeneric({
         };
         continue;
       }
+      const body = await readHtmlBody(ctx, h);
+      if (!body) continue;
+      const content = codeWithoutOwnFiles(body, files);
+      // Like a document, one with a hidden photo or file goes without a link.
+      const shortId = content === body ? ((h.shortId ?? null) as string | null) : null;
       // Older clients would open a tokenless body as a raw page with the
       // app's origin: they get only visuals with a link (html:getHtmlArtifact).
-      if (!sandboxedPreview && !h.shortId) continue;
-      const content = await readHtmlBody(ctx, h);
-      if (!content) continue;
+      if (!sandboxedPreview && !shortId) continue;
       visualizations[h._id as string] = {
         title: h.title?.trim() || "Visualization",
-        content: codeWithoutOwnFiles(content, files),
+        content,
         kind: h.kind,
         runtime: h.runtime ?? "html",
         // The public /visual/{shortId} token, so the panel can offer a real
         // shareable link and "open in new tab" — that page is public too.
-        shortId: (h.shortId ?? null) as string | null,
+        shortId,
         dataLocked: false,
       };
     }
@@ -1592,14 +1605,15 @@ export const getSharedThread = queryGeneric({
       attachments: ReturnType<typeof hiddenFiles>;
     }> = [];
     for (const m of shown) {
+      const phases = sharedPhases(m, files);
       // Only artifacts whose row actually resolved to shareable content.
-      const artifacts = publicArtifactPhases(m.phases).filter((p) =>
+      const artifacts = publicArtifactPhases(phases).filter((p) =>
         p.kind === "document"
           ? documents[p.refId] !== undefined
           : visualizations[p.refId] !== undefined,
       );
       const charts: (typeof messages)[number]["charts"] = [];
-      for (const { chart, contentOffset, index, live } of chartsIn(m.phases)) {
+      for (const { chart, contentOffset, index, live } of chartsIn(phases)) {
         if (!live) {
           charts.push({ chart, contentOffset });
           continue;
@@ -1611,7 +1625,7 @@ export const getSharedThread = queryGeneric({
       }
       const images = await generatedImageUrls(m);
       const attachments = hiddenFiles(m);
-      const leftOut = leftOutCards(m.phases);
+      const leftOut = leftOutCards(phases);
       const hasText = Boolean(m.content && m.content.trim());
       if (!hasText && [artifacts, images, charts, leftOut, attachments].every(({ length }) => length === 0)) continue;
       messages.push({

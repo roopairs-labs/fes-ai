@@ -33,6 +33,16 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
+const CHART = {
+  type: "bar" as const,
+  title: "Visits",
+  categories: ["May", "June"],
+  series: [{ name: "Visits", values: [2, 3] }],
+};
+
+/** The reply on the shared page, down to its cards. */
+const shown = (made: string) => `It is a Model 5:\n\n*Photo. Hidden in shared chats.*\n\n![Sketch](${made})`;
+
 /** Gus sends a photo and asks about it. The reply, a document and a visual show
  *  it again, next to a picture FES AI made. */
 async function sharedChat(t: T) {
@@ -59,6 +69,7 @@ async function sharedChat(t: T) {
       contentId: await createHtmlBody(ctx, `<img src="${photo.url}"><img src="${made.url}">`),
     });
     const row = { threadId, userId: "gus" };
+    const shows = `It is a Model 5:\n\n![plate-roof.jpg](${photo.url})\n\n![Sketch](${made.url})`;
     await ctx.db.insert("messages", {
       ...row,
       role: "user",
@@ -71,11 +82,13 @@ async function sharedChat(t: T) {
     await ctx.db.insert("messages", {
       ...row,
       role: "assistant",
-      content: `It is a Model 5:\n\n![plate-roof.jpg](${photo.url})\n\n![Sketch](${made.url})`,
+      content: `${shows}\n\nThe cards above have the rest.`,
       status: "complete",
       phases: [
-        { kind: "document", documentId, op: "create" },
-        { kind: "html", htmlId, op: "create" },
+        { kind: "document", documentId, op: "create", contentOffset: shows.length },
+        { kind: "html", htmlId, op: "create", contentOffset: shows.length },
+        { kind: "chart", chart: CHART, contentOffset: shows.length },
+        { kind: "weather", place: "Hayward", contentOffset: "It is a Model 5:".length },
       ],
       createdAt: 2,
       updatedAt: 2,
@@ -85,6 +98,10 @@ async function sharedChat(t: T) {
   const { shareId } = await t.withIdentity(as("gus")).mutation(api.threads.shareThread, { threadId });
   return { threadId, shareId, photo: photo.url, made: made.url };
 }
+
+/** Where a reply's words are cut for its cards. */
+const beforeCards = ({ content }: { content: string }, cards: { contentOffset?: number | null }[]) =>
+  cards.map(({ contentOffset }) => content.slice(0, contentOffset ?? 0));
 
 const rows = (t: T, threadId: Id<"threads">) =>
   t.run((ctx) =>
@@ -103,8 +120,11 @@ describe("a photo its owner sent", () => {
 
     expect(words(page.messages)).toEqual([
       "What does @photo say?",
-      `It is a Model 5:\n\n*Photo. Hidden in shared chats.*\n\n![Sketch](${made})`,
+      `${shown(made)}\n\nThe cards above have the rest.`,
     ]);
+    const reply = page.messages[1]!;
+    expect(beforeCards(reply, [...reply.artifacts, ...reply.charts])).toEqual([shown(made), shown(made), shown(made)]);
+    expect(beforeCards(reply, reply.leftOut)).toEqual(["It is a Model 5:"]);
     const [document] = Object.values(page.documents);
     expect(document!.content).toBe(`# Unit\n\n*Photo. Hidden in shared chats.*\n\n![Sketch](${made})`);
     const [visual] = Object.values(page.visualizations);
@@ -120,11 +140,30 @@ describe("a photo its owner sent", () => {
     const { threadId } = await t.withIdentity(as("ann")).mutation(api.threads.forkSharedThread, { shareId });
     const { shareId: again } = await t.withIdentity(as("ann")).mutation(api.threads.shareThread, { threadId });
 
-    expect(words(await rows(t, threadId as Id<"threads">))[0]).toBe("What does @photo say?");
+    const [question, reply] = await rows(t, threadId as Id<"threads">);
+    expect(question!.content).toBe("What does @photo say?");
+    expect(beforeCards(reply!, reply!.phases!)).toEqual([shown(made), shown(made), shown(made)]);
     const copy = JSON.stringify(await t.query(api.threads.getSharedThread, { shareId: again, sandboxedPreview: true }));
     expect(copy).toContain(made);
     expect(copy).not.toContain(photo);
     expect(copy).not.toContain("plate-roof");
+  });
+
+  test("leaves a document or visual that shows it without a link of its own", async () => {
+    const t = setup();
+    const { threadId, shareId } = await sharedChat(t);
+    const links = async (sandboxedPreview?: boolean) => {
+      const { documents, visualizations } = (await t.query(api.threads.getSharedThread, { shareId, sandboxedPreview }))!;
+      return [documents, visualizations].map((files) => Object.values(files).map(({ shortId }) => shortId));
+    };
+    expect(await links(true)).toEqual([[null], [null]]);
+    // A tab from before the sandboxed preview only gets visuals with a link.
+    expect(await links()).toEqual([[null], []]);
+
+    // Without the photo in the chat, there is nothing to hide.
+    const [question] = await rows(t, threadId as Id<"threads">);
+    await t.run((ctx) => ctx.db.patch(question!._id, { attachments: undefined }));
+    expect(await links(true)).toEqual([[expect.any(String)], [expect.any(String)]]);
   });
 
   test("still shows in the owner's own chat", async () => {
