@@ -160,6 +160,12 @@ describe("freeCapCopy", () => {
     });
   });
 
+  test("someone whose saved key isn't working is asked to check it, not to add one", () => {
+    expect(freeCapCopy("user", "at 4:00 PM", true).subline).toBe(
+      "Come back at 4:00 PM, or check your OpenRouter key in Settings > Models to keep going now.",
+    );
+  });
+
   test("once the count has reset, it offers the reply again", () => {
     expect(freeCapCopy("user", null)).toEqual({
       headline: "Your free messages have reset.",
@@ -203,6 +209,10 @@ describe("parseMessageError free cap", () => {
     expect(parseMessageError("__MODEL_KEY__:no_key")).toEqual({
       kind: "model_key",
       problem: "no_key",
+    });
+    expect(parseMessageError("__MODEL_KEY__:locked_no_key")).toEqual({
+      kind: "model_key",
+      problem: "locked_no_key",
     });
   });
 });

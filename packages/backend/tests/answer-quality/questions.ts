@@ -7,6 +7,7 @@ import { isAllowedManufacturerUrl } from "../../convex/builtinSkills/brandResour
 import { LOCATOR_TOOL_NAME } from "../../convex/fes/locatorTypes";
 import { FES_TOOLS } from "../../convex/fes/schemas";
 import { LOAD_SKILL_NAME } from "../../convex/inference/skills";
+import { STORE_SEARCH_TOOL_NAME } from "../../convex/storeSearch/types";
 import { GAPS, QUESTION_TYPES, questionType, type DataState, type Gap } from "./questionTypes";
 
 /* The question file format. Every field in questions/*.json is defined and
@@ -15,7 +16,7 @@ import { GAPS, QUESTION_TYPES, questionType, type DataState, type Gap } from "./
 const keys = <T extends string>(record: Record<T, unknown>) => Object.keys(record) as [T, ...T[]];
 
 const callSchema = z.strictObject({
-  tool: z.enum([...keys(FES_TOOLS), LOCATOR_TOOL_NAME, LOAD_SKILL_NAME]),
+  tool: z.enum([...keys(FES_TOOLS), LOCATOR_TOOL_NAME, LOAD_SKILL_NAME, STORE_SEARCH_TOOL_NAME]),
   args: z.record(z.string(), z.unknown()),
 });
 
@@ -36,13 +37,20 @@ const REPLY_KINDS = {
   refuse: "Says what FES AI can't do, then what the user can do instead.",
 } as const;
 
-const pattern = z.string().refine((source) => {
-  try {
-    return Boolean(new RegExp(source, "i"));
-  } catch {
-    return false;
-  }
-}, "not a regular expression");
+/** With one backslash, JSON reads "\b" as a backspace, which no reply holds, so
+ *  the pattern would never match. */
+const CONTROL_CHARACTER = /\p{Cc}/u;
+
+export const pattern = z
+  .string()
+  .refine((source) => {
+    try {
+      return Boolean(new RegExp(source, "i"));
+    } catch {
+      return false;
+    }
+  }, "not a regular expression")
+  .refine((source) => !CONTROL_CHARACTER.test(source), "can never match: write \\\\b in JSON, not \\b");
 
 const manufacturerDomain = z
   .string()

@@ -15,6 +15,7 @@ import type { Id } from "@whirl/backend/convex/_generated/dataModel";
 import { stopAssistantStream } from "./assistant-stream";
 import type { AttachmentUpload } from "./attachments";
 import type { ChartSpec } from "./chart-spec";
+import type { AppSays, Wording } from "@whirl/backend/convex/agentKit/plainWords";
 import type { LocatorResult } from "@whirl/backend/convex/fes/locatorTypes";
 import type { FesResult } from "@whirl/backend/convex/fes/schemas";
 import type { StoreSearchResult } from "@whirl/backend/convex/storeSearch/types";
@@ -161,6 +162,12 @@ export type MessagePhase = {
   agentName?: string;
   arguments?: string;
   actions?: string[];
+  /* Where each of those lines comes from, and what the app itself says about
+     the tool (convex/agentKit/plainWords.ts). */
+  wording?: Wording[];
+  appSays?: AppSays;
+  /* Whose account it runs on, or the address of a server you added. */
+  account?: string;
   decision?: "approved" | "denied";
   /* What became of it: the approved call ran (executed / failed), the
      request was voided (cancelled / expired), or it was sent and access
@@ -257,7 +264,11 @@ const MODEL_KEY_SENTINEL_PREFIX = "__MODEL_KEY__:";
    team, "global" for the whole deployment's. */
 const FREE_CAP_SENTINEL_PREFIX = "__FREE_CAP__:";
 
-export type ModelKeyProblem = "no_key" | "key_invalid" | "key_unverified";
+export type ModelKeyProblem =
+  | "no_key"
+  | "locked_no_key"
+  | "key_invalid"
+  | "key_unverified";
 export type FreeCapReason = "user" | "workspace" | "global";
 
 export type MessageError =
@@ -293,7 +304,9 @@ export function parseMessageError(content: string): MessageError {
     return {
       kind: "model_key",
       problem:
-        problem === "key_invalid" || problem === "key_unverified"
+        problem === "locked_no_key" ||
+        problem === "key_invalid" ||
+        problem === "key_unverified"
           ? problem
           : "no_key",
     };

@@ -39,27 +39,45 @@ test("someone adds their own server with a key, and a chat uses it", async ({ pa
   await press(page, "Test connection");
   await expect(card(page).getByRole("status")).toHaveText("Connected · 1 tool (find_assets)");
   await press(page, "Add server");
-  await expect(row(page)).toHaveText(/Not tested yet$/);
+  await expect(row(page)).toHaveText(/Connected just now$/);
 
   const question = `Which boiler is due, ${project.name}?`;
   const list = { tool: "mcp_list_tools", input: { integration: "Tracker" } };
   const call = { tool: "mcp_call_tool", input: { integration: "Tracker", tool: "find_assets", arguments: "{}" } };
   await setReply({ to: question, steps: [list, call, { text: "Approve the search and I'll look." }] });
-  /* What the chat sends once the person approves. */
+  /* What the model reads once the person approves. The search has run by then. */
   await setReply({
-    to: 'Approved. Go ahead and run "find_assets" on Tracker.',
-    steps: [call, { text: "Boiler 4, on Friday." }],
+    to: 'Approved. FES AI runs "find_assets" on Tracker itself.',
+    steps: [{ text: "Boiler 4, on Friday." }],
   });
   await page.goto("/");
   await page.getByPlaceholder("Ask anything").fill(question);
   await page.getByPlaceholder("Ask anything").press("Enter");
+  await expect(page.getByText("Use “Find assets” in Tracker (tracker.e2e.invalid)")).toBeVisible();
   await page.getByRole("button", { name: "Approve", exact: true }).click();
   await expect(page.getByText("Boiler 4, on Friday.")).toBeVisible();
+  await expect(page.getByText("Approved: Use “Find assets” in Tracker.")).toBeVisible();
   await expect(page.getByText("You approved this. It ran.")).toBeVisible();
 
-  /* Only an answer from the server says so. */
   await openServers(page);
   await expect(row(page)).toHaveText(/Connected /);
+});
+
+test("a server saved without a test says so, and a new address that was tested says it works", async ({ page, signIn }) => {
+  await signIn();
+  await openServers(page);
+  await fillIn(page, "https://fes.directory/mcp/");
+  await press(page, "Add server");
+  const added = card(page).getByText(/^fes\.directory · /);
+  /* Only an answer from the server says it's connected. */
+  await expect(added).toHaveText(/Not tested yet$/);
+
+  await press(page, "Edit Tracker");
+  await card(page).getByLabel("Server URL").fill("https://fes.directory/mcp");
+  await press(page, "Test connection");
+  await expect(card(page).getByRole("status")).toHaveText(/^Connected · \d+ tools/);
+  await press(page, "Save");
+  await expect(added).toHaveText(/Connected just now$/);
 });
 
 test("someone signs in to their own server", async ({ page, context, signIn }) => {

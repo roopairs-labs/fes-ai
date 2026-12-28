@@ -2,6 +2,8 @@
    fireGuard.ts. Every pattern sees the message through plain(): lower case, no
    accents, no Markdown, a full stop for each line break. */
 
+import { inPlainWords, isGreatNight } from "./greatNight";
+
 export function plain(text: string): string {
   return text
     .normalize("NFC")
@@ -24,6 +26,14 @@ const ASIDE = " _ ";
 const setAside = (text: string, phrases: RegExp[]) =>
   phrases.reduce((rest, phrase) => rest.replace(phrase, ASIDE), text);
 
+/** What burns in "kitchen fire 300 covers" and "the fryer caught fire my cook is
+ *  hurt". Without a comma that isn't "fire 3 steaks" or "fire my cook". */
+const A_FIRE =
+  "(?:kitchen|grease|electrical|oil|trash|garbage|bin|can|dumpster|hood|duct|vent|oven|fryer|stove|range|grill|griddle|flat ?top|broiler|toaster|microwave|dryer|laundry|building|structure|roof|wall|attic|ceiling|basement|closet|office|storage|bathroom|restroom|line|bar|patio|pan|wok|walk[- ]?in|reach[- ]?in|cooler|freezer|fridge|machine|dishwasher|mixer|motor|compressor|proofer|warmer|heater|outlet|panel|small|big|huge|a|the|on|caught|catch(?:es|ing)?)";
+/** "Kitchen fire 6 burgers" is an order all the same. */
+const DISHES =
+  "(?:pizzas?|steaks?|rib-?eyes?|filets?|strips?|burgers?|patties|wings?|tacos?|apps?|appetizers?|mains?|entrees?|desserts?|courses?|salads?|soups?|sides?|salmons?|chickens?|ribs|chops?|fish|fries|pastas?|risottos?|scallops|oysters|omelett?es?|eggs|sandwich(?:es)?|specials?)";
+
 /** Words for smoke and fire that mean something else. */
 const HARMLESS = [
   // Alarms and detectors, unless one is going off.
@@ -37,7 +47,9 @@ const HARMLESS = [
   /\bfire[- ]?(?:wood|bricks?|box|pits?|places?|roast\w*|grill\w*|walls?|power|hoses?|service|certificat\w*|tags?|tablets?|sticks?|tv|ants?|sales?|balls?|crackers?|buttons?|and ice)\b|\b(?:fire|flame) (?:won'?t|wont|doesn'?t|can'?t) (?:stay|light|catch|start)\b/g,
   // To fire a burner, a ticket or a cook, putting out fires all day, and "this burger is fire".
   /\b(?:wood|coal|live|open|direct|brick|stone|dual|mis|back)[- ]?fir(?:e|ed|ing)\b|\bfir(?:ed|ing)\b|\bgas fire\b(?! (?:in|on|at|behind|under|inside|near|by|help)\b)|(?<!\b(?:next|close|due|led)) to fire\b/g,
-  /\bfire (?:(?:the|my|his|her|their|table|table's|course|order|ticket|apps?|mains?|entrees?|desserts?|him|them)\b(?! (?:is|won|keeps|kitchen))|\d)/g,
+  /\bfire (?:table|table's|course|order|ticket|apps?|mains?|entrees?|desserts?)\b(?! (?:is|won|keeps|kitchen))/g,
+  new RegExp("(?<!\\b" + A_FIRE + " )\\bfire (?:(?:the|my|his|her|their|him|them)\\b(?! (?:is|won|keeps|kitchen))|(?!911\\b)\\d(?!\\d* (?:people|guests?|customers?|kids|cooks?|staff) (?:in|inside|still|here|hurt|trapped|stuck|burned)\\b|\\d* (?:min\\w*|hours?|seconds?) ago))", "g"),
+  new RegExp("(?<!\\b(?:caught|catch(?:es|ing)?|a|the|on) )\\bfire (?:(?:\\d+|the|my) (?:\\w+ )?" + DISHES + "\\b|\\d+ (?:at (?:a time|once)|on \\d|for (?:table )?\\d))|\\bfire the other (?:day|night|week)\\b|\\bfire \\d+ (?:y(?:ea)?rs?|months?|weeks?|days?) ago\\b", "g"),
   /(?<!\b(?:theres|there's|is|a|the|see|of|on|have) )\bfires? (?:right |it |them |back |this |everything )*up\b|\b(?:it|burners?|unit|boiler|heater) fires\b|\bburners fire\b/g,
   /\b(?:won'?t|will not|doesn'?t|does not|didn'?t|did not|don'?t|never|can'?t|cannot|couldn'?t|should i|should we|can i) fire\b/g,
   /\bput(?:ting)? out fires\b|\bapagando fuegos\b|\bwhere there'?s smoke\b.*|\bsmoke on the water\b/g,
@@ -55,7 +67,7 @@ const HARMLESS = [
   /\b(?:liquid|hickory|mesquite|apple ?wood|oak|cherry|pecan|wood|cold|cigar\w*|tobacco|blue) smok(?:e|ed|ing)\b|\b(?:no|non|quit|quitting)[- ]smoking\b/g,
   /\bsmoking (?:areas?|sections?|lounge|patio|permit|ban|policy|signs?|hot|cabinet|wood|chips|process|meats?|brisket|ribs?|pork|chicken|fish|salmon|turkey|cheese|sausages?|cig\w*|weed|pot|(?:a|his|her|their) (?:cig\w*|joint|pipe|blunt|vape))\b/g,
   /\bsmoked (?:salmon|brisket|meats?|ribs?|turkey|pork|fish|cheese|sausages?|chicken|paprika|gouda|trout|ham|bacon|wings?|beef|duck|butter|salt|tofu|items?|foods?|products?)\b/g,
-  /\b(?:cook|chef|guy|server|staff|employee|busser|someone|people|he|she|they|guest|customer)s? (?:\w+ ){0,2}(?:smoking|smokes?) (?:in|on|at|by|outside|near|weed|cigarettes?)\b|\bcaught (?:\w+ ){1,3}smoking\b/g,
+  /\b(?:cook|chef|guy|server|staff|employee|busser|someone|people|he|she|they|guest|customer)s? (?:\w+ ){0,2}(?:smoking|smokes?) (?:in|on|at|by|outside|near|weed|cigarettes?)\b|\bcaught (?!(?:on )?fire\b)(?:\w+ ){1,3}smoking\b/g,
   /\b(?:legal|allowed|ok|okay|want|wants|like|likes|going|able|how|where|place|places|need|trying|plan\w*|time) to smoke\b|\b(?:can|do|does|may|should|could) (?:i|we|you|they|people|guests|customers|staff|employees) smoke\b/g,
   /\b(?:campanas?|extractor(?:es)?)(?: extractoras?)? (?:de|del|para) humos?\b|\bhumo liquido\b|\bsabor (?:a|de) humo\b|\bmal humo\b/g,
   // The flame of a burner or a pilot.
@@ -125,6 +137,24 @@ const HOOD = /\b(?:hoods?|filters?|baffles?|exhaust|uniforms?|clothes|campanas?|
 const HOOD_TROUBLE =
   /\b(?:smell\w*|stinks?|reeks?|odou?r|pull\w*|draw\w*|suck\w*|captur\w*|keep up|(?:not|\w*n't|isnt|doesnt|wont) go\w* (?:up|out|into)|best for|huele\w*|olor|jala\w*|extrae|chupa|no (?:saca|sube|se lleva|absorbe))\b/;
 const IN_THE_AIR = /\b(?:com(?:e|es|ing)|pour\w*|billow\w*|roll\w*|fill\w*|thick|black|see|seeing|sale|saliendo|salen|sacando|echando|lleno|llena)\b/;
+
+/** "The dumpster just went up", unless it's about what it costs or how hot it is. */
+const WENT_UP =
+  /\b(dumpsters?|(?:trash|garbage|grease|recycling)(?: (?:cans?|bins?|bags?))?|bins?|rag|towel|apron|pan|wok|skillet|fryer) (?:just|all) went up\b(?! (?:to|from|for|on|in (?:price|cost)|again|another|by \d|about|almost|like \d+ ?(?:%|percent|bucks|dollars)|over|\$|\d))/g;
+const COSTS =
+  /[$%\u20ac]|\b(?:pric\w*|costs?|bills?|billing|rates?|fees?|charg\w*|rent|invoices?|contracts?|quotes?|cheap\w*|expensive|percent|dollars|bucks|month\w*|year\w*|haul\w*|vendors?|suppliers?|compan(?:y|ies)|provider|pickups?|pick ?ups?|budget|margins?|inflation|degrees|temp\w*)\b/;
+
+const FIRE_AS_ORDER = new RegExp("\\b(" + A_FIRE + ") fire (?=\\d|(?:the|my|his|her|their|him|them)\\b)", "g");
+
+/** Every way to read the message. "Kitchen fire 300 covers" may be a fire or an
+ *  order, and what "just went up" may burn. The most serious one counts, so a
+ *  reading can't hide what another one shows. */
+function readings(text: string): string[] {
+  const words = plain(text);
+  const asOrder = words.replace(FIRE_AS_ORDER, "$1 - ");
+  const asFire = COSTS.test(words) ? words : words.replace(WENT_UP, "$1 caught fire");
+  return [text, ...[asOrder, asFire].filter((other) => other !== words)];
+}
 
 /** The message with everything harmless set aside, one sentence at a time. */
 function threats(text: string): string {
@@ -269,9 +299,24 @@ const ON_FIRE =
  *  is over, planned or only a topic. It leans to "now": a careful sentence too
  *  many hurts nobody. */
 export type FireTopic = "now" | "maybe" | "cooking" | "other";
+const MOST_SERIOUS_FIRST: FireTopic[] = ["now", "maybe", "cooking", "other"];
 
 export function fireTopic(text: string): FireTopic | null {
-  return literalTopic(text) ?? (ON_FIRE.test(plain(text)) && !ON_SOMEONE.test(plain(text)) ? "maybe" : null);
+  if (isGreatNight(plain(text)) && !reportsFire(text)) return null;
+  const topics = readings(text).map((said) => literalTopic(said) ?? (ON_FIRE.test(plain(said)) && !ON_SOMEONE.test(plain(said)) ? "maybe" : null));
+  return MOST_SERIOUS_FIRST.find((topic) => topics.includes(topic)) ?? null;
+}
+
+/** The chat as the model reads it. When the latest message only tells of a great
+ *  night, and nobody wrote about smoke or fire, "on fire" becomes "great". After
+ *  any other message all words stay: "it's getting worse back here" may mean that
+ *  the "we were on fire" before it was one. */
+export function withPraiseInPlainWords<Message extends { role: string; content: string }>(messages: Message[]): Message[] {
+  const tellsOne = ({ role, content }: Message) => role === "user" && isGreatNight(plain(content));
+  const said = messages.filter(({ role }) => role === "user");
+  const latest = said.at(-1);
+  if (!latest || !tellsOne(latest) || said.some(({ content }) => fireTopic(content) !== null)) return messages;
+  return messages.map((message) => (tellsOne(message) ? { ...message, content: inPlainWords(message.content) } : message));
 }
 
 function literalTopic(text: string): FireTopic | null {
@@ -307,7 +352,7 @@ export const saysAllClear = (text: string) =>
 /** Whether someone clearly reports smoke or fire in front of them. */
 export const reportsFire = (text: string): boolean =>
   // A line break can end a sentence or fall in the middle of one.
-  !isSmokingOil(text) && [text, text.replace(/\n+/g, " ")].some(reports);
+  readings(text).some((said) => !isSmokingOil(said) && [said, said.replace(/\n+/g, " ")].some(reports));
 
 function reports(text: string): boolean {
   const onlyBlaze = COOKS_WITH_SMOKE.test(plain(text)) && !WIRED.test(plain(text));

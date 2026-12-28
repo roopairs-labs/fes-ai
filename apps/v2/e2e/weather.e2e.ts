@@ -17,6 +17,6 @@ test("a small phone shows the whole place name beside the location button", asyn
   await expect(page.getByText("It stays dry.")).toBeVisible();
 
   await expect(page.getByRole("button", { name: "Use exact location" })).toBeVisible();
-  const place = page.getByText("Los Angeles, United States");
+  const place = page.getByText("Los Angeles, California, United States");
   expect(await place.evaluate((node) => node.clientWidth - node.scrollWidth)).toBeGreaterThanOrEqual(0);
 });

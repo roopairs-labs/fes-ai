@@ -4,9 +4,9 @@ import type { CaptureLogOptions, CaptureResult } from "posthog-js";
 /* The one place app analytics (PostHog, Axiom) is scrubbed before anything
    leaves for a vendor. Three kinds of URL detail must never arrive there:
 
-   - Invitation tokens. /invite/<token> opens a Service Company's invite.
-     Accepting still takes the invited, verified email, but the link is
-     private to its recipient and analytics has no use for it. The SDKs
+   - The tokens of private links. /invite/<token> opens a Service Company's
+     invite, and /share, /doc and /visual open what someone shared. A link is
+     for the people it was given to, and analytics has no use for it. The SDKs
      pick it up on their own
      (pathname, current URL, referrer, session entry URL, initial person
      props, autocaptured hrefs, heatmap keys, request logs), and Clerk can
@@ -22,18 +22,18 @@ import type { CaptureLogOptions, CaptureResult } from "posthog-js";
    property names is deliberate: the SDKs add URL-bearing properties release
    by release, and a list goes stale silently. */
 
-const INVITE_TOKEN =
-  /((?:\/|%(?:25)*2f)invite(?:\/|%(?:25)*2f))[^/?#&\s"'<>\\]+/gi;
+const LINK_TOKEN =
+  /((?:\/|%(?:25)*2f)(?:invite|share|doc|visual)(?:\/|%(?:25)*2f))[^/?#&\s"'<>\\]+/gi;
 const SIGN_IN_TICKET = /((?:__clerk_\w+|ticket)(?:=|%(?:25)*3d))[^&#\s"'<>\\]+/gi;
 const URL_FRAGMENT = /((?:https?:\/\/|\/)[^\s"'<>#]*)#[^\s"'<>]*/gi;
 const ENCODED_FRAGMENT = /%(?:25)*23[^&\s"'<>#]*/gi;
 
-export const INVITE_TOKEN_PLACEHOLDER = "[token]";
+export const TOKEN_PLACEHOLDER = "[token]";
 
 export function redactTelemetryString(value: string): string {
   return value
-    .replace(INVITE_TOKEN, `$1${INVITE_TOKEN_PLACEHOLDER}`)
-    .replace(SIGN_IN_TICKET, `$1${INVITE_TOKEN_PLACEHOLDER}`)
+    .replace(LINK_TOKEN, `$1${TOKEN_PLACEHOLDER}`)
+    .replace(SIGN_IN_TICKET, `$1${TOKEN_PLACEHOLDER}`)
     .replace(URL_FRAGMENT, "$1")
     .replace(ENCODED_FRAGMENT, "");
 }

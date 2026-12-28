@@ -10,6 +10,20 @@ export const connectorTables = {
   composioToolkits: defineTable(composioToolkitFields).index("by_slug", [
     "slug",
   ]),
+  // The auth config we made for each app in connectors/appAccess.ts, and the
+  // permissions it asks for. One row for each app, replaced when they change
+  // (connectors/authConfigs.ts).
+  composioAuthConfigs: defineTable({
+    toolkit: v.string(),
+    scopes: v.string(),
+    /** Missing when Composio refused to make it. */
+    authConfigId: v.optional(v.string()),
+    /** When someone first finished signing in with it. */
+    provenAt: v.optional(v.number()),
+    /** When Composio last refused it, until it takes it again. */
+    refusedAt: v.optional(v.number()),
+    createdAt: v.number(),
+  }).index("by_toolkit", ["toolkit"]),
   // How many requests each person has sent Composio in their current minute
   // (connectors/quota.ts). One row for each kind of request, used again.
   connectorQuota: defineTable({

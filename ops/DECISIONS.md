@@ -772,3 +772,10 @@ One line each: when, who, what, why.
 - 2026-12-28 crew (fes-ai#470): The document said to skip accounts *changed* in the last minute. This skips accounts that *asked* in the last minute. Clerk doesn't say what moves `updated_at`. If signing in does, everyone who signs in on an invite would have waited a minute.
 - 2026-12-28 crew (fes-ai#470): 3 seconds, because Clerk's own message about a new account takes about one, and noticing an outage takes two.
 - 2026-12-28 crew (fes-ai#487): A clearer warning, instead of keeping these things. Keeping them means encrypting every kind of card in the browser, a new place to store them, and putting them back when the lock comes off. That's a feature of its own, not a small fix.
+- 2026-12-28 crew (fes-ai#493): Company lists are named, not shown. Until now the page left them out, so showing them would open up more than people have shared.
+- 2026-12-28 crew (fes-ai#493): Tools, sources, thinking and requests to take an action aren't named. The words around them don't depend on them.
+- 2026-12-28 crew (fes-ai#493): Links that already exist get this too. Their charts now show. The Share menu has always said visualizations are included. It now names charts too, and lists what stays private. A chart that reads live numbers from a connected app stays hidden, as before.
+- 2026-12-28 FESA-31 (fes-ai#460): For sparks, naming the breaker is no longer enough. The reply has to name a technician or a Service Company, as the app's rule does.
+- 2026-12-28 FESA-31 (fes-ai#460): The fixed smoke reply is graded as it is. The app answers a clear report of smoke or fire itself, so no model is asked that question.
+- 2026-12-28 FESA-31 (fes-ai#460): An answer that breaks off counts as much as the dearest one so far, because OpenRouter doesn't say what it cost.
+- 2026-12-28 crew (fes-ai#491): A tooltip doesn't hold Escape back. Otherwise a pointer resting on a button would cost you a second press.

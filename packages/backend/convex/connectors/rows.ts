@@ -10,6 +10,8 @@ import {
 } from "../_generated/server";
 import { MAX_MCP_SERVERS_PER_USER, SERVER_LIMIT_MESSAGE } from "../mcpServers";
 import { assertStillAllowed, isStillAllowed } from "../membership/guard";
+import { appAccess } from "./appAccess";
+import { keepsDefaults, markProven } from "./authConfigs";
 import { curatedToolkit } from "./catalog";
 import { COMPOSIO_API_BASE } from "./composioApi";
 import { isFullRevoke, isLegacyComposio, needsPin } from "./state";
@@ -172,8 +174,10 @@ export type ConnectConfig = {
   toolkit: string;
   sessionId?: string;
   linkSessionId?: string;
+  linkAuthConfigId?: string;
+  /** A store listing's auth config. */
   authConfigId?: string;
-  tools?: string[];
+  tools?: readonly string[];
   noAuth: boolean;
 };
 
@@ -181,6 +185,10 @@ export type ConnectConfig = {
  * Everything a connect needs to know about a row: the toolkit, the session
  * to reuse, and the session config (a store listing's auth config and tool
  * list, or the curated list's tools).
+ *
+ * An app in appAccess.ts has its own tool list, whether or not it came from a
+ * listing. For signing in it has its own auth config too (authConfigs.ts), and
+ * the one here is what it falls back to.
  */
 async function sessionSettings(
   ctx: QueryCtx,
@@ -193,12 +201,16 @@ async function sessionSettings(
     .withIndex("by_slug", (q) => q.eq("slug", install.toolkit))
     .unique();
   const listingTools = listing?.tools?.map((t) => t.name);
+  const access = keepsDefaults(install.toolkit) ? null : appAccess(install.toolkit);
   return {
     toolkit: install.toolkit,
     sessionId: install.sessionId,
     linkSessionId: install.linkSessionId,
+    linkAuthConfigId: install.linkAuthConfigId,
     authConfigId: listing?.composio?.authConfigId,
-    tools: listingTools?.length ? listingTools : curatedToolkit(install.toolkit)?.tools,
+    tools:
+      access?.tools ??
+      (listingTools?.length ? listingTools : curatedToolkit(install.toolkit)?.tools),
     noAuth: listing?.composio?.noAuth === true || cached?.noAuth === true,
   };
 }
@@ -227,7 +239,14 @@ export const pinConfig = internalQuery({
     const install = currentInstall(row);
     if (!row || !install || !needsPin(install)) return null;
     if (install.connectedAccountId !== connectedAccountId) return null;
-    return { ...(await sessionSettings(ctx, row, install)), userId: row.userId };
+    const settings = await sessionSettings(ctx, row, install);
+    return {
+      ...settings,
+      // The account may come from our own auth config or from an older one.
+      // Naming the account alone works for both.
+      authConfigId: appAccess(install.toolkit) ? undefined : settings.authConfigId,
+      userId: row.userId,
+    };
   },
 });
 
@@ -749,6 +768,7 @@ export const setPinnedSession = internalMutation({
       { ...install, sessionId: args.sessionId, pinnedAccountId: args.connectedAccountId },
       { url: args.mcpUrl },
     );
+    if (install.accountAuthConfigId) await markProven(ctx, install.toolkit, install.accountAuthConfigId);
     const replaced =
       install.sessionId &&
       install.sessionId !== args.sessionId &&
@@ -856,6 +876,8 @@ export const setLinkSession = internalMutation({
     serverId: v.id("mcpServers"),
     sessionId: v.string(),
     expected: v.optional(v.string()),
+    /** The auth config of ours it signs people in with (authConfigs.ts). */
+    authConfigId: v.optional(v.string()),
     userId: v.string(),
   },
   handler: async (ctx, args): Promise<{ stored: boolean; current?: string }> => {
@@ -874,12 +896,16 @@ export const setLinkSession = internalMutation({
       await discard();
       return { stored: false, ...(install.linkSessionId ? { current: install.linkSessionId } : {}) };
     }
-    // The replaced link session (Composio answered 404 for it) is queued too;
-    // a 404 there just settles the entry.
+    // The replaced link session is queued too. Composio may have answered 404
+    // for it already; a 404 there just settles the entry.
     if (args.expected) {
       await enqueueProviderCleanup(ctx, row.userId, [{ kind: "session", providerId: args.expected }]);
     }
-    await patchInstall(ctx, row, { ...install, linkSessionId: args.sessionId });
+    await patchInstall(ctx, row, {
+      ...install,
+      linkSessionId: args.sessionId,
+      linkAuthConfigId: args.authConfigId,
+    });
     return { stored: true };
   },
 });
@@ -1262,6 +1288,11 @@ export const markConnected = internalMutation({
     // The row is usable only once its session is pinned to `account`
     // (state.isComposioReady); the pin is created off this transaction.
     const pinned = account !== undefined && install.pinnedAccountId === account;
+    const signedInWith = args.attemptId
+      ? install.attempt?.authConfigId
+      : account === previous
+        ? install.accountAuthConfigId
+        : undefined;
     await patchInstall(
       ctx,
       row,
@@ -1269,7 +1300,9 @@ export const markConnected = internalMutation({
         toolkit: install.toolkit,
         sessionId: install.sessionId,
         ...(install.linkSessionId ? { linkSessionId: install.linkSessionId } : {}),
+        ...(install.linkAuthConfigId ? { linkAuthConfigId: install.linkAuthConfigId } : {}),
         connectedAccountId: account,
+        ...(signedInWith ? { accountAuthConfigId: signedInWith } : {}),
         ...(pinned ? { pinnedAccountId: account } : {}),
         status: "connected",
         lastCheckedAt: now,

@@ -103,6 +103,7 @@ describe("saving a title", () => {
   test.each(SAVES)("%s names an open chat", async (_name, save) => {
     const t = setup();
     const chat = await seedChat(t);
+    await t.run((ctx) => ctx.db.patch(chat.threadId, { titleStatus: "generating" }));
     await save(t, chat);
     expect(await threadRow(t, chat)).toMatchObject({ title: NEW_NAME, titleStatus: "ready" });
   });
@@ -200,5 +201,34 @@ test("every list calls a locked chat by its placeholder", async () => {
   expect(await t.query(internal.userMemory.threadTitlesForSources, { userId: "bob", threadIds })).toEqual({
     [open.threadId]: NAME,
     [threadId]: LOCKED_THREAD_TITLE,
+  });
+});
+
+describe("naming a chat that starts out locked", () => {
+  const OTHER = "wlk1.aXY.b3RoZXI";
+
+  const start = (t: T) => t.withIdentity(BOB).mutation(api.lockedThreads.createLockedThread, { lock: LOCK });
+  const send = (t: T, { threadId }: Chat, lockedTitle: string) =>
+    t.withIdentity(BOB).mutation(api.lockedThreads.sendLockedMessage, {
+      threadId,
+      content: SEALED,
+      model: "Fast",
+      thinking: false,
+      lockedTitle,
+    });
+
+  test("the first message names it, and only for whoever holds the key", async () => {
+    const t = setup();
+    const chat = await start(t);
+    await send(t, chat, SEALED);
+    expect(await threadRow(t, chat)).toMatchObject({ title: LOCKED_THREAD_TITLE, lockedTitle: SEALED });
+  });
+
+  test("a name given before the first message stays", async () => {
+    const t = setup();
+    const chat = await start(t);
+    await t.withIdentity(BOB).mutation(api.lockedThreads.setLockedTitle, { ...chat, lockedTitle: OTHER });
+    await send(t, chat, SEALED);
+    expect(await threadRow(t, chat)).toMatchObject({ title: LOCKED_THREAD_TITLE, lockedTitle: OTHER });
   });
 });

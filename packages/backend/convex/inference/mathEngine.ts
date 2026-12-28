@@ -16,4 +16,17 @@ math.import(
   { override: true },
 );
 
+// `config` and `typed` hold the settings and types every sum shares. mathjs
+// reads them itself, so only what an expression sees gets a stub.
+const { mathWithTransform } = (
+  math as unknown as { expression: { mathWithTransform: Record<string, unknown> } }
+).expression;
+for (const name of ["config", "typed"]) {
+  Object.defineProperty(mathWithTransform, name, {
+    value: function disabled() {
+      throw new Error(`${name} is disabled`);
+    },
+  });
+}
+
 export type MathEngine = typeof math;

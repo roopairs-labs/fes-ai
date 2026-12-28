@@ -21,6 +21,10 @@ test.beforeEach(async ({ page, signIn }) => {
   await expect(field(page)).toBeHidden();
 });
 
+test("saving a first key leaves the cursor on Replace", async ({ page }) => {
+  await expect(replace(page)).toBeFocused();
+});
+
 test("the old key stays until OpenRouter accepts the new one", async ({ page }) => {
   await replace(page).click();
   await expect(field(page)).toBeFocused();
