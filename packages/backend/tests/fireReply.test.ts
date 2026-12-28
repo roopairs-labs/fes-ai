@@ -95,6 +95,8 @@ const REPORTS = [
   "a towel just went up from the pilot light",
   "The office is full of smoke. The smoker is outside.",
   "We smoke brisket out back. A grease fire just started.",
+  "the smoke alarm is going off and i see smoke. The smoker is outside.",
+  "the fire is out but there is still smoke. We smoke brisket out back.",
   "the office is full of smoke, the smoker is outside",
   "There's smoke in the dining room. The fryer oil was changed today.",
   "I smell smoke in the dining room. I don't see any flames.",

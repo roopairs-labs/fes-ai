@@ -173,8 +173,8 @@ const ELSEWHERE = any(
 );
 /** Talk of the smoke or the flames that the rest of the message is about, or of
  *  what cooking always does. */
-const GOES_ON = /^\W*(?:(?:and|but|so|now) )*(?:the|that|this|el|la) (?:smoke|fire|flames?|sparks?|burning|humo|fuego|llamas?)\b|\bgets? (?:\w+ )?smok|\bwhen\b/;
-const SPREADS = /\b(?:spread\w*|won'?t go out|(?:getting|got) (?:worse|bigger)|out of control|started|growing|everywhere)\b/;
+const GOES_ON = /^\W*(?:(?:and|but|so|now) )*(?:the|that|this|el|la) (?:smoke|fire|flames?|sparks?|burning|humo|fuego|llamas?)\b(?! (?:alarm|detector))|\bgets? (?:\w+ )?smok|\bwhen\b/;
+const SPREADS = /\b(?:spread\w*|won'?t go out|(?:getting|got) (?:worse|bigger)|out of control|started|growing|everywhere|still (?:some |a lot of )?smok(?:e|ing)|(?:smoke|fire) (?:is back|won'?t stop))\b/;
 const ALWAYS_SMOKY = /\bgets? (?:\w+ )?smok/;
 const namesAPlace = (part: string) => [ELSEWHERE, HIDDEN, WIRED, ABLAZE].some((place) => place.test(part)) && !ALWAYS_SMOKY.test(part);
 const standsAlone = (part: string) => !LEANS.test(part) && (namesAPlace(part) || SPREADS.test(part) || !GOES_ON.test(part));
