@@ -60,11 +60,10 @@ export async function asksForMore(
   if (!appAccess(toolkit)) return false;
   const scopes = wantedScopes(toolkit);
   if (!scopes) return true;
+  // Its page is already made, so nothing that happens since changes it.
+  if (attempt && !attempt.usedAt && !attempt.authConfigId) return true;
   const row = await savedConfig(ctx, toolkit);
-  if (row?.scopes !== scopes) return false;
-  if (row.refusedAt !== undefined) return true;
-  const wentTheOldWay = attempt && !attempt.usedAt && !attempt.authConfigId;
-  return Boolean(wentTheOldWay) && row.provenAt === undefined;
+  return row?.scopes === scopes && row.refusedAt !== undefined;
 }
 
 type SavedConfig = { authConfigId?: string; proven: boolean; refused: boolean };

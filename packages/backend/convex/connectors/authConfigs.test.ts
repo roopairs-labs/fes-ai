@@ -253,6 +253,20 @@ describe("a refused small sign-in stops nobody", () => {
     expect(await t.run((ctx) => ctx.db.query("composioAuthConfigs").first())).not.toHaveProperty("provenAt");
   });
 
+  test("a page that asks for more keeps its warning when the small one works for somebody else", async () => {
+    const t = setup();
+    await connect(t);
+    await connect(t);
+    const { serverId } = await connect(t, ben);
+    await finishAndPin(t, serverId);
+    expect(signedInWith()).toEqual([SMALL, undefined, SMALL]);
+    expect(await asksForMore(t)).toBe(true);
+    // The next press asks for the small set again.
+    await connect(t);
+    expect(signedInWith().at(-1)).toBe(SMALL);
+    expect(await asksForMore(t)).toBe(false);
+  });
+
   test("once it has worked for someone, an unfinished try gets it again", async () => {
     const t = setup();
     const { serverId } = await connect(t);
