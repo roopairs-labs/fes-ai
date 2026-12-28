@@ -161,8 +161,9 @@ export function createFireGuard(said: readonly string[], { silent = false }: { s
     }
     const level = wary && topic === "maybe" ? "now" : topic;
     if (!inList) intro = "";
-    // "Safe checks (no opening panels):" introduces what to do.
-    const isForbidden = intro !== "" && NOT_THIS.test(plain(intro).replace(/\([^()]*\)/g, " "));
+    // "Safe checks (no opening panels):" introduces what to do. A list of don'ts reads as one with its brackets and without.
+    const heading = plain(intro);
+    const isForbidden = NOT_THIS.test(heading) && NOT_THIS.test(heading.replace(/\([^()]*\)/g, " "));
     const alone = isForbidden ? `${intro.replace(/[:\uff1a]/g, " ")} ${item}` : item;
     // "No te detengas" starts over, whatever the line before it says.
     const startsOver = isForbidden || /^\W*(?:do not|don'?t|never|nobody|no|nunca|nadie)\b/.test(plain(item));

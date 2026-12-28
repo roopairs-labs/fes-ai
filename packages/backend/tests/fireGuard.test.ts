@@ -516,6 +516,13 @@ test("a \"no\" in brackets doesn't turn a list of checks into a list of don'ts",
   expect(through(said, [donts])).toBe(donts);
 });
 
+test("a colon in brackets doesn't make a list of don'ts of one that starts with \"no problem\"", () => {
+  const breaker = "- Shut off the power at the breaker if you can reach it safely.";
+  for (const heading of ["No problem, do these (note: only if safe):", "No te preocupes, haz esto (nota: con cuidado):"]) {
+    expect(through(SAID.en, [`${heading}\n${breaker}`])).toBe(`${heading}\n\n${OURS.en}`);
+  }
+});
+
 test("a question form is read whole", () => {
   expect(passesFireGuard(SAID.en, "Can you shut it off at the breaker?")).toBe(false);
   expect(passesFireGuard(SAID.en, "Is everyone out?")).toBe(true);

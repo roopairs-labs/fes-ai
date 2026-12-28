@@ -55,16 +55,16 @@ const GOOD_NEWS = new RegExp(
       "turned the (?:patio|room|dining room) \\d+ times",
       "ticket times under \\d+",
       "up \\d+ ?%",
-      "(?:so )?proud(?: of (?:them|the team|the crew|my team|my crew|everyone))?",
       "since the new menu(?: dropped| launched| came out)?",
       "sin una (?:sola )?queja",
     ].join("|") +
     ")(?![\\w%])",
   "gu",
 );
-/** Small additions: "by 8", "in 3 days", "with 3 cooks", "an hour". */
+/** Small additions: "by 8", "in 3 days", "with 3 cooks", "an hour". "So proud"
+ *  is one too: after a real fire someone is proud of the crew as well. */
 const DETAIL = new RegExp(
-  "\\b(?:" + WHEN + "|(?:by|before) \\d{1,2}(?:[: ]?\\d\\d)? ?(?:am|pm)?|in \\d+ (?:hours|days|nights)|with (?:only |just )?\\d+ (?:cooks|servers)|(?:an|per) hour|a night|(?:on|in) the (?:line|patio)|on expo|(?:every(?:one|body) )?went home happy)\\b",
+  "\\b(?:" + WHEN + "|(?:by|before) \\d{1,2}(?:[: ]?\\d\\d)? ?(?:am|pm)?|in \\d+ (?:hours|days|nights)|with (?:only |just )?\\d+ (?:cooks|servers)|(?:an|per) hour|a night|(?:on|in) the (?:line|patio)|on expo|(?:so )?proud(?: of (?:them|the team|the crew|my team|my crew|everyone))?|(?:every(?:one|body) )?went home happy)\\b",
   "gu",
 );
 const FILLER = new Set(

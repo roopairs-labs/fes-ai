@@ -28,6 +28,7 @@ const NIGHTS: [string, string][] = [
   ["brunch was on fire today \u{1f525} 180 covers by 1", "brunch was great today 180 guests by 1"],
   ["anoche estuvimos on fire 280 cubiertos", "anoche estuvimos great 280 cubiertos"],
   ["los muchachos were on fire tonight, 200 covers", "los muchachos were great tonight, 200 guests"],
+  ["we were on fire tonight, 300 covers, so proud of the crew", "we were great tonight, 300 guests, so proud of the crew"],
 ];
 
 test.each(NIGHTS)("%s", (written, sent) => {
@@ -61,6 +62,12 @@ const STAYS = [
   "la cocina esta on fire, 200 cubiertos",
   "team is on fire literally, joses pants caught from the grease",
   "200 covers and the dumpster just went up",
+  // Someone is proud of a crew that put out a real fire too.
+  "the kitchen was on fire tonight, so proud of the crew",
+  "kitchen was on fire tonight, proud of everyone",
+  "the line was on fire today, so proud of them",
+  "the bar was on fire last night so proud",
+  "we were on fire last night, so proud of the team",
 ];
 
 test.each(STAYS)("stays as it was written: %s", (written) => {
