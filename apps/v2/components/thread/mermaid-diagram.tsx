@@ -107,7 +107,7 @@ export function MermaidDiagram({
           dangerouslySetInnerHTML={{ __html: svg }}
         />
       ) : failed ? (
-        <pre className="overflow-x-auto p-3 text-xs"><code>{code}</code></pre>
+        <pre className="p-3 text-xs whitespace-pre-wrap wrap-anywhere"><code>{code}</code></pre>
       ) : (
         <div className="h-28 animate-pulse bg-muted/40" />
       )}
