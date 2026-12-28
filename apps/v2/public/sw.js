@@ -20,7 +20,7 @@
  * byte-compares it on every navigation.
  */
 
-const CACHE = "whirl-shell-v2";
+const CACHE = "whirl-shell-v3";
 const OFFLINE_URL = "/offline.html";
 
 /* Small, and every one of them outlives a deploy: the font is content-stable

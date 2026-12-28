@@ -11,6 +11,17 @@ async function connectLimble(page: Page) {
   await expect(page.getByRole("article").getByText("Connected just now")).toBeVisible();
 }
 
+for (const app of ["MaintainX", "FMX"]) {
+  test(`someone who can't reach ${app} is told its name, not an address`, async ({ page, signIn }) => {
+    await signIn();
+    await page.goto("/integrations");
+
+    await page.getByRole("button", { name: `Connect ${app}` }).click();
+
+    await expect(page.getByText(`Couldn't reach ${app}. Try again in a moment.`)).toBeVisible();
+  });
+}
+
 async function lockChat(page: Page) {
   await page.getByRole("button", { name: "Set a password" }).click();
   await page.getByLabel("Password", { exact: true }).fill("walk-in cooler");
@@ -56,6 +67,22 @@ test("a search is read out, and the keyboard keeps its place", async ({ page, si
   await expect(connected).toHaveAttribute("aria-pressed", "true");
   await page.getByRole("button", { name: "See all integrations" }).press("Enter");
   await expect(filters.getByRole("button", { name: "All" })).toBeFocused();
+});
+
+test("on a tablet, next to the sidebar, an app's name stays on one line", async ({ page, signIn }) => {
+  await page.setViewportSize({ width: 768, height: 1024 });
+  await signIn();
+  await page.goto("/integrations");
+  for (const app of ["MaintainX", "ServiceChannel"]) {
+    const name = page.getByRole("article").getByText(app, { exact: true });
+    await expect(name).toBeVisible();
+    const lines = await name.evaluate((element) => {
+      const text = document.createRange();
+      text.selectNodeContents(element);
+      return new Set([...text.getClientRects()].map(({ top }) => Math.round(top))).size;
+    });
+    expect(lines, app).toBe(1);
+  }
 });
 
 /* The search window stays in the page while it is closed. */

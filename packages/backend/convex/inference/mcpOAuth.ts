@@ -32,6 +32,8 @@ export type AuthServerMetadata = {
   authorizationEndpoint: string;
   tokenEndpoint: string;
   registrationEndpoint?: string;
+  /** Where a sign-in can be revoked, as the server wrote it. Not checked yet. */
+  revocationEndpoint?: string;
   /** What a sign-in asks permission for, when the documents name anything. */
   scopesSupported?: string[];
   /** The canonical resource indicator (RFC 8707) to bind tokens to. */
@@ -81,7 +83,7 @@ const fetchInTime = async (address: URL, init: RequestInit & { signal: AbortSign
 
 const isBusyOrDown = (status: number) => status === 408 || status === 429 || status >= 500;
 /** A server that didn't answer. That can pass by itself. */
-class UnreachableError extends Error {
+export class UnreachableError extends Error {
   constructor(readonly host: string, advice = "Try again in a moment.") {
     super(`Couldn't reach ${host}. ${advice}`);
     this.name = "UnreachableError";
@@ -291,6 +293,7 @@ export async function discoverAuthServer(
       authorizationEndpoint,
       tokenEndpoint,
       registrationEndpoint,
+      revocationEndpoint: asString(meta?.revocation_endpoint),
       scopesSupported: scopesToAskFor(prm?.scopes_supported, meta?.scopes_supported),
       resource,
     };
@@ -442,11 +445,14 @@ export async function discoverAndRegister({
   mcpUrl,
   redirectUri,
   ownUrl = true,
+  appName,
 }: {
   mcpUrl: string;
   redirectUri: string;
   /** Whether the person typed the URL. For a store app, somebody else did. */
   ownUrl?: boolean;
+  /** The app, when the URL is the one on FES AI's own card for it. */
+  appName?: string;
 }): Promise<{ meta: AuthServerMetadata; client: RegisteredClient }> {
   try {
     const meta = await discoverAuthServer(mcpUrl);
@@ -464,6 +470,9 @@ export async function discoverAndRegister({
     if (error instanceof ConvexError) throw error;
     const reason =
       error instanceof Error ? error.message : "Couldn't set up sign-in for this server.";
+    if (appName && error instanceof UnreachableError) {
+      throw new ConvexError(new UnreachableError(appName).message);
+    }
     if (ownUrl) throw new ConvexError(reason);
     if (error instanceof UnreachableError) {
       throw new ConvexError(new UnreachableError(error.host).message);

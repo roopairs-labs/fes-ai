@@ -2,7 +2,7 @@
 
 import { useMemo } from "react";
 
-import { useInstalledIntegrations } from "./integrations-data";
+import { useInstalledBranding } from "./integrations-data";
 
 function slugify(name: string): string {
   return (
@@ -29,7 +29,7 @@ export function useIntegrationActivity(
   server?: string,
   tool?: string,
 ): IntegrationActivity {
-  const installed = useInstalledIntegrations();
+  const installed = useInstalledBranding();
 
   return useMemo(() => {
     if (!server) return EMPTY_ACTIVITY;

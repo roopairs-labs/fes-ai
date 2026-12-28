@@ -162,7 +162,7 @@ async function sharePage(t: T) {
     content,
     createdAt,
     ...(attachments.length > 0 ? { attachments } : {}),
-    cards: artifacts.flatMap(({ refId, ...card }): Card[] => {
+    cards: artifacts.flatMap(({ refId, index: _place, ...card }): Card[] => {
       if (card.kind === "document") {
         const { shortId: _link, ...file } = page.documents[refId]!;
         return [{ ...card, ...file }];

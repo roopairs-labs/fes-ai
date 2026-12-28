@@ -15,7 +15,6 @@ import {
   IconPlayerStopFilled,
   IconRefresh,
 } from "@tabler/icons-react";
-import { useQuery } from "convex/react";
 import { api } from "@whirl/backend/convex/_generated/api";
 
 import { PaywallView } from "@/components/analytics/paywall-view";
@@ -42,6 +41,7 @@ import { useModelKey } from "@/lib/model-key";
 import { isCompactPhase } from "@/lib/phase-activity";
 import { withoutUnfinishedTable } from "@/lib/unfinished-table";
 import { useClock } from "@/lib/use-clock";
+import { useOptionalQuery } from "@/lib/use-optional-query";
 import { useTypewriter } from "@/lib/use-typewriter";
 import { useView } from "@/lib/view";
 import { ArtifactActivityScope } from "./artifacts/artifact-activity";
@@ -52,6 +52,7 @@ import { MessageActionButton } from "./message-action-button";
 import { MessageStats } from "./message-stats";
 import { PhaseActivity } from "./phase-activity";
 import { PhaseCards } from "./phase-cards";
+import { ReconnectCards, serversToReconnect } from "./reconnect-card";
 
 /* One assistant turn. Text arrives two ways — the reactive getStreamBody
    query while the (server-driven) turn is in flight, or the finished row
@@ -160,10 +161,12 @@ export function AssistantMessage({
 
   /* The reply body, live from the server-driven stream. Every tab is "just
      another tab" now — the same subscription serves the sender, other
-     windows, and reloads alike. */
-  const persisted = useQuery(
+     windows, and reloads alike. If it can't be read, the finished row still
+     brings the whole reply. */
+  const persisted = useOptionalQuery(
     api.messages.getStreamBody,
     !terminal && message.streamId ? { streamId: message.streamId } : "skip",
+    "Reply",
   ) as { text: string; status: string } | undefined;
 
   /* Keep both snapshots in play during the terminal handoff — the finished
@@ -269,6 +272,7 @@ export function AssistantMessage({
       item.type === "group" ||
       (item.type === "phase" && isCompactPhase(item.phase)),
   );
+  const toReconnect = serversToReconnect(message.phases);
   /* The live indicator is ONE persistent element (the slot after the plan
      below) so phase-to-phase changes morph in place. Keyed plan items
      remount as the plan restructures (phase-0 + phase-1 collapse into
@@ -401,6 +405,9 @@ export function AssistantMessage({
       <ArtifactActivityScope report={reportWorking}>
         {planChildren}
       </ArtifactActivityScope>
+      {terminal && toReconnect.length > 0 && (
+        <ReconnectCards serverIds={toReconnect} animate={sawLive} />
+      )}
       {imageTurn && <GeneratedImageSlot message={message} />}
       {error && (
         <ErrorBanner

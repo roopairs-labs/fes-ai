@@ -207,10 +207,20 @@ export function createMcpFailureDiagnostic(
   };
 }
 
+const SIGN_IN_EXPIRED = "SIGN_IN_EXPIRED";
+const askToReconnect = (app: string) =>
+  `Tell the user in one plain sentence, without error codes, that they need to sign in to ${app} again. They can press the Reconnect button under your reply, or reconnect ${app} on the Integrations page. It can't be used again in this reply.`;
+
+/** What the model reads when an app stopped being usable during the reply. */
+export const connectionGone = (name: string) => ({
+  reason: `Not run: ${name} was disconnected, paused or changed while this reply was running.`,
+  guidance: `Nothing more was sent to it, and it can't be used again in this reply. Tell the user they can check it on the Integrations page, then ask again. Don't tell them to approve anything.`,
+});
+
 /**
- * Why an integration the model named can't be used in this reply. One that was
- * left out is still connected. The model is told so, with what the user can do
- * about it, and never that it isn't connected.
+ * Why an integration the model named can't be used in this reply. One whose
+ * sign-in failed is still connected. The model is told so, with what the user
+ * can do about it, and never that it isn't connected.
  */
 export function unusableIntegration({
   operation,
@@ -238,14 +248,26 @@ export function unusableIntegration({
       requestWasSent: false,
     });
   }
-  const { name, signIn } = skipped;
+  const { name } = skipped;
+  if ("gone" in skipped) {
+    const { reason, guidance } = connectionGone(name);
+    return createMcpFailureDiagnostic({
+      operation,
+      code: "INTEGRATION_GONE",
+      reason,
+      retryGuidance: guidance,
+      retrySafe: false,
+      requestWasSent: false,
+    });
+  }
+  const { signIn } = skipped;
   return createMcpFailureDiagnostic({
     operation,
     ...(signIn === "expired"
       ? {
-          code: "SIGN_IN_EXPIRED",
+          code: SIGN_IN_EXPIRED,
           reason: `${name} is connected, but its sign-in has expired.`,
-          retryGuidance: `Tell the user to reconnect ${name} on the Integrations page. Nothing was sent to it, and it can't be used again in this reply.`,
+          retryGuidance: `Nothing was sent to ${name}. ${askToReconnect(name)}`,
         }
       : {
           code: "SIGN_IN_NOT_RENEWED",
@@ -438,7 +460,7 @@ export function diagnosticFromMcpPayload(
     .flatMap((candidate) =>
       findKnownValues(
         candidate,
-        new Set(["statuscode", "httpstatus", "http_status"]),
+        new Set(["statuscode", "status_code", "httpstatus", "http_status"]),
       ),
     )
     .find((value) => finiteStatus(value) !== undefined);
@@ -623,6 +645,78 @@ export function explainMissingPermission(
   });
 }
 
+const APP_CALLS_USED_UP = "APP_CALLS_USED_UP";
+
+/** Composio's refusal once our plan's calls for the month, or the spend we
+ *  allow, are used up (HTTP 402, codes 5508 to 5510 in
+ *  github.com/ComposioHQ/composio, ts/packages/cli). */
+const PLAN_REFUSALS =
+  /\bMetering_(?:FreeAllowanceExhausted|SpendLimitReached|WalletBalanceExhausted)\b|reached the free tool call limit/i;
+const PLAN_CODES = new Set(["5508", "5509", "5510"]);
+
+/** The same failure in plain words when Composio refused it because FES AI has
+ *  used up its calls. It has nothing to do with the app or the person's sign-in. */
+function explainPlanLimit(diagnostic: McpFailureDiagnostic, answer: string): McpFailureDiagnostic {
+  const { status, code = "", reason } = diagnostic;
+  const refused = (status === 402 && PLAN_CODES.has(code)) || PLAN_REFUSALS.test(`${code} ${reason} ${answer}`);
+  if (!refused) return diagnostic;
+  return createMcpFailureDiagnostic({
+    operation: diagnostic.operation,
+    stage: diagnostic.stage,
+    integration: diagnostic.integration,
+    status: diagnostic.status,
+    requestId: diagnostic.requestId,
+    code: APP_CALLS_USED_UP,
+    reason: "FES AI has used up its calls to connected apps for this month.",
+    retrySafe: false,
+    retryGuidance:
+      "Nothing was sent to the app. Tell the user in plain words that FES AI has reached its monthly limit for connected apps, that it isn't their account or something they did, and that connected apps work again when the limit is raised or next month starts. Don't tell them to reconnect, and don't call a connected app again in this reply.",
+  });
+}
+
+/** A refused call, in plain words when it's one of the refusals we know.
+ *  `answer` is what came back, in full. Only Composio can say that our plan is
+ *  used up: any other server that mentions a limit means its own. */
+export function explainRefusal(
+  diagnostic: McpFailureDiagnostic,
+  { fromComposio, answer = "" }: { fromComposio: boolean; answer?: string },
+): McpFailureDiagnostic {
+  const explained = fromComposio ? explainPlanLimit(diagnostic, answer) : diagnostic;
+  return explained === diagnostic ? explainMissingPermission(diagnostic, answer) : explained;
+}
+
+/** Whether explainRefusal had words for this failure. */
+export const isExplained = (diagnostic: McpFailureDiagnostic): boolean =>
+  diagnostic.code === MISSING_PERMISSION || diagnostic.code === APP_CALLS_USED_UP;
+
+/** How an app or Composio says that the sign-in itself is over, for an answer
+ *  that comes without a status. */
+const SIGN_IN_REFUSALS =
+  /\b401 (?:client error|unauthorized)\b|\bHTTP 401\b|\bUNAUTHENTICATED\b|\binvalid (?:authentication )?credentials\b|\binvalid_grant\b|\btoken has been expired or revoked\b/i;
+
+/** The same failure in plain words when the app no longer takes the person's
+ *  sign-in: it expired, or they took it back at the app. */
+export function explainExpiredSignIn(diagnostic: McpFailureDiagnostic): McpFailureDiagnostic {
+  const { status, code = "", reason } = diagnostic;
+  if (isExplained(diagnostic)) return diagnostic;
+  const refused =
+    status === undefined ? SIGN_IN_REFUSALS.test(`${code} ${reason}`) : status === 401;
+  if (!refused) return diagnostic;
+  return createMcpFailureDiagnostic({
+    ...diagnostic,
+    status: 401,
+    code: SIGN_IN_EXPIRED,
+    reason: "The user's sign-in has expired, or was taken back in the app.",
+    validationDetails: undefined,
+    retrySafe: false,
+    retryGuidance: `Reconnect the integration before retrying; nothing was changed. ${askToReconnect("the app")}`,
+  });
+}
+
+/** Whether only a new sign-in by the person fixes this. */
+export const isSignInExpired = (diagnostic: McpFailureDiagnostic): boolean =>
+  diagnostic.code === SIGN_IN_EXPIRED;
+
 /**
  * Whether a failure means "the stored credential no longer works" rather than
  * "something went wrong once".
@@ -632,21 +726,18 @@ export function explainMissingPermission(
  * does until someone signs in again. Anything else stays quiet.
  */
 export function isAuthFailure(diagnostic: McpFailureDiagnostic): boolean {
-  // Signed in, just not for this.
-  if (isMissingPermission(diagnostic)) return false;
-  return (
-    diagnostic.status === 401 ||
-    diagnostic.status === 403 ||
-    diagnostic.code === "UNAUTHORIZED" ||
-    diagnostic.code === "FORBIDDEN"
-  );
+  // Signed in, just not for this, or it's FES AI's own plan that is used up.
+  if (isExplained(diagnostic)) return false;
+  const { status, code, operation, stage } = diagnostic;
+  if (status === 401 || code === "UNAUTHORIZED") return true;
+  // Said about one call, it's about what the call asked for, like a file that
+  // isn't shared with the person.
+  const connecting = operation === "tools/list" || stage !== undefined;
+  return connecting && (status === 403 || code === "FORBIDDEN");
 }
 
-export const isMissingPermission = (diagnostic: McpFailureDiagnostic): boolean =>
-  diagnostic.code === MISSING_PERMISSION;
-
 /** Failures whose reason is already a sentence for the person. */
-const PLAIN_REASONS = new Set(["BAD_ADDRESS", "RESPONSE_TOO_LARGE", MISSING_PERMISSION]);
+const PLAIN_REASONS = new Set(["BAD_ADDRESS", "RESPONSE_TOO_LARGE", MISSING_PERMISSION, APP_CALLS_USED_UP]);
 /** JSON-RPC's code for a protocol version the server doesn't speak. */
 const UNSUPPORTED_VERSION = "-32022";
 /** Reasons written here because the server gave none. */

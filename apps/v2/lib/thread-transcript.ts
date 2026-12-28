@@ -15,7 +15,14 @@ export type SharedArtifactRef = {
   op: "create" | "edit";
   editCount: number | null;
   contentOffset: number | null;
+  index?: number;
 };
+
+/** A reply's cards in the order they came in. They arrive as one list per
+ *  kind, and cards with no words between them share a contentOffset. A backend
+ *  older than `index` leaves them in the order they're given. */
+export const inReplyOrder = <Card extends { index?: number }>(cards: Card[]): Card[] =>
+  [...cards].sort((one, other) => (one.index ?? 0) - (other.index ?? 0));
 
 /** What getSharedThread answers with — shared by the viewer page and the
  * transcript page, which render the same payload two ways. */
@@ -29,10 +36,10 @@ export type SharedThreadPayload = {
     artifacts: SharedArtifactRef[];
     images: string[];
     /** Missing from a backend older than this field. */
-    charts?: { chart: ChartSpec; contentOffset: number | null }[];
+    charts?: { chart: ChartSpec; contentOffset: number | null; index?: number }[];
     /** Cards that aren't shown, such as a company list: only what kind each
      *  was, and where. Missing from a backend older than this field. */
-    leftOut?: { name: string; contentOffset: number | null }[];
+    leftOut?: { name: string; contentOffset: number | null; index?: number }[];
     /** The photos and files sent with a question: that each was there, and
      *  nothing else about it. Missing from a backend older than this field. */
     attachments?: MessageAttachment[];
@@ -167,20 +174,23 @@ export function buildThreadTranscript(
       parts.push(`*${name}. ${skippedReason}.*`);
     }
 
-    const blocks = [
+    const blocks = inReplyOrder([
       ...message.artifacts.map((ref) => ({
+        index: ref.index,
         offset: ref.contentOffset,
         text: artifactBlock(thread, ref, origin),
       })),
-      ...(message.charts ?? []).map(({ chart, contentOffset }) => ({
+      ...(message.charts ?? []).map(({ chart, contentOffset, index }) => ({
+        index,
         offset: contentOffset,
         text: chartMarkdown(chart),
       })),
-      ...(message.leftOut ?? []).map(({ name, contentOffset }) => ({
+      ...(message.leftOut ?? []).map(({ name, contentOffset, index }) => ({
+        index,
         offset: contentOffset,
         text: `*${name}. ${HIDDEN_IN_SHARED_CHATS}.*`,
       })),
-    ].filter((block): block is { offset: number | null; text: string } =>
+    ]).filter((block): block is typeof block & { text: string } =>
       Boolean(block.text),
     );
 

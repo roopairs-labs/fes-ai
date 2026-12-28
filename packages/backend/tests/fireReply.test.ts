@@ -84,6 +84,23 @@ const REPORTS = [
   "the dumpster just went up something is smoking behind the line",
   "the fryer just went up its smoking",
   "the fryer caught fire its smoking",
+  // Another sentence, or another part of this one, that explains nothing.
+  "The dumpster just went up. It melted the vendor's trash cart.",
+  "Our hauler raised the price. The dumpster just went up.",
+  "the dumpster just went up and its gonna cost us the whole fence",
+  "the dumpster just went up behind the rental company",
+  "the tech gave us a quote and then the dumpster just went up",
+  "the dumpster just went up and took the expensive oven with it",
+  "the dumpster just went up 5 minutes ago",
+  "a towel just went up from the pilot light",
+  "The office is full of smoke. The smoker is outside.",
+  "We smoke brisket out back. A grease fire just started.",
+  "the smoke alarm is going off and i see smoke. The smoker is outside.",
+  "the fire is out but there is still smoke. We smoke brisket out back.",
+  "the office is full of smoke, the smoker is outside",
+  "There's smoke in the dining room. The fryer oil was changed today.",
+  "I smell smoke in the dining room. I don't see any flames.",
+  "Where there's smoke there's fire. The hood is on fire.",
 ];
 const REPORTS_ES = [
   "SE PRENDIO LA FREIDORA AYUDA",
@@ -199,6 +216,17 @@ const ORDINARY = [
   "our trash just went up again",
   "the fryer just went up 50 degrees",
   "chicken just went up",
+  "Hauler emailed. The dumpster just went up 20%.",
+  "The dumpster just went up in price. My vendor is a crook.",
+  "The price of the dumpster just went up.",
+  "trash just went up, hauler wants more",
+  // What a smoker, hot oil, an igniter or a cleaner explains.
+  "Our smoker keeps going out. The smoke smells bitter.",
+  "Charcoal grill. Flames keep jumping up when fat drips.",
+  "I sear steaks at 600. The kitchen gets smoky.",
+  "The fryer oil is at 375. It's smoking.",
+  "The burner won't light. It's sparking.",
+  "Degreaser got in his eyes. They're on fire.",
   "the new sign just went up",
 ];
 

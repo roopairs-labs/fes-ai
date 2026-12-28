@@ -127,7 +127,7 @@ const ResultRow = memo(function ResultRow({
             {title}
           </span>
           {folderName && (
-            <span className="shrink-0 text-xs text-muted-foreground">
+            <span className="max-w-[40%] shrink-0 truncate text-xs text-muted-foreground sm:max-w-[60%]">
               {folderName}
             </span>
           )}
@@ -185,12 +185,18 @@ export function SearchModal({
   const [deepQuery, setDeepQuery] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
 
-  /* ⌘K / Ctrl+K from anywhere. */
+  /* ⌘K / Ctrl+K from anywhere. While the palette is open, a letter goes in its
+     box wherever the cursor is: Base UI only moves the cursor a moment after
+     opening, and the first letter can come sooner. Focusing during keydown
+     makes the browser deliver the letter there. */
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key.toLowerCase() === "k" && (event.metaKey || event.ctrlKey)) {
+      const shortcut = event.metaKey || event.ctrlKey;
+      if (shortcut && event.key.toLowerCase() === "k") {
         event.preventDefault();
         onOpenChange(!open);
+      } else if (open && !shortcut && !event.altKey && /^\S$/.test(event.key)) {
+        inputRef.current?.focus();
       }
     };
     window.addEventListener("keydown", onKeyDown);

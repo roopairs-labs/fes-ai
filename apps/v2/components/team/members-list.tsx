@@ -119,7 +119,7 @@ function MemberRow({ row, actor, onSetRole, onRemove }: { row: TeamMemberRow; ac
               }
             : {
                 title: "Remove from team?",
-                message: `${row.email} loses access to this team's chats and requests. You can invite them again later.`,
+                message: `${row.email} loses access to this workspace. Their own saved chats stay in their account. This also disconnects their apps. You can invite them again later.`,
                 confirmLabel: "Remove",
                 destructive: true,
                 onConfirm: remove,

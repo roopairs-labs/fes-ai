@@ -92,7 +92,7 @@ test("someone signs in to their own server", async ({ page, context, signIn }) =
   await expect(row(page)).toHaveText(/Not connected yet$/);
 
   const popups = page.waitForEvent("popup");
-  await press(page, "Connect");
+  await press(page, "Connect Tracker");
   const popup = await popups;
   const closed = popup.waitForEvent("close");
   await popup.getByRole("link", { name: "Allow FES AI" }).click();

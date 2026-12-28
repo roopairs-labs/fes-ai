@@ -20,7 +20,7 @@ const gmail = (account: string | null): IntegrationItem => ({
   id: "gmail",
   name: "Gmail",
   description: "Read and send email.",
-  category: "Email and calendar",
+  categories: ["Collaboration & Communication"],
   logo: { url: null },
   verified: false,
   connect: { via: "composio", toolkit: "gmail" },

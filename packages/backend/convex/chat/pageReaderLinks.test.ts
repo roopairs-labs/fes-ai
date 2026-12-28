@@ -364,7 +364,6 @@ describe("which links a reply may open", () => {
     ["recorded", true, undefined],
     ["not recorded yet", false, undefined],
     ["recorded, and marked as answers", true, false],
-    ["not recorded yet, and marked as answers", false, false],
   ])("a form's own questions and options don't count, a typed answer does (answers %s)", async (_state, recorded, typed) => {
     const t = setup();
     const { replyId } = await chat(t, [
@@ -382,6 +381,64 @@ describe("which links a reply may open", () => {
     for (const link of FORM_LINKS) {
       for (const ending of ["", ",", ":", "?", "?:"]) expect(open(link + ending), link + ending).toBeNull();
     }
+  });
+
+  test("a link typed into a form counts once the answers are on the form", async () => {
+    const t = setup();
+    const answers: Row = { role: "user", content: `${other("one")}\nthis one: ${PERSON}`, typed: false };
+    const { threadId, replyId } = await chat(t, [{ role: "user", content: "Help me pick a guide." }, form(false), answers]);
+    expect((await opener(t, replyId))(PERSON)).toBeNull();
+
+    await t.run(async (ctx) => {
+      const asked = (await ctx.db.query("messages").collect()).find((row) => row.phases?.[0]?.kind === "question")!;
+      expect(asked.threadId).toBe(threadId);
+      await ctx.db.patch(asked._id, { phases: form(true).phases });
+    });
+    const open = await opener(t, replyId);
+    expect(open(PERSON)).toBe(PERSON);
+    for (const link of FORM_LINKS) expect(open(link), link).toBeNull();
+  });
+
+  test("an answer sent after another form was asked counts for what is typed on the forms only", async () => {
+    const t = setup();
+    const { replyId } = await chat(t, [
+      form(true),
+      { role: "user", content: `this one: ${PERSON}`, typed: false },
+      { ...LATER, phases: [{ ...LATER.phases![0]!, answered: true, answers: [{ id: "q1", text: "The second one" }] } as never] },
+      { role: "user", content: `${other("one")}\n${other("two")}`, typed: false },
+    ]);
+    const open = await opener(t, replyId);
+
+    expect(open(PERSON)).toBe(PERSON);
+    for (const link of [...FORM_LINKS, other("later")]) expect(open(link), link).toBeNull();
+  });
+
+  test("a quote typed into a form doesn't count, and what is typed under it does", async () => {
+    const t = setup();
+    const { replyId } = await chat(t, [
+      {
+        ...form(false),
+        phases: [
+          {
+            kind: "question",
+            questions: [{ id: "q1", prompt: "Which page?", type: "text" }],
+            answered: true,
+            answers: [{ id: "q1", text: `> More at ${other("quote")}\n${PERSON}` }],
+          },
+        ],
+      },
+      { role: "user", content: `> More at ${other("quote")}\n${PERSON}`, typed: false },
+    ]);
+    const open = await opener(t, replyId);
+
+    expect(open(PERSON)).toBe(PERSON);
+    expect(open(other("quote"))).toBeNull();
+  });
+
+  test("what someone else typed into a form doesn't count in a copy of their chat", async () => {
+    const t = setup();
+    const { replyId } = await chat(t, [{ ...form(true), createdAt: 500 }, { role: "user", content: "Open it." }]);
+    expect((await opener(t, replyId))(PERSON)).toBeNull();
   });
 
   const LATER: Row = {

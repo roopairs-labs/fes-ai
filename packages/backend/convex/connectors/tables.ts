@@ -4,12 +4,28 @@ import { v } from "convex/values";
 import { composioToolkitFields, connectorRequestValidator } from "./validators";
 
 export const connectorTables = {
-  // Cached Composio catalog metadata (name, logo, categories) for the
-  // curated Connectors list. Filled by connectors/sync.ts on a cron and on
-  // demand; Settings falls back to the names in connectors/catalog.ts.
-  composioToolkits: defineTable(composioToolkitFields).index("by_slug", [
-    "slug",
-  ]),
+  // Composio's whole catalog, saved once a day by connectors/sync.ts, so
+  // browsing and searching it ask Composio nothing. The page falls back to the
+  // names in connectors/catalog.ts for the apps on our own list.
+  composioToolkits: defineTable(composioToolkitFields)
+    .index("by_slug", ["slug"])
+    .index("by_syncedAt", ["syncedAt"])
+    .searchIndex("search_name", { searchField: "name", filterFields: ["offered"] })
+    .searchIndex("search_description", { searchField: "description", filterFields: ["offered"] }),
+  // Where each offered app stands, most used first: one row for the whole
+  // catalog ("all") and one for each category it is in (categories.ts).
+  composioShelves: defineTable({
+    shelf: v.string(),
+    rank: v.number(),
+    slug: v.string(),
+  })
+    .index("by_shelf_and_rank", ["shelf", "rank"])
+    .index("by_slug", ["slug"]),
+  // The last time the catalog was saved. One row.
+  composioCatalogSync: defineTable({
+    startedAt: v.number(),
+    finishedAt: v.optional(v.number()),
+  }),
   // The auth config we made for each app in connectors/appAccess.ts, and the
   // permissions it asks for. One row for each app, replaced when they change
   // (connectors/authConfigs.ts).
@@ -85,6 +101,9 @@ export const connectorTables = {
     lastError: v.optional(v.string()),
     // The user hid a settled revoke status in Settings (record kept).
     dismissedAt: v.optional(v.number()),
+    // The person's seat ended, so nobody is left to try again by hand: this
+    // one is retried for about a day (rows.SEAT_ENDED_RETRY_DELAYS_MS).
+    seatEnded: v.optional(v.boolean()),
     // A confirmed revoke is kept this long so Settings can say so, then purged.
     purgeAfter: v.optional(v.number()),
   })
@@ -94,4 +113,18 @@ export const connectorTables = {
     .index("by_user_revoke_state", ["userId", "dismissedAt", "revokeState"])
     .index("by_nextAttemptAt", ["nextAttemptAt"])
     .index("by_purgeAfter", ["purgeAfter"]),
+  // Sign-ins to apps we connect to directly, whose connection ended with the
+  // person's seat. Kept, still encrypted, only until the app has been asked to
+  // revoke them (connectors/signInRevoke.ts).
+  endedSignIns: defineTable({
+    serverUrl: v.string(),
+    clientId: v.string(),
+    clientSecretCipher: v.optional(v.string()),
+    tokenEndpoint: v.string(),
+    accessTokenCipher: v.optional(v.string()),
+    refreshTokenCipher: v.optional(v.string()),
+    attempts: v.number(),
+    nextAttemptAt: v.number(),
+    createdAt: v.number(),
+  }).index("by_nextAttemptAt", ["nextAttemptAt"]),
 };
