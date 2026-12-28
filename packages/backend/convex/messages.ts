@@ -162,9 +162,13 @@ async function formatMessage(
     integrations: await hydrateIntegrationMentions(
       ctx,
       cache,
-      message.integrations,
+      message.sealed ? undefined : message.integrations,
     ),
-    skills: await hydrateSkillMentions(ctx, cache, message.skills),
+    skills: await hydrateSkillMentions(
+      ctx,
+      cache,
+      message.sealed ? undefined : message.skills,
+    ),
     // The body is ciphertext; the client opens it with the thread's key.
     sealed: message.sealed === true,
     // A locked chat's tab sends the history to the model itself, and says
