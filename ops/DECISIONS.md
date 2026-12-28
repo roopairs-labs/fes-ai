@@ -769,3 +769,5 @@ One line each: when, who, what, why.
 - 2026-12-28 FESA-40 (fes-ai#391): If Autumn can't be read for all eight tries (about 4 hours 40 minutes), the charge is given up on and logged. Before, the plan would have been asked for all of it.
 - 2026-12-28 FESA-32 (fes-ai#465): A new field instead of showing everyone `abandoned`. The screen that is live offers the settling form to anyone whose order says so, and the server would refuse them.
 - 2026-12-28 FESA-32 (fes-ai#465): The words don't name the former buyer, because that person can be the one reading.
+- 2026-12-28 crew (fes-ai#470): The document said to skip accounts *changed* in the last minute. This skips accounts that *asked* in the last minute. Clerk doesn't say what moves `updated_at`. If signing in does, everyone who signs in on an invite would have waited a minute.
+- 2026-12-28 crew (fes-ai#470): 3 seconds, because Clerk's own message about a new account takes about one, and noticing an outage takes two.
