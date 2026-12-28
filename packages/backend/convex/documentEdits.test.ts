@@ -108,3 +108,38 @@ test("FES AI is told when the words it wants to change are gone", async () => {
   await save({ content: LIST.replace("6 gallons", "7 crates"), base: LIST });
   expect(await fesAi("6 gallons", "8 gallons")).toMatchObject({ ok: false, applied: 0, content: expect.stringContaining("7 crates") });
 });
+
+test("a change made to a number the person has carried on is refused, and FES AI gets the text of now", async () => {
+  for (const [typed, edit] of [
+    ["60 gallons", "Milk: 6"],
+    ["6.5 gallons", "Milk: 6"],
+    ["6,000 gallons", "Milk: 6"],
+    ["6-8 gallons", "Milk: 6"],
+    ["16 gallons", "6 gallons"],
+    ["-6 gallons", "6 gallons"],
+  ]) {
+    for (const shown of [LIST, undefined]) {
+      const { fesAi, read, save } = await openList();
+      const content = LIST.replace("6 gallons", typed);
+      await save({ content, base: LIST });
+      const answer = await fesAi(edit, edit.replace("6", "8"), shown);
+      expect(answer, typed).toMatchObject({ ok: false, applied: 0, content, shown: content });
+      expect((await read()).content).toBe(content);
+    }
+  }
+});
+
+test("FES AI can make the change again to the text it got back", async () => {
+  const { fesAi, read, save } = await openList();
+  await save({ content: LIST.replace("6", "60"), base: LIST });
+  const { shown } = await fesAi("Milk: 6", "Milk: 8", LIST);
+  expect(await fesAi("Milk: 60", "Milk: 8", shown)).toMatchObject({ ok: true, applied: 1 });
+  expect((await read()).content).toBe(LIST.replace("6", "8"));
+});
+
+test("a save from an older copy doesn't mix two numbers into a third", async () => {
+  const { fesAi, read, save } = await openList();
+  await fesAi("Milk: 6", "Milk: 8", LIST);
+  expect(await save({ content: LIST.replace("6", "6.5"), base: LIST })).toMatchObject({ bothKept: true });
+  expect((await read()).content).toBe("* Milk: 8 gallons\n* Milk: 6.5 gallons\n* Butter: 4 pounds");
+});
