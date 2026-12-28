@@ -1,30 +1,35 @@
 // @ts-expect-error Bun provides this module to its test runner; the Next app
 // intentionally does not include Bun's ambient types in its client tsconfig.
-import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
 import type { AgentPermissionMode } from "@whirl/backend/convex/agentKit/spec";
 import { renderToStaticMarkup } from "react-dom/server";
 
-/* What the agent form says about integrations. Only the lists it reads are
+/* What the agent form says about integrations and skills. Only the lists it reads are
    stood in for, and only while this file's tests run. */
 
 let active = false;
 let connected: string[] = [];
+let paused: string[] = [];
+let installed: { name: string; enabled: boolean; available?: boolean }[] = [];
+let written: { name: string; enabled: boolean }[] = [];
 
 const mcp = { ...(await import("@/lib/mcp-servers")) };
 mock.module("@/lib/mcp-servers", () => ({
   ...mcp,
   useMcpServers: () =>
-    active ? { servers: connected.map((name) => ({ name })) } : mcp.useMcpServers(),
+    active
+      ? { servers: connected.map((name) => ({ name, enabled: !paused.includes(name) })) }
+      : mcp.useMcpServers(),
 }));
 const store = { ...(await import("@/lib/skills-data")) };
 mock.module("@/lib/skills-data", () => ({
   ...store,
-  useInstalledSkills: () => (active ? [] : store.useInstalledSkills()),
+  useInstalledSkills: () => (active ? installed : store.useInstalledSkills()),
 }));
 const custom = { ...(await import("@/lib/custom-skills")) };
 mock.module("@/lib/custom-skills", () => ({
   ...custom,
-  useCustomSkills: () => (active ? { skills: [] } : custom.useCustomSkills()),
+  useCustomSkills: () => (active ? { skills: written } : custom.useCustomSkills()),
 }));
 
 const features = { ...(await import("@/lib/deployment-features")) };
@@ -44,6 +49,27 @@ beforeAll(() => {
 afterAll(() => {
   active = false;
 });
+beforeEach(() => {
+  paused = [];
+  installed = [];
+  written = [];
+});
+
+/** What a group of choices offers, in order. */
+function offered(group: "Integrations" | "Skills", saved: string[] = []) {
+  const markup = renderToStaticMarkup(
+    <AgentForm
+      initial={{ ...EMPTY_AGENT, tools: { builtin: [], integrations: saved }, skills: saved }}
+      submitLabel="Save"
+      onSave={async () => {}}
+      onCancel={() => {}}
+    />,
+  );
+  const [, inside = ""] = markup.split(`role="group" aria-label="${group}"`);
+  return [...inside.split("</div>")[0]!.matchAll(/<button[^>]*>(?:<svg.*?<\/svg>)?([^<]*)<\/button>/g)].map(
+    ([, label]) => label,
+  );
+}
 
 /** The form's text between "Connected integrations" and "Skills". */
 function integrationsPart(mode: AgentPermissionMode, names: string[]) {
@@ -85,4 +111,40 @@ describe("integrations in the agent form", () => {
       );
     },
   );
+});
+
+describe("what chats can't use right now", () => {
+  test("a paused server or skill says so", () => {
+    connected = ["Gmail", "Work Orders"];
+    paused = ["Work Orders"];
+    installed = [
+      { name: "Weekly report", enabled: true, available: true },
+      { name: "Food safety", enabled: false, available: true },
+    ];
+    written = [{ name: "Quote format", enabled: false }];
+    expect(offered("Integrations")).toEqual(["Gmail", "Work Orders (paused)"]);
+    expect(offered("Skills")).toEqual(["Weekly report", "Food safety (paused)", "Quote format (paused)"]);
+  });
+
+  test("a ready-made skill that was taken down or waits for review isn't offered", () => {
+    installed = [
+      { name: "Removed skill", enabled: true, available: false },
+      { name: "Unavailable skill", enabled: true, available: false },
+      /* A row saved in the browser from before the server said. */
+      { name: "Weekly report", enabled: true },
+    ];
+    expect(offered("Skills")).toEqual(["Weekly report"]);
+  });
+
+  test("what an agent has and you don't any more stays on it, and a skill isn't something you connect", () => {
+    connected = ["Gmail"];
+    expect(offered("Integrations", ["Limble"])).toEqual(["Gmail", "Limble (not connected)"]);
+    expect(offered("Skills", ["Quote format"])).toEqual(["Quote format (not available)"]);
+  });
+
+  test("of two with the same name, the one that's on is offered, once", () => {
+    installed = [{ name: "Quote format", enabled: false, available: true }];
+    written = [{ name: "quote format", enabled: true }];
+    expect(offered("Skills")).toEqual(["quote format"]);
+  });
 });
