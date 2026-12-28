@@ -183,5 +183,6 @@ export async function approvalArgs(t: Backend, person: PersonName) {
 export async function raiseCard(t: Backend, person: PersonName) {
   const args = await approvalArgs(t, person);
   const approvalId = await t.mutation(internal.agentApprovals.requestApproval, args);
+  if (typeof approvalId === "object") throw new Error(`No card was raised: ${approvalId.noCard}`);
   return { ...args, approvalId };
 }

@@ -83,6 +83,9 @@ async function latestRequest(
     .first();
 }
 
+/** One is for our own staff, and the other is one person's own. */
+const isClosed = ({ kind }: Doc<"workspaces">) => kind === "platform" || kind === "personal";
+
 /** The confirmed address of the account that asked, else the one it asked with. */
 async function requesterEmail(
   ctx: QueryCtx | MutationCtx,
@@ -92,18 +95,23 @@ async function requesterEmail(
   return current ?? request.email;
 }
 
-/** The seat of theirs that ended last, until they ask for access again or our staff answer them. */
-async function endedSeat(
-  ctx: QueryCtx | MutationCtx,
-  userId: string,
-): Promise<{ workspaceName: string; endedAt: number } | null> {
+/** The seat of theirs that ended last. Nothing changes a seat after it ends,
+ *  so updatedAt is when it did. */
+async function lastSeat(ctx: QueryCtx | MutationCtx, userId: string): Promise<Doc<"memberships"> | null> {
   const seats = await ctx.db
     .query("memberships")
     .withIndex("by_user_status", (q) => q.eq("userId", userId).eq("status", "removed"))
     .order("desc")
     .take(50);
-  // Nothing changes a seat after it ends, so updatedAt is when it did.
-  const [last] = seats.sort((a, b) => b.updatedAt - a.updatedAt);
+  return seats.sort((a, b) => b.updatedAt - a.updatedAt)[0] ?? null;
+}
+
+/** The workspace their last seat was in, until they ask for access again or our staff answer them. */
+async function endedSeat(
+  ctx: QueryCtx | MutationCtx,
+  userId: string,
+): Promise<{ workspaceName: string; endedAt: number } | null> {
+  const last = await lastSeat(ctx, userId);
   if (!last) return null;
   const requests = await ctx.db
     .query("accessRequests")
@@ -113,6 +121,33 @@ async function endedSeat(
   if (requests.some((row) => (row.decidedAt ?? row.createdAt) >= last.updatedAt)) return null;
   const workspace = await ctx.db.get(last.workspaceId);
   return workspace && { workspaceName: workspace.name, endedAt: last.updatedAt };
+}
+
+/** More seats than this is no workspace that one person had to themselves. */
+const MAX_SEATS_READ = 200;
+
+/**
+ * The workspace someone had to themselves as its owner when they left, if
+ * nobody has been in it since. Everything in it is still there, so our staff
+ * are offered it before a new one. Someone who was removed is never the last
+ * to go, so nothing is offered for them.
+ */
+async function leftEmpty(
+  ctx: QueryCtx,
+  userId: string,
+): Promise<{ workspaceId: Id<"workspaces">; name: string } | null> {
+  const last = await lastSeat(ctx, userId);
+  if (last?.role !== "owner") return null;
+  const seats = await ctx.db
+    .query("memberships")
+    .withIndex("by_workspace", (q) => q.eq("workspaceId", last.workspaceId))
+    .take(MAX_SEATS_READ + 1);
+  const wasLast =
+    seats.length <= MAX_SEATS_READ &&
+    seats.every((seat) => seat._id === last._id || (seat.status === "removed" && seat.updatedAt < last.updatedAt));
+  const workspace = wasLast ? await ctx.db.get(last.workspaceId) : null;
+  if (!workspace || isClosed(workspace)) return null;
+  return { workspaceId: workspace._id, name: plainLine(workspace.name) };
 }
 
 /** How the UI decides what to show. Never throws for signed-in non-members. */
@@ -308,6 +343,7 @@ export const listRequests = query({
         status: row.status,
         decidedAt: row.decidedAt ?? null,
         createdAt: row.createdAt,
+        leftEmpty: row.status === "pending" && row.userId ? await leftEmpty(ctx, row.userId) : null,
       })),
     );
   },
@@ -372,8 +408,7 @@ export const decideRequest = mutation({
     } else {
       const workspace = await ctx.db.get(target.workspaceId);
       if (!workspace) throw appError("NOT_FOUND", "That workspace no longer exists.");
-      // One is for our own staff, and the other is one person's own.
-      if (workspace.kind === "platform" || workspace.kind === "personal") {
+      if (isClosed(workspace)) {
         throw appError("CLOSED_WORKSPACE", "Nobody can be added to that workspace. Choose another one.");
       }
       workspaceId = workspace._id;

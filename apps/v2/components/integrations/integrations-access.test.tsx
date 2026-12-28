@@ -73,7 +73,7 @@ await standIn("@clerk/nextjs", { useUser: () => ({ isLoaded: true, user: signedI
 await standIn("@/components/auth/auth-modal", { AuthModal: () => null });
 /* Autumn's hooks bring a React of their own, which can't run in a test. */
 await standIn("@/lib/model-access", { useModelAccess: () => ({ isPaid: true }) });
-await standIn("@/lib/use-member-query", { useMemberQuery: () => [{ ...installed, id: "server-parts" }] });
+await standIn("@/lib/use-member-query", { useMemberQuery: (query: never) => ANSWERS[getFunctionName(query)] });
 await standIn("@/lib/view", { useView: () => ({ integrationsOpen: true, openHome() {}, openPricing() {} }) });
 const inline = ({ children }: { children?: ReactNode }) => <>{children}</>;
 const words = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ").trim();
@@ -199,13 +199,13 @@ test("turned off, an app suggested in a chat stays as text, with nothing to pres
   for (const [name, access] of stillOn) expect([name, words(card(access))]).toEqual([name, expect.stringMatching(/ Install$/)]);
 });
 
-test("turned off, @ offers no apps", () => {
+test("turned off, @ and + offer no apps", () => {
   const mentions = (access: WorkspaceModules) => {
-    const Probe = () => <>{useMentionableIntegrations().map(({ name }) => name).join()}</>;
+    const Probe = () => <>{useMentionableIntegrations(false).map(({ name }) => name).join()}</>;
     return show("/", access, <Probe />);
   };
   expect(mentions(off)).toBe("");
-  for (const [name, access] of stillOn) expect([name, mentions(access)]).toEqual([name, "Parts Lookup"]);
+  for (const [name, access] of stillOn) expect([name, mentions(access)]).toEqual([name, "Work Orders,Parts Lookup"]);
 });
 
 test("turned off, the agent form leaves out the apps, and saving keeps the ones the agent has", async () => {

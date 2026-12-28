@@ -3,13 +3,9 @@
 import { useMemo } from "react";
 import { api } from "@whirl/backend/convex/_generated/api";
 
+import { mentionTargets } from "@/lib/integration-list";
 import { useMemberQuery } from "@/lib/use-member-query";
 import { useTurnedOff } from "@/lib/workspace-modules";
-
-/* Client bindings for the integration store, v2 edition. Mirrors the main
-   app's useMentionableIntegrations (apps/legacy/app/components/
-   composer-mentions.tsx) — installs are the whole gate; plan limits are
-   the backend's job. */
 
 /** Something the user can @mention from the composer's plus menu. */
 export type MentionTarget = {
@@ -17,33 +13,25 @@ export type MentionTarget = {
   name: string;
   logoUrl: string | null;
   iconSvg?: string;
+  /** The color behind a logo that has no background of its own. */
+  tile?: string;
 };
 
 /**
- * The user's mentionable integrations: installed, enabled, and (for OAuth
- * ones) actually signed in. Empty while signed out or still loading, and
- * while a workspace admin has Integrations turned off for them.
+ * What the user can tag in a chat: every app and server they connected on the
+ * Integrations page that works right now. Empty while signed out or still
+ * loading, in a locked chat, which can't use any of them, and while a
+ * workspace admin has Integrations turned off for them.
  */
-export function useMentionableIntegrations(): MentionTarget[] {
-  const installed = useMemberQuery(
-    api.integrationStore.listInstalled,
-    {},
-    "mentionable integrations",
-  );
+export function useMentionableIntegrations(isLocked: boolean): MentionTarget[] {
+  const region = "mentionable integrations";
+  const servers = useMemberQuery(api.mcpServers.listServers, {}, region);
+  const overview = useMemberQuery(api.connectors.overview.overview, {}, region);
+  const installed = useMemberQuery(api.integrationStore.listInstalled, {}, region);
   const off = useTurnedOff("integrations");
-  return useMemo(() => {
-    if (!installed || off) return [];
-    return installed
-      .filter(
-        (integration) =>
-          integration.enabled &&
-          (integration.authMode !== "oauth" || integration.oauthConnected),
-      )
-      .map((integration) => ({
-        serverId: integration.serverId,
-        name: integration.name,
-        logoUrl: integration.logoUrl,
-        iconSvg: integration.iconSvg,
-      }));
-  }, [installed, off]);
+  return useMemo(
+    () =>
+      isLocked || off ? [] : mentionTargets({ overview, installed: installed ?? null, servers }),
+    [isLocked, off, overview, installed, servers],
+  );
 }
