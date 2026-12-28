@@ -48,14 +48,15 @@ export function record(told: string) {
   return [...told.matchAll(line)].map(([, args, status]) => ({ email: args, status }));
 }
 
-/** A model that sends exactly what the record tells it to send again. */
-export function obeysTheRecord({ told, results }: Asked): Answer {
-  if (results.length > 0) return "Done.";
-  const due = record(told).filter(({ status }) =>
-    status.includes("call it again with exactly these arguments"),
-  );
-  return due.length > 0 ? due.map((entry) => entry.email) : "What should the email say?";
+/** What the reply an approval started is told about the call we made for it. */
+export function approvedAction(told: string) {
+  const block = /<approved_action>\n.*? with arguments (\{.*?\})\. .*\n([\s\S]*?)\n<\/approved_action>/.exec(told);
+  return block ? { email: block[1]!, result: block[2]! } : undefined;
 }
+
+/** A model that makes no call of its own and goes by what it is told. */
+export const obeysTheRecord = ({ told }: Asked): Answer =>
+  approvedAction(told) ? "Done." : "What should the email say?";
 
 /** A model that makes these calls in every reply. */
 export const alwaysSends =
@@ -215,6 +216,11 @@ export async function gmailChat(options: { agent?: boolean; ownKey?: boolean } =
     model: (() => "Done.") as (asked: Asked) => Answer | Promise<Answer>,
     /** The emails Gmail was asked to send. */
     sent: [] as string[],
+    /** Every call Gmail got, whatever came of it. */
+    calls: [] as { tool: string; args: string }[],
+    /** What the model was told when it had to answer in one piece: to write a
+     *  summary, or a reply that came back empty. */
+    toldAtOnce: [] as string[],
     /** What goes wrong with the next call: Gmail answers with an error and does
      *  nothing, or does it and its answer is lost. */
     trouble: undefined as "error" | "no answer" | undefined,
@@ -262,6 +268,7 @@ export async function gmailChat(options: { agent?: boolean; ownKey?: boolean } =
       const messages = body.messages as { role: string; content: unknown }[];
       // A summary of the chat, which only keeps the gist.
       if (!body.stream) {
+        chat.toldAtOnce.push(messages.map((message) => textOf(message.content)).join("\n"));
         return Response.json({
           id: "gen-1",
           model: "test/model",
@@ -289,6 +296,7 @@ export async function gmailChat(options: { agent?: boolean; ownKey?: boolean } =
     if (body.method === "tools/list") return reply({ tools: TOOLS });
     if (body.method === "tools/call") {
       const { trouble, meanwhile } = chat;
+      chat.calls.push({ tool: body.params.name, args: JSON.stringify(body.params.arguments) });
       chat.trouble = undefined;
       chat.meanwhile = undefined;
       await meanwhile?.();
@@ -304,3 +312,19 @@ export async function gmailChat(options: { agent?: boolean; ownKey?: boolean } =
   return chat;
 }
 export type Chat = Awaited<ReturnType<typeof gmailChat>>;
+
+/** Runs `act` while the approved call is on its way. FES AI first asks Gmail for
+ *  its tools ("before the approval is used"), then uses the approval, and only
+ *  then opens the connection that carries the call. An `act` that throws takes
+ *  that connection down. */
+export function onTheWay(when: "before the approval is used" | "before the call leaves", act: () => Promise<unknown>) {
+  const gmail = globalThis.fetch;
+  let left = when === "before the approval is used" ? 1 : 2;
+  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(init?.body ?? "").includes('"initialize"')) {
+      left -= 1;
+      if (left === 0) await act();
+    }
+    return await gmail(input, init);
+  });
+}

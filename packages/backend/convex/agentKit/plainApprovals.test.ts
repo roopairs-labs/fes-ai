@@ -190,7 +190,7 @@ describe("plain-chat approvals", () => {
     const messages = await messagesOf(t, threadId);
     const userTurn = messages.find((m) => m.role === "user");
     expect(userTurn?.approvalContinuation).toBe(approvalId);
-    expect(userTurn?.content).toContain("GMAIL_SEND_EMAIL");
+    expect(userTurn?.content).toBe("Approved: Send email with Gmail.");
     const assistant = messages.filter((m) => m.role === "assistant").at(-1)!;
     const info = await t.query(internal.inference.getRequestForStream, {
       streamId: assistant.streamId!,
