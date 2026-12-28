@@ -8,6 +8,7 @@ import {
 import type { Id } from "@whirl/backend/convex/_generated/dataModel";
 
 import type { ConnectorCard, ConnectorsOverview, Revocation } from "./connectors-data";
+import type { MentionTarget } from "./integrations";
 import type { InstalledIntegration, StoreIntegration } from "./integrations-data";
 import type { McpServer } from "./mcp-servers";
 import { FALLBACK_CATEGORY, groupByCategory, STORE_CATEGORY_ORDER } from "./store-categories";
@@ -387,6 +388,33 @@ export function ownServers(
 ): McpServer[] {
   const onCards = new Set(apps.map((app) => app.connection?.serverId));
   return (servers ?? []).filter((server) => !server.fromStore && !onCards.has(server.id));
+}
+
+/** What the person can tag in a chat: each app and server they connected that
+ *  works right now, by its saved name, which is what the chat calls it. */
+export function mentionTargets({
+  overview,
+  installed,
+  servers,
+}: Pick<IntegrationSources, "overview" | "installed" | "servers">): MentionTarget[] {
+  const { apps } = listIntegrations({ overview, installed, servers, store: [] });
+  const appOf = new Map(apps.map((app) => [app.connection?.serverId, app]));
+  return (servers ?? []).flatMap((server) => {
+    const app = appOf.get(server.id);
+    // Its row alone doesn't say whether the sign-in was ever finished.
+    if (!app && server.fromStore) return [];
+    const status =
+      app?.connection?.status ??
+      serverStatus(server, server.authMode !== "oauth" || server.oauthConnected);
+    if (status !== "connected") return [];
+    return {
+      serverId: server.id,
+      name: server.name,
+      logoUrl: app?.logo.url ?? null,
+      iconSvg: app?.logo.svg,
+      tile: app?.logo.tile,
+    };
+  });
 }
 
 /** One of the person's own servers as a card, for when its list isn't there. */
