@@ -99,5 +99,12 @@ export const composioToolkitFields = {
   categories: v.array(v.string()),
   noAuth: v.boolean(),
   managedAuth: v.boolean(),
+  /** How people connect it, in plain words (offered.ts). */
+  signIn: v.optional(v.string()),
+  /** Nobody can connect it yet (composioApi.ts). */
+  needsOwnApp: v.optional(v.boolean()),
+  /** People can find and connect it (offered.ts). Missing on rows from before
+   *  the whole catalog was saved. */
+  offered: v.optional(v.boolean()),
   syncedAt: v.number(),
 };

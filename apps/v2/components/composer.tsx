@@ -58,6 +58,8 @@ import {
 } from "@/lib/questions";
 import { useMentionableSkills } from "@/lib/skills-data";
 import { useAttachments } from "@/lib/use-attachments";
+import { holdFirstSend } from "@/lib/incognito";
+import { clearSentPlainDraft, plainDraftVersion } from "@/lib/composer-draft";
 import { useFreeTier } from "@/lib/use-free-tier";
 import { useVoiceInput, useVoiceInputSupported } from "@/lib/use-voice-input";
 import { useView } from "@/lib/view";
@@ -488,6 +490,15 @@ export function Composer({
     /* Taken with the text, before any wait: typing during the upload wait
        must not count as part of this send. */
     const draftAtDispatch = captureDraft?.({ fromDraft });
+    /* An incognito chat left while this message is still waiting here takes
+       the message, its text and its files with it. */
+    const version = fromDraft ? plainDraftVersion() : null;
+    let thrownAway = false;
+    const releaseFirstSend = holdFirstSend(() => {
+      thrownAway = true;
+      clearSentPlainDraft(version);
+      attachments.discard();
+    });
     setSending(true);
     try {
       /* Waits out any upload still in flight — send during an upload just
@@ -496,6 +507,7 @@ export function Composer({
          The gates go out through effectiveGates — the exact state the
          picker chip shows, never a raw level the model can't run. */
       const files = await attachments.resolve();
+      if (thrownAway) return;
       /* The text read from its files rides in the same row as the body
          (convex/messageLimits.ts messageRowBytes); the server refuses an
          oversized pair, so say why here and keep the draft and tray. */
@@ -536,6 +548,7 @@ export function Composer({
       /* The handler already surfaced the failure (toast); the draft and
          tray stay put for another go. */
     } finally {
+      releaseFirstSend?.();
       setSending(false);
     }
   };

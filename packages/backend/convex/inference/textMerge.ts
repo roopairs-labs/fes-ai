@@ -103,9 +103,39 @@ function isPutIn(last: Int32Array, d: number, k: number): boolean {
   return k === -d || (k !== d && last[d + k - 2] < last[d + k]);
 }
 
+const LETTER = "[\\p{L}\\p{N}\\p{M}_]";
+/** One word or one number, with its sign and whatever holds its parts together:
+ *  "6.5", "-4", "1,200", "10:30", "1 1/2", "15%", "WR55X-10943", "don't". Two
+ *  changes to parts of one would make a word or number that nobody wrote. */
+const WHOLE_WORD =
+  `(?:[-−+]?\\.?(?=\\p{N}))?${LETTER}` +
+  `(?:${LETTER}|[-‐‑–−'’](?=${LETTER})|\\\\(?=_)|(?<=\\p{N})(?:[.,:/](?=\\p{N})| (?=\\p{N}+/\\p{N})))*` +
+  `(?:(?<=\\p{N})%(?!${LETTER}))?`;
+/** An address is one word too: half of one and half of another leads nowhere. */
+const ADDRESS = `https?://[^\\s<>"'()[\\]|]+|[\\p{L}\\p{N}._+-]{1,64}@[\\p{L}\\p{N}.-]+`;
+
+const TOKENS = new RegExp(`\\n|[^\\S\\n]+|${ADDRESS}|${WHOLE_WORD}|[^]`, "gu");
+const WHOLE_WORDS = new RegExp(WHOLE_WORD, "gu");
+const INSIDE_WORD = new RegExp(`^${LETTER}{2}$`, "u");
+
 /** Words, runs of spaces, line breaks, and every other character by itself. */
 export function wordsOf(text: string): string[] {
-  return text.match(/\n|[^\S\n]+|[\p{L}\p{N}\p{M}_]+|[^]/gu) ?? [];
+  return text.match(TOKENS) ?? [];
+}
+
+/** Far enough to see the whole of any word or number a person writes. */
+const NEARBY = 100;
+
+/** Whether `at` is in the middle of a word or number, such as "6|0" or "6|.5". */
+export function cutsWord(text: string, at: number): boolean {
+  if (at <= 0 || at >= text.length) return false;
+  if (INSIDE_WORD.test(text.slice(at - 1, at + 1))) return true;
+  const from = Math.max(0, at - NEARBY);
+  for (const { index, 0: word } of text.slice(from, at + NEARBY).matchAll(WHOLE_WORDS)) {
+    if (from + index >= at) return false;
+    if (from + index + word.length > at) return true;
+  }
+  return false;
 }
 
 /** The same for lines. An empty line only counts as the same one after the
@@ -241,7 +271,8 @@ function joinWords(first: string[], second: string[]): string[] {
   return isInLine ? [...first.slice(0, lineEnd), ...second, ...first.slice(lineEnd)] : [...first, ...second];
 }
 
-const WORD = /^[\p{L}\p{N}\p{M}_]/u;
+const WORD = new RegExp(`^${LETTER}`, "u");
+const HAS_LETTER = new RegExp(LETTER, "u");
 
 /** In one text two words never touch. When both sides' changes made them, the
  *  space between them was lost. */
@@ -349,7 +380,18 @@ function mergeWords(base: string, mine: string, theirs: string, { isCode = false
     },
     joinWords,
   );
-  return { text: spaced(merged).join(""), bothKept: keep === "both" && clashes.size > 0 };
+  const text = spaced(merged).join("");
+  if (isMadeOf(text, mine, theirs)) return { text, bothKept: keep === "both" && clashes.size > 0 };
+  return keep === "theirs"
+    ? { text: theirs, bothKept: false }
+    : { text: bothVersions(theirs, mine, isCode), bothKept: true };
+}
+
+/** Whether one of the two sides wrote every word in the text. Changes right
+ *  next to each other can run together: "6" with ".5" after it is "6.5". */
+function isMadeOf(text: string, mine: string, theirs: string): boolean {
+  const written = new Set([...wordsOf(mine), ...wordsOf(theirs)]);
+  return wordsOf(text).every((word) => written.has(word) || !HAS_LETTER.test(word));
 }
 
 /**

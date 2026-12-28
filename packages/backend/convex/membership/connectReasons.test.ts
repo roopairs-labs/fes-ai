@@ -262,6 +262,31 @@ describe("pressing Connect", () => {
   });
 });
 
+describe("pressing Connect on one of FES AI's own cards", () => {
+  test.each([
+    ["MaintainX", "https://mcp.maintainx.com/mcp"],
+    ["FMX", "https://mcp.iris.gofmx.com/mcp/tools/mcp"],
+  ])("names %s, not an address, when it or its sign-in can't be reached", async (name, url) => {
+    const t = setup();
+    const id = await addServer(t);
+    await t.run((ctx) => ctx.db.patch(id, { url }));
+    const { origin, pathname } = new URL(url);
+    const unreachable = `Couldn't reach ${name}. Try again in a moment.`;
+
+    serve({ [origin]: offline });
+    expect(await refusal(t, id)).toBe(unreachable);
+
+    serve({
+      [origin]: page(404),
+      [`${origin}/.well-known/oauth-protected-resource${pathname}`]: json({ authorization_servers: [AUTH] }),
+      [AUTH]: offline,
+      [documents]: offline,
+    });
+    expect(await refusal(t, id)).toBe(unreachable);
+    expect((await t.run((ctx) => ctx.db.get(id)))?.lastError).toBe(unreachable);
+  });
+});
+
 describe("coming back without a sign-in", () => {
   test.each<[string, Record<string, string>, string]>([
     ["it was declined", { error: "access_denied" }, "The sign-in was declined, so nothing was connected."],

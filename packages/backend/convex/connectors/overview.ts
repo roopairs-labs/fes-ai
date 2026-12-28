@@ -1,11 +1,14 @@
 import { ConvexError, v } from "convex/values";
 
+import { internal } from "../_generated/api";
 import type { Doc } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
 import { asksForMore } from "./authConfigs";
+import { connectorCard, type ConnectorCard } from "./browse";
 import { CURATED_TOOLKITS } from "./catalog";
 import { composioApiKey, createComposioClient } from "./composioApi";
 import { userFacing } from "./errors";
+import { isOffered } from "./offered";
 import { takeOrRefuse } from "./quota";
 import { currentInstall } from "./rows";
 import { needsPin } from "./state";
@@ -16,18 +19,6 @@ import type { ConnectorStatus } from "./validators";
 // the user's own connections, and whether this server has Composio at all.
 
 const SEARCH_LIMIT = 30;
-
-export type ConnectorCard = {
-  slug: string;
-  name: string;
-  description: string;
-  logoUrl: string | null;
-  categories: string[];
-  /** Its sign-in asks for more than its card says (authConfigs.ts). */
-  asksForMore?: boolean;
-  /** Nobody can connect it yet (composioApi.ts, needsOwnApp). */
-  notReady?: boolean;
-};
 
 /** "finishing": connected at Composio, but its session isn't pinned to the
  * account yet, so chats can't use it (flow.pinSession still running). */
@@ -40,6 +31,8 @@ export type ConnectionView = {
   status: DisplayStatus;
   error: string | null;
   connectedAt: number | null;
+  /** How people connect it, in plain words (offered.ts). */
+  signIn?: string;
   /** Who signed in ("sam@example.com"). Null until Composio has said, and for
    *  apps that never do. */
   account: string | null;
@@ -158,18 +151,21 @@ export const overview = query({
   args: {},
   handler: async (ctx) => {
     const configured = composioApiKey() !== null;
+    const saved = (slug: string) =>
+      ctx.db
+        .query("composioToolkits")
+        .withIndex("by_slug", (q) => q.eq("slug", slug))
+        .unique();
     const curated: ConnectorCard[] = await Promise.all(
       CURATED_TOOLKITS.map(async ({ slug, name }) => {
-        const cached = await ctx.db
-          .query("composioToolkits")
-          .withIndex("by_slug", (q) => q.eq("slug", slug))
-          .unique();
+        const cached = await saved(slug);
         return {
           slug,
           name: cached?.name ?? name,
           description: cached?.description ?? "",
           logoUrl: cached?.logoUrl ?? null,
           categories: cached?.categories ?? [],
+          signIn: cached?.signIn,
           asksForMore: await asksForMore(ctx, slug),
         };
       }),
@@ -193,6 +189,7 @@ export const overview = query({
         status: displayStatus(row),
         error: install.error ?? row.lastError ?? null,
         connectedAt: row.lastConnectedAt ?? null,
+        signIn: (await saved(install.toolkit))?.signIn,
         account: install.accountName ?? null,
         canRevoke: install.connectedAccountId !== undefined,
       });
@@ -232,7 +229,8 @@ export const dismissRevocation = mutation({
   },
 });
 
-/** The "More" view: search Composio's full catalog. */
+/** The "More" view of a page opened before browse.ts: the catalog's most used
+ *  apps, or a search. It asks Composio only until the catalog is saved. */
 export const searchCatalog = action({
   args: { search: v.string() },
   handler: async (ctx, args): Promise<ConnectorCard[]> => {
@@ -242,19 +240,17 @@ export const searchCatalog = action({
     if (!key) throw new ConvexError("Connectors are not set up on this server.");
     await takeOrRefuse(ctx, identity.subject, "search");
     const search = args.search.trim().slice(0, 80);
+    const saved: ConnectorCard[] | null = await ctx.runQuery(internal.connectors.browse.saved, {
+      search,
+      limit: SEARCH_LIMIT,
+    });
+    if (saved) return saved;
     try {
-      const toolkits = await createComposioClient(key).listToolkits({
+      const { toolkits } = await createComposioClient(key).listToolkits({
         search: search || undefined,
         limit: SEARCH_LIMIT,
       });
-      return toolkits.map((t) => ({
-        slug: t.slug,
-        name: t.name,
-        description: t.description,
-        logoUrl: t.logoUrl ?? null,
-        categories: t.categories,
-        notReady: t.needsOwnApp,
-      }));
+      return toolkits.filter(isOffered).map(connectorCard);
     } catch (error) {
       throw userFacing(error, "Couldn't search connectors. Try again.");
     }

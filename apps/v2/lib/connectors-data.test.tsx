@@ -1,12 +1,12 @@
 // @ts-expect-error Bun provides this module to its test runner; the Next app
 // intentionally does not include Bun's ambient types in its client tsconfig.
 import { afterAll, beforeAll, beforeEach, expect, mock, test } from "bun:test";
-import { act } from "react";
+import { act, useSyncExternalStore } from "react";
 
 import { mountInTest } from "@/components/team/mount-in-test";
 import type { ConnectorCard } from "./connectors-data";
 
-/* "Show more apps": what the list says while a search is under way. The hook
+/* Searching every app: what the list says while a search is under way. The hook
    runs for real against a stand-in Convex client, and each test answers the
    searches by hand. */
 
@@ -27,27 +27,55 @@ const app = (name: string): ConnectorCard => ({
   categories: [],
 });
 
-const search = ({ search: text }: { search: string }) =>
-  new Promise<ConnectorCard[]>((resolve, reject) => {
-    searches.push({
-      text,
-      answer: (names) => act(async () => resolve(names.map(app))),
-      fail: () => act(async () => reject(new Error("Server Error"))),
-    });
+type Asked = Record<string, { args: { search: string } }>;
+
+const answers = new Map<string, ConnectorCard[] | Error>();
+const listeners = new Set<() => void>();
+let version = 0;
+
+const settle = (text: string, value: ConnectorCard[] | Error) =>
+  act(async () => {
+    answers.set(text, value);
+    version += 1;
+    for (const listener of listeners) listener();
   });
+
+/** Every search the page is subscribed to, with its answer once it has one. */
+function useAnswers(asked: Asked) {
+  useSyncExternalStore(
+    (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    () => version,
+  );
+  return Object.fromEntries(
+    Object.entries(asked).map(([key, { args }]) => {
+      const text = args.search;
+      if (!searches.some((search) => search.text === text)) {
+        searches.push({
+          text,
+          answer: (names) => settle(text, names.map(app)),
+          fail: () => settle(text, new Error("Server Error")),
+        });
+      }
+      return [key, answers.get(text)];
+    }),
+  );
+}
 
 const convexReact = { ...(await import("convex/react")) };
 mock.module("convex/react", () => ({
   ...convexReact,
-  useAction: (ref: never) => (active ? search : convexReact.useAction(ref)),
+  useQueries: (asked: never) => (active ? useAnswers(asked) : convexReact.useQueries(asked)),
 }));
 
 const { useCatalogSearch } = await import("./connectors-data");
 
 function Results({ query }: { query: string }) {
-  const { results, error, searching } = useCatalogSearch(query, true);
+  const { results, failed, searching } = useCatalogSearch(query, true);
   const list = results ? results.map(({ name }) => name).join(" and ") : "no list";
-  return <p>{[list, error && "failed", searching && "searching"].filter(Boolean).join(", ")}</p>;
+  return <p>{[list, failed && "failed", searching && "searching"].filter(Boolean).join(", ")}</p>;
 }
 
 /** Past the pause for typing. */
@@ -70,6 +98,7 @@ beforeAll(() => {
 });
 beforeEach(() => {
   searches = [];
+  answers.clear();
 });
 afterAll(() => {
   active = false;
