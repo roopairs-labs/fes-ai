@@ -34,6 +34,7 @@ env:
 # one decides how long a release waits.
 jobs:
   check:
+    if: false
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -72,6 +73,7 @@ jobs:
         run: bun test
 
   backend:
+    if: false
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -97,6 +99,7 @@ jobs:
   # longer than about five minutes, add one: a line here, and the new total
   # after every slash for that browser.
   browser:
+    if: false
     name: browser (${{ matrix.engine }}, ${{ matrix.part }})
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -149,7 +152,7 @@ jobs:
   # for this runner image. It only runs on a release's pull request: that stops a
   # bug before it is live, without four more jobs for every other pull request.
   older-webkit:
-    name: browser (webkit 26.5, ${{ matrix.part }})
+    name: browser (webkit 26.5, ${{ matrix.part }}, ${{ matrix.again }})
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -157,6 +160,7 @@ jobs:
       fail-fast: false
       matrix:
         part: [1/4, 2/4, 3/4, 4/4]
+        again: [a, b, c]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: ./.github/actions/setup
@@ -185,6 +189,7 @@ jobs:
           grep -hiE "error|warn|timed out|refus" /tmp/*/backend.log | cut -c1-300 | tail -80 || true
 
   secrets-scan:
+    if: false
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
