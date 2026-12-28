@@ -41,11 +41,22 @@ describe("McpServerForm", () => {
     }
   });
 
-  test("without a name or a URL there is nothing to send", () => {
+  test("its buttons can be pressed without a name or a URL, to hear what's missing", () => {
     for (const [name, url] of [["Tracker", " "], [" ", "https://mcp.example.com/mcp"]]) {
       const html = render({ initial: { name, url, authMode: "headers" } });
-      expect(disabled(html)).toEqual(["Test connection", "Add server"]);
+      expect(disabled(html)).toEqual([]);
     }
+  });
+
+  test("it says which server it's for, and which header a box belongs to", () => {
+    const headers = ["X-Key", "X-Team"].map((key) => ({ key, hasValue: true }));
+    const html = render({ server: { ...SAVED, headers } });
+    const labels = [...html.matchAll(/aria-label="([^"]+)"/g)].map(([, label]) => label);
+    expect(labels).toEqual([
+      "Edit Tracker",
+      ...[1, 2].flatMap((n) => [`Header ${n} name`, `Header ${n} value`, `Remove header ${n}`]),
+    ]);
+    expect(render({})).toContain('aria-label="Add server"');
   });
 
   test("a saved header says its value is kept, and a new one asks for it", () => {

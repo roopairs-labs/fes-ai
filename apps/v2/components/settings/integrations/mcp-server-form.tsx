@@ -1,11 +1,14 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { IconPlug, IconPlus, IconTrash } from "@tabler/icons-react";
 
+import { Field } from "@/components/orders/form-bits";
 import { ChoiceCapsules } from "@/components/settings/choice-capsules";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { useCoarsePointer } from "@/lib/coarse-pointer";
 import { errorText } from "@/lib/integrations-data";
 import type {
   McpAuthMode,
@@ -18,7 +21,14 @@ import { Spinner } from "@/components/ui/spinner";
 import { ConnectionResult } from "./connection-result";
 import { FormBanner } from "./form-banner";
 
-type HeaderRow = { key: string; value: string };
+type HeaderRow = { key: string; value: string; isNew?: boolean };
+
+/** What an empty box still needs, in the words our backend has for it. */
+const MISSING = {
+  name: "Give the server a name.",
+  url: "Enter a full https:// URL for the server.",
+};
+type Box = keyof typeof MISSING;
 
 const failure = (error: unknown, fallback: string): TestConnectionResult => ({
   ok: false,
@@ -26,6 +36,11 @@ const failure = (error: unknown, fallback: string): TestConnectionResult => ({
   tools: [],
   error: errorText(error, fallback),
 });
+
+/** For the form itself on a phone: in one of its boxes, the focus would bring
+ *  up the keyboard over the rest. */
+const takeFocus = (form: HTMLElement | null) =>
+  form?.focus({ preventScroll: true });
 
 function FieldLabel({ children }: { children: React.ReactNode }) {
   return (
@@ -68,6 +83,7 @@ export function McpServerForm({
   initial?: McpServerFormInitial;
   /** Something the person should know before they go on. */
   notice?: string;
+  /** Saves it and closes the form, or throws why it couldn't. */
   onSave: (filledIn: McpServerFilledIn) => Promise<void>;
   onTest: (args: {
     url: string;
@@ -97,6 +113,8 @@ export function McpServerForm({
   const [untouched] = useState(filledIn);
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
+  // What was still missing when Test connection or Save was pressed.
+  const [missing, setMissing] = useState<Partial<typeof MISSING>>({});
   // How the last test went, or why the last save didn't.
   const [result, setResult] = useState<TestConnectionResult | null>(null);
   // Goes up with every edit, test and save, so the answer to a test only shows
@@ -107,9 +125,13 @@ export function McpServerForm({
     setResult(null);
   };
 
+  const coarsePointer = useCoarsePointer();
+  const nameBox = useRef<HTMLInputElement>(null);
+  const urlBox = useRef<HTMLInputElement>(null);
+  const addHeaderButton = useRef<HTMLButtonElement>(null);
+
   const trimmedName = name.trim();
   const trimmedUrl = url.trim();
-  const canSubmit = trimmedName.length > 0 && trimmedUrl.length > 0;
   const isOAuth = authMode === "oauth";
   const connected = server?.oauthConnected === true;
   // Saved header values and sign-ins only go to the address they were saved
@@ -136,15 +158,28 @@ export function McpServerForm({
   };
 
   const addHeader = () =>
-    setHeaders((rows) => [...rows, { key: "", value: "" }]);
+    setHeaders((rows) => [...rows, { key: "", value: "", isNew: true }]);
 
   const removeHeader = (idx: number) => {
-    setHeaders((rows) => rows.filter((_, i) => i !== idx));
+    flushSync(() => setHeaders((rows) => rows.filter((_, i) => i !== idx)));
     clearResult();
+    // The button that was pressed can be gone with its header.
+    addHeaderButton.current?.focus();
+  };
+
+  /** Whether these boxes are filled in. If not, each one says what it needs,
+   *  and the first gets the focus. */
+  const hasWhatItNeeds = (...needed: Box[]) => {
+    const values = { name: trimmedName, url: trimmedUrl };
+    const empty = needed.filter((box) => !values[box]);
+    setMissing(Object.fromEntries(empty.map((box) => [box, MISSING[box]])));
+    const first = empty[0] === "name" ? nameBox : urlBox;
+    if (empty.length > 0) first.current?.focus();
+    return empty.length === 0;
   };
 
   const handleTest = async () => {
-    if (!canSubmit || testing) return;
+    if (testing || !hasWhatItNeeds("url")) return;
     setTesting(true);
     clearResult();
     const started = turn.current;
@@ -164,7 +199,7 @@ export function McpServerForm({
   };
 
   const handleSave = async () => {
-    if (!canSubmit || saving) return;
+    if (saving || !hasWhatItNeeds("name", "url")) return;
     const tested = result?.ok === true;
     setSaving(true);
     clearResult();
@@ -176,7 +211,6 @@ export function McpServerForm({
         headers: buildHeaderInputs(),
         tested,
       });
-      onCancel();
     } catch (error) {
       setResult(failure(error, "Couldn't save that server. Try again."));
       setSaving(false);
@@ -184,43 +218,55 @@ export function McpServerForm({
   };
 
   return (
-    <div className="flex flex-col gap-3" data-unsaved={filledIn !== untouched || undefined}>
+    <div
+      ref={coarsePointer ? takeFocus : undefined}
+      role="group"
+      aria-label={server ? `Edit ${server.name}` : "Add server"}
+      tabIndex={-1}
+      data-unsaved={filledIn !== untouched || undefined}
+      className="flex flex-col gap-3 outline-none"
+    >
       {notice && (
         <FormBanner tone="warning" role="alert">
           {notice}
         </FormBanner>
       )}
 
-      <label className="flex flex-col gap-1.5">
-        <FieldLabel>Name</FieldLabel>
+      <Field label="Name" error={missing.name}>
         <Input
+          ref={nameBox}
+          autoFocus={!coarsePointer}
+          aria-invalid={missing.name ? true : undefined}
           value={name}
           onChange={(event) => {
             setName(event.target.value);
+            setMissing((current) => ({ ...current, name: undefined }));
             // A name can be why a save was refused. It never changes a test.
             if (result?.ok === false) clearResult();
           }}
           placeholder="Linear"
           maxLength={60}
         />
-      </label>
+      </Field>
 
-      <label className="flex flex-col gap-1.5">
-        <FieldLabel>Server URL</FieldLabel>
+      <Field label="Server URL" error={missing.url}>
         <Input
+          ref={urlBox}
+          aria-invalid={missing.url ? true : undefined}
           value={url}
           onChange={(event) => {
             setUrl(event.target.value);
+            setMissing((current) => ({ ...current, url: undefined }));
             clearResult();
           }}
           placeholder="https://mcp.example.com/mcp"
           spellCheck={false}
           autoCapitalize="none"
         />
-        <p className="text-[11.5px] text-muted-foreground/70">
-          Remote (HTTP) MCP servers only. Local stdio servers aren't supported.
-        </p>
-      </label>
+        <span className="text-[11.5px] text-muted-foreground">
+          Remote (HTTP) MCP servers only. Local stdio servers aren&apos;t supported.
+        </span>
+      </Field>
 
       <div className="flex flex-col gap-1.5">
         <FieldLabel>Authentication</FieldLabel>
@@ -259,14 +305,19 @@ export function McpServerForm({
           <div className="flex items-center justify-between">
             <FieldLabel>Headers</FieldLabel>
             {headers.length < 10 && (
-              <Button variant="ghost" size="xs" onClick={addHeader}>
+              <Button
+                ref={addHeaderButton}
+                variant="ghost"
+                size="xs"
+                onClick={addHeader}
+              >
                 <IconPlus size={13} stroke={2} />
                 Add header
               </Button>
             )}
           </div>
           {headers.length === 0 ? (
-            <p className="text-[11.5px] text-muted-foreground/70">
+            <p className="text-[11.5px] text-muted-foreground">
               Optional. Add an Authorization header to authenticate (e.g.
               <span className="font-medium"> Authorization: Bearer …</span>).
             </p>
@@ -279,6 +330,8 @@ export function McpServerForm({
                     onChange={(event) =>
                       setHeader(idx, { key: event.target.value })
                     }
+                    autoFocus={header.isNew}
+                    aria-label={`Header ${idx + 1} name`}
                     placeholder="Authorization"
                     spellCheck={false}
                     autoCapitalize="none"
@@ -286,6 +339,7 @@ export function McpServerForm({
                   />
                   <Input
                     type="password"
+                    aria-label={`Header ${idx + 1} value`}
                     value={header.value}
                     onChange={(event) =>
                       setHeader(idx, { value: event.target.value })
@@ -305,7 +359,7 @@ export function McpServerForm({
                   <Button
                     variant="ghost"
                     size="icon-sm"
-                    aria-label="Remove header"
+                    aria-label={`Remove header ${idx + 1}`}
                     className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
                     onClick={() => removeHeader(idx)}
                   >
@@ -314,7 +368,7 @@ export function McpServerForm({
                 </div>
               ))}
               {retypeValues && (
-                <p className="text-[11.5px] text-muted-foreground/70">
+                <p className="text-[11.5px] text-muted-foreground">
                   Saved values only go to the address they were saved for. Enter
                   them again for the new one.
                 </p>
@@ -343,7 +397,7 @@ export function McpServerForm({
             <Button
               variant="secondary"
               size="sm"
-              disabled={!canSubmit || testing || (isOAuth && addressChanged)}
+              disabled={testing || (isOAuth && addressChanged)}
               className="min-w-[128px]"
               onClick={() => void handleTest()}
             >
@@ -378,7 +432,7 @@ export function McpServerForm({
           </Button>
           <Button
             size="sm"
-            disabled={!canSubmit || saving}
+            disabled={saving}
             className="min-w-[84px]"
             onClick={() => void handleSave()}
           >
