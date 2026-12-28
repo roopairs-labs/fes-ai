@@ -17,6 +17,8 @@ const TRACE = {
   toolCalls: 15,
 };
 
+type Generated = Awaited<ReturnType<MockLanguageModelV4["doGenerate"]>>;
+
 function reply(text: string, provider: string) {
   return {
     content: text ? [{ type: "text" as const, text }] : [],
@@ -25,7 +27,7 @@ function reply(text: string, provider: string) {
     usage: { inputTokens: 10, outputTokens: 0, totalTokens: 10 },
     warnings: [],
     providerMetadata: { openrouter: { provider } },
-  };
+  } as unknown as Generated;
 }
 
 function repairWith(model: MockLanguageModelV4) {

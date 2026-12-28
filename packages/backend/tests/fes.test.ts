@@ -220,6 +220,7 @@ describe("FES duplicate calls within one turn", () => {
     let fail = false;
     const tools = createFesTools({
       client: {
+        prepare: () => {},
         call: async (_tool, args) => {
           calls.push(args);
           if (fail) throw new FesDirectoryError("timeout", "FES Directory took too long to answer.");
@@ -286,6 +287,7 @@ describe("FES tools near a ZIP", () => {
     const writes: FesPhaseWrite[] = [];
     const tools = createFesTools({
       client: {
+        prepare: () => {},
         call: async (tool, args) => {
           sent.push({ tool, args });
           return output as never;
@@ -486,7 +488,7 @@ describe("FES contract", () => {
     const contract = await Bun.file(`${import.meta.dir}/../../../docs/fes/fes-mcp-contract.json`).json();
     const defs = contract.$defs as Record<string, { properties: Record<string, any> }>;
     const tools = createFesTools({
-      client: { call: async () => ({}) as never },
+      client: { prepare: () => {}, call: async () => ({}) as never },
       onPhase: async () => {},
     });
     const advertised = async (name: keyof typeof tools) =>
@@ -538,7 +540,7 @@ describe("FES contract", () => {
         results: [{ ...NEARBY.results[0], name: "Hobart Sales \u2014 Fremont", place: "Fremont\u2014CA" }],
         notes: ["Open late \u2014 call ahead."],
       },
-    } as FesResult);
+    } as unknown as FesResult);
     expect(text).not.toContain("\u2014");
     expect(text).toContain("Hobart Sales, Fremont");
     expect(text).toContain("Open late, call ahead.");

@@ -39,6 +39,7 @@ async function ask(defaultLocation: DefaultLocation, location?: string) {
   const weather = createWeatherTool({
     defaultLocation,
     onResult: async (card) => void cards.push(card),
+    onNoResult: async () => {},
   });
   const told = await weather.execute!({ location }, { toolCallId: "call", messages: [] } as never);
   return { card: cards[0], told: told as { place: string } };
