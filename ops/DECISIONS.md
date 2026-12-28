@@ -804,3 +804,6 @@ One line each: when, who, what, why.
 - 2026-12-28 crew (fes-ai#608): One existing test, "the reply ended without sending it", cut the app off to set up its case. That is now the case fix 1 changes, so it sets up the same ending with an app that no longer has the tool. What it expects is unchanged.
 - 2026-12-28 crew (fes-ai#608): The step line for fix 2, "Skipped <action>: not allowed right now", is the one every card that can't go up already shows. I didn't change it.
 - 2026-12-28 crew (fes-ai#608): Also here, as its own commit: `e2e/settings/back.e2e.ts` (from fes-ai#572) pressed Escape before Settings was listening, and could fail on a slow machine. It now waits for Settings to be drawn.
+- 2026-12-28 FESA-32 (fes-ai#225): An ending can be changed later. Lost packages turn up, and people close the wrong order. Each change adds a step to the history, so nothing is overwritten.
+- 2026-12-28 FESA-32 (fes-ai#225): It records a status, not money. The total paid stays as recorded, and a refund amount has nowhere to go yet.
+- 2026-12-28 FESA-32 (fes-ai#225): Owners and admins only, like corrections. The member who asked can read the result in the history.
