@@ -10,7 +10,6 @@ import {
   Map as MapLibreMap,
   Marker,
   NavigationControl,
-  Popup,
   setWorkerUrl,
 } from "maplibre-gl";
 import { IconLoader2 } from "@tabler/icons-react";
@@ -26,19 +25,22 @@ import {
 } from "./map-pins";
 import {
   CLUSTER_MAX_ZOOM,
+  CLUSTER_PROPERTIES,
   CLUSTER_RADIUS,
   MAP_MAX_ZOOM,
   clusterClickAction,
   createClusterElement,
-  createClusterList,
   PIN_LAYER_ID,
   PIN_SOURCE_ID,
   pinFeatures,
+  pinsAtAddress,
   readRendered,
   updateClusterElement,
   type PinFeatureCollection,
 } from "./map-clusters";
 import { createMapCamera } from "./map-camera";
+import { markerFor, putInListOrder } from "./map-focus";
+import { createStackPopup } from "./map-stack";
 import {
   canUseWebGL,
   nextLoadState,
@@ -71,8 +73,9 @@ const FIT_MAX_ZOOM = 12;
 const REFIT_DELAY_MS = 250;
 const CONTINENTAL_US: [number, number] = [-98.5, 39.5];
 
-type MarkerEntry = { marker: Marker; element: HTMLElement; onMap: boolean };
-type ClusterEntry = { marker: Marker; element: HTMLElement };
+/** `numbers` are the places in the list it stands for (map-focus.ts). */
+type MarkerEntry = { marker: Marker; element: HTMLElement; numbers: number[]; onMap: boolean };
+type ClusterEntry = { marker: Marker; element: HTMLElement; numbers: number[] };
 
 export function CompanyMap({
   pins,
@@ -94,7 +97,11 @@ export function CompanyMap({
   const [map, setMap] = useState<MapLibreMap | null>(null);
   const [loadState, setLoadState] = useState(() => (canUseWebGL() ? "loading" : "failed") as ReturnType<typeof nextLoadState>);
   const failed = loadState === "failed";
-  const onPickRef = useRef<(slug: string) => void>(() => {});
+  /* What the effects below ask of the map once it exists. */
+  const closeStackRef = useRef(() => {});
+  const refocusRef = useRef<(numbers: number[]) => void>(() => {});
+  const onPinRef = useRef<(slug: string) => void>(() => {});
+  const pinsRef = useRef(pins);
   const markersRef = useRef(new Map<string, MarkerEntry>());
   const clustersRef = useRef(new Map<number, ClusterEntry>());
   const dataRef = useRef<PinFeatureCollection>(pinFeatures([], null));
@@ -150,6 +157,7 @@ export function CompanyMap({
         cluster: true,
         clusterRadius: CLUSTER_RADIUS,
         clusterMaxZoom: CLUSTER_MAX_ZOOM,
+        clusterProperties: CLUSTER_PROPERTIES,
         /* MapLibre wants a source to go one level past its clusters. */
         maxzoom: CLUSTER_MAX_ZOOM + 1,
       });
@@ -164,9 +172,20 @@ export function CompanyMap({
     };
     instance.setMaxZoom(MAP_MAX_ZOOM);
 
+    /* The companies whose pin or bubble left the map with the focus on it.
+       Whatever stands for them once the map is still gets the focus back. */
+    let lostFocus: number[] | null = null;
+    const refocus = (numbers: number[]) => {
+      lostFocus = numbers;
+      instance.triggerRepaint();
+    };
+
     /* A bubble that can't split within the zoom range (same address) opens
        a small list of its companies instead. */
-    let listPopup: Popup | null = null;
+    const stack = createStackPopup(instance, {
+      onPick: (slug) => onSelectRef.current(slug),
+      onLostFocus: refocus,
+    });
     const openClusterList = async (clusterId: number, lngLat: [number, number], count: number) => {
       const source = instance.getSource<GeoJSONSource>(PIN_SOURCE_ID);
       if (!source) return;
@@ -177,20 +196,11 @@ export function CompanyMap({
           ? [{ slug: props.slug, index: Number(props.index) || 0, name: String(props.name ?? props.slug) }]
           : [];
       });
-      if (items.length === 0) return;
-      listPopup?.remove();
-      listPopup = new Popup({ closeButton: true, maxWidth: "260px", className: "fes-map-stack-popup", offset: 18 })
-        .setLngLat(lngLat)
-        .setDOMContent(
-          createClusterList(items, (slug) => {
-            listPopup?.remove();
-            onSelectRef.current(slug);
-          }),
-        )
-        .addTo(instance);
+      if (items.length > 0) stack.open(items, lngLat, null);
     };
     const onClusterClick = async (clusterId: number, lngLat: [number, number], count: number) => {
       cameraRef.current.moved();
+      stack.close();
       const source = instance.getSource<GeoJSONSource>(PIN_SOURCE_ID);
       if (!source) return;
       const expansionZoom = await source.getClusterExpansionZoom(clusterId).catch(() => instance.getZoom() + 2);
@@ -205,7 +215,15 @@ export function CompanyMap({
       }
       instance.easeTo({ center: lngLat, zoom: expansionZoom, duration: prefersReducedMotion() ? 0 : 500 });
     };
-    onPickRef.current = () => listPopup?.remove();
+    closeStackRef.current = stack.close;
+    refocusRef.current = refocus;
+    /* The picked pin covers everyone else at its address, so it lists them. */
+    onPinRef.current = (slug) => {
+      const here = slug === selectedRef.current ? pinsAtAddress(pinsRef.current, slug) : [];
+      const at = markersRef.current.get(slug)?.marker.getLngLat();
+      if (here.length > 1 && at) stack.open(here, at, slug);
+      else onSelectRef.current(slug);
+    };
     instance.on("style.load", addPinSource);
 
     /* After every frame, show each pin or bubble the source says stands
@@ -216,9 +234,11 @@ export function CompanyMap({
         instance.querySourceFeatures(PIN_SOURCE_ID),
         selectedRef.current,
       );
+      const focused = document.activeElement;
       for (const [slug, entry] of markersRef.current) {
         const show = slugs.has(slug);
         if (show === entry.onMap) continue;
+        if (entry.element === focused) lostFocus = entry.numbers;
         if (show) entry.marker.addTo(instance);
         else entry.marker.remove();
         entry.onMap = show;
@@ -227,6 +247,7 @@ export function CompanyMap({
       const live = new Set(clusters.map((cluster) => cluster.id));
       for (const [id, entry] of bubbles) {
         if (live.has(id)) continue;
+        if (entry.element === focused) lostFocus = entry.numbers;
         entry.marker.remove();
         bubbles.delete(id);
       }
@@ -235,6 +256,7 @@ export function CompanyMap({
         const existing = bubbles.get(cluster.id);
         if (existing) {
           existing.marker.setLngLat(lngLat);
+          existing.numbers = cluster.numbers;
           updateClusterElement(existing.element, cluster.count);
           continue;
         }
@@ -248,8 +270,15 @@ export function CompanyMap({
           void onClusterClick(id, at, count);
         });
         const marker = new Marker({ element, anchor: "center" }).setLngLat(lngLat).addTo(instance);
-        bubbles.set(cluster.id, { marker, element });
+        bubbles.set(cluster.id, { marker, element, numbers: cluster.numbers });
       }
+
+      const pinsOnMap = [...markersRef.current.values()].filter((entry) => entry.onMap);
+      const onMap = [...pinsOnMap, ...bubbles.values()];
+      putInListOrder(onMap);
+      if (!lostFocus || instance.isMoving()) return;
+      if (document.activeElement === document.body) markerFor(onMap, lostFocus)?.focus({ preventScroll: true });
+      if (document.activeElement !== document.body) lostFocus = null;
     };
     instance.on("render", syncMarkers);
 
@@ -288,7 +317,8 @@ export function CompanyMap({
     const bubbles = clustersRef.current;
     return () => {
       clearTimeout(deadline);
-      listPopup?.remove();
+      stack.close();
+      refocusRef.current = () => {};
       observer.disconnect();
       for (const { marker } of markers.values()) marker.remove();
       for (const { marker } of bubbles.values()) marker.remove();
@@ -308,6 +338,7 @@ export function CompanyMap({
 
   /* Keep one marker per pin; the render loop decides which are on the map. */
   useEffect(() => {
+    pinsRef.current = pins;
     if (!map) return;
     const markers = markersRef.current;
     const wanted = new Set(pins.map((pin) => pin.slug));
@@ -321,16 +352,15 @@ export function CompanyMap({
       const existing = markers.get(pin.slug);
       if (existing) {
         existing.marker.setLngLat(lngLat);
-        updatePinElement(existing.element, pin);
         continue;
       }
       const element = createPinElement(pin);
       element.addEventListener("click", (event) => {
         event.stopPropagation();
-        onSelectRef.current(pin.slug);
+        onPinRef.current(pin.slug);
       });
       const marker = new Marker({ element, anchor: "center" }).setLngLat(lngLat);
-      markers.set(pin.slug, { marker, element, onMap: false });
+      markers.set(pin.slug, { marker, element, numbers: [pin.index], onMap: false });
     }
   }, [map, pins]);
 
@@ -386,13 +416,33 @@ export function CompanyMap({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [map, frameKey]);
 
+  /* A pick closes the list it was made from, and any other that is open. */
+  useEffect(() => {
+    if (selection) closeStackRef.current();
+  }, [selection]);
+
+  /* Closing the card of a picked company gives the focus back to its pin. */
+  useEffect(() => {
+    const markers = markersRef.current;
+    if (!selected) return;
+    return () => {
+      const numbers = markers.get(selected)?.numbers;
+      if (numbers && document.activeElement === document.body) refocusRef.current(numbers);
+    };
+  }, [selected]);
+
   /* Highlight the selected pin; a pick from the list brings it into view. */
   useEffect(() => {
     if (!map) return;
-    for (const [slug, { element }] of markersRef.current) {
-      setPinSelected(element, slug === selected);
+    const here = pinsAtAddress(pins, selected).map(({ index }) => index);
+    for (const pin of pins) {
+      const entry = markersRef.current.get(pin.slug);
+      if (!entry) continue;
+      const isSelected = pin.slug === selected;
+      entry.numbers = isSelected ? here : [pin.index];
+      updatePinElement(entry.element, pin, isSelected ? here.length - 1 : 0);
+      setPinSelected(entry.element, isSelected);
     }
-    if (selected) onPickRef.current(selected);
     const pin = cameraRef.current.takePick(pins);
     if (!pin) return;
     map.easeTo({

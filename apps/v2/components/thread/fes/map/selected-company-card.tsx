@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import { motion } from "motion/react";
 import { IconBuildingStore, IconExternalLink, IconPhoneFilled, IconX } from "@tabler/icons-react";
 
@@ -18,14 +19,22 @@ export function SelectedCompanyCard({
   index,
   mapped,
   view,
+  takesFocus = false,
   onDismiss,
 }: {
   company: MapCompany;
   index: number;
   mapped: boolean;
   view: FesMapView;
+  /** Picked in this panel, so the focus moves on to the card. */
+  takesFocus?: boolean;
   onDismiss: () => void;
 }) {
+  const cardRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (takesFocus) cardRef.current?.focus({ preventScroll: true });
+  }, [takesFocus]);
+
   const tel = telHref(company.phone);
   const number = company.phone && formatPhone(company.phone);
   const meta = [company.place, formatMiles(company.miles), mapped ? null : "Location not mapped"]
@@ -34,10 +43,14 @@ export function SelectedCompanyCard({
 
   return (
     <motion.div
+      ref={cardRef}
+      role="group"
+      aria-label={`${index}. ${company.name}`}
+      tabIndex={-1}
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.18, ease: EASE_OUT }}
-      className="absolute inset-x-3 bottom-8 z-10 flex flex-col gap-2.5 rounded-2xl bg-surface/95 px-3.5 py-3 shadow-[0_0_0_1px_var(--border),0_8px_24px_rgb(0_0_0/0.12)] backdrop-blur-sm"
+      className="absolute inset-x-3 bottom-8 z-10 flex flex-col gap-2.5 rounded-2xl bg-surface/95 px-3.5 py-3 shadow-[0_0_0_1px_var(--border),0_8px_24px_rgb(0_0_0/0.12)] outline-none backdrop-blur-sm focus-visible:ring-2 focus-visible:ring-ring"
     >
       <div className="flex items-start gap-2.5">
         <span className="mt-px flex size-5 shrink-0 items-center justify-center rounded-full bg-foreground text-[11px]/none font-semibold text-surface tabular-nums">
