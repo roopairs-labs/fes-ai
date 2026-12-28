@@ -512,15 +512,20 @@ export const recordConnectionResult = internalMutation({
     at: v.number(),
     /** The failure was a rejected credential, not a passing glitch. */
     authExpired: v.optional(v.boolean()),
+    /** One of its tools ran, which is more than listing them. */
+    toolRan: v.optional(v.boolean()),
     /** What was tried. The outcome is dropped if the server was edited since. */
     expectedServerRevision: v.optional(v.string()),
   },
-  handler: async (ctx, { id, ok, error, at, authExpired, expectedServerRevision }) => {
+  handler: async (ctx, { id, ok, error, at, authExpired, toolRan, expectedServerRevision }) => {
     const row = await ctx.db.get(id);
     if (!row || !(await isStillAllowed(ctx, row.userId))) return null;
     if (expectedServerRevision && (await mcpServerRevision(row)) !== expectedServerRevision) {
       return null;
     }
+    // Composio lists an app's tools with FES AI's own key. Only a call shows
+    // that the person's sign-in works again.
+    if (ok && row.composio && row.authExpiredAt !== undefined && !toolRan) return null;
     const failure = ok ? undefined : chatFailure(error ?? "");
     // The chat itself shows a call that didn't work.
     if (failure && refusedOneCall(failure)) return null;

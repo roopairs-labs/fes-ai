@@ -1157,6 +1157,7 @@ export async function runAssistantTurn(
         tool: string;
         ok: boolean;
         error?: string;
+        reconnectServerId?: string;
       }) => {
         const lifecycle = resolveMcpLifecycleMetadata(
           requestInfo.mcpServers,
@@ -1171,6 +1172,9 @@ export async function runAssistantTurn(
           ...lifecycle,
           ok: info.ok,
           ...(info.error ? { error: info.error } : {}),
+          ...(info.reconnectServerId
+            ? { reconnectServerId: info.reconnectServerId as Id<"mcpServers"> }
+            : {}),
         });
         await captureServerEvent({
           event: "mcp_tool_called",
@@ -2273,18 +2277,29 @@ export async function runAssistantTurn(
       let mentionedToolsPromise:
         | Promise<{ server: string; toolLines: string[] }[]>
         | undefined;
-      if (isPaid && requestInfo.mcpServers.length > 0) {
-        mcpIntegrations = requestInfo.mcpServers.map((server) => ({
-          name: server.name,
-          ...(server.description ? { description: server.description } : {}),
-        }));
+      const { signedOutServers } = requestInfo;
+      if (isPaid && requestInfo.mcpServers.length + signedOutServers.length > 0) {
+        mcpIntegrations = [
+          ...requestInfo.mcpServers.map((server) => ({
+            name: server.name,
+            ...(server.description ? { description: server.description } : {}),
+          })),
+          ...signedOutServers.map(({ name }) => ({
+            name,
+            description:
+              "Its sign-in has expired. Call it as usual, so the user gets a button to reconnect it.",
+          })),
+        ];
 
         // Shared with artifact data bindings (convex/artifactData.ts), so the
         // model and a running dashboard can never disagree about which
         // integrations are reachable. A server whose grant is missing or whose
         // refresh fails drops out rather than failing the turn. The gateway
         // tells the model about the ones left out here.
-        const skippedServers: SkippedMcpServer[] = [];
+        const skippedServers: SkippedMcpServer[] = signedOutServers.map((server) => ({
+          ...server,
+          signIn: "expired",
+        }));
         const resolveConfigs = (): Promise<McpServerConfig[]> =>
           resolveMcpServerConfigs(requestInfo.mcpServers, {
             // An OAuth refresh is a provider request like any other: it goes
@@ -2344,15 +2359,9 @@ export async function runAssistantTurn(
               },
             });
           },
-          onToolsListResult: ({ server, ok, error }) =>
-            persistMcp({
-              server,
-              tool: MCP_LIST_TOOLS_NAME,
-              ok,
-              ...(error ? { error } : {}),
-            }),
+          onToolsListResult: (result) => persistMcp({ ...result, tool: MCP_LIST_TOOLS_NAME }),
           onToolResult: persistMcp,
-          onServerResult: async ({ id, revision, ok, error, authExpired }) => {
+          onServerResult: async ({ id, revision, ok, error, authExpired, toolRan }) => {
             if (!id) return;
             await runMutation(
               internal.mcpServers.recordConnectionResult,
@@ -2361,6 +2370,7 @@ export async function runAssistantTurn(
                 ok,
                 ...(error ? { error } : {}),
                 ...(authExpired ? { authExpired } : {}),
+                ...(toolRan ? { toolRan } : {}),
                 at: Date.now(),
                 expectedServerRevision: revision,
               },

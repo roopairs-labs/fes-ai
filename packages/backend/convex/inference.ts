@@ -54,7 +54,7 @@ import { readCustomModel, readTierOverride } from "./models";
 import { DOCUMENT_CONTEXT_BUDGET, HTML_CONTEXT_BUDGET } from "./prompts";
 import { documentShareLink, visualShareLink } from "./shareLinks";
 import { quoteCopiedMessages } from "./sharing/sharedHistory";
-import { isComposioReady } from "./connectors/state";
+import { composioStatus, isComposioReady } from "./connectors/state";
 import { reviewedListing } from "./integrationListing";
 import {
   findRuntimeCustomSkill,
@@ -280,12 +280,21 @@ export const getRequestForStream = internalQuery({
           (message.integrations ?? []).map((m) => m.serverId),
         ),
     );
+    const enabledServers = filterServersForAgent(
+      integrationsAllowed && !integrationsOff ? mcpServerRows : [],
+      agent,
+    ).filter((row) => row.enabled);
+    // Apps that Composio says need a new sign-in. The chat can't use them, but
+    // it can offer to reconnect them.
+    const signedOutServers = enabledServers
+      .filter(({ composio }) => composio && composioStatus(composio) === "needs_reconnect")
+      .map(({ _id, name }) => ({ id: _id, name }));
     const mcpServers = await Promise.all(
-      filterServersForAgent(integrationsAllowed && !integrationsOff ? mcpServerRows : [], agent)
+      enabledServers
         // Enabled only — and a Composio connector must also be connected
         // before the model may see it, mirroring how unconnected OAuth
         // servers drop out in the stream's config resolution.
-        .filter((row) => row.enabled && isComposioReady(row))
+        .filter(isComposioReady)
         .map(async (row) => {
           const listing = await reviewedListing(ctx, row.integrationId);
           return {
@@ -649,6 +658,7 @@ export const getRequestForStream = internalQuery({
       memoryEnabled: (memorySettings?.enabled ?? true) && !lastUserMessage?.fromSharedChat,
       agent,
       mcpServers,
+      signedOutServers,
       integrationsOff,
       installedSkills,
       threadDocuments,
@@ -1207,6 +1217,7 @@ export const finalizeLastPendingMcp = internalMutation({
     completed: v.optional(v.string()),
     ok: v.optional(v.boolean()),
     error: v.optional(v.string()),
+    reconnectServerId: v.optional(v.id("mcpServers")),
     contentOffset: v.optional(v.number()),
   },
   handler: async (
@@ -1220,6 +1231,7 @@ export const finalizeLastPendingMcp = internalMutation({
       completed,
       ok,
       error,
+      reconnectServerId,
       contentOffset,
     },
   ) => {
@@ -1238,6 +1250,7 @@ export const finalizeLastPendingMcp = internalMutation({
       ...(completed !== undefined ? { completed } : {}),
       ...(ok !== undefined ? { ok } : {}),
       ...(error !== undefined ? { error } : {}),
+      ...(reconnectServerId !== undefined ? { reconnectServerId } : {}),
       ...(offset !== undefined ? { contentOffset: offset } : {}),
     });
 
