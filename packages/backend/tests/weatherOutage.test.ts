@@ -57,6 +57,7 @@ async function ask(answers: Partial<Record<Step, Answer[]>>, { stopAfter = 60, h
   const weather = createWeatherTool({
     defaultLocation: { timeZone: "America/Los_Angeles" },
     onResult: async (card) => void cards.push(card),
+    onNoResult: async () => {},
   });
   const reply = new AbortController();
   setTimeout(() => reply.abort(), stopAfter * 1000);

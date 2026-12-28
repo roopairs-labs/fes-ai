@@ -120,7 +120,7 @@ test("the refresh POST never follows a redirect, and a redirect doesn't mark the
 test("a refresh lost in flight is unknown: the server sits this one out, the row isn't marked expired", async () => {
   globalThis.fetch = (async () => {
     throw new TypeError("network connection was lost");
-  }) as typeof fetch;
+  }) as unknown as typeof fetch;
   const expired: string[] = [];
   const configs = await resolveMcpServerConfigs([row], {
     persistRefreshedTokens: async () => {},
@@ -154,7 +154,7 @@ test("a turn stopped while the refresh is in flight doesn't mark the row expired
 
 test("a token endpoint that answers with a rejection still marks the grant expired", async () => {
   globalThis.fetch = (async () =>
-    Response.json({ error: "invalid_grant" }, { status: 400 })) as typeof fetch;
+    Response.json({ error: "invalid_grant" }, { status: 400 })) as unknown as typeof fetch;
   const expired: string[] = [];
   await resolveMcpServerConfigs([row], {
     persistRefreshedTokens: async () => {},
@@ -170,7 +170,7 @@ test("a token endpoint that answers with a rejection still marks the grant expir
    leaves the row alone, so the user is not asked to reconnect for nothing. */
 
 async function refreshWith(reply: () => Response) {
-  globalThis.fetch = (async () => reply()) as typeof fetch;
+  globalThis.fetch = (async () => reply()) as unknown as typeof fetch;
   const expired: { serverId: string; expectedRefreshTokenCipher?: string }[] = [];
   const configs = await resolveMcpServerConfigs([row], {
     persistRefreshedTokens: async () => {},
