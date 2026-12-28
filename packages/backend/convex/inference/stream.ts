@@ -11,6 +11,7 @@ import {
   isAccessDenial,
 } from "../membership/accessGate";
 import { ACCESS_ENDED_NOTICE } from "../membership/guard";
+import { connectionCheck, onlyConnected } from "../connectors/stillConnected";
 import { guardToolsWithAccess } from "./accessGuard";
 import { createMutationQueue } from "./mutationQueue";
 import { createToolStarts } from "./toolStarts";
@@ -2185,6 +2186,7 @@ export async function runAssistantTurn(
          reading it once, here, before the chart is ever shown. Null when the
          user has nothing connected. */
       let resolveMcpConfigs: (() => Promise<McpServerConfig[]>) | null = null;
+      const mayUse = connectionCheck(ctx, access, userId);
       /**
        * Read one declared data source, right now, at authoring time.
        *
@@ -2262,7 +2264,7 @@ export async function runAssistantTurn(
           integration,
           tool: toolName,
           args: parsedArgs,
-          beforeRequest: () => access.allowed(),
+          beforeRequest: () => mayUse(stored),
           signal: abortController.signal,
         });
       };
@@ -2285,8 +2287,8 @@ export async function runAssistantTurn(
         // refresh fails drops out rather than failing the turn. The gateway
         // tells the model about the ones left out here.
         const skippedServers: SkippedMcpServer[] = [];
-        const resolveConfigs = (): Promise<McpServerConfig[]> =>
-          resolveMcpServerConfigs(requestInfo.mcpServers, {
+        const resolveConfigs = async (): Promise<McpServerConfig[]> =>
+          resolveMcpServerConfigs(await onlyConnected(ctx, userId, requestInfo.mcpServers), {
             // An OAuth refresh is a provider request like any other: it goes
             // through the turn's access gate and stops with the turn.
             fetch: gatedFetch(access),
@@ -2330,7 +2332,7 @@ export async function runAssistantTurn(
           skippedServers,
           authorize: approvalGate,
           // Including the @mention preload, which runs outside any tool call.
-          beforeDispatch: () => access.allowed(),
+          beforeDispatch: mayUse,
           // A stop or ended access aborts requests already in flight.
           signal: abortController.signal,
           onToolsListed: async ({ server, toolCount }) => {
