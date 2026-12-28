@@ -49,7 +49,7 @@ One line each: when, who, what, why.
 - 2026-12-27 FESA-60 (fes-ai#17): Validate with `z.fromJSONSchema` from the zod version already installed. Why: no new dependency.
 - 2026-12-27 FESA-60 (fes-ai#17): Build the answer variants from the contract file instead of listing them by hand. Why: a new value in the contract fails here until chat can read it.
 - 2026-12-27 FESA-60 (fes-ai#17): Leave `fesTranscripts.test.ts` as it is. Why: it already covers the recorded answers, so I did not repeat that check.
-- 2026-12-27 07:21 UTC, Captain: each connector has one source, picked in this order: built in, the vendor's official MCP, Composio, our own MCP server. It is recorded in the registry and never shown to users. Why: direct connections keep a third party from holding credentials, and a server of our own can be reused in other products (Aside's recommendation, FESA-CONN-1226-10).
+- 2026-12-27 07:21 UTC, Captain: each connector has one source, picked in this order: built in, the vendor's official MCP, Composio, our own MCP server. It is recorded in the registry and never shown to users. Why: direct connections keep a third party from holding credentials, and a server of our own can be reused in other products (Aside's recommendation, FESA-CONN-1226-10). **Order replaced by David's rule, Dec 27: see [How any app connects](../docs/fes/connectors-config.md#how-any-app-connects).**
 - 2026-12-27 07:21 UTC, Captain: a connector shows Connect only after a person has signed in to it end to end; until then it is listed as coming soon. Why: a button that fails at sign-in is worse than no button.
 - 2026-12-27 FESA-58 (fes-ai#37): Same address means the exact saved address, not the same host. One host can serve many servers.
 - 2026-12-27 FESA-58 (fes-ai#37): A blank saved value refuses the edit instead of being dropped. A server never loses its key without saying so.
@@ -763,3 +763,11 @@ One line each: when, who, what, why.
 - 2026-12-27 FESA-16 (fes-ai#398): Documents and pages still open by themselves while they're being written. In a narrow window that now covers the chat, as on a phone, even if you're typing your next message. What you typed is kept.
 - 2026-12-27 FESA-36 (fes-ai#458): The message waits, instead of the server sparing new chats. The server could leave every chat from the last minute alone. But then a chat you left in its first minute would stay there until a later visit. This way none is left behind.
 - 2026-12-27 FESA-36 (fes-ai#458): It waits for the whole cleanup, which is one short trip to the server, and only for a message sent right after "Go incognito". If the connection is down, the message couldn't go out either.
+- 2026-12-27 David: how an app connects: Composio if it's publicly there, else the app's own MCP server, else our own plugin; people can always add their own MCP server; no paid middleman in between. Replaces the 07:21 UTC order. Full text in docs/fes/connectors-config.md.
+- 2026-12-27 David: Makini is dropped (E39c closed): "we don't have a contract with Makini... So we don't need Makini."
+- 2026-12-28 FESA-40 (fes-ai#391): Giving up goes by the charge's age, even if it was never sent. At worst we miss a charge. The customer never pays twice.
+- 2026-12-28 FESA-40 (fes-ai#391): If Autumn can't be read for all eight tries (about 4 hours 40 minutes), the charge is given up on and logged. Before, the plan would have been asked for all of it.
+- 2026-12-28 FESA-32 (fes-ai#465): A new field instead of showing everyone `abandoned`. The screen that is live offers the settling form to anyone whose order says so, and the server would refuse them.
+- 2026-12-28 FESA-32 (fes-ai#465): The words don't name the former buyer, because that person can be the one reading.
+- 2026-12-28 crew (fes-ai#470): The document said to skip accounts *changed* in the last minute. This skips accounts that *asked* in the last minute. Clerk doesn't say what moves `updated_at`. If signing in does, everyone who signs in on an invite would have waited a minute.
+- 2026-12-28 crew (fes-ai#470): 3 seconds, because Clerk's own message about a new account takes about one, and noticing an outage takes two.

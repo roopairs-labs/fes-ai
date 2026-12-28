@@ -16,6 +16,30 @@ export type SkillSummary = { name: string; description?: string };
 const installedNames = (skills: SkillSummary[]) =>
   skills.map((s) => `"${s.name}"`).join(", ");
 
+const plain = (text: string) => text.trim().replace(/\s+/g, " ").toLowerCase();
+
+const sharesName = (a: string, b: string) =>
+  a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/**
+ * The skill a model asked for: the one with that name. Models also send the
+ * line the prompt lists it on, "name: description", or the start of that line.
+ * That counts only when it can be one skill and no other.
+ */
+function findSkill(skills: SkillSummary[], asked: string): SkillSummary | undefined {
+  const exact = skills.find((s) => sharesName(s.name, asked));
+  if (exact) return exact;
+  const start = plain(asked).replace(/\s*(\.{3}|…)$/, "");
+  const [listed, another] = skills.filter((s) =>
+    plain(`${s.name}: ${s.description ?? ""}`).startsWith(start),
+  );
+  if (!listed || another || !start.startsWith(`${plain(listed.name)}:`)) return undefined;
+  // The text is fetched by name, so a shared name could bring the other one's.
+  return skills.some((s) => s !== listed && sharesName(s.name, listed.name))
+    ? undefined
+    : listed;
+}
+
 /**
  * Build the load_skill tool for one turn. `fetchSkill` resolves a skill's
  * text (verifying the install server-side); `onLoaded` persists the outcome —
@@ -66,9 +90,7 @@ export function createLoadSkillTool({
         await onLoaded({ name, ok: false, error });
         return `Couldn't load "${name}": ${error}`;
       };
-      const summary = skills.find(
-        (s) => s.name.trim().toLowerCase() === skill.trim().toLowerCase(),
-      );
+      const summary = findSkill(skills, skill);
       if (!summary) {
         return fail(
           skill,

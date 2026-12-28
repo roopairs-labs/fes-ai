@@ -1,17 +1,17 @@
 # Connectors and integrations: configuration requirements
 
-What each connector the app offers needs in order to work: the environment variables or vendor settings it depends on, the vendor setup steps, and how to verify it. Verification uses the product itself or aggregate-only checks. Never read raw tables to check a deployment: `npx convex run connectors/migrate:health` returns counts only (no ids, names or account data).
+## How any app connects
 
-Where variables live: every connector secret is a Convex environment variable on the backend deployment (`npx convex env set NAME value`; list names with `npx convex env list`). The web app needs only its public URLs (`NEXT_PUBLIC_CONVEX_URL`, `NEXT_PUBLIC_CONVEX_SITE_URL`, `NEXT_PUBLIC_SITE_URL`) plus its auth keys. `CONVEX_SITE_URL` is provided by Convex and builds every OAuth and Composio callback URL; never set it by hand.
-
-## How an app gets here: David's four levels
-
-Decided by David on December 27, 2026.
+David's four levels, decided December 27, 2026. Take the first one that fits.
 
 1. **Every app that is ready in Composio is on the Integrations page.** They sit under Composio's own category names, in Composio's order of use, with nothing customized. Nobody has to sign in to an app first for it to go live. Each app says how people connect it: "OAuth", "API key", "No sign-in", or Composio's own method in plain words. The button is the same everywhere, and Composio's page asks for the key.
 2. **A company's own MCP server that anyone can connect to is added.** The company made it itself, the app isn't in Composio, and nobody has to ask the company first. It gets a prefilled entry in the registry, like FMX and MaintainX: one Connect button, and the person signs in on the company's page. An app with no MCP server, with one somebody else built, or with one that needs approval is set aside. The list is below, and the work waits until after launch (ROO-1408).
 3. **What we can't do ourselves, we don't do.** Nobody registers FES AI with an app maker, and nobody emails, applies to or fills in a form with Composio or any provider. An app that needs that says "Not available yet" and gets no other work. The one exception is a company's own MCP server that accepts us with no registration by hand and no contact. Those are checked after launch (ROO-1407). Jobber's server has no automatic registration, so it is out for now.
 4. **A connector of our own waits for a real customer.** ServiceChannel, Corrigo, UpKeep and Toast aren't in Composio and have no MCP server of their own that we could find. For launch we build nothing for them: no build, no research, no contact. ServiceChannel is first, and only when a real customer asks for it. Starting it, or paying for its API access, goes back to David then. If one of the four publishes its own open MCP server, it moves to level 2.
+
+Whatever the level, people can always add their own MCP server (section 6), and there is no paid middleman in between.
+
+Exception (Aside's suggestion, not David's): MaintainX is in Composio too (API key only), but the live card keeps MaintainX's own server because its one-click sign-in is easier for people.
 
 ### Level 2: the 15 to add after launch
 
@@ -36,6 +36,12 @@ Checked on public pages only, December 27, 2026. Each company has its own page a
 | Repair-CRM | `https://repaircrm.app/mcp` | Read only. Needs an AI Seat |
 
 Set aside, with no work: Facilio, Onetrace, Coast, MaintMaster, Infraspeak, Fracttal, Ecotrak, Jobber and Housecall Pro. AccuLynx is in Composio already.
+
+## What each connector needs
+
+What each connector the app offers needs in order to work: the environment variables or vendor settings it depends on, the vendor setup steps, and how to verify it. Verification uses the product itself or aggregate-only checks. Never read raw tables to check a deployment: `npx convex run connectors/migrate:health` returns counts only (no ids, names or account data).
+
+Where variables live: every connector secret is a Convex environment variable on the backend deployment (`npx convex env set NAME value`; list names with `npx convex env list`). The web app needs only its public URLs (`NEXT_PUBLIC_CONVEX_URL`, `NEXT_PUBLIC_CONVEX_SITE_URL`, `NEXT_PUBLIC_SITE_URL`) plus its auth keys. `CONVEX_SITE_URL` is provided by Convex and builds every OAuth and Composio callback URL; never set it by hand.
 
 ## Environment variables
 
@@ -63,7 +69,7 @@ Each user connects their own SaaS account through Composio's hosted sign-in. Cha
 - **Our plan's limits** are for everyone together: 100,000 tool calls a month, and 20,000 of those through Composio's own OAuth apps. On the free plan calls stop at the limit until the next month. The chat then says so in plain words (`explainPlanLimit` in `inference/mcpDiagnostics.ts`).
 - **Approval:** every action in every app waits for the person's approval, whatever the app says about it (`agentKit/policy.ts`, `tests/newAppApproval.test.ts`).
 
-Each registry entry's `source` says why the app uses Composio and not the vendor's own MCP server. The vendor pages behind those reasons, read on December 27, 2026: [Google's servers](https://developers.google.com/workspace/guides/configure-mcp-servers) and [Google's app review](https://developers.google.com/workspace/gmail/api/auth/scopes), [Microsoft](https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/), [Slack](https://docs.slack.dev/ai/slack-mcp-server/), [Intuit](https://developer.intuit.com/app/developer/qbo/docs/get-started/develop-your-mcp-app), [HubSpot](https://developers.hubspot.com/docs/apps/developer-platform/build-apps/create-a-custom-mcp-connector), [Salesforce](https://developer.salesforce.com/docs/platform/hosted-mcp-servers/guide/setup-overview), [Notion](https://developers.notion.com/guides/mcp/build-mcp-client), [Airtable](https://airtable.com/developers/agents/mcp/getting-started) and [Twilio](https://www.twilio.com/docs/ai/mcp).
+This is level 1 of [the rule above](#how-any-app-connects). Each of these registry entries also has a `source` note on what stands in the way of the vendor's own MCP server. The vendor pages behind those reasons, read on December 27, 2026: [Google's servers](https://developers.google.com/workspace/guides/configure-mcp-servers) and [Google's app review](https://developers.google.com/workspace/gmail/api/auth/scopes), [Microsoft](https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/), [Slack](https://docs.slack.dev/ai/slack-mcp-server/), [Intuit](https://developer.intuit.com/app/developer/qbo/docs/get-started/develop-your-mcp-app), [HubSpot](https://developers.hubspot.com/docs/apps/developer-platform/build-apps/create-a-custom-mcp-connector), [Salesforce](https://developer.salesforce.com/docs/platform/hosted-mcp-servers/guide/setup-overview), [Notion](https://developers.notion.com/guides/mcp/build-mcp-client), [Airtable](https://airtable.com/developers/agents/mcp/getting-started) and [Twilio](https://www.twilio.com/docs/ai/mcp).
 
 - **Needs:** `COMPOSIO_API_KEY`, and `COMPOSIO_CALLBACK_VERIFIER` in production. `COMPOSIO_WEBHOOK_SECRET` is optional.
 - **Vendor setup (Composio dashboard, the project the API key belongs to):**
@@ -116,7 +122,7 @@ A native chat tool that asks public manufacturer service locators when FES Direc
 
 ## 5. Facility software (the Integrations page)
 
-Prefilled custom MCP servers for maintenance and work-order systems (the registry's entries that don't use Composio, evidence in `docs/fes/facility-software-mcp.md`). They are normal `mcpServers` rows. OAuth uses dynamic client registration with the callback `https://<deployment>.convex.site/mcp/oauth/callback`.
+Prefilled custom MCP servers for maintenance and work-order systems (the registry's entries that don't use Composio, plus Square, evidence in `docs/fes/facility-software-mcp.md`). They are normal `mcpServers` rows. OAuth uses dynamic client registration with the callback `https://<deployment>.convex.site/mcp/oauth/callback`.
 
 | Preset | Kind | Needs |
 |---|---|---|
@@ -126,7 +132,7 @@ Prefilled custom MCP servers for maintenance and work-order systems (the registr
 | Ecotrak | Coming soon | Nothing from us. Its server only takes sign-in addresses it has approved, and we don't ask (level 3) |
 | Square | Coming soon | Nothing from us. It moves to Composio, which has its own sign-in for it |
 | Roopairs | Coming soon | Someone with an account signs in to its own server once and asks a question |
-| ServiceChannel, Corrigo, UpKeep, Toast | Coming soon | No official MCP server yet |
+| ServiceChannel, Corrigo, UpKeep, Toast | Coming soon | In neither Composio nor an official MCP server. We build nothing until a real customer asks ([level 4](#how-any-app-connects)) |
 
 - **Needs:** `MCP_ENCRYPTION_KEY`.
 - **Vendor setup:** none. A vendor that only takes callbacks it has approved is out (level 3).

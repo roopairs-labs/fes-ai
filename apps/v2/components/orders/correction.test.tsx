@@ -260,7 +260,7 @@ describe("a corrected order's history", () => {
       text(
         renderToStaticMarkup(
           <OrderRow
-            order={{ ...order("delivered", { ...RECEIPT, history }), abandoned: false }}
+            order={{ ...order("delivered", { ...RECEIPT, history }), buyerGone: false, abandoned: false }}
             now={1_768_000_010_000}
             onOpen={() => {}}
           />,

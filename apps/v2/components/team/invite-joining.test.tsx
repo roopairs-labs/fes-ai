@@ -241,6 +241,32 @@ describe("waiting for the server to hear about their email", () => {
     expect(reload).toHaveBeenCalledTimes(1);
   });
 
+  test("asks for their address once when it doesn't come by itself, and not while they're offline", async () => {
+    const realFetch = globalThis.fetch;
+    const requests: unknown[] = [];
+    globalThis.fetch = (async (input: string) => {
+      requests.push(input);
+      return new Response(null, { status: 204 });
+    }) as unknown as typeof fetch;
+    try {
+      await open({ user: DEE, preview: invite("confirming"), connection: OFFLINE });
+      await pass(2_000);
+      await pass(10_000);
+      expect(requests).toEqual([]);
+      await now({ connection: { ...ONLINE, connectionCount: 2 } });
+      await pass(2_999);
+      expect(requests).toEqual([]);
+      await pass(1);
+      expect(requests).toEqual(["/api/confirm-email"]);
+      await pass(60_000);
+      await now({ preview: invite("invited") });
+      expect(page.text()).toContain("Accept invite");
+      expect(requests).toHaveLength(1);
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+
   test("time without a connection doesn't count, and they still join by themselves", async () => {
     await open({ preview: invite("signed_out") });
     await act(async () => form?.onCreated?.(DEE.id));

@@ -26,7 +26,7 @@ export function enabledStatus(enabled: boolean): RowStatus {
     icon: IconCheck,
     text: enabled ? "Ready to use" : "Paused",
     className: enabled
-      ? "text-emerald-600 dark:text-emerald-400"
+      ? "text-emerald-700 dark:text-emerald-400"
       : "text-muted-foreground",
   };
 }
@@ -132,7 +132,7 @@ export function InstalledRow({
             <ToggleSwitch
               checked={enabled}
               onCheckedChange={onToggle}
-              aria-label={`${enabled ? "Pause" : "Resume"} ${name}`}
+              aria-label={name}
             />
           </span>
         </div>
