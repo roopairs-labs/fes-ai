@@ -27,7 +27,7 @@ export function CategoryMenu({
 }) {
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger render={<Button variant="secondary" />}>
+      <DropdownMenuTrigger render={<Button variant="secondary" className="px-3 text-[13px]" />}>
         <IconCategoryFilled size={14} />
         Categories
         <IconChevronDown size={14} stroke={2} className="text-muted-foreground" />
