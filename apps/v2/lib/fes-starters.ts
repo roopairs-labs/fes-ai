@@ -1,8 +1,8 @@
-/* The home face's copy: FES AI as an AI FM (facility manager) for restaurant
-   equipment. The headline names the job, the subline lists what it does.
+/* The home face's copy: FES AI for everyone who works with restaurant
+   equipment. The headline names what it is, the subline lists what it does.
    Static on purpose: it describes the product, so it doesn't need a model
    to write it. */
-export const HOME_HEADLINE = "Your AI FM for restaurant equipment.";
+export const HOME_HEADLINE = "Your AI for restaurant equipment.";
 export const HOME_SUBLINE = "Troubleshooting, Service Companies and parts. Free.";
 
 /* The home screen's starters, one per job an operator brings: finding a
