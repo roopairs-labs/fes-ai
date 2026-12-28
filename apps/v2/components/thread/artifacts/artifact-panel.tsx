@@ -53,6 +53,7 @@ import {
 import { isFocusOutside, panelCoversChat, usePanelCoversChat, watchPanelRow } from "@/lib/panel-room";
 import { documentUrl } from "@/lib/share";
 import { showToast } from "@/lib/toasts";
+import type { SaveDocument } from "@/lib/document-sync";
 import { useDocumentText } from "@/lib/use-document-text";
 import { Button } from "@/components/ui/button";
 import {
@@ -63,6 +64,7 @@ import {
   useMinMd,
 } from "./artifact-shell";
 import { DocumentDownloadMenu } from "./document-download-menu";
+import { DocumentNotice } from "./document-notice";
 import { CodeDownloadButton } from "./code-download-button";
 import { ArtifactDataSources } from "./artifact-data-sources";
 import { ArtifactFrameView } from "./artifact-frame-view";
@@ -220,13 +222,15 @@ function PanelLoading() {
 }
 
 const tellEditLost = () => showToast("Couldn't save your last changes.");
+const BOTH_KEPT = "The same words were changed twice at once, so both versions are in the document.";
+const tellBothKept = () => showToast(BOTH_KEPT);
 
 /**
  * The panel contents for a whirl-authored document. Reads a live
  * `documents` row: while whirl is writing it the editor mirrors the body
  * as it fills in and stays read-only; once complete the user can edit it
- * (debounced save-back), and a later whirl revision swaps the text in with
- * a soft highlight sweep so the change is seen.
+ * (debounced save-back), and a later whirl revision goes in around what they
+ * are typing, with a soft highlight so the change is seen.
  */
 function DocumentPanelBody({
   documentId,
@@ -240,8 +244,8 @@ function DocumentPanelBody({
   const doc = useLiveDocument(documentId);
   const updateContent = useMutation(api.documents.updateDocumentContent);
   const save = useCallback(
-    (content: string) =>
-      updateContent({ documentId: documentId as Id<"documents">, content }),
+    (edit: Parameters<SaveDocument>[0]) =>
+      updateContent({ documentId: documentId as Id<"documents">, ...edit }),
     [updateContent, documentId],
   );
   const ensureShareId = useMutation(api.documents.ensureDocumentShareId);
@@ -252,19 +256,18 @@ function DocumentPanelBody({
   const {
     text: displayValue,
     setText,
-    revision,
-    highlightEdits,
+    connect,
     edit,
     failed,
-    outdated,
-    saving,
     retry,
-    showNewer,
+    bothKept,
+    dismissBothKept,
   } = useDocumentText({
-    content: doc === undefined ? undefined : (doc?.content ?? ""),
+    copy: doc === undefined ? undefined : { text: doc?.content ?? "", version: doc?.updatedAt ?? 0 },
     streaming,
     save,
     onLost: tellEditLost,
+    onBothKept: tellBothKept,
   });
 
   /* New documents get their public share token at creation; rows from
@@ -310,7 +313,7 @@ function DocumentPanelBody({
                   ? `${fileName}${doc?.language ? ` · ${doc.language}` : ""}`
                   : "Document"}
                 {doc && displayValue !== null
-                  ? ` · ${formatSize(new Blob([displayValue]).size)}`
+                  ? ` · ${formatSize(new Blob([doc.content]).size)}`
                   : ""}
               </>
             )}
@@ -343,6 +346,8 @@ function DocumentPanelBody({
               <CodeDocumentEditor
                 value={displayValue}
                 onChange={handleCodeChange}
+                onShow={setText}
+                onConnect={fixtures ? undefined : connect}
                 editable={!streaming && !fixtures}
                 stickToBottom={streaming}
                 onAddSelectionToChat={
@@ -352,12 +357,11 @@ function DocumentPanelBody({
             ) : (
               <MarkdownEditor
                 value={displayValue}
-                revision={revision}
                 onChange={edit}
+                onConnect={fixtures ? undefined : connect}
                 editable={!streaming && !fixtures}
                 onEditorReady={setEditor}
                 stickToBottom={streaming}
-                highlightEdits={highlightEdits}
                 onAddSelectionToChat={
                   streaming || fixtures ? undefined : handleAddSelection
                 }
@@ -367,26 +371,10 @@ function DocumentPanelBody({
         )}
       </div>
       {failed && doc ? (
-        <div
-          role="alert"
-          className="flex shrink-0 flex-wrap items-center justify-end gap-x-3 border-t border-border py-1.5 pr-2 pl-4 text-[12px]/5"
-        >
-          <span className="min-w-48 flex-1">
-            {outdated
-              ? "There's a newer version of this document. Your last changes aren't saved."
-              : "Your last changes aren't saved."}
-          </span>
-          <span className="flex">
-            {outdated ? (
-              <Button variant="ghost" size="sm" disabled={saving} onClick={showNewer}>
-                Use newer version
-              </Button>
-            ) : null}
-            <Button variant="ghost" size="sm" onClick={retry}>
-              {outdated ? "Keep mine" : "Try again"}
-            </Button>
-          </span>
-        </div>
+        <DocumentNotice text="Your last changes aren't saved." action="Try again" onAction={retry} />
+      ) : null}
+      {bothKept && doc ? (
+        <DocumentNotice text={BOTH_KEPT} action="Got it" onAction={dismissBothKept} />
       ) : null}
     </>
   );

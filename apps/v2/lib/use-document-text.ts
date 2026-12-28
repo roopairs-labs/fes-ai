@@ -1,97 +1,82 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import { useAutosave } from "./use-autosave";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+
+import { DocumentSync, type SaveDocument, type ServerCopy, type Surface } from "./document-sync";
+
+/* The earliest sign of leaving that each browser gives. By `pagehide` a
+   WebSocket message can be dropped, and iPhones have no `beforeunload`. */
+const LEAVING_PAGE = ["beforeunload", "pagehide"];
 
 /**
- * The text a document's editor shows, and the saving of what is typed into it.
+ * The text a document's editor opens with, and the saving of what is typed
+ * into it (lib/document-sync.ts). FES AI writes in the same document, and
+ * neither its changes nor the person's are ever left out.
  *
- * The server's copy is shown on load, on every streaming tick, and when FES AI
- * revises the document. It never replaces typing that is still being saved:
- * the server answers for an earlier moment, so letters typed since would go.
- * Typing that failed to save never replaces a newer copy either, until the
- * person says which of the two to keep (`outdated`).
+ * `save`, `onLost` and `onBothKept` must be stable. The last two are for an
+ * editor that is already closed, with nowhere left to show it.
  */
 export function useDocumentText({
-  content,
+  copy,
   streaming,
   save,
   onLost,
+  onBothKept,
 }: {
   /** The server's copy, or undefined while it loads. */
-  content: string | undefined;
+  copy: ServerCopy | undefined;
   streaming: boolean;
-  save: (text: string) => Promise<unknown>;
+  save: SaveDocument;
   onLost: () => void;
+  onBothKept: () => void;
 }) {
-  /** The server's copy the editor last agreed with. */
-  const serverText = useRef("");
-  const saveText = useCallback(
-    async (next: string) => {
-      await save(next);
-      serverText.current = next;
-    },
-    [save],
-  );
-  const { change, hasUnsaved, settled, failed, outdated, saving, retry, discard } =
-    useAutosave(saveText, onLost, content);
+  /** What the editor opens with, and follows while FES AI writes. After that
+   *  the editor has the text, and gets changes in place. */
   const [text, setText] = useState<string | null>(null);
-  /* Goes up with each FES AI revision. One that undoes what the person typed
-     brings back the text the editor was given last, so `text` alone wouldn't
-     show it. */
-  const [revision, setRevision] = useState(0);
-  /* Tells the editor to flash the changed region on the *next* swap. On
-     only for genuine FES AI revisions, never during streaming or the swap
-     that lands the final body. */
-  const [highlightEdits, setHighlightEdits] = useState(false);
-  const lastTyped = useRef<string | null>(null);
-  const wasStreaming = useRef(false);
+  const [failed, setFailed] = useState(false);
+  const [bothKept, setBothKept] = useState(false);
+  const [sync] = useState(
+    () =>
+      new DocumentSync(save, {
+        onFailed: setFailed,
+        onBothKept: (isClosed) => (isClosed ? onBothKept() : setBothKept(true)),
+        onLost,
+      }),
+  );
 
   useEffect(() => {
-    if (content === undefined) return;
-    if (text === null) {
-      setText(content);
-      serverText.current = content;
-      wasStreaming.current = streaming;
-      return;
-    }
-    const justFinishedStreaming = wasStreaming.current && !streaming;
-    wasStreaming.current = streaming;
-    if (content === serverText.current) return;
-    if (streaming) {
-      /* Mirror the body as it streams in; no flash, follow the tail. */
-      serverText.current = content;
-      setHighlightEdits(false);
-      setText(content);
-      return;
-    }
-    /* Looked at again once that typing is saved or given up (`settled`). */
-    if (hasUnsaved()) return;
-    serverText.current = content;
-    if (content === lastTyped.current) return;
-    /* FES AI revised it, so show that and flash the changed region, unless
-       this swap is just the stream settling. */
-    lastTyped.current = null;
-    setHighlightEdits(!justFinishedStreaming);
-    setText(content);
-    setRevision((count) => count + 1);
-  }, [content, text, streaming, hasUnsaved, settled]);
+    sync.open();
+    window.addEventListener("focusout", sync.flush);
+    for (const leaving of LEAVING_PAGE) window.addEventListener(leaving, sync.leave);
+    return () => {
+      window.removeEventListener("focusout", sync.flush);
+      for (const leaving of LEAVING_PAGE) window.removeEventListener(leaving, sync.leave);
+      sync.close();
+    };
+  }, [sync]);
 
-  const edit = (next: string) => {
-    lastTyped.current = next;
-    change(next, serverText.current);
+  /* Before the browser can take another key: the editor opens for typing in
+     the same update that brings the finished text. */
+  const isTypedIn = useRef(false);
+  const { text: serverText, version } = copy ?? {};
+  useLayoutEffect(() => {
+    if (serverText === undefined || version === undefined) return;
+    const next = { text: serverText, version };
+    if (isTypedIn.current && !streaming) return sync.receive(next);
+    isTypedIn.current = !streaming;
+    sync.start(next, { isWriting: streaming });
+    if (streaming || !sync.isAttached) setText(serverText);
+  }, [sync, serverText, version, streaming]);
+
+  const connect = useCallback(
+    (surface: Surface | null) => (surface ? sync.attach(surface) : sync.detach()),
+    [sync],
+  );
+  const edit = useCallback((next: string) => sync.typed(next), [sync]);
+  const retry = () => {
+    setFailed(false);
+    sync.flush();
   };
 
-  return {
-    text,
-    setText,
-    revision,
-    highlightEdits,
-    edit,
-    failed,
-    outdated,
-    saving,
-    retry,
-    showNewer: discard,
-  };
+  return { text, setText, connect, edit, failed, retry, bothKept, dismissBothKept: () => setBothKept(false) };
 }
