@@ -56,6 +56,7 @@ describe("parts and service routing", () => {
     expect(localBrandService([gasket, "Who repairs commercial refrigerators near 94538?"])).toBeNull();
     expect(localBrandService([gasket, "Who can install it near 94538? Smoke is coming out."])).toBeNull();
     expect(localBrandService([gasket, "Who can install it near 94538 or 94103?"])).toBeNull();
+    expect(localBrandService([gasket, "Who can install it near 00000?"])).toBeNull();
     expect(localBrandService([gasket, "Who repairs only under True warranty near 94538?"])).toBeNull();
     expect(localBrandService([gasket, "Who can install it near 94538?"])).toEqual({ brand: "True", zip: "94538", trade: "refrigeration" });
   });

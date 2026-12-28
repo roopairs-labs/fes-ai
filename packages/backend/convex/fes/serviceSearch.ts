@@ -24,6 +24,7 @@ export function localBrandService(said: readonly string[]): LocalBrandService | 
   const location = ZIP.exec(latest);
   if (!verb || !location || /[.?!;]|\b(?:authorized|certified|warranty|only|not|or)\b/i.test(latest.slice(0, location.index))) return null;
   const [, zip] = location;
+  if (Number(zip) < 501) return null;
   const referent = PART_REFERENCE.test(latest.slice(verb[0].length));
   const equipment = referent ? (said.at(-2) ?? "") : latest;
   const brands = BRAND_NAMES.filter(({ word }) => word.test(equipment));
