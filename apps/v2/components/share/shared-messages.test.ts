@@ -1,0 +1,45 @@
+// @ts-expect-error Bun provides this module to its runner, not the app's tsconfig.
+import { expect, test } from "bun:test";
+
+import { buildMessageRenderPlan } from "@/lib/message-render-plan";
+import type { SharedThreadPayload } from "@/lib/thread-transcript";
+import { sharedMessages } from "./shared-messages";
+
+const sentences = ["Store 14 has none left.", " Call before you book.", " Then write it down."];
+const chart = { type: "bar" as const, title: "Budget left", categories: ["Store 14"], series: [{ name: "Left", values: [0] }] };
+const reply: SharedThreadPayload["messages"][number] = {
+  id: "reply",
+  role: "assistant",
+  content: sentences.join(""),
+  createdAt: 1,
+  artifacts: [{ kind: "document", refId: "plan", op: "create", editCount: null, contentOffset: 45 }],
+  images: ["https://files.example/fan.png"],
+  charts: [{ chart, contentOffset: 23 }],
+};
+const thread: SharedThreadPayload = {
+  title: "Budgets",
+  messages: [reply],
+  documents: { plan: { title: "Call plan", content: "Call.", format: "markdown", fileName: null, language: null, shortId: null } },
+  visualizations: {},
+};
+
+test("each card goes back to where it was in the reply", () => {
+  const [message] = sharedMessages(thread);
+  const plan = buildMessageRenderPlan(message!.content, message!.phases ?? []);
+
+  expect(plan.map((item) => (item.type === "text" ? item.text : item.type === "phase" ? item.phase.kind : item.type))).toEqual([
+    sentences[0],
+    "chart",
+    sentences[1],
+    "document",
+    sentences[2],
+    "image",
+  ]);
+  expect(message!.phases).toContainEqual({ kind: "chart", chart, contentOffset: 23 });
+});
+
+test("a reply from a backend that sends no charts still shows", () => {
+  const { charts: _none, ...older } = reply;
+  const [message] = sharedMessages({ ...thread, messages: [older] });
+  expect(message!.phases?.map(({ kind }) => kind)).toEqual(["document", "image"]);
+});
