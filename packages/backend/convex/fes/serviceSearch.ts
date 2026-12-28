@@ -1,4 +1,5 @@
 import { BRAND_RESOURCES } from "../builtinSkills/brandResources";
+import { hasEmergencySearchTerms } from "../inference/searchSafety";
 import type { FesInput } from "./input";
 
 const SERVICE_ASK = /^\s*who\s+(?:(?:can|could|will|would)\s+(?:install|repair|fix|service)|installs|repairs|fixes|services)\b/i;
@@ -18,7 +19,7 @@ const TRADES = [
 
 export type LocalBrandService = { brand: string; zip: string; trade: string };
 
-export function localBrandService(said: readonly string[]): LocalBrandService | null {
+export function localServiceRoute(said: readonly string[]): LocalBrandService | "safety-first" | null {
   const latest = said.at(-1) ?? "";
   const verb = SERVICE_ASK.exec(latest);
   const location = ZIP.exec(latest);
@@ -29,7 +30,9 @@ export function localBrandService(said: readonly string[]): LocalBrandService | 
   const equipment = referent ? (said.at(-2) ?? "") : latest;
   const brands = BRAND_NAMES.filter(({ word }) => word.test(equipment));
   const trades = TRADES.filter(([words]) => words.test(equipment));
-  return brands.length === 1 && trades.length === 1 ? { brand: brands[0].brand, zip, trade: trades[0][1] } : null;
+  if (brands.length !== 1 || trades.length !== 1) return null;
+  if (hasEmergencySearchTerms(latest) || (referent && hasEmergencySearchTerms(equipment))) return "safety-first";
+  return { brand: brands[0].brand, zip, trade: trades[0][1] };
 }
 
 export function serviceFallbackInput(input: FesInput, service: LocalBrandService): FesInput {

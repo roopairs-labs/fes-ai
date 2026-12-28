@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import { PARTS_SKILL } from "../convex/builtinSkills/warrantyAndParts";
 import { createFesClient } from "../convex/fes/client";
-import { localBrandService } from "../convex/fes/serviceSearch";
+import { localServiceRoute } from "../convex/fes/serviceSearch";
 import { summarizeForModel } from "../convex/fes/summary";
 import { createFesTools, type FesPhaseWrite } from "../convex/fes/tools";
 import { buildSystemPrompt } from "../convex/prompts";
@@ -70,12 +70,17 @@ describe("parts and service routing", () => {
   });
 
   test("an installer lookup does not carry a prior brand into an unrelated equipment request", () => {
-    expect(localBrandService([gasket, "Who repairs commercial refrigerators near 94538?"])).toBeNull();
-    expect(localBrandService([gasket, "Who can install it near 94538? Smoke is coming out."])).toBeNull();
-    expect(localBrandService([gasket, "Who can install it near 94538 or 94103?"])).toBeNull();
-    expect(localBrandService([gasket, "Who can install it near 00000?"])).toBeNull();
-    expect(localBrandService([gasket, "Who repairs only under True warranty near 94538?"])).toBeNull();
-    expect(localBrandService([gasket, "Who can install it near 94538?"])).toEqual({ brand: "True", zip: "94538", trade: "refrigeration" });
+    expect(localServiceRoute([gasket, "Who repairs commercial refrigerators near 94538?"])).toBeNull();
+    expect(localServiceRoute([gasket, "Who can install it near 94538? Smoke is coming out."])).toBeNull();
+    expect(localServiceRoute([gasket, "Who can install it near 94538 or 94103?"])).toBeNull();
+    expect(localServiceRoute([gasket, "Who can install it near 00000?"])).toBeNull();
+    expect(localServiceRoute([gasket, "Who repairs only under True warranty near 94538?"])).toBeNull();
+    expect(localServiceRoute([gasket, "Who can install it near 94538?"])).toEqual({ brand: "True", zip: "94538", trade: "refrigeration" });
+  });
+
+  test("an otherwise routable service ask with danger words gets safety before lookup", () => {
+    expect(localServiceRoute(["Who can repair my True freezer that smells like gas near 94538?"])).toBe("safety-first");
+    expect(localServiceRoute(["My True freezer is leaking refrigerant.", "Who can fix it near 94538?"])).toBe("safety-first");
   });
 
   test("model instructions distinguish buying a part from installation and carry the known ZIP", () => {
@@ -132,7 +137,7 @@ describe("parts and service routing", () => {
     const tools = createFesTools({
       client,
       onPhase: async (phase) => { phases.push(phase); },
-      localService: localBrandService([gasket, "Who can install it near 94538?"]),
+      localService: { brand: "True", zip: "94538", trade: "refrigeration" },
     });
     const answer = await tools.find_by_brand.execute!(
       { brand: "True", relation: "parts", equipment: "True T-49 door gasket", limit: 5 },

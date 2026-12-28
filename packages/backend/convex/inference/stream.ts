@@ -145,7 +145,7 @@ import { createWeatherTool, type WeatherPhasePayload } from "./weather";
 import { resolveWeatherUnits } from "./openMeteo";
 import { createFesClient, fesConfigFromEnv } from "../fes/client";
 import { FES_TOOLS, isFesToolName } from "../fes/schemas";
-import { localBrandService } from "../fes/serviceSearch";
+import { localServiceRoute } from "../fes/serviceSearch";
 import { createFesTools } from "../fes/tools";
 import { withToolDeadline, withToolDeadlines } from "./toolDeadline";
 import { retryTransient } from "./transient";
@@ -1074,7 +1074,8 @@ export async function runAssistantTurn(
         !requestInfo.latestMessageHasRuntimeMentions &&
         !requestInfo.mcpServers.some((server) => server.mentioned) &&
         !requestInfo.installedSkills.some((skill) => skill.mentioned);
-      const localService = fesConfig && useFirstPartyRouting ? localBrandService(requestInfo.said) : null;
+      const serviceRoute = fesConfig && useFirstPartyRouting ? localServiceRoute(requestInfo.said) : null;
+      const localService = serviceRoute === "safety-first" ? null : serviceRoute;
       const fesTools = fesConfig
         ? withToolDeadlines(createFesTools({
             client: createFesClient(fesConfig),
@@ -2519,9 +2520,10 @@ export async function runAssistantTurn(
           : baseSystemPrompt,
         requestInfo.agent,
       );
-      const product = useFirstPartyRouting && storeSearchTool[STORE_SEARCH_TOOL_NAME]
-        ? productAskedFor(requestInfo.imageRequest.prompt)
-        : null;
+      const product = activeAgent ? null : productAskedFor(requestInfo.imageRequest.prompt);
+      const canForceFirstTool = useFirstPartyRouting && !requestInfo.thinking && modelSlug === "openai/gpt-5.4-nano";
+      const firstTool = localService ? "find_by_brand"
+        : product && storeSearchTool[STORE_SEARCH_TOOL_NAME] ? STORE_SEARCH_TOOL_NAME : null;
       // Providers report the prompt side as one lump that also carries the
       // system prompt and tool schemas. Estimate the conversation content
       // actually sent so the usage tab can charge the user just for that.
@@ -3097,8 +3099,10 @@ export async function runAssistantTurn(
               maxSteps: TOOL_MAX_STEPS,
             });
             toolCallCount = decision.totalToolCalls;
-            const firstTool = localService ? "find_by_brand" : product ? STORE_SEARCH_TOOL_NAME : null;
-            if (steps.length === 0 && firstTool) {
+            if (steps.length === 0 && serviceRoute === "safety-first") {
+              return { ...replay, toolChoice: "none" };
+            }
+            if (steps.length === 0 && canForceFirstTool && firstTool) {
               return {
                 ...replay,
                 toolChoice: { type: "tool", toolName: firstTool },
