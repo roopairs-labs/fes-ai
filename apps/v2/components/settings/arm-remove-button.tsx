@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { usePathname } from "next/navigation";
 import { IconTrash } from "@tabler/icons-react";
 
 import { Button } from "@/components/ui/button";
@@ -10,7 +11,7 @@ const CONTROL = "button, a, input, textarea, select, label";
 
 /* A trash icon that turns into a real "Remove?" on the first press. The
    question waits for as long as someone needs, and goes once they move on: a
-   press anywhere else, Tab or Escape. (Not a blur: Safari sends one while you
+   press anywhere else, Tab, Escape or leaving the page. (Not a blur: Safari sends one while you
    press the button itself.) The settings pane's answer to a confirm dialog for
    single-row deletions — cheap enough to undo that a modal would be overkill. */
 export function ArmRemoveButton({
@@ -28,6 +29,15 @@ export function ArmRemoveButton({
 }) {
   const [armed, setArmed] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
+
+  /* A page that's left stays mounted off screen, so without this the question
+     would still be waiting there on the way back. */
+  const pathname = usePathname();
+  const [page, setPage] = useState(pathname);
+  if (page !== pathname) {
+    setPage(pathname);
+    setArmed(false);
+  }
 
   useEffect(() => {
     if (!armed) return;

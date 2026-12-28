@@ -132,6 +132,24 @@ test.describe("with a key saved", () => {
   });
 });
 
+test("the question is gone after leaving the page and coming back", async ({ page, signIn }) => {
+  const owner = await elsewhere(await signIn());
+  await owner.mutation(api.mcpServers.addServer, { name: "Tracker", url: "https://route.e2e.invalid/mcp" });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Integrations", exact: true }).click();
+  await page.getByRole("button", { name: /^Advanced/ }).click();
+  const remove = page.getByRole("button", { name: "Remove Tracker" });
+  const question = page.getByRole("button", { name: "Remove?" });
+  await remove.press("Enter");
+  await expect(question).toBeVisible();
+
+  await page.goBack();
+  await expect(page).toHaveURL("/");
+  await page.goForward();
+  await expect(remove).toBeVisible();
+  await expect(question).toHaveCount(0);
+});
+
 test("a search says how many models match", async ({ page, signIn }) => {
   await signIn();
   await page.goto("/settings/models");
