@@ -196,14 +196,10 @@ export function AgentForm({
         </FieldLabel>
         <textarea
           value={draft.instructions}
-          onChange={(event) =>
-            setDraft({
-              ...draft,
-              instructions: event.target.value.slice(0, AGENT_LIMITS.instructions),
-            })
-          }
+          /* No limit here: it would drop the end of a long paste without a word.
+             Saving says what the limit is. */
+          onChange={(event) => setDraft({ ...draft, instructions: event.target.value })}
           rows={6}
-          maxLength={AGENT_LIMITS.instructions}
           placeholder="e.g. Help our kitchen managers with walk-in cooler problems. Start with safe checks, then find a Service Company near the store."
           className="w-full resize-y rounded-lg bg-well px-3 py-2.5 text-[13px]/5 shadow-[inset_0_0_0_1px_var(--well-outline),inset_0_1px_0_0_var(--well-highlight)] outline-none transition-shadow placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring"
         />
