@@ -247,3 +247,76 @@ test("after several seats, the one that ended last counts", async () => {
   await endSamsSeat(t, "ann");
   expect((await sam.query(me, {})).endedSeat).toMatchObject({ workspaceName: "Acme HVAC" });
 });
+
+/* Our staff decide on every request. When someone was the last one out of a
+   workspace they owned, the request says so, so they aren't given a new one. */
+
+/** Asks for access as `who` and gives back what our staff are told about it. */
+async function askedAs(t: T, who: string) {
+  await as(t, who).mutation(requestAccess, { name: who });
+  const rows = await as(t, "staff").query(listRequests, { status: "pending" });
+  return rows.find((row) => row.name === who)!;
+}
+
+/** A workspace that only sam was in, as its owner, until sam left. */
+async function leftBehind(t: T, name = "Sam's Diner") {
+  const workspaceId = await company(t, name, "sam");
+  await endSamsSeat(t, "sam");
+  return workspaceId;
+}
+
+test("the last one out of a workspace they owned: our staff are told which, and letting them in gives it back", async () => {
+  const { t, sam, staff } = await start();
+  const workspaceId = await leftBehind(t);
+  const { requestId, leftEmpty } = await askedAs(t, "sam");
+  expect(leftEmpty).toEqual({ workspaceId, name: "Sam's Diner" });
+  // Being told so lets nobody in.
+  expect((await sam.query(me, {})).member).toBeNull();
+
+  const placement = { kind: "existing_workspace" as const, workspaceId, role: "admin" as const };
+  await staff.mutation(decideRequest, { requestId, decision: "approve", placement });
+  await takeOffer(t, "sam");
+  expect((await sam.query(me, {})).member).toMatchObject({ workspaceId, role: "admin" });
+  expect(await staff.query(listRequests, {})).toMatchObject([{ requestId, status: "approved", leftEmpty: null }]);
+});
+
+test("nothing is said about a workspace for someone who never had one, or wasn't its owner", async () => {
+  const { t, acme } = await start();
+  expect((await askedAs(t, "sam")).leftEmpty).toBeNull();
+  await join(t, acme, "sam");
+  await endSamsSeat(t, "sam");
+  expect((await askedAs(t, "sam")).leftEmpty).toBeNull();
+});
+
+test("an owner who was removed isn't offered the workspace, also once the one who removed them has left it", async () => {
+  const { t, acme } = await start();
+  await join(t, acme, "sam", "owner");
+  await endSamsSeat(t, "ann");
+  expect((await askedAs(t, "sam")).leftEmpty).toBeNull();
+  await endSeat(t, "ann", "ann");
+  expect((await askedAs(t, "sam")).leftEmpty).toBeNull();
+});
+
+test("nor is one offered that someone else has joined since, whether they're still there or not", async () => {
+  const { t } = await start();
+  const workspaceId = await leftBehind(t);
+  await join(t, workspaceId, "cat", "owner");
+  expect((await askedAs(t, "sam")).leftEmpty).toBeNull();
+  await endSeat(t, "cat", "cat");
+  expect((await askedAs(t, "sam")).leftEmpty).toBeNull();
+});
+
+test("nor one they had before the last workspace they were in", async () => {
+  const { t, acme } = await start();
+  await leftBehind(t);
+  await join(t, acme, "sam");
+  await endSamsSeat(t, "ann");
+  expect((await askedAs(t, "sam")).leftEmpty).toBeNull();
+});
+
+test.each(["platform", "personal"] as const)("nor a %s one, which nobody can be added to", async (kind) => {
+  const { t } = await start();
+  const workspaceId = await leftBehind(t);
+  await t.run((ctx) => ctx.db.patch(workspaceId, { kind }));
+  expect((await askedAs(t, "sam")).leftEmpty).toBeNull();
+});
