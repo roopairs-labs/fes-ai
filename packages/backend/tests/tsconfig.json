@@ -1,0 +1,13 @@
+{
+  /* convex/tsconfig.json covers the functions, which run on Convex. These
+   * tests run in Bun, and a few of them read the web app's files. */
+  "extends": "../convex/tsconfig.json",
+  "compilerOptions": {
+    "types": ["bun"],
+    "paths": {
+      "@/*": ["../../../apps/v2/*"]
+    }
+  },
+  "include": ["./**/*"],
+  "exclude": []
+}

@@ -176,6 +176,7 @@ describe("invites and access requests", () => {
           status: "pending",
           decidedAt: null,
           createdAt: 1,
+          leftEmpty: null,
         }}
         workspaces={[
           {
@@ -207,7 +208,7 @@ describe("invites and access requests", () => {
           <AccessRequestCard
             request={{
               requestId: "r1" as never, email: "new@bayco.com", name: "Nia", company: null, role: null, note: null,
-              status: "pending", decidedAt: null, createdAt: 1,
+              status: "pending", decidedAt: null, createdAt: 1, leftEmpty: null,
             }}
             workspaces={kinds.map((kind) => ({
               workspaceId: kind as never, name: kind, kind, hasOwner: true, ownerEmail: null, memberCount: 1, memberCountCapped: false, createdAt: 1,

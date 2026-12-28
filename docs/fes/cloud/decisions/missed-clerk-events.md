@@ -1,10 +1,10 @@
 # When Clerk's webhook misses someone
 
-Status: picked, not built. Written Dec 27, 2026 (F48, sessions and the user mirror). The pick changed after review the same day.
+Status: E is built (FESA-84, Dec 27, 2026). Written Dec 27, 2026 (F48, sessions and the user mirror). The pick changed after review the same day.
 
 ## The problem
 
-Accepting an invite, asking for access and registering Platinum interest all need the person's verified email, and approving a request for access checks it again. We only learn it from Clerk's webhook. If that message never arrives, the person is refused every time. On an invite they see "We're confirming your email, try again in a moment."
+Accepting an invite, asking for access and registering Platinum interest all need the person's verified email, and approving a request for access checks it again. We only learn it from Clerk's webhook. Before E, someone whose message never arrived was refused every time.
 
 It happens when:
 
@@ -12,7 +12,7 @@ It happens when:
 - our endpoint fails for longer than the retries last: 7 retries over about 28 hours ([Svix](https://docs.svix.com/retries), which delivers Clerk's webhooks)
 - the signing secret on our side is wrong for that long
 
-Today someone has to replay the message in Clerk's dashboard, which works for 30 days, or 7 for a deletion. A change to the person's Clerk profile sends a new message too, but they can't open their profile in our app until they're let in.
+Someone can also replay the message in Clerk's dashboard, which works for 30 days, or 7 for a deletion.
 
 Clerk says not to build sign-up on this: "if you are onboarding a new user, you can't rely on the webhook delivery as part of that flow" ([webhooks overview](https://clerk.com/docs/guides/development/webhooks/overview)).
 
@@ -44,12 +44,19 @@ Check in Clerk's dashboard first that the account is gone. A deletion is final h
 
 The webhook stays the only place we learn who owns an address, so rule R9 in `docs/fes/convex-standard.md` stays as it is. E needs no new secret and no change in Clerk's dashboard, because the web app already has Clerk's key.
 
-**Try this first.** Clerk sends `user.updated` "when user information is updated via Clerk components, the Clerk Dashboard, or Backend API" ([syncing guide](https://clerk.com/docs/guides/development/webhooks/syncing)). It doesn't say whether a change to metadata alone counts. On a development instance, change a test user's private metadata and look for a new message in the webhook's log. If there is none, pick C.
+Clerk's docs don't say whether a change to metadata alone sends `user.updated` ([syncing guide](https://clerk.com/docs/guides/development/webhooks/syncing)). It does: checked in production on Dec 27, 2026, where it updated the person's row in about a second.
 
-**To build:**
+**What it does:**
 
-1. A route for signed-in people that writes the current time into their own private metadata. It skips accounts changed in the last minute, so nobody can use it to flood Clerk or us.
-2. The screens call it once when the answer is `EMAIL_NOT_CONFIRMED`, and try again when the message has arrived.
+1. `POST /api/confirm-email` (`apps/v2/app/api/confirm-email/route.ts`) writes the current time into the private metadata of whoever is signed in, as `emailAskedAt`. It takes no input, so it can't be pointed at anyone else.
+2. It stops before Clerk if our backend already has the person's address, or if they asked in the last minute. Each server remembers who asked, and `emailAskedAt` covers the others. It goes by that and not by Clerk's `updated_at`, because Clerk doesn't say what else moves that, and signing in may.
+3. The invite page and the access screen call it once, after 3 seconds without an address. They move on by themselves when the message arrives. A request for access that is refused with `EMAIL_NOT_CONFIRMED` calls it too and is sent again for up to 7 seconds. After that the person reads that it can take a few minutes, and to try again then.
+
+**What it doesn't do:**
+
+- Help while our endpoint is down or its secret is wrong. The person's next try after that works.
+- Let our staff do it for someone else. If approving a request is refused for this reason, the person has to open FES AI once.
+- Cover Platinum interest: no screen in `apps/v2` asks for it.
 
 ## Why not B
 
