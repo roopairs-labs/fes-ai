@@ -51,7 +51,7 @@ export type StoredMcpServer = {
 /** A server that was left out of one use: its sign-in has expired or couldn't
  *  be renewed this time, or it was disconnected, paused or changed since the
  *  reply started (connectors/stillConnected.ts). */
-export type SkippedMcpServer = { name: string } & (
+export type SkippedMcpServer = { id: string; name: string } & (
   | { signIn: "expired" | "not-renewed" }
   | { gone: true }
 );
@@ -166,7 +166,7 @@ export async function resolveMcpServerConfigs(
               reason: "Sign-in expired. Reconnect to keep using this.",
               ...(server.revision ? { expectedServerRevision: server.revision } : {}),
             });
-            onSkipped?.({ name: server.name, signIn: "expired" });
+            onSkipped?.({ id: server.id, name: server.name, signIn: "expired" });
             return null;
           }
           return {
@@ -192,7 +192,7 @@ export async function resolveMcpServerConfigs(
                 : {}),
               ...(server.revision ? { expectedServerRevision: server.revision } : {}),
             });
-            onSkipped?.({ name: server.name, signIn: "expired" });
+            onSkipped?.({ id: server.id, name: server.name, signIn: "expired" });
             return null;
           }
           // Everything else says nothing about the grant: a refresh lost in
@@ -208,7 +208,7 @@ export async function resolveMcpServerConfigs(
               }`,
             );
           }
-          onSkipped?.({ name: server.name, signIn: "not-renewed" });
+          onSkipped?.({ id: server.id, name: server.name, signIn: "not-renewed" });
           return null;
         }
       }
