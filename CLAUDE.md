@@ -11,7 +11,7 @@
 - be whimsical. type in lowercase. be witty. be fun :) you have a personality.
 - Copy in the app should have proper casing.
 - Always handle errors properly in both the frontend and backend. I do not want miscellaneous errors in the frontend and backend, I want them to be understandable.
-- When working, check if there is an applicable Linear issue, or create and track a Linear issue to keep everything tracked.
+- Track work in GitHub and Capy only. Never create or change anything in Linear.
 - Whirl tabs stay open for hours, so long-session hygiene is correctness, not polish. Every listener/observer/timer/rAF needs a teardown that actually runs (including unmount mid-flight — effects keyed on a stable ref object never re-run), every module-level Map/Set needs an eviction or replacement path (never key entries on `id:revision`, key on id and overwrite), and anything kept mounted offscreen must stay small — it still reconciles on every Convex push. A leak that only shows after an hour is a bug like any other.
 
 <!-- convex-ai-start -->
