@@ -166,3 +166,20 @@ test("only an empty incognito chat has a first message to hold", () => {
   latchIncognitoThread("mine");
   expect(holdFirstSend(() => {})).toBeNull();
 });
+
+test("a chat left while its first message waits for the sweep sends nothing", async () => {
+  let answer = () => {};
+  const asked = new Promise<void>((resolve) => (answer = resolve));
+  const locks = browserLocks();
+  giveLocks({ ...locks, query: () => asked.then(locks.query) });
+  const { enter, leave, start } = tab();
+  enter();
+  let sends = 0;
+  const sent = start(async () => `thread_${(sends += 1)}`);
+
+  leave();
+  answer();
+  await sent;
+
+  expect(sends).toBe(0);
+});

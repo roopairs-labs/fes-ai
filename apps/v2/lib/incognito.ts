@@ -159,6 +159,8 @@ export function useIncognitoActions() {
       set({ ...EMPTY, firstSend });
       try {
         await sweepsDone();
+        /* Left during that wait: nothing has gone out, so nothing does. */
+        if (state.firstSend !== firstSend) return;
         const threadId = await send();
         if (state.firstSend === firstSend) latchIncognitoThread(threadId);
         else deleteChat(threadId);
