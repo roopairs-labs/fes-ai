@@ -236,3 +236,32 @@ test("the reply stays where it is when a chart with long names arrives", async (
   await expect(page.locator("svg.recharts-surface text").first()).toBeVisible();
   expect(await settledDepth()).toBe(kept);
 });
+
+test("bars that have room for a name each all get one", async ({ page, setReply, signIn }) => {
+  const weeks = Array.from({ length: 20 }, (_, index) => `Wk ${index + 1}`);
+  await signIn();
+  await askForChart(page, setReply, {
+    type: "bar",
+    title: "Weekly repair spend",
+    categories: weeks,
+    series: ["Repairs"],
+    values: [weeks.map((_, index) => 900 + ((index * 7919) % 6400))],
+    format: "currency",
+    currency: "USD",
+  });
+  const chart = page.locator("svg.recharts-surface");
+  const names = chart.locator("text", { hasText: "Wk" });
+  const plot = () =>
+    chart.evaluate((svg) => {
+      const line = svg.querySelector(".recharts-cartesian-grid-horizontal line")!;
+      return Number(line.getAttribute("x2")) - Number(line.getAttribute("x1"));
+    });
+
+  /* The widths around the one where a bar is as narrow as a line of text. */
+  for (const width of [356, 360, 364]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect.poll(plot).toBeLessThan(width - 90);
+    expect(await plot()).toBeGreaterThanOrEqual(weeks.length * 12);
+    await expect(names).toHaveCount(weeks.length);
+  }
+});

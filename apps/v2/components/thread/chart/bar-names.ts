@@ -19,11 +19,14 @@ export type BarNames = {
   angle: 0 | -45 | -90;
   /** Each name's lines, in the order of the bars. */
   lines: string[][];
-  /** 1 when every bar is named, 2 when every other one is. */
-  every: number;
   /** How far below the bars they reach. */
   depth: number;
 };
+
+/** 1 when every bar is named, 2 when every other one is: only bars thinner than
+ *  a line of text leave some out. Ask with the width the bars really have, as
+ *  the one the names are laid out with errs on the narrow side. */
+export const namedEvery = (band: number) => Math.max(1, Math.ceil(NAME_LINE / band));
 
 /** How far a leaning name moves down so its first line stays clear of the bars. */
 export const leaningDrop = (lines: number) => (((lines - 1) * NAME_LINE) / 2) * Math.SQRT1_2;
@@ -45,7 +48,7 @@ export function layoutBarNames(
   if (widestWord <= band - GAP) {
     const lines = wrap(band - GAP);
     if (most(lines) <= MAX_FLAT_LINES)
-      return { angle: 0, lines, every: 1, depth: most(lines) * NAME_LINE };
+      return { angle: 0, lines, depth: most(lines) * NAME_LINE };
   }
 
   /* A leaning name can be as thick as its bar's share, and the thicker it is
@@ -55,12 +58,12 @@ export function layoutBarNames(
     if (widestWord > room) break;
     const lines = wrap(room);
     if (most(lines) * NAME_LINE <= thick)
-      return { angle: -45, lines, every: 1, depth: (widest(lines) + NAME_LINE / 2) * Math.SQRT1_2 + 2 * leaningDrop(thick / NAME_LINE) };
+      return { angle: -45, lines, depth: (widest(lines) + NAME_LINE / 2) * Math.SQRT1_2 + 2 * leaningDrop(thick / NAME_LINE) };
   }
 
   const across = Math.max(1, Math.floor(band / NAME_LINE));
   let room = Math.max(UPRIGHT_ROOM, widestWord);
   while (most(wrap(room)) > across) room += NAME_LINE;
   const lines = wrap(room);
-  return { angle: -90, lines, every: Math.max(1, Math.ceil(NAME_LINE / band)), depth: widest(lines) };
+  return { angle: -90, lines, depth: widest(lines) };
 }

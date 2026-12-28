@@ -305,7 +305,7 @@ export function ChartPlot({
         interval="preserveStartEnd"
         {...(barNames && {
           height: X_AXIS_HEIGHT + extraDepth(barNames),
-          interval: barNames.every - 1,
+          interval: 0,
           tick: <BarName names={spec.categories ?? []} layout={barNames} />,
         })}
       >
