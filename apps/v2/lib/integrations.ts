@@ -17,6 +17,8 @@ export type MentionTarget = {
   tile?: string;
 };
 
+export type MentionTargets = { targets: MentionTarget[]; loaded: boolean };
+
 /**
  * What the user can tag in a chat: every app and server they connected on the
  * Integrations page that works right now. Empty while signed out or still
@@ -24,14 +26,21 @@ export type MentionTarget = {
  * workspace admin has Integrations turned off for them.
  */
 export function useMentionableIntegrations(isLocked: boolean): MentionTarget[] {
+  return useMentionableIntegrationsResult(isLocked).targets;
+}
+
+/** The same list, telling an empty one apart from one still loading. */
+export function useMentionableIntegrationsResult(isLocked: boolean): MentionTargets {
   const region = "mentionable integrations";
   const servers = useMemberQuery(api.mcpServers.listServers, {}, region);
   const overview = useMemberQuery(api.connectors.overview.overview, {}, region);
   const installed = useMemberQuery(api.integrationStore.listInstalled, {}, region);
   const off = useTurnedOff("integrations");
-  return useMemo(
+  const targets = useMemo(
     () =>
       isLocked || off ? [] : mentionTargets({ overview, installed: installed ?? null, servers }),
     [isLocked, off, overview, installed, servers],
   );
+  const loaded = isLocked || off || Boolean(overview && installed && servers);
+  return { targets, loaded };
 }

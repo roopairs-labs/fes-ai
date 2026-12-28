@@ -34,6 +34,7 @@ import {
 } from "./paged-lists";
 import { isCustomModelKey, type ThinkingLevel } from "./models";
 import { newClientSendId } from "./client-send-id";
+import type { EditedTags } from "./edited-tags";
 import { reportFrontendPerformance } from "./performance";
 import { ANALYTICS_EVENTS, captureEvent } from "./posthog";
 import type { QuestionAnswer, QuestionSpec } from "./questions";
@@ -204,6 +205,9 @@ export type ChatMessage = {
   thinking?: boolean;
   search?: boolean;
   attachments?: MessageAttachment[];
+  /** The apps and skills a user row is tagged with (server rows only). */
+  integrations?: { serverId: string; name: string }[];
+  skills?: { installId: string; name: string }[];
   /* Reply bookkeeping for the "Show stats" chips — provider completion
      tokens (reasoning included), wall-clock generation time, and the USD
      usage charge. Absent on user rows and replies that never finished. */
@@ -863,11 +867,12 @@ export function useMessageActions() {
   /* Rewrite a sent prompt in place, then regenerate the reply that
      follows it — an edit is a resend from that point in the timeline. */
   const editUserMessage = useCallback(
-    async (threadId: string, messageId: string, content: string) => {
+    async (threadId: string, messageId: string, content: string, tags?: EditedTags) => {
       await updateUserMessage({
         threadId: threadId as Id<"threads">,
         messageId: messageId as Id<"messages">,
         content,
+        ...tags,
       });
       await prepareRetryFromUser({
         threadId: threadId as Id<"threads">,
