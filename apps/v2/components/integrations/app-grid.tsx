@@ -3,6 +3,7 @@
 import { motion } from "motion/react";
 
 import { Skeleton } from "@/components/ui/skeleton";
+import { CATALOG_PAGE } from "@/lib/connectors-data";
 import type { IntegrationItem } from "@/lib/integration-list";
 import { EASE_OUT } from "@/lib/motion";
 import { CARD_GRID } from "./card-group";
@@ -36,7 +37,9 @@ export function AppGrid({
   );
 }
 
-export function AppGridLoading({ cards = 8 }: { cards?: number }) {
+/** As many as a page of apps, so that what is below it hardly moves when they
+ *  arrive. */
+export function AppGridLoading({ cards = CATALOG_PAGE }: { cards?: number }) {
   return (
     <div className={CARD_GRID}>
       {Array.from({ length: cards }, (_, index) => (
