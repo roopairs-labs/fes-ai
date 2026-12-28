@@ -17,6 +17,8 @@ export type LiveDocument = {
   fileName?: string;
   language?: string;
   status?: "streaming" | "complete";
+  /** Later than before after every change to the finished text. */
+  updatedAt?: number;
   /** Public share token; powers {site}/doc/{shortId}. Absent only on
    * legacy rows until the panel mints one (ensureDocumentShareId). Null
    * when the document can't have a link (incognito chat): no Copy link,

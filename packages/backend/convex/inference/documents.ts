@@ -32,6 +32,9 @@ export type ApplyEditsResult = {
   failed: { find: string; reason: string }[];
   title: string;
   content: string;
+  /** The document as the model knows it now, without what the person has
+   *  typed meanwhile. Not there when nothing could be edited. */
+  shown?: string;
 };
 
 const LANGUAGE_EXTENSIONS: Record<string, string> = {
@@ -308,19 +311,24 @@ export function createCodeDocumentTool({
  * re-anchor on a retry.
  */
 export function createEditDocumentTool({
+  documents,
   applyEdits,
   onResult,
   onNoChange,
 }: {
+  /** The chat's documents, as the model was shown them. */
+  documents: { id: string; content: string }[];
   applyEdits: (args: {
     documentId: Id<"documents">;
     edits: { find: string; replace: string }[];
+    shown?: string;
   }) => Promise<ApplyEditsResult>;
   onResult: (payload: DocumentPhasePayload) => Promise<void>;
   /** Called when an edit landed nothing, so the pending card is dropped (no
    * failure shown in chat) while the model still gets the misses to retry. */
   onNoChange: () => Promise<void>;
 }) {
+  const shown = new Map(documents.map(({ id, content }) => [id, content]));
   return tool({
     description:
       "Edit an existing document with exact, unique current-text replacements.",
@@ -368,7 +376,9 @@ export function createEditDocumentTool({
         edits: edits
           .slice(0, MAX_EDITS_PER_CALL)
           .map(({ find, replace }) => ({ find, replace })),
+        shown: shown.get(documentId),
       });
+      if (result.shown !== undefined) shown.set(documentId, result.shown);
       // A card shows only when something actually changed. A full miss drops the
       // pending card entirely (no failure surfaced to the user); a partial apply
       // shows as a success ("updated · N changes"). Either way the model gets the
