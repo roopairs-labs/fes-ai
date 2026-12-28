@@ -122,6 +122,22 @@ test("the older kind of answer, with the status only in its text, counts too", a
   expect(await offered(chat)).toEqual([chat.serverId]);
 });
 
+test("an app that is paused while the reply runs isn't one to sign in to again", async () => {
+  const chat = await gmailChat();
+  const rest = globalThis.fetch;
+  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+    const answer = await rest(input, init);
+    if (String(input).startsWith("https://backend.composio.dev/")) {
+      await chat.t.run((ctx) => ctx.db.patch(chat.serverId, { enabled: false }));
+    }
+    return answer;
+  });
+  const heard = await ask(chat);
+  expect(heard).toContain("disconnected, paused or changed");
+  expect(await card(chat)).toBe("paused");
+  expect(await offered(chat)).toEqual([]);
+});
+
 test("Composio turning down FES AI's own key is nobody's sign-in", async () => {
   const chat = await gmailChat();
   const rest = globalThis.fetch;

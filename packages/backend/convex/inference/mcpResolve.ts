@@ -48,9 +48,13 @@ export type StoredMcpServer = {
   };
 };
 
-/** A connected server that was left out of one use: its sign-in has expired, or
- *  couldn't be renewed this time. */
-export type SkippedMcpServer = { id: string; name: string; signIn: "expired" | "not-renewed" };
+/** A server that was left out of one use: its sign-in has expired or couldn't
+ *  be renewed this time, or it was disconnected, paused or changed since the
+ *  reply started (connectors/stillConnected.ts). */
+export type SkippedMcpServer = { id: string; name: string } & (
+  | { signIn: "expired" | "not-renewed" }
+  | { gone: true }
+);
 
 /**
  * Resolve every server that can actually be reached right now. A server whose
