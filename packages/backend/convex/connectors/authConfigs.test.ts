@@ -90,8 +90,8 @@ const signedInWith = (toolkit = "gmail") =>
   sent("/tool_router/session")
     .filter(({ body }) => !body.connected_accounts)
     .map(({ body }) => (body.auth_configs as Record<string, string> | undefined)?.[toolkit]);
-const asksForMore = async (t: T, toolkit = "gmail") =>
-  (await t.withIdentity(alice).query(api.connectors.overview.overview, {})).curated.find(
+const asksForMore = async (t: T, toolkit = "gmail", who = alice) =>
+  (await t.withIdentity(who).query(api.connectors.overview.overview, {})).curated.find(
     ({ slug }) => slug === toolkit,
   )?.asksForMore;
 
@@ -242,8 +242,12 @@ describe("a refused small sign-in stops nobody", () => {
   test("Google's page blocks it: connecting again goes the old way", async () => {
     const t = setup();
     await connect(t);
+    expect(await asksForMore(t)).toBe(false);
     const { serverId } = await connect(t);
     expect(signedInWith()).toEqual([SMALL, undefined]);
+    // The page that is open now asks for more, and only for this person.
+    expect(await asksForMore(t)).toBe(true);
+    expect(await asksForMore(t, "gmail", ben)).toBe(false);
     expect(await finish(t, serverId)).toMatchObject({ status: "connected" });
     // A sign-in that went the old way proves nothing about the small one.
     expect(await t.run((ctx) => ctx.db.query("composioAuthConfigs").first())).not.toHaveProperty("provenAt");

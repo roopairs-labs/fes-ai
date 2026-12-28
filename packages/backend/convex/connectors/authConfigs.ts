@@ -10,6 +10,7 @@ import {
 } from "../_generated/server";
 import { appAccess, scopeList } from "./appAccess";
 import { ComposioApiError, type ComposioClient } from "./composioApi";
+import type { ConnectAttempt } from "./validators";
 
 // An auth config is Composio's record of how people sign in to an app and what
 // they are asked for. For the apps in appAccess.ts we make our own small one,
@@ -49,13 +50,21 @@ const savedConfig = (ctx: QueryCtx | MutationCtx, toolkit: string) =>
     .unique();
 
 /** Whether an app that should ask for little is asking for more, because it was
- *  taken back or the small auth config was refused. */
-export async function asksForMore(ctx: QueryCtx, toolkit: string): Promise<boolean> {
+ *  taken back, the small auth config was refused, or this person's sign-in,
+ *  still under way, went the old way after a try with the small one. */
+export async function asksForMore(
+  ctx: QueryCtx,
+  toolkit: string,
+  attempt?: ConnectAttempt,
+): Promise<boolean> {
   if (!appAccess(toolkit)) return false;
   const scopes = wantedScopes(toolkit);
   if (!scopes) return true;
   const row = await savedConfig(ctx, toolkit);
-  return row?.scopes === scopes && row.refusedAt !== undefined;
+  if (row?.scopes !== scopes) return false;
+  if (row.refusedAt !== undefined) return true;
+  const wentTheOldWay = attempt && !attempt.usedAt && !attempt.authConfigId;
+  return Boolean(wentTheOldWay) && row.provenAt === undefined;
 }
 
 type SavedConfig = { authConfigId?: string; proven: boolean; refused: boolean };
