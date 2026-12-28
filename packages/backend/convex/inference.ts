@@ -49,6 +49,7 @@ import {
   isOpenAttempt,
 } from "./inference/replyAttempt";
 import { withPraiseInPlainWords } from "./inference/fireTalk";
+import { shownWeatherCards } from "./inference/shownWeather";
 import { wholeText } from "./inference/wholeText";
 import { drainQueuedMessages } from "./messageQueue";
 import { readCustomModel, readTierOverride } from "./models";
@@ -667,6 +668,7 @@ export const getRequestForStream = internalQuery({
       approvalContinuation,
       approvedCall,
       ranActions: ranActions(messages),
+      shownWeather: shownWeatherCards(messages),
       hasOversizedAttachment,
       hasOversizedHistory,
       room,
@@ -1053,10 +1055,10 @@ export const finalizeLastPendingWeather = internalMutation({
   },
 });
 
-// Invisible mode: the weather tool fetched data for the model's own reasoning,
-// so remove the pending weather phase opened on tool-input-start instead of
-// finalizing it into a widget. No-op when no pending phase exists (one-shot
-// providers that never opened one).
+// The weather tool has no widget to show: the chat already has this place's, or
+// there is no place to look up. Remove the pending weather phase opened on
+// tool-input-start instead of finalizing it into a widget. No-op when no pending
+// phase exists (one-shot providers that never opened one).
 export const dropLastPendingWeather = internalMutation({
   args: {
     assistantId: v.id("messages"),

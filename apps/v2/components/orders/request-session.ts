@@ -1,43 +1,57 @@
+import { parseProductItem } from "@whirl/backend/convex/procurement/productUrl";
+
 import { unconfirmed } from "./receipt-journal";
 import { EMPTY_DRAFT, newRequestKey, type RequestDraft, type RequestPrefill } from "./order-model";
 
-/* One open "New purchase request" form, and the sends still waiting for an
-   answer. Convex keeps a mutation queued while the connection is down and
-   delivers it once when it comes back, but the form that sent it can close
-   first (leaving Orders closes it). Without a memory of that send, a
-   fresh form would get a fresh key and a resend would file the request
-   twice. So each send is remembered here, in memory only and per person,
-   until it settles, and New request reopens it instead of starting over.
+/* One open "New purchase request" form, and the requests someone started but
+   hasn't filed: typed, still on their way, or refused. Convex keeps a mutation
+   queued while the connection is down and delivers it once when it comes back,
+   but its form can close first. Without a memory of that send, a fresh form
+   would get a fresh key and a resend would file the request twice. So each
+   request is remembered here, in memory only and per person, until it's filed
+   or cancelled, and New purchase request opens the last one again.
 
-   The form only lives in memory. After a reload an opaque key can find
-   the receipt, never the draft or the ship-to address. No React and no Convex
-   imports, so bun tests run it directly. */
+   After a reload an opaque key can find the receipt, never the draft or the
+   ship-to address. No React and no Convex imports, so bun tests run it
+   directly. */
 
 export type RequestSession = {
   draft: RequestDraft;
   droppedUrl: boolean;
   /** One per form session, so a retry can't file the request twice. */
   requestKey: string;
-  /** Set when this form reopened a send that is still waiting. */
+  /** Set when this form reopened a send that is still waiting. Settles with
+   *  that send. Rejection means the server filed nothing. */
   pending?: Promise<void>;
+  /** The server's reason, when it refused this request the last time. */
+  refused?: unknown;
   interruptedKey?: string;
   retrying?: boolean;
   handoff?: boolean;
+  /** How many the product link asked for, when it said. */
+  linkedQuantity?: string;
   /** What Start another opens instead: a blank form, or the handoff that
    *  arrived while the send was waiting, with its own new key. */
   another?: RequestSession;
 };
 
-type PendingRequest = {
-  requestKey: string;
-  draft: RequestDraft;
-  /** Settles with the send. Rejection means the server filed nothing. */
-  settled: Promise<void>;
-};
+/* The last one touched at the end, for one form owner at a time (workspace and
+   person, see form-owner.ts). A request leaves when it's filed or cancelled,
+   when its owner signs out, or when someone else starts one: whoever signs out
+   from a chat has no Orders page open to clear it. */
+let unfiled: { owner: string; requests: RequestSession[] } | null = null;
 
-/* Keyed by form owner (workspace and person, see form-owner.ts). Entries
-   leave when their send settles or when their owner signs out. */
-const pendingByOwner = new Map<string, PendingRequest[]>();
+const unfiledBy = (owner: string) => (unfiled?.owner === owner ? unfiled.requests : []);
+
+function remember(owner: string, session: RequestSession) {
+  const others = unfiledBy(owner).filter((item) => item.requestKey !== session.requestKey);
+  unfiled = { owner, requests: [...others, session] };
+}
+
+function forget(owner: string, session: RequestSession) {
+  if (unfiled?.owner !== owner) return;
+  unfiled = { owner, requests: unfiled.requests.filter((item) => item !== session) };
+}
 
 export function newSession(prefill?: RequestPrefill & { rejectedUrl: boolean }): RequestSession {
   return {
@@ -50,15 +64,29 @@ export function newSession(prefill?: RequestPrefill & { rejectedUrl: boolean }):
           quantity: prefill.quantity || EMPTY_DRAFT.quantity,
         }
       : EMPTY_DRAFT,
+    linkedQuantity: prefill?.quantity || undefined,
     droppedUrl: prefill?.rejectedUrl ?? false,
     requestKey: newRequestKey(),
   };
 }
 
-/** A fresh form for New request or a chat handoff, unless this person
- *  still has a send waiting: then that send, same key and same details, so
- *  a resend gets the request the server already has instead of a second
- *  one. The fresh form waits behind Start another. */
+/** The product a request is for, however its link is written. */
+const productOf = ({ draft }: RequestSession) => parseProductItem(draft.url)?.itemKey;
+
+/** What was started on for this link's product, with the link's quantity unless
+ *  it's the same link again: then a quantity typed since stands. */
+function goOnWith(started: RequestSession, { linkedQuantity }: RequestSession): RequestSession {
+  if (!linkedQuantity || linkedQuantity === started.linkedQuantity) return { ...started, handoff: true };
+  return { ...started, handoff: true, linkedQuantity, draft: { ...started.draft, quantity: linkedQuantity } };
+}
+
+/** What New purchase request or a product link opens: a request that isn't
+ *  filed yet, same key and same details, so a resend gets the one the server
+ *  already has instead of a second one. New purchase request brings back a
+ *  refused one first, since the message about it says to look there, and then
+ *  the last one touched. A link brings back a send still waiting, its own
+ *  product's before any other, and then what was started on for its product.
+ *  What was asked for now waits behind Start another. */
 export function openRequest(owner: string | null, prefill?: RequestPrefill & { rejectedUrl: boolean }): RequestSession {
   return pickUp(newSession(prefill), owner);
 }
@@ -67,18 +95,26 @@ export function openRequest(owner: string | null, prefill?: RequestPrefill & { r
  *  lands while Orders loads), once its owner shows up. */
 export function pickUp(session: RequestSession, owner: string | null): RequestSession {
   if (session.pending || owner === null) return session;
-  const waiting = pendingByOwner.get(owner)?.at(-1);
-  if (!waiting) {
-    const interruptedKey = unconfirmed(owner).at(-1);
-    return interruptedKey ? { ...session, interruptedKey } : session;
+  const requests = unfiledBy(owner);
+  if (!session.handoff) {
+    const last = requests.findLast((item) => item.refused) ?? requests.at(-1);
+    return last ? { ...last, another: session } : checkInterrupted(session, owner);
   }
-  return {
-    draft: waiting.draft,
-    droppedUrl: false,
-    requestKey: waiting.requestKey,
-    pending: waiting.settled,
-    another: session,
-  };
+  const product = productOf(session);
+  const own = product ? requests.filter((item) => productOf(item) === product) : [];
+  const started = own.findLast((item) => !item.pending);
+  const asked = started ? goOnWith(started, session) : session;
+  const ownSend = own.findLast((item) => item.pending);
+  // Once this product's own send lands, the link has nothing left to ask for.
+  if (ownSend) return { ...ownSend, another: { ...asked, handoff: false } };
+  const send = requests.findLast((item) => item.pending);
+  if (send) return { ...send, another: asked };
+  return started ? asked : checkInterrupted(session, owner);
+}
+
+function checkInterrupted(session: RequestSession, owner: string): RequestSession {
+  const interruptedKey = unconfirmed(owner).at(-1);
+  return interruptedKey ? { ...session, interruptedKey } : session;
 }
 
 /** The product link has already left the URL. Keep it separate from the
@@ -87,10 +123,12 @@ export function linkedReview(session: RequestSession): RequestSession | null {
   return session.handoff ? { ...session, interruptedKey: undefined } : null;
 }
 
-export function retryInterrupted(session: RequestSession): RequestSession {
+/** A retry closed halfway comes back with what was typed into it. */
+export function retryInterrupted(session: RequestSession, owner?: string): RequestSession {
   if (!session.interruptedKey) return session;
   return {
     ...newSession(),
+    ...(owner && unfiledRequest(owner, session.interruptedKey)),
     requestKey: session.interruptedKey,
     retrying: true,
     another: linkedReview(session) ?? undefined,
@@ -111,31 +149,72 @@ export function dismissRequest(current: RequestSession | null, requestKey: strin
   return { ...current.another, interruptedKey: current.requestKey };
 }
 
-/** Remembers a send until it settles. */
-export function trackSend(owner: string, requestKey: string, draft: RequestDraft, send: Promise<unknown>): void {
-  const entry: PendingRequest = { requestKey, draft, settled: send.then(() => undefined) };
-  // Whoever reopens the form reports the failure; nobody waiting is fine.
-  entry.settled.catch(() => undefined);
-  pendingByOwner.set(owner, [...(pendingByOwner.get(owner) ?? []), entry]);
-  const evict = () => {
-    const rest = (pendingByOwner.get(owner) ?? []).filter((item) => item !== entry);
-    if (rest.length > 0) pendingByOwner.set(owner, rest);
-    else pendingByOwner.delete(owner);
-  };
-  send.then(evict, evict);
+/** Remembers what's typed, so that closing the form doesn't lose it. Not what
+ *  waits behind it: that can be filed on its own before this one comes back. */
+export function keepTyped(owner: string, session: RequestSession, draft: RequestDraft): void {
+  if (unfiledRequest(owner, session.requestKey)?.pending) return;
+  remember(owner, { ...session, draft, droppedUrl: false, refused: undefined, another: undefined });
 }
 
-/** This owner's send of exactly this key, reopened, if it still waits. */
-export function resumeSend(owner: string, requestKey: string): RequestSession | null {
-  const waiting = pendingByOwner.get(owner)?.find((item) => item.requestKey === requestKey);
-  return waiting
-    ? { draft: waiting.draft, droppedUrl: false, requestKey, pending: waiting.settled }
-    : null;
+/** Cancel. A send on its way can't be called back, so that one stays. */
+export function dropTyped(owner: string, requestKey: string): void {
+  const typed = unfiledRequest(owner, requestKey);
+  if (typed && !typed.pending) forget(owner, typed);
+}
+
+let onScreen: string | null = null;
+
+/** Marks this request's form as on screen until the returned function runs. */
+export function showingForm(requestKey: string): () => void {
+  onScreen = requestKey;
+  return () => {
+    if (onScreen === requestKey) onScreen = null;
+  };
+}
+
+/** Remembers a send until the server has filed it. A refused one stays, with
+ *  the reason, ready to be sent again. The form shows how it went. `away` is
+ *  told instead when that form isn't on screen anymore, also after Orders was
+ *  left, which takes its whole page down. */
+export function trackSend(
+  owner: string,
+  requestKey: string,
+  draft: RequestDraft,
+  send: Promise<unknown>,
+  away: (outcome: "sent" | "refused") => void = () => {},
+): void {
+  const pending = send.then(() => undefined);
+  // Whoever reopens the form reports the failure; nobody waiting is fine.
+  pending.catch(() => undefined);
+  const sent: RequestSession = {
+    ...unfiledRequest(owner, requestKey),
+    requestKey,
+    draft,
+    droppedUrl: false,
+    refused: undefined,
+    pending,
+  };
+  remember(owner, sent);
+  const end = (outcome: "sent" | "refused", settle: () => void) => {
+    // Sent again since, or its owner signed out.
+    if (!unfiledBy(owner).includes(sent)) return;
+    settle();
+    if (onScreen !== requestKey) away(outcome);
+  };
+  send.then(
+    () => end("sent", () => forget(owner, sent)),
+    (refused: unknown) => end("refused", () => remember(owner, { ...sent, pending: undefined, refused })),
+  );
+}
+
+/** This owner's request with exactly this key, if it isn't filed yet. */
+export function unfiledRequest(owner: string, requestKey: string): RequestSession | undefined {
+  return unfiledBy(owner).find((item) => item.requestKey === requestKey);
 }
 
 /** Drops everything remembered for an owner who is no longer signed in. */
 export function forgetSends(owner: string): void {
-  pendingByOwner.delete(owner);
+  if (unfiled?.owner === owner) unfiled = null;
 }
 
 export function afterConfirmation(current: RequestSession | null, requestKey: string) {

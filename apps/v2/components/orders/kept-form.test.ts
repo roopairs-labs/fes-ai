@@ -198,6 +198,20 @@ describe("no second copy of a send", () => {
     expect(back?.another).toBeUndefined();
   });
 
+  test("a send refused while Orders is down comes back with the reason, and the linked product behind it", async () => {
+    const another = newSession({ title: "Gasket", url: "https://www.grainger.com/product/123", quantity: "3", rejectedUrl: false });
+    const open = { ...newSession(), another };
+    const send = deferred();
+    trackSend(ANN, open.requestKey, TYPED, send.promise);
+    erroredWith(open);
+    const reason = new Error("Workspace changed. Reopen Orders.");
+    send.reject(reason);
+    await expect(send.promise).rejects.toThrow("Workspace changed");
+    const back = mountPanel(keeper, [ann]).session;
+    expect(back).toMatchObject({ requestKey: open.requestKey, draft: TYPED, refused: reason, another });
+    expect(back?.pending).toBeUndefined();
+  });
+
   test("a send that landed leaves nothing to restore", async () => {
     const open = newSession();
     const send = deferred();
