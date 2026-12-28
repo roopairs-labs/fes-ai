@@ -117,6 +117,24 @@ describe("agent ownership", () => {
     expect(await t.withIdentity(alice).query(api.agents.getAgent, { key: id })).toBeNull();
   });
 
+  test("a save from an older copy is refused, so it can't undo a newer one", async () => {
+    const t = convexTest(schema, modules).withIdentity(alice);
+    const id = await t.mutation(api.agents.createAgent, recipe);
+    await t.run((ctx) => ctx.db.patch(id, { updatedAt: 1 }));
+    const opened = { id, ...recipe, expectedUpdatedAt: 1 };
+    const saved = () => t.query(api.agents.getAgent, { key: id });
+
+    await t.mutation(api.agents.updateAgent, { ...opened, instructions: "Newer." });
+    await expect(
+      t.mutation(api.agents.updateAgent, { ...opened, name: "Renamed" }),
+    ).rejects.toThrow(/changed since you opened it/);
+    expect(await saved()).toMatchObject({ name: recipe.name, instructions: "Newer." });
+
+    // A tab loaded before versions were sent can still save.
+    await t.mutation(api.agents.updateAgent, { id, ...recipe, name: "Renamed" });
+    expect(await saved()).toMatchObject({ name: "Renamed" });
+  });
+
   test("signed-out callers cannot create agents", async () => {
     const t = convexTest(schema, modules);
     await expect(t.mutation(api.agents.createAgent, recipe)).rejects.toThrow(/Sign in/);

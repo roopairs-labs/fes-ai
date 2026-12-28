@@ -185,12 +185,18 @@ export function SearchModal({
   const [deepQuery, setDeepQuery] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
 
-  /* ⌘K / Ctrl+K from anywhere. */
+  /* ⌘K / Ctrl+K from anywhere. While the palette is open, a letter goes in its
+     box wherever the cursor is: Base UI only moves the cursor a moment after
+     opening, and the first letter can come sooner. Focusing during keydown
+     makes the browser deliver the letter there. */
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key.toLowerCase() === "k" && (event.metaKey || event.ctrlKey)) {
+      const shortcut = event.metaKey || event.ctrlKey;
+      if (shortcut && event.key.toLowerCase() === "k") {
         event.preventDefault();
         onOpenChange(!open);
+      } else if (open && !shortcut && !event.altKey && /^\S$/.test(event.key)) {
+        inputRef.current?.focus();
       }
     };
     window.addEventListener("keydown", onKeyDown);
