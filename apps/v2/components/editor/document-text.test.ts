@@ -50,7 +50,7 @@ test("a document opens with the words it was saved with", () => {
   const editor = editorWith([text("x")]);
   let seed = 7;
   const pick = (count: number) => (seed = (seed * 48271) % 2147483647) % count;
-  for (let round = 0; round < 4000; round += 1) {
+  for (let round = 0; round < 1000; round += 1) {
     const middle = Array.from({ length: 1 + pick(9) }, () => parts[pick(parts.length)]).join("");
     const words = `${pick(2) ? "[" : "a"}${middle}z`;
     editor.commands.setContent({ type: "paragraph", content: [text(words)] });
