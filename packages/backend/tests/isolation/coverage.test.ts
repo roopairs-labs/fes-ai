@@ -42,7 +42,8 @@ test("every file with functions that names a workspace table belongs to an area"
 
 /** The lookups in workspace tables that may start from something other than one workspace. */
 const ACROSS: Record<string, string> = {
-  "membership/access:endedSeat, memberships": "The caller's own seats that ended, to name the workspace they were in.",
+  "membership/access:lastSeat, memberships":
+    "One person's own seats that ended, to name the workspace they were in to them, or to our staff when they ask for access.",
   "membership/admin:listWorkspaces, workspaces": "The console shows platform admins every company.",
   "membership/admin:ownerOf, memberships": "The named owner's seats, of which it keeps the one in this workspace.",
   "membership/admin:workspacePage, workspaces": "The console shows platform admins every company.",

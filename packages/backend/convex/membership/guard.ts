@@ -21,7 +21,7 @@ import {
 } from "../_generated/server";
 import { recordWorkspaceEvent } from "../workspaceEvents/record";
 import { roleAtLeast, type Role } from "./permissions";
-import { withdrawAnswers } from "./requestInvites";
+import { isOpen, withdrawAnswers } from "./requestInvites";
 
 export { roleAtLeast, type Role };
 
@@ -219,7 +219,7 @@ async function closeOpenRequests(
     .order("desc")
     .take(20);
   for (const request of [...theirs, ...withoutAccount]) {
-    if (request.status !== "pending" && request.status !== "invited") continue;
+    if (!isOpen(request)) continue;
     await withdrawAnswers(ctx, request._id);
     await ctx.db.patch(request._id, {
       status: "approved",

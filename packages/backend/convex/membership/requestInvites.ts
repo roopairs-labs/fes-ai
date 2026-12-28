@@ -1,10 +1,13 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 
-/* The invites that answer access requests. In a file of its own because
-   guard.ts needs it as well, and invites.ts imports guard.ts. */
+/* Open access requests and the invites that answer them. In a file of its own
+   because guard.ts needs it as well, and invites.ts imports guard.ts. */
 
 type ReadCtx = { db: QueryCtx["db"] };
+
+/** Waiting for our staff to answer, or for the person to use their invite. */
+export const isOpen = ({ status }: Doc<"accessRequests">) => status === "pending" || status === "invited";
 
 /** Nobody has used or withdrawn it. */
 export const isWaiting = (invite: Doc<"invites">) => !invite.acceptedAt && !invite.revokedAt;

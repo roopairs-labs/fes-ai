@@ -34,7 +34,10 @@ export const documents = defineArea({
 
   cases: (on) => [
     on.query(api.documents.getDocument, (side) => ({ documentId: side.document })),
-    on.mutation(api.documents.updateDocumentContent, (side) => ({ documentId: side.document, content: "Mine now" })),
+    on.mutation(api.documents.updateDocumentContent, (side) => ({
+      documentId: side.document, content: "Mine now", base: "Check the fan", shownBase: "Check the fan.",
+    })),
+    on.mutation(api.documents.updateDocumentContent, (side) => ({ documentId: side.document, content: "Mine now" }), { when: "from an old tab" }),
     on.mutation(api.documents.ensureDocumentShareId, (side) => ({ documentId: side.document }), { when: "the first time" }),
     on.mutation(api.documents.ensureDocumentShareId, (side) => ({ documentId: side.linkedDocument }), {
       when: "again", acmeGets: (answer) => (answer as { shortId: string }).shortId === "acme-document",
@@ -55,7 +58,7 @@ export const documents = defineArea({
       internal.documents.applyDocumentEdits,
       (side) => ({
         userId: side.me.userId, assistantId: side.running, streamId: side.streamId, threadId: side.chat, documentId: side.document,
-        edits: editsOf("Check the fan"),
+        edits: editsOf("Check the fan"), shown: "Check the fan",
       }),
       FROM_THE_MODEL,
     ),

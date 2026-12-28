@@ -251,7 +251,7 @@ test("mcpCallTool turns JSON-RPC failures into structured diagnostics", async ()
       { status: 200, headers: { "content-type": "application/json" } },
     ),
   ];
-  globalThis.fetch = (async () => responses.shift()!) as typeof fetch;
+  globalThis.fetch = (async () => responses.shift()!) as unknown as typeof fetch;
 
   try {
     await mcpCallTool(
@@ -300,7 +300,7 @@ test("mcpCallTool structures MCP isError result payloads", async () => {
       { status: 200, headers: { "content-type": "application/json" } },
     ),
   ];
-  globalThis.fetch = (async () => responses.shift()!) as typeof fetch;
+  globalThis.fetch = (async () => responses.shift()!) as unknown as typeof fetch;
 
   try {
     const result = await mcpCallTool(
@@ -333,7 +333,7 @@ test("mcpCallTool keeps the requested operation when initialization fails", asyn
         },
       }),
       { status: 403, headers: { "x-request-id": "init-request-2" } },
-    )) as typeof fetch;
+    )) as unknown as typeof fetch;
 
   try {
     await mcpCallTool(

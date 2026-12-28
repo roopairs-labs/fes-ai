@@ -8,6 +8,7 @@ import {
 import type { Id } from "@whirl/backend/convex/_generated/dataModel";
 
 import type { ConnectorCard, ConnectorsOverview, Revocation } from "./connectors-data";
+import type { MentionTarget } from "./integrations";
 import type { InstalledIntegration, StoreIntegration } from "./integrations-data";
 import type { McpServer } from "./mcp-servers";
 import { FALLBACK_CATEGORY, groupByCategory, STORE_CATEGORY_ORDER } from "./store-categories";
@@ -59,7 +60,7 @@ export type IntegrationItem = {
   id: string;
   name: string;
   description: string;
-  /** What the person needs from the vendor first. */
+  /** What the person should know before connecting. */
   note?: string;
   category: string;
   logo: ItemLogo;
@@ -67,6 +68,8 @@ export type IntegrationItem = {
   /** Null for a listing that was taken down after the person connected it. */
   connect: ItemConnect | null;
   keys?: ItemKeys;
+  /** Nobody can connect it yet, so it has no Connect button. */
+  notReady?: boolean;
   /** Null when not connected, undefined until we know. */
   connection: Connection | null | undefined;
   /** Disconnects FES AI is still following up at the app, newest first. */
@@ -79,7 +82,11 @@ export type IntegrationSources = {
   entries?: readonly IntegrationEntry[];
   /** Undefined while loading, as in the queries. Pass empty lists for someone
    *  signed out. */
-  overview: Pick<ConnectorsOverview, "configured" | "connections" | "revocations"> | undefined;
+  overview:
+    | (Pick<ConnectorsOverview, "configured" | "connections" | "revocations"> & {
+        curated?: ConnectorsOverview["curated"];
+      })
+    | undefined;
   store: readonly StoreIntegration[] | null;
   installed: readonly InstalledIntegration[] | null;
   servers: readonly McpServer[] | undefined;
@@ -87,6 +94,11 @@ export type IntegrationSources = {
 
 /** Most marks are drawn for a white page, in dark mode too. */
 const WHITE = "#fff";
+
+/** In place of an app's own note while its sign-in isn't the small one that the
+ *  note describes (backend connectors/authConfigs.ts). */
+const ASKS_FOR_MORE =
+  "Right now this app's sign-in asks for more than FES AI uses. Read the list before you allow it.";
 
 /** Where Composio serves an app's logo. Search results carry this address,
  *  but a saved connection doesn't. */
@@ -222,6 +234,9 @@ export function listIntegrations({
   const apps: IntegrationItem[] = [];
   const comingSoon: ComingSoonItem[] = [];
 
+  const asksForMore = new Set(
+    overview?.curated?.filter((card) => card.asksForMore).map((card) => card.slug),
+  );
   const listedToolkits = new Set<string>();
   for (const entry of entries) {
     const { id, name, description, category } = entry;
@@ -241,6 +256,7 @@ export function listIntegrations({
       if (overview?.configured === false && !connection && reminders.length === 0) continue;
       apps.push({
         ...shared,
+        note: asksForMore.has(toolkit) ? ASKS_FOR_MORE : note,
         connect: { via: "composio", toolkit },
         connection,
         reminders,
@@ -333,6 +349,7 @@ export function catalogItem(
     logo: { url: card.logoUrl, tile: WHITE },
     verified: false,
     connect: { via: "composio", toolkit: card.slug },
+    notReady: card.notReady,
     connection,
     reminders,
   };
@@ -387,6 +404,33 @@ export function ownServers(
 ): McpServer[] {
   const onCards = new Set(apps.map((app) => app.connection?.serverId));
   return (servers ?? []).filter((server) => !server.fromStore && !onCards.has(server.id));
+}
+
+/** What the person can tag in a chat: each app and server they connected that
+ *  works right now, by its saved name, which is what the chat calls it. */
+export function mentionTargets({
+  overview,
+  installed,
+  servers,
+}: Pick<IntegrationSources, "overview" | "installed" | "servers">): MentionTarget[] {
+  const { apps } = listIntegrations({ overview, installed, servers, store: [] });
+  const appOf = new Map(apps.map((app) => [app.connection?.serverId, app]));
+  return (servers ?? []).flatMap((server) => {
+    const app = appOf.get(server.id);
+    // Its row alone doesn't say whether the sign-in was ever finished.
+    if (!app && server.fromStore) return [];
+    const status =
+      app?.connection?.status ??
+      serverStatus(server, server.authMode !== "oauth" || server.oauthConnected);
+    if (status !== "connected") return [];
+    return {
+      serverId: server.id,
+      name: server.name,
+      logoUrl: app?.logo.url ?? null,
+      iconSvg: app?.logo.svg,
+      tile: app?.logo.tile,
+    };
+  });
 }
 
 /** One of the person's own servers as a card, for when its list isn't there. */

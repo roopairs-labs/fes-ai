@@ -6,9 +6,9 @@ import { StatusPill } from "./status-pill";
 import type { ListedOrder } from "./use-orders";
 
 /* One request in the team list: what, how much, who asked and where it
-   stands. The whole row opens the detail. An owner's abandoned checkout
-   drops the stale buyer line and asks them to check. The detail's fresh
-   read still decides what they can do. */
+   stands. The whole row opens the detail. A checkout whose buyer is gone
+   drops the stale buyer line and says who has to check: an owner reads
+   that it's them. The detail's fresh read still decides what they can do. */
 
 export function OrderRow({
   order,
@@ -22,8 +22,8 @@ export function OrderRow({
   /* When it reached its status. A later correction doesn't make an old
      delivery look new. */
   const updated = order.history.findLast((entry) => !entry.corrected)?.at ?? order._creationTime;
-  const abandoned = order.status === "approved" && order.abandoned;
-  const buyer = order.status === "approved" && !abandoned ? approverName(order.history) : null;
+  const buyerGone = order.status === "approved" && order.buyerGone;
+  const buyer = order.status === "approved" && !buyerGone ? approverName(order.history) : null;
   return (
     <li>
       <button
@@ -49,10 +49,14 @@ export function OrderRow({
             <span aria-hidden className="hidden sm:inline">·</span>
             <span className="hidden truncate sm:inline">{order.requesterName}</span>
           </span>
-          {abandoned && (
+          {buyerGone && (
             <span className="flex min-w-0 items-center gap-1 text-[12px] font-medium text-amber-700 dark:text-amber-300">
               <IconAlertTriangleFilled size={12} className="shrink-0" />
-              <span>Buyer no longer assigned. Check whether the order was placed.</span>
+              <span>
+                {order.abandoned
+                  ? "Buyer no longer assigned. Check whether the order was placed."
+                  : "Nobody is buying this anymore. An owner needs to check it."}
+              </span>
             </span>
           )}
           {buyer && (

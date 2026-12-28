@@ -147,7 +147,7 @@ fes.directory's DNS is on Vercel nameservers in the same Roopairs team.
 1. **OWNER**: in org `roopairs`, create a separate project for production
    (for example `fes_ai_prod`) so prod connected accounts, the webhook and
    the verifier don't mix with local dev. Hobby plan, $0.
-2. Use a [scoped project key](https://docs.composio.dev/reference/authenticating-to-composio/project-api-key-permissions.md) for sessions and connected accounts (read/write), session tool execution (write), toolkits and tools (read). Separate administrative provisioning from runtime; check legacy MCP and auth-config dependencies before narrowing an existing key. Set `COMPOSIO_API_KEY` on Convex prod via a secret channel.
+2. Use a [scoped project key](https://docs.composio.dev/reference/authenticating-to-composio/project-api-key-permissions.md) for sessions, connected accounts and auth configs (read/write), session tool execution (write), toolkits and tools (read). The app makes the auth configs for Gmail, Google Calendar, Google Sheets, Google Drive and Outlook itself (`docs/fes/connectors-config.md`, section 1); without that access they still connect, but ask for more than they use. Check legacy MCP dependencies before narrowing an existing key. Set `COMPOSIO_API_KEY` on Convex prod via a secret channel.
 3. Webhook: Project Settings, Webhooks, URL
    `https://<prod-name>.convex.site/composio/webhook`, connected-account
    events (expired or revoked). Copy the signing secret to

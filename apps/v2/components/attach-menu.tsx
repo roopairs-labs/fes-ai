@@ -19,10 +19,7 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import {
-  useMentionableIntegrations,
-  type MentionTarget,
-} from "@/lib/integrations";
+import type { MentionTarget } from "@/lib/integrations";
 import { useMentionableSkills } from "@/lib/skills-data";
 import { IntegrationLogo } from "./integration-logo";
 
@@ -60,6 +57,7 @@ function MentionSubmenu({
               name={mention.name}
               logoUrl={mention.logoUrl}
               iconSvg={mention.iconSvg}
+              tile={mention.tile}
               size={18}
             />
             <span className="min-w-0 truncate">{mention.name}</span>
@@ -76,17 +74,19 @@ function MentionSubmenu({
    installed) it's just those two rows. The plus turns into an × while open —
    same trick as v1. */
 export function AttachMenu({
+  integrations,
   onMention,
   onFiles,
   onVoice,
 }: {
+  /** The apps this chat can use: none in a locked one. */
+  integrations: MentionTarget[];
   onMention: (name: string) => void;
   onFiles: (files: FileList) => void;
   /** Absent where dictation isn't offered (no recorder, signed out, or a
    *  locked chat). */
   onVoice?: () => void;
 }) {
-  const integrations = useMentionableIntegrations();
   const skills = useMentionableSkills();
   const inputRef = useRef<HTMLInputElement>(null);
   const hasMentions = integrations.length > 0 || skills.length > 0;

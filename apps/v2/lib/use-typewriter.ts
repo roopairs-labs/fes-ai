@@ -17,7 +17,11 @@ import { usePageVisible } from "./page-visibility";
    when this view opened (a reload, a second tab, coming back to the chat):
    it shows at once, and only what arrives after it types. Typing it all out
    again would hide words the person had already read, and Stop keeps exactly
-   what is on screen. */
+   what is on screen.
+
+   Once the reply has ended there are no more bursts to smooth out, and the
+   person is waiting for words that are already here. The rest then shows in
+   a quarter of a second: every tick halves what's outstanding. */
 
 const TICK_MS = 28;
 const MAX_STEP = 64;
@@ -42,6 +46,8 @@ export function useTypewriter(
   /** The reply ended early, so its text is final: what was on screen when
    *  someone pressed Stop, or all the model wrote before it broke off. */
   halted = false,
+  /** The reply is complete: no more text will arrive. */
+  ended = false,
 ): { text: string; caughtUp: boolean } {
   const sourceText = loadedText ?? "";
   /* Null until the reply has loaded. */
@@ -75,13 +81,14 @@ export function useTypewriter(
           const current = Math.min(count ?? sourceText.length, sourceText.length);
           const remaining = sourceText.length - current;
           if (remaining <= 0) return count;
+          if (ended) return current + Math.min(remaining, Math.ceil((remaining * scale) / 2));
           const step = Math.ceil((remaining * scale) / 8);
           return current + Math.min(MAX_STEP * scale, Math.max(1, step));
         });
       });
     }, tickMs);
     return () => clearInterval(id);
-  }, [sourceText, animate, halted, caughtUp, visible]);
+  }, [sourceText, animate, halted, ended, caughtUp, visible]);
 
   if (!animate || halted) return { text: sourceText, caughtUp: true };
   return { text: sourceText.slice(0, clamped), caughtUp };
