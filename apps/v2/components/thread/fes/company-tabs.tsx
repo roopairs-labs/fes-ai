@@ -12,6 +12,9 @@ export type CompanyTabProps = {
   profile: CompanyProfile;
   /** Filled in on the Request service form. */
   requestPrefill?: RequestPrefill;
+  /** The saved result the profile was opened from. Its card in the chat has the
+   *  same Request service form, and the same receipt. */
+  savedPhase?: string;
   onNavigate: (tab: CompanyTabId) => void;
 };
 

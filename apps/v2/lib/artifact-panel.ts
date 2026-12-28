@@ -22,6 +22,8 @@ export type ArtifactPanelTarget =
       profile?: FesToolOutput<"get_company">;
       /** The results map it was opened from, for the back button. */
       back?: FesMapView;
+      /** The saved result it was opened from. */
+      savedPhase?: string;
     }
   /* A pin for every Service Company in one FES search. */
   | { kind: "map"; view: FesMapView };
@@ -83,8 +85,9 @@ export function openCompanyPanel(
   slug: string,
   profile?: FesToolOutput<"get_company">,
   back?: FesMapView,
+  savedPhase = back?.savedPhase,
 ) {
-  set({ ...state, target: { kind: "company", slug, profile, back } });
+  set({ ...state, target: { kind: "company", slug, profile, back, savedPhase } });
 }
 
 export function openMapPanel(view: FesMapView) {
