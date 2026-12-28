@@ -339,6 +339,83 @@ describe("when someone deletes their account", () => {
   });
 });
 
+describe("a request for access from someone who deletes their account", () => {
+  const { requestAccess, decideRequest, listRequests } = api.membership.access;
+  const ops = (t: T) => as(t, "ops");
+  const ask = async (t: T, who: string, email = `${who}@new.test`) => {
+    await mirror(t, who, { email });
+    return (await as(t, who).mutation(requestAccess, { name: who, company: "Gone Grill" })).requestId;
+  };
+  const approve = (t: T, requestId: Id<"accessRequests">) =>
+    ops(t).mutation(decideRequest, { requestId, decision: "approve" });
+  const waiting = async (t: T) => (await ops(t).query(listRequests, { status: "pending" })).map((row) => row.name);
+  const approved = async (t: T) => (await ops(t).query(api.membership.approvals.list, {})).map((row) => row.name);
+
+  test("closes, with nobody's name on it, and only theirs", async () => {
+    const t = setup();
+    const requestId = await ask(t, "gus");
+    await ask(t, "dee");
+    await deleteAccount(t, "gus");
+    expect(await waiting(t)).toEqual(["dee"]);
+    const closed = await t.run((ctx) => ctx.db.get(requestId));
+    expect(closed).toMatchObject({ status: "denied", decidedAt: expect.any(Number), email: "gus@new.test" });
+    expect(closed).not.toHaveProperty("decidedBy");
+  });
+
+  test("closes after our staff approved it too, and the invite stops working", async () => {
+    const t = setup();
+    await approve(t, await ask(t, "gus"));
+    await approve(t, await ask(t, "dee"));
+    await deleteAccount(t, "gus");
+    expect(await approved(t)).toEqual(["dee"]);
+    expect((await openInvites(t)).map(([, email]) => email)).toEqual(["dee@new.test"]);
+  });
+
+  test("an answer it already had stays as it was", async () => {
+    const t = setup();
+    const requestId = await ask(t, "gus");
+    await ops(t).mutation(decideRequest, { requestId, decision: "deny" });
+    const before = await t.run((ctx) => ctx.db.get(requestId));
+    await deleteAccount(t, "gus");
+    expect(await t.run((ctx) => ctx.db.get(requestId))).toEqual(before);
+  });
+
+  test("with a new account at the same address, only the new request is listed, and it can be approved", async () => {
+    const t = setup();
+    await ask(t, "gus", "gus@new.test");
+    await deleteAccount(t, "gus");
+    const again = await ask(t, "gus_again", "gus@new.test");
+    expect(await waiting(t)).toEqual(["gus_again"]);
+    expect(await codeOf(approve(t, again))).toBe("ok");
+  });
+
+  test("left open from before, it isn't listed, and approving it says why it can't be", async () => {
+    const t = setup();
+    const stuck = await ask(t, "gus");
+    await approve(t, await ask(t, "ida"));
+    await deletedEarlier(t, "gus");
+    await deletedEarlier(t, "ida");
+    expect(await waiting(t)).toEqual([]);
+    expect(await approved(t)).toEqual([]);
+    expect(await ops(t).query(listRequests, {})).toEqual([]);
+    await expect(approve(t, stuck)).rejects.toMatchObject({
+      data: { message: "They deleted their account, so there is nobody to let in." },
+    });
+    // A tab from before can still put it away.
+    expect(await codeOf(ops(t).mutation(decideRequest, { requestId: stuck, decision: "deny" }))).toBe("ok");
+  });
+
+  test("an address that isn't confirmed is said to be theirs, not our staff's", async () => {
+    const t = setup();
+    const requestId = await ask(t, "gus");
+    await mirror(t, "gus", { email: "gus@other.test", verified: false });
+    expect(await waiting(t)).toEqual(["gus"]);
+    await expect(approve(t, requestId)).rejects.toMatchObject({
+      data: { message: "They haven't confirmed their email address yet, so they can't be invited." },
+    });
+  });
+});
+
 describe("a seat left over from before", () => {
   test.each(["removing it", "making them a member"])(
     "%s by hand withdraws every open invite to them, also one sent after the deletion",
