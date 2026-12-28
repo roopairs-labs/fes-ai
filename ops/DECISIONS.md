@@ -784,3 +784,4 @@ One line each: when, who, what, why.
 - 2026-12-28 crew (fes-ai#501): Members of a workspace won't see a deleted chat either, once chats can be shared inside one.
 - 2026-12-28 crew (fes-ai#501): Schema: the field is additive, and old rows and the live version work without it. Only a chat deleted in the last 10 minutes has it.
 - 2026-12-28 crew (fes-ai#501): Nothing more is deleted than before, and only when its owner presses Delete.
+- 2026-12-28 crew (fes-ai#500): Our own daily copy, not a request to Composio for each page or keystroke. Their categories filter takes their tags, not the 19 names.

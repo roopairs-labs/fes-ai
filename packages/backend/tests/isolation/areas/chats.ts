@@ -9,7 +9,7 @@ const SHARE_LINK = "Made for people outside the company: whoever holds the link 
 
 /** Chats, and the folders they are kept in. */
 export const chats = defineArea({
-  files: ["threads", "folders", "threadCleanup", "threadDeletion"],
+  files: ["threads", "folders", "threadCleanup"],
 
   async seed(ctx, side) {
     const { tag, workspaceId, me, thread } = side;
@@ -23,11 +23,10 @@ export const chats = defineArea({
       ctx.db.insert("threads", { userId, title: `Walk-in ${title}, ${me.name}`, workspaceId, ...times, ...fields });
     const quiet = await addChat("compressor", { folderId: folder });
     const incognito = await addChat("lease", { incognito: true });
-    const deleted = await addChat("invoice", { deletedAt: NOW });
     await ctx.db.patch(thread, { folderId: folder, pinnedAt: NOW, shareId: `${tag}-link` });
 
     await fillChat(ctx, side, incognito);
-    return { folder, otherFolder, quiet, incognito, deleted, ...(await fillChat(ctx, side, thread)) };
+    return { folder, otherFolder, quiet, incognito, ...(await fillChat(ctx, side, thread)) };
   },
 
   cases: (on) => [
@@ -48,8 +47,6 @@ export const chats = defineArea({
     on.mutation(api.threads.setFolder, (side) => ({ threadId: side.thread, folderId: side.otherFolder })),
     on.mutation(api.threads.setModel, (side) => ({ threadId: side.thread, model: "Fast" })),
     on.mutation(api.threads.deleteThread, (side) => ({ threadId: side.thread })),
-    on.mutation(api.threadDeletion.start, (side) => ({ threadId: side.thread })),
-    on.mutation(api.threadDeletion.undo, (side) => ({ threadId: side.deleted })),
     on.mutation(api.threads.purgeIncognito, (side) => ({ threadId: side.incognito }), { when: "one chat" }),
     on.mutation(api.threads.purgeIncognito, (side) => ({ keep: [side.thread] }), { when: "all but the open ones" }),
     on.mutation(api.threads.shareThread, (side) => ({ threadId: side.quiet })),
@@ -68,6 +65,5 @@ export const chats = defineArea({
     "threads:getSharedThread": SHARE_LINK,
     "threads:forkSharedThread": SHARE_LINK,
     "threadCleanup:removeRest": "Internal. Deleting a chat passes that chat, once deleteThread or purgeIncognito has removed it.",
-    "threadDeletion:finish": "Internal. Deleting a chat passes that chat, and it only removes one its owner deleted.",
   },
 });

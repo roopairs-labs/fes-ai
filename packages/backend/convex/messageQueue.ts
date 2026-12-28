@@ -45,7 +45,7 @@ import {
   UPLOAD_UNAVAILABLE_MESSAGE,
   withoutClientSource,
 } from "./uploads/ownership";
-import { canUseThread, isBeingDeleted, type ThreadCapability } from "./sharing/threadAccess";
+import { canUseThread, type ThreadCapability } from "./sharing/threadAccess";
 
 /* Messages queued behind a reply that's still being written.
 
@@ -145,7 +145,6 @@ export const enqueue = mutation({
     // A file is its storage id only; a client url or data is never kept.
     const attachments = clientAttachments(sentAttachments);
     const { thread, userId } = await ownedThread(ctx, threadId);
-    if (isBeingDeleted(thread)) throw new Error("Thread not found");
     if (clientSendId) {
       // Still waiting: the thread's queue is small (MAX_QUEUED_PER_THREAD).
       const waiting = await queuedFor(ctx, threadId).take(MAX_QUEUED_PER_THREAD);
