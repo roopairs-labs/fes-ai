@@ -23,7 +23,15 @@ async function deleteChat(page: Page) {
 
 type Tab = { page: Page; traffic: Awaited<ReturnType<typeof interceptConvex>> };
 
-const test = base.extend<{ tabs: { other: Tab; deleteAndUndo: () => Promise<void> } }>({
+type Tabs = {
+  other: Tab;
+  /** The other tab first, so Undo is about the later one. */
+  deleteInBoth: () => Promise<void>;
+  /** In the first tab. */
+  bringBack: () => Promise<void>;
+};
+
+const test = base.extend<{ tabs: Tabs }>({
   /** The same chat in the list of two tabs. The other tab's clock moves when
    *  the test says, so it has a browser of its own: tabs share a clock. */
   tabs: async ({ browser, page, setReply, signIn }, provide) => {
@@ -45,9 +53,16 @@ const test = base.extend<{ tabs: { other: Tab; deleteAndUndo: () => Promise<void
 
     await provide({
       other,
-      /** In the first tab. */
-      deleteAndUndo: async () => {
+      deleteInBoth: async () => {
+        /* A deleted chat leaves the other tab's list once the server knows. */
+        traffic.hold(api.threadDeletion.start);
         await deleteChat(page);
+        await deleteChat(other.page);
+        await expect.poll(() => other.traffic.isAnswered(api.threadDeletion.start)).toBe(true);
+        traffic.release(api.threadDeletion.start);
+        await expect.poll(() => traffic.isAnswered(api.threadDeletion.start)).toBe(true);
+      },
+      bringBack: async () => {
         await undo(page).click();
         await expect(chat(page)).toBeVisible();
         await expect.poll(() => traffic.isAnswered(api.threadDeletion.undo)).toBe(true);
@@ -63,31 +78,32 @@ test.afterEach(async ({ page }) => {
   await expect(page.getByText(ANSWER)).toBeVisible();
 });
 
-test("Undo also ends the delete another tab is still counting down", async ({ tabs: { other, deleteAndUndo } }) => {
-  await deleteChat(other.page);
-  await deleteAndUndo();
+test("Undo also ends the delete another tab is still counting down", async ({ tabs: { other, deleteInBoth, bringBack } }) => {
+  await deleteInBoth();
+  await bringBack();
 
   await other.page.clock.runFor(UNDO_WINDOW_MS);
   await expect.poll(() => other.traffic.isAnswered(api.threads.deleteThread)).toBe(true);
   await expect(chat(other.page)).toBeVisible();
 });
 
-test("Undo at the last moment holds when the other tab's delete is already on its way", async ({ tabs: { other, deleteAndUndo } }) => {
-  await deleteChat(other.page);
+test("Undo at the last moment holds when the other tab's delete is already on its way", async ({ tabs: { other, deleteInBoth, bringBack } }) => {
+  await deleteInBoth();
   other.traffic.hold(api.threads.deleteThread);
   await other.page.clock.runFor(UNDO_WINDOW_MS);
   await expect.poll(() => other.traffic.isHeld(api.threads.deleteThread)).toBe(true);
-  await deleteAndUndo();
+  await bringBack();
 
   other.traffic.release(api.threads.deleteThread);
   await expect.poll(() => other.traffic.isAnswered(api.threads.deleteThread)).toBe(true);
   await expect(chat(other.page)).toBeVisible();
 });
 
-test("a delete from before Undo that gets there late says the chat was brought back", async ({ tabs: { other, deleteAndUndo } }) => {
+test("a delete from before Undo that gets there late says the chat was brought back", async ({ page, tabs: { other, bringBack } }) => {
   other.traffic.hold(api.threadDeletion.start);
   await deleteChat(other.page);
-  await deleteAndUndo();
+  await deleteChat(page);
+  await bringBack();
 
   other.traffic.release(api.threadDeletion.start);
   await expect(other.page.getByText(`"${NAME}" was brought back in another tab.`)).toBeVisible();

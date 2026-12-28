@@ -25,6 +25,7 @@ mock.module("convex/react", () => ({
   ...convexReact,
   useMutation: (ref: never) => (active ? async () => null : convexReact.useMutation(ref)),
   useQuery: (ref: never, args: never) => (active ? undefined : convexReact.useQuery(ref, args)),
+  useQueries: (requests: never) => (active ? {} : convexReact.useQueries(requests)),
 }));
 
 const { ArtifactPanel } = await import("./artifact-panel");

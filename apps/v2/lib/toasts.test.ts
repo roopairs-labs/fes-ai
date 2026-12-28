@@ -73,8 +73,11 @@ describe("a delete with Undo", () => {
 });
 
 describe("a delete that the server hears about", () => {
-  function deleteChat(start: () => Promise<unknown>) {
-    const restore = mock(() => Promise.resolve());
+  /* The answer to a request is a few microtasks away. */
+  const answered = async () => {
+    for (let i = 0; i < 5; i += 1) await Promise.resolve();
+  };
+  function deleteChat(start: () => Promise<unknown>, restore = mock(() => Promise.resolve())) {
     const commit = mock(() => Promise.resolve());
     requestDelete({ id: "chat", message: "Deleted", start, restore, commit });
     return { restore, commit };
@@ -82,17 +85,33 @@ describe("a delete that the server hears about", () => {
 
   test("goes out when its time is up, and says nothing about Undo", async () => {
     const { restore, commit } = deleteChat(async () => true);
+    await answered();
     await pass(20);
     expect(commit).toHaveBeenCalledTimes(1);
     expect(restore).not.toHaveBeenCalled();
   });
 
-  test("tells the server about Undo, once", async () => {
+  test("starts its time only once the server has it", async () => {
+    const slow = Promise.withResolvers<boolean>();
+    const { commit } = deleteChat(() => slow.promise);
+    await pass(600);
+    expect(commit).not.toHaveBeenCalled();
+    slow.resolve(true);
+    await answered();
+    await pass(19);
+    expect(commit).not.toHaveBeenCalled();
+    await pass(1);
+    expect(commit).toHaveBeenCalledTimes(1);
+  });
+
+  test("tells the server about Undo, once, also before the server has answered", async () => {
     const { restore, commit } = deleteChat(async () => true);
     undoDelete("chat");
     undoDelete("chat");
-    await pass(600);
     expect(restore).toHaveBeenCalledTimes(1);
+    await answered();
+    expect(jest.getTimerCount()).toBe(0);
+    await pass(600);
     expect(commit).not.toHaveBeenCalled();
   });
 
@@ -100,8 +119,11 @@ describe("a delete that the server hears about", () => {
     ["was brought back in another tab", async () => false],
     ["couldn't start", () => Promise.reject(new Error("Server Error"))],
   ] as const) {
-    test(`stops when it ${why}`, async () => {
+    test(`stops when it ${why}, and says so`, async () => {
       const { restore, commit } = deleteChat(start);
+      await answered();
+      /* Only the message that says so is still on a clock. */
+      expect(jest.getTimerCount()).toBe(1);
       await pass(600);
       expect(commit).not.toHaveBeenCalled();
       expect(restore).not.toHaveBeenCalled();
@@ -114,8 +136,18 @@ describe("a delete that the server hears about", () => {
     undoDelete("chat");
     const { commit } = deleteChat(async () => true);
     late.resolve(false);
+    await answered();
     await pass(20);
     expect(commit).toHaveBeenCalledTimes(1);
+  });
+
+  test("says so when Undo fails", async () => {
+    deleteChat(async () => true, mock(() => Promise.reject(new Error("gone"))));
+    undoDelete("chat");
+    expect(jest.getTimerCount()).toBe(0);
+    await answered();
+    expect(jest.getTimerCount()).toBe(1);
+    await pass(5);
   });
 });
 
