@@ -336,6 +336,12 @@ describe("finding an app", () => {
     expect(isListed(more("jira", "Jira"), listed)).toBe(false);
   });
 
+  test("an app nobody can connect yet says so on its card", () => {
+    const jobber = { slug: "jobber", name: "Jobber", description: "", logoUrl: null, categories: [] };
+    expect(catalogItem({ ...jobber, notReady: true }).notReady).toBe(true);
+    expect(catalogItem(jobber).notReady).toBeFalsy();
+  });
+
   test("groups keep the page's order, and an empty one isn't there", () => {
     const { apps } = list({ store: [listing()] });
     const titles = groupApps(apps).map(({ title }) => title);

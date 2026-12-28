@@ -67,6 +67,8 @@ export type IntegrationItem = {
   /** Null for a listing that was taken down after the person connected it. */
   connect: ItemConnect | null;
   keys?: ItemKeys;
+  /** Nobody can connect it yet, so it has no Connect button. */
+  notReady?: boolean;
   /** Null when not connected, undefined until we know. */
   connection: Connection | null | undefined;
   /** Disconnects FES AI is still following up at the app, newest first. */
@@ -346,6 +348,7 @@ export function catalogItem(
     logo: { url: card.logoUrl, tile: WHITE },
     verified: false,
     connect: { via: "composio", toolkit: card.slug },
+    notReady: card.notReady,
     connection,
     reminders,
   };

@@ -479,11 +479,13 @@ export const connect = action({
         internal.connectors.sync.getCached,
         { slug: toolkit },
       );
-      const name =
-        cached?.name ??
-        curatedToolkit(toolkit)?.name ??
-        (await client.getToolkit(toolkit))?.name ??
-        toolkit;
+      let name = cached?.name ?? curatedToolkit(toolkit)?.name;
+      if (!name) {
+        const found = await client.getToolkit(toolkit);
+        name = found?.name ?? toolkit;
+        // Its card has no Connect button. This is for an older page.
+        if (found?.needsOwnApp) throw new ConvexError(`${name} isn't available in FES AI yet.`);
+      }
       const serverId: Id<"mcpServers"> = await ctx.runMutation(
         internal.connectors.rows.ensureConnectorRow,
         { userId, toolkit, name },

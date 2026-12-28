@@ -164,7 +164,10 @@ export function IntegrationCard({
 
       <div className="flex shrink-0 items-center gap-1 self-center">
         {connection === undefined && <Skeleton className="h-7 w-[84px] rounded-full" />}
-        {connection === null && connect && (
+        {connection === null && item.notReady && (
+          <span className="text-[12px]/4 text-muted-foreground">Not available yet</span>
+        )}
+        {connection === null && !item.notReady && connect && (
           <Button
             variant="secondary"
             size="sm"
