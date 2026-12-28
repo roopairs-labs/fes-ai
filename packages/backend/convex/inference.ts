@@ -38,6 +38,7 @@ import {
   resolveModelKey,
 } from "./inference/modelTiers";
 import { readChatHistory, readUpTo, roomForChat, START_LEFT_OUT } from "./inference/chatHistory";
+import { namesIntegration } from "./inference/namedIntegration";
 import {
   handleStreamAssistant,
   streamAssistantOptionsResponse,
@@ -48,7 +49,6 @@ import {
   isOpenAttempt,
 } from "./inference/replyAttempt";
 import { withPraiseInPlainWords } from "./inference/fireTalk";
-import { namesIntegration } from "./inference/namedIntegration";
 import { wholeText } from "./inference/wholeText";
 import { drainQueuedMessages } from "./messageQueue";
 import { readCustomModel, readTierOverride } from "./models";
