@@ -30,6 +30,8 @@ const args = {
   threadId: v.id("threads"),
   /** The tab's clock when the button was pressed. */
   pressedAt: v.number(),
+  /** Which browser's clock that is. Tabs from before this existed send none. */
+  clock: v.optional(v.string()),
 };
 
 const deletionOf = (ctx: MutationCtx, threadId: Id<"threads">) =>
@@ -50,10 +52,13 @@ async function requireOwnThread(ctx: MutationCtx, threadId: Id<"threads">) {
 export const start = mutation({
   args: { ...args, attempt: v.string() },
   returns: v.boolean(),
-  handler: async (ctx, { threadId, pressedAt, attempt }) => {
+  handler: async (ctx, { threadId, pressedAt, clock, attempt }) => {
     await requireOwnThread(ctx, threadId);
     const deletion = await deletionOf(ctx, threadId);
-    if (deletion?.undoneAt !== undefined && deletion.undoneAt > pressedAt) return false;
+    // Two presses in one browser compare on its own clock, right or wrong.
+    const { undoneAt, undoneOn } = deletion ?? {};
+    const undone = undoneOn && undoneOn.clock === clock ? undoneOn.at : undoneAt;
+    if (undone !== undefined && undone > pressedAt) return false;
     const pending = { attempt, updatedAt: Date.now() };
     if (deletion) await ctx.db.patch(deletion._id, pending);
     else await ctx.db.insert("threadDeletions", { threadId, ...pending });
@@ -67,14 +72,15 @@ export const start = mutation({
 export const undo = mutation({
   args,
   returns: v.null(),
-  handler: async (ctx, { threadId, pressedAt }) => {
+  handler: async (ctx, { threadId, pressedAt, clock }) => {
     await requireOwnThread(ctx, threadId);
     const deletion = await deletionOf(ctx, threadId);
     const now = Date.now();
     const undone = {
       attempt: undefined,
-      // A clock that runs ahead must not refuse the next delete.
+      // A clock that runs ahead must not refuse the next delete elsewhere.
       undoneAt: Math.max(deletion?.undoneAt ?? 0, Math.min(pressedAt, now)),
+      undoneOn: clock === undefined ? undefined : { clock, at: pressedAt },
       updatedAt: now,
     };
     if (deletion) await ctx.db.patch(deletion._id, undone);

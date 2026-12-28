@@ -31,6 +31,7 @@ import {
   type PagedStore,
 } from "./paged-lists";
 import { newClientSendId } from "./client-send-id";
+import { clockId } from "./clock-id";
 import { clearThreadMessageCache } from "./message-cache";
 import { ANALYTICS_EVENTS, captureEvent } from "./posthog";
 import { requestDelete, showToast, usePendingDeleteIds } from "./toasts";
@@ -603,12 +604,17 @@ export function useThreadActions() {
               threadId: thread.id,
               attempt,
               pressedAt: Date.now(),
+              clock: clockId(),
             });
             if (started) clearThreadMessageCache(thread.id);
             return started;
           },
           restore: () =>
-            undoDeleteMutation({ threadId: thread.id, pressedAt: Date.now() }),
+            undoDeleteMutation({
+              threadId: thread.id,
+              pressedAt: Date.now(),
+              clock: clockId(),
+            }),
           commit: async () => {
             const deleted = await deleteThreadMutation({
               threadId: thread.id,
