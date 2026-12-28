@@ -17,6 +17,7 @@ import { holdArtifactPanel } from "@/lib/artifact-panel";
 import { threadIdFromPath } from "@/lib/team-access";
 import { useWorkspaceModules } from "@/lib/workspace-modules";
 import { useTeamMember } from "@/lib/team-context";
+import { withProfileAttempt } from "./card-attempt";
 import { draftFor, dropDraft, keepDraft } from "./request-drafts";
 import { forgetSave, saveFor, showingCard, subscribeToSaves, trackSave, type Save } from "./request-saves";
 import { RequestRecorded, RequestServiceForm, StillSaving, type RequestPrefill } from "./request-service-form";
@@ -112,7 +113,7 @@ function RequestServiceDialog(props: DialogProps) {
   return <CardDialog {...props} creator={creator} />;
 }
 
-type Attempt = { receipt: boolean; key: string; refused?: Save };
+type Attempt = { receipt: boolean; key: string; refused?: Save; next?: string };
 
 /** Where a save leaves its card: on the receipt once it is recorded, and until
  *  then on the form with what was typed. */
@@ -142,17 +143,16 @@ function CardDialog(props: DialogProps & { creator: string }) {
   const { company, creator, workspaceId, savedPhase, companyId, path, onClose } = props;
   const threadId = threadIdFromPath(path) as Id<"threads"> | null;
   const savedCard = threadId && savedPhase && companyId ? { threadId, savedPhase, companyId } : null;
-  const recovered = useServiceQuery(
-    api.serviceRequests.requests.cardAttempt,
-    savedCard
-      ? {
-          ...savedCard,
-          source: company.source,
-          expectedCreator: creator,
-          workspaceId: workspaceId as Id<"workspaces">,
-        }
-      : "skip",
-  );
+  const asked = savedCard && {
+    ...savedCard,
+    source: company.source,
+    expectedCreator: creator,
+    workspaceId: workspaceId as Id<"workspaces">,
+  };
+  const own = useServiceQuery(api.serviceRequests.requests.cardAttempt, asked ?? "skip");
+  const askProfile = asked && savedPhase !== "profile" ? { ...asked, savedPhase: "profile" } : null;
+  const fromProfile = useServiceQuery(api.serviceRequests.requests.cardAttempt, askProfile ?? "skip");
+  const recovered = askProfile ? withProfileAttempt(own, fromProfile) : own;
   const [ephemeral] = useState(() => ({ key: newRequestKey(), receipt: false }));
   const [saving, setSaving] = useState(false);
   const slow = useSlow(saving);
@@ -246,7 +246,7 @@ function CardJob({
   // A company opened from another search starts with what that search was given.
   const draftKey = JSON.stringify([card, prefill]);
   if (job.receipt) {
-    const nextKey = saved ? nextServiceJobKey(job.key) : null;
+    const nextKey = saved ? (job.next ?? nextServiceJobKey(job.key)) : null;
     return (
       <RequestRecorded
         company={company}

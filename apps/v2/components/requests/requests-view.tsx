@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { IconClipboardListFilled } from "@tabler/icons-react";
 import { useMutation, usePaginatedQuery } from "convex/react";
 import { api } from "@whirl/backend/convex/_generated/api";
@@ -138,15 +138,17 @@ function DetailDialog({
   const result = useServiceQuery(api.serviceRequests.requests.get, { ...scope, id });
   const updateStatus = useMutation(api.serviceRequests.requests.updateStatus);
   const row = result instanceof Error ? null : result;
+  const panel = useRef<HTMLDivElement>(null);
   return (
+    /* Escape or a click beside it keeps a half-written note. Close doesn't. */
     <Dialog
       open
       onOpenChange={(next) => {
-        if (!next) onClose();
+        if (!next && !panel.current?.querySelector("[data-unsaved]")) onClose();
       }}
     >
-      <DialogContent className="top-0 right-0 left-auto h-dvh w-full max-w-md translate-x-0 overflow-y-auto rounded-none p-5 data-open:zoom-in-100 data-closed:zoom-out-100">
-        <div className="mb-3 flex items-center justify-between gap-3">
+      <DialogContent ref={panel} className="top-0 right-0 left-auto h-dvh w-full max-w-md translate-x-0 overflow-y-auto rounded-none p-5 data-open:zoom-in-100 data-closed:zoom-out-100">
+        <div className="sticky -top-5 z-10 -mx-5 -mt-5 flex items-center justify-between gap-3 bg-popover px-5 pt-5 pb-3">
           <DialogTitle>{row?.equipment ?? "Service request"}</DialogTitle>
           <Button variant="ghost" size="sm" onClick={onClose}>
             Close

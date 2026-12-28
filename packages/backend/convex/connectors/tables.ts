@@ -117,6 +117,8 @@ export const connectorTables = {
   // person's seat. Kept, still encrypted, only until the app has been asked to
   // revoke them (connectors/signInRevoke.ts).
   endedSignIns: defineTable({
+    /** Whose it was. Rows from before this was kept have none. */
+    userId: v.optional(v.string()),
     serverUrl: v.string(),
     clientId: v.string(),
     clientSecretCipher: v.optional(v.string()),

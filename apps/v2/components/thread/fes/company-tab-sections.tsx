@@ -30,7 +30,7 @@ function MoreLink({ to, label, onNavigate }: { to: CompanyTabId; label: string; 
   );
 }
 
-export function OverviewTab({ profile, requestPrefill, onNavigate }: CompanyTabProps) {
+export function OverviewTab({ profile, requestPrefill, savedPhase = "profile", onNavigate }: CompanyTabProps) {
   const { company, brands, locations, memberships, serviceAreas, sources } = profile;
   const serviceCompany = profileCompany(profile);
   const listedBy = brands.filter(isManufacturerListing);
@@ -54,7 +54,7 @@ export function OverviewTab({ profile, requestPrefill, onNavigate }: CompanyTabP
           labelled
           company={serviceCompany}
           prefill={requestPrefill}
-          savedPhase="profile"
+          savedPhase={savedPhase}
           companyId={company.slug}
         />
       )}

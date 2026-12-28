@@ -51,7 +51,7 @@ export function CompanySummaryCard({
       <span className="flex min-w-0 flex-1 flex-col">
         <button
           type="button"
-          onClick={() => openCompanyPanel(company.slug, result.output)}
+          onClick={() => openCompanyPanel(company.slug, result.output, undefined, savedPhase)}
           className="text-left text-[14.5px]/5 font-medium tracking-tight wrap-anywhere outline-none after:absolute after:inset-0 after:rounded-2xl focus-visible:after:ring-2 focus-visible:after:ring-ring"
         >
           {company.name}

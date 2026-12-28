@@ -3,6 +3,15 @@ import { jsonSchema, tool, type Tool } from "ai";
 import { ACCESS_ENDED_TOOL_RESULT } from "./accessGuard";
 import { AccessEndedError, isAccessDenial } from "../membership/accessGate";
 import { isComposioMcpUrl } from "../connectors/composioApi";
+import {
+  approvedCallFailure,
+  batchOutcome,
+  batchResults,
+  isNotAccepted,
+  isTurnedDown,
+  type BatchResults,
+  PARTLY_RAN_GUIDANCE,
+} from "./callOutcome";
 import { checkedSchema } from "./checkedSchema";
 import { frameIntegrationData, frameIntegrationTools } from "./dataFrame";
 import {
@@ -100,10 +109,8 @@ export type McpCallRequest = {
 export type McpCallDecision =
   | {
       allow: true;
-      /** Told how the call went, once it has. `delivery` is set when access
-       *  ended: "not_sent" if no tools/call request left, "unknown" if one
-       *  did and the answer never came back. */
-      settle?: (result: { ok: boolean; delivery?: McpDelivery }) => Promise<void>;
+      /** Told how the call went, once it has. */
+      settle?: (result: McpCallOutcome) => Promise<void>;
       /** Re-checked after the handshake, right before the tools/call request
        *  leaves. A refusal sends nothing, and the call settles as not sent.
        *  Used for approved calls, so a chat that changed after the approval
@@ -119,8 +126,12 @@ export type RecheckRefusal = { reason: string; message: string };
 export type RecheckResult = RecheckRefusal | null | { accessEnded: true };
 
 /** Why a call has no normal outcome: it never went out, or it went out and
- *  access ended before its answer came back. */
+ *  nothing shows whether the app did it. */
 export type McpDelivery = "not_sent" | "unknown";
+
+/** How an approved call went. `reason` says why it didn't work, in words for
+ *  the person (callOutcome.ts). */
+export type McpCallOutcome = { ok: boolean; delivery?: McpDelivery; reason?: string };
 
 /** Decides whether a resolved call may be sent. A refusal settles its own
  *  chat chip; the gateway just hands the message back to the model. */
@@ -405,6 +416,14 @@ export class McpDeliveryUnknownError extends McpFailureError {
   }
 }
 
+/** The server turned the whole tools/call request down, so it ran nothing. */
+export class McpCallTurnedDownError extends McpFailureError {
+  constructor(diagnostic: McpFailureDiagnostic) {
+    super(diagnostic);
+    this.name = "McpCallTurnedDownError";
+  }
+}
+
 /** A tools/call answered with a redirect, which is never followed for the
  *  call: it was sent, and what the server did is unknown. Not a server
  *  fault, so the gateway records no connection error for it. */
@@ -580,8 +599,8 @@ function saysUnsuccessful(text: string): boolean {
 export type McpCallResult = {
   text: string;
   isError: boolean;
-  /** Composio said the call didn't work, in an answer that isn't an error. */
-  refused?: boolean;
+  /** A batch in which some actions didn't work. `text` says which. */
+  partly?: BatchResults;
   /** The answer was longer than the caller's cap and has been clipped. */
   truncated: boolean;
   failure?: McpFailureDiagnostic;
@@ -661,10 +680,11 @@ export async function mcpCallTool(
       const diagnostic = await diagnosticFromHttpResponse(toolName, res);
       // A 5xx (a gateway's 502/503/504 included) can come from a proxy after
       // the server already ran the call, so it proves nothing about the
-      // outcome. Only a 4xx is the server's own refusal.
+      // outcome. Only a 4xx is the server's own answer.
       if (res.status >= 500) throw new McpDeliveryUnknownError(diagnostic);
       answered = true;
-      throw new McpFailureError(explainRefusal(diagnostic, { fromComposio }));
+      const Failure = isTurnedDown(res.status) ? McpCallTurnedDownError : McpFailureError;
+      throw new Failure(explainRefusal(diagnostic, { fromComposio }));
     }
     const msg = await readRpcMessage(res, 3);
     if (!msg || (msg.result === undefined && !msg.error)) {
@@ -672,7 +692,8 @@ export async function mcpCallTool(
     }
     answered = true;
     if (msg?.error) {
-      throw new McpFailureError(
+      const Failure = isNotAccepted(msg.error.code) ? McpCallTurnedDownError : McpFailureError;
+      throw new Failure(
         explainExpiredSignIn(
           explainRefusal(
             diagnosticFromMcpPayload(
@@ -689,16 +710,18 @@ export async function mcpCallTool(
     const raw = flattenContent(result);
     const text = raw.slice(0, maxChars);
     const truncated = raw.length > maxChars;
-    const isError = Boolean((result as { isError?: boolean })?.isError);
+    const batch = batchResults(toolName, raw);
+    const partly = batch && batch.failed > 0 && batch.worked + batch.failed > 1 ? batch : undefined;
     // Composio can answer a refused call with `successful: false` and no
     // isError.
-    const refused = isError || saysUnsuccessful(raw);
-    const failure = refused
+    const refused =
+      Boolean((result as { isError?: boolean })?.isError) || saysUnsuccessful(raw) || Boolean(batch?.failed);
+    const failure = refused && !partly
       ? explainExpiredSignIn(
           explainRefusal(diagnosticFromMcpPayload(toolName, result, text), { fromComposio, answer: raw }),
         )
       : undefined;
-    if (failure && (isError || isExplained(failure) || isSignInExpired(failure))) {
+    if (failure) {
       return {
         text: formatMcpFailureDiagnostic(failure),
         isError: true,
@@ -709,7 +732,7 @@ export async function mcpCallTool(
     return {
       text: text || "(the tool returned no content)",
       isError: false,
-      ...(refused ? { refused } : {}),
+      ...(partly ? { partly } : {}),
       truncated,
     };
   } catch (error) {
@@ -1194,7 +1217,7 @@ export function createMcpGatewayTools({
         );
       }
       let settle:
-        | ((result: { ok: boolean; delivery?: McpDelivery }) => Promise<void>)
+        | ((result: McpCallOutcome) => Promise<void>)
         | undefined;
       let recheck: (() => Promise<RecheckResult>) | undefined;
       if (authorize) {
@@ -1242,21 +1265,24 @@ export function createMcpGatewayTools({
             ...(signal ? { signal } : {}),
           },
         );
-        await settle?.({ ok: !result.isError });
+        const { failure, partly } = result;
+        const approved = settle && failure ? approvedCallFailure(server.name, failure, "answered") : undefined;
+        const batch = partly ? batchOutcome(partly) : undefined;
+        await settle?.(approved?.outcome ?? batch ?? { ok: true });
         // A tool that only turned this call down says nothing about the server.
-        if (!result.failure || isAuthFailure(result.failure)) {
-          await saveServerResult(server, { failure: result.failure, toolRan: !result.refused });
+        if (!failure || isAuthFailure(failure)) {
+          await saveServerResult(server, { failure, toolRan: !failure });
         }
         await onToolResult({
           server: server.name,
           tool: toolName,
-          ok: !result.isError,
-          ...(result.isError ? { error: result.text } : {}),
-          ...(result.failure ? reconnecting(result.failure, server.id) : {}),
+          ok: !failure && partly?.worked !== 0,
+          ...(failure ? { error: result.text } : partly?.worked === 0 ? { error: batch?.reason } : {}),
+          ...(failure ? reconnecting(failure, server.id) : {}),
         });
-        return result.failure
-          ? failureForModel(server.name, result.failure)
-          : frameIntegrationData(server.name, result.text);
+        if (failure) return failureForModel(server.name, approved?.forModel ?? failure);
+        const answer = frameIntegrationData(server.name, result.text);
+        return partly && settle ? `${answer}\n${PARTLY_RAN_GUIDANCE}` : answer;
       } catch (error) {
         if (isAccessDenial(error)) return endedForAccess();
         if (error instanceof McpAbortedError) return cancelled();
@@ -1297,15 +1323,24 @@ export function createMcpGatewayTools({
           withMcpIntegration(diagnosticFromThrownError(toolName, error), server.name),
         );
         // Sent with no answer: the server may have acted.
-        await settle?.(
-          error instanceof McpDeliveryUnknownError
-            ? { ok: false, delivery: "unknown" }
-            : { ok: false },
-        );
+        const approved = settle
+          ? approvedCallFailure(
+              server.name,
+              diagnostic,
+              !callSent
+                ? "never sent"
+                : error instanceof McpDeliveryUnknownError
+                  ? "no answer"
+                  : error instanceof McpCallTurnedDownError
+                    ? "turned down"
+                    : "answered",
+            )
+          : undefined;
+        if (approved) await settle?.(approved.outcome);
         // Without one permission, the connection still works for the rest.
         if (!isExplained(diagnostic)) await saveServerResult(server, { failure: diagnostic });
         await fail(server.name, diagnostic, server.id);
-        return failureForModel(server.name, diagnostic);
+        return failureForModel(server.name, approved?.forModel ?? diagnostic);
       }
     },
   });

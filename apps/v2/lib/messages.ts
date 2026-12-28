@@ -34,6 +34,7 @@ import {
 } from "./paged-lists";
 import { isCustomModelKey, type ThinkingLevel } from "./models";
 import { newClientSendId } from "./client-send-id";
+import type { EditedTags } from "./edited-tags";
 import { reportFrontendPerformance } from "./performance";
 import { ANALYTICS_EVENTS, captureEvent } from "./posthog";
 import type { QuestionAnswer, QuestionSpec } from "./questions";
@@ -172,10 +173,10 @@ export type MessagePhase = {
   account?: string;
   decision?: "approved" | "denied";
   /* What became of it: the approved call ran (executed / failed), the
-     request was voided (cancelled / expired), or it was sent and access
-     ended before its answer came back (unknown). */
+     request was voided (cancelled / expired), or it was sent and nothing
+     shows whether it ran (unknown). */
   outcome?: "executed" | "failed" | "cancelled" | "expired" | "unknown";
-  /* Why a cancelled one didn't run, and what to do about it. */
+  /* Why it didn't run or may not have, and what to do about it. */
   reason?: string;
   /* You already approved this same action in this chat, and it may have run. */
   repeat?: boolean;
@@ -206,6 +207,9 @@ export type ChatMessage = {
   thinking?: boolean;
   search?: boolean;
   attachments?: MessageAttachment[];
+  /** The apps and skills a user row is tagged with (server rows only). */
+  integrations?: { serverId: string; name: string }[];
+  skills?: { installId: string; name: string }[];
   /* Reply bookkeeping for the "Show stats" chips — provider completion
      tokens (reasoning included), wall-clock generation time, and the USD
      usage charge. Absent on user rows and replies that never finished. */
@@ -865,11 +869,12 @@ export function useMessageActions() {
   /* Rewrite a sent prompt in place, then regenerate the reply that
      follows it — an edit is a resend from that point in the timeline. */
   const editUserMessage = useCallback(
-    async (threadId: string, messageId: string, content: string) => {
+    async (threadId: string, messageId: string, content: string, tags?: EditedTags) => {
       await updateUserMessage({
         threadId: threadId as Id<"threads">,
         messageId: messageId as Id<"messages">,
         content,
+        ...tags,
       });
       await prepareRetryFromUser({
         threadId: threadId as Id<"threads">,

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { Listing } from "@whirl/backend/convex/storeSearch/listings";
 
 import { Button } from "@/components/ui/button";
+import { DialogStickyFooter } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { orderErrorText } from "./order-errors";
@@ -265,7 +266,7 @@ export function RequestForm({
 
       <ManualCheckoutNote />
 
-      <div ref={footer} className="scroll-mb-4">
+      <DialogStickyFooter ref={footer} className="block">
         {failure && (
           <p role="alert" className="mb-4 rounded-lg bg-destructive/10 px-3 py-2 text-[12.5px] text-destructive">
             {failure}
@@ -292,7 +293,7 @@ export function RequestForm({
             {saving ? <Spinner /> : "Send for approval"}
           </Button>
         </div>
-      </div>
+      </DialogStickyFooter>
     </form>
   );
 

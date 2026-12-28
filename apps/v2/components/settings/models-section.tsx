@@ -6,6 +6,7 @@ import { IconArchive, IconChevronDown } from "@tabler/icons-react";
 import { SectionErrorFallback } from "@/components/errors/section-error-boundary";
 import { filterModels, ModelFilterMenu } from "@/components/model-filter-menu";
 import { ModelGlyph } from "@/components/model-glyph";
+import { matchCount } from "@/components/search-status";
 import { Disclosure } from "@/components/ui/disclosure";
 import { useCoarsePointer } from "@/lib/coarse-pointer";
 import { useModelAccess } from "@/lib/model-access";
@@ -125,6 +126,7 @@ function ModelList({ isPaid }: { isPaid: boolean | null }) {
   const legacyModels = needle
     ? []
     : filtered.filter((model) => model.legacy);
+  const noneFound = `No models match “${needle}”.`;
 
   const modelRow = (model: ComposerModel) => (
     <SettingsRow
@@ -148,6 +150,12 @@ function ModelList({ isPaid }: { isPaid: boolean | null }) {
         value={query}
         onChange={setQuery}
         placeholder="Search models…"
+        found={
+          needle &&
+          (shownModels.length > 0
+            ? matchCount(shownModels.length, "model", needle)
+            : noneFound)
+        }
         trailing={
           <ModelFilterMenu
             models={visibleModels}
@@ -180,9 +188,7 @@ function ModelList({ isPaid }: { isPaid: boolean | null }) {
       {legacyOpen && legacyModels.map(modelRow)}
       {shownModels.length === 0 && legacyModels.length === 0 && (
         <p className="p-4 text-sm text-muted-foreground">
-          {needle
-            ? `No models match “${query.trim()}”.`
-            : "No models match those filters."}
+          {needle ? noneFound : "No models match those filters."}
         </p>
       )}
     </SettingsCard>

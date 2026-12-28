@@ -14,6 +14,7 @@ import {
 } from "@whirl/backend/convex/serviceRequests/validators";
 
 import { Button } from "@/components/ui/button";
+import { DialogStickyFooter } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { formatPhone, telHref } from "@/components/thread/fes/fes-format";
 import { closeArtifactPanel } from "@/lib/artifact-panel";
@@ -316,16 +317,20 @@ export function RequestServiceForm({
           * Required. Submitting records this request for your team. {NOT_SENT_LINE}
         </p>
         {error && <Problem>{error}</Problem>}
-        <div className="flex justify-end gap-2">
+        <DialogStickyFooter className="-bottom-5 -mx-5 -mb-5 px-5">
           <Button type="button" variant="ghost" onClick={onCancel}>
             Cancel
           </Button>
           <Button type="submit">
             {saving ? "Saving" : "Submit request"}
           </Button>
-        </div>
+        </DialogStickyFooter>
       </fieldset>
-      {saving && slow && <StillSaving onClose={onCancel} />}
+      {saving && slow && (
+        <div className="pt-5">
+          <StillSaving onClose={onCancel} />
+        </div>
+      )}
     </form>
   );
 }
