@@ -40,6 +40,9 @@ export function withoutTaggedNames(text: string, files: OwnFile[]): string {
     );
 }
 
+/** A note's own full stop, where the writing goes on with its own. */
+const SECOND_STOP = /(?<=(?:Photo|File)\. Hidden in shared chats)\.(?=\*?[.,;:!?])/g;
+
 /** Writing with a note where it showed or linked one of the files. */
 export function withoutOwnFiles(text: string, files: OwnFile[]): string {
   return files.reduce(
@@ -54,7 +57,8 @@ export function withoutOwnFiles(text: string, files: OwnFile[]): string {
           .replace(new RegExp(`${label}${target}`, "g"), `*${note}*`)
           .replaceAll(`<${link}:>`, note)
           .replaceAll(`<${link}>`, note)
-          .replaceAll(link, note);
+          .replaceAll(link, note)
+          .replace(SECOND_STOP, "");
       }, whole),
     text,
   );

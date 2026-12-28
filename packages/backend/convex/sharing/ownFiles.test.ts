@@ -137,6 +137,17 @@ const savedLinks = (t: T, threadId: Id<"threads">) =>
   });
 const words = (messages: Pick<Doc<"messages">, "content">[]) => messages.map(({ content }) => content);
 
+test("a note at the end of a sentence has one full stop", () => {
+  const link = "https://files.example/roof";
+  const files = [{ name: "roof.jpg", photo: true, links: [link] }];
+  const shown = (text: string) => withoutOwnFiles(text, files);
+
+  expect(shown(`See [the roof](${link}). Then call.`)).toBe("See *Photo. Hidden in shared chats*. Then call.");
+  expect(shown(`See [the roof](${link}:). Then call.`)).toBe("See *Photo. Hidden in shared chats*. Then call.");
+  expect(shown(`It's at ${link}, by the door.`)).toBe("It's at Photo. Hidden in shared chats, by the door.");
+  expect(shown(`![Roof](${link})\n\nCall first.`)).toBe("*Photo. Hidden in shared chats.*\n\nCall first.");
+});
+
 describe.each([
   ["as stored", ""],
   ["with a trailing colon", ":"],

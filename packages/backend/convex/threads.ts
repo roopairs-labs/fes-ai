@@ -1396,8 +1396,10 @@ function publicArtifactPhases(phases: any[] | undefined) {
     op: "create" | "edit";
     editCount: number | null;
     contentOffset: number | null;
+    /** Its place among the reply's cards, for those with no words between. */
+    index: number;
   }> = [];
-  for (const phase of phases) {
+  for (const [index, phase] of phases.entries()) {
     const isDoc = phase.kind === "document" && phase.documentId;
     const isHtml = phase.kind === "html" && phase.htmlId;
     if ((isDoc || isHtml) && phase.ok !== false) {
@@ -1412,6 +1414,7 @@ function publicArtifactPhases(phases: any[] | undefined) {
           typeof phase.editCount === "number" ? phase.editCount : null,
         contentOffset:
           typeof phase.contentOffset === "number" ? phase.contentOffset : null,
+        index,
       });
     }
   }
@@ -1602,7 +1605,7 @@ export const getSharedThread = queryGeneric({
       createdAt: number;
       artifacts: ReturnType<typeof publicArtifactPhases>;
       images: string[];
-      charts: Pick<ReturnType<typeof chartsIn>[number], "chart" | "contentOffset">[];
+      charts: Pick<ReturnType<typeof chartsIn>[number], "chart" | "contentOffset" | "index">[];
       leftOut: ReturnType<typeof leftOutCards>;
       attachments: ReturnType<typeof hiddenFiles>;
     }> = [];
@@ -1617,13 +1620,13 @@ export const getSharedThread = queryGeneric({
       const charts: (typeof messages)[number]["charts"] = [];
       for (const { chart, contentOffset, index, live } of chartsIn(phases)) {
         if (!live) {
-          charts.push({ chart, contentOffset });
+          charts.push({ chart, contentOffset, index });
           continue;
         }
         // Withheld like a visual that reads live data, with the same card.
         const refId = `${m._id}:${index}`;
         visualizations[refId] = { title: chart.title, content: "", kind: "inline", runtime: "html", shortId: null, dataLocked: true };
-        artifacts.push({ kind: "html", refId, op: "create", editCount: null, contentOffset });
+        artifacts.push({ kind: "html", refId, op: "create", editCount: null, contentOffset, index });
       }
       const images = await generatedImageUrls(m);
       const attachments = hiddenFiles(m);
