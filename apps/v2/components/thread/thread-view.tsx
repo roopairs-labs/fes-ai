@@ -114,6 +114,7 @@ export function ThreadView({
   /* Rollback is a checkpoint action — pointless on the last message, and
      off the table entirely while a reply is still writing itself. */
   const generating = computeIsGenerating(messages);
+  const lastQuestion = messages?.findLast(({ role }) => role === "user");
   /* A fresh send's anchor jump becomes a glide (lib/use-send-glide.ts). */
   const viewportRef = useRef<HTMLDivElement>(null);
   useSendGlide(messages, viewportRef);
@@ -199,6 +200,7 @@ export function ThreadView({
                       <rows.MessageRow
                         key={`${message.id}:${message.streamId ?? ""}`}
                         message={message}
+                        isLastQuestion={message === lastQuestion}
                         canRollback={
                           index < messages.length - 1 && !generating
                         }
