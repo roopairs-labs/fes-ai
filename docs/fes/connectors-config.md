@@ -6,12 +6,12 @@ Where variables live: every connector secret is a Convex environment variable on
 
 ## How an app gets here: David's four levels
 
-Decided by David on December 27, 2026. Only level 4 is still open.
+Decided by David on December 27, 2026.
 
 1. **Every app that is ready in Composio is on the Integrations page.** They sit under Composio's own category names, in Composio's order of use, with nothing customized. Nobody has to sign in to an app first for it to go live. Each app says how people connect it: "OAuth", "API key", "No sign-in", or Composio's own method in plain words. The button is the same everywhere, and Composio's page asks for the key.
 2. **A company's own MCP server that anyone can connect to is added.** The company made it itself, the app isn't in Composio, and nobody has to ask the company first. It gets a prefilled entry in the registry, like FMX and MaintainX: one Connect button, and the person signs in on the company's page. An app with no MCP server, with one somebody else built, or with one that needs approval is set aside. The list is below, and the work waits until after launch (ROO-1408).
 3. **What we can't do ourselves, we don't do.** Nobody registers FES AI with an app maker, and nobody emails, applies to or fills in a form with Composio or any provider. An app that needs that says "Not available yet" and gets no other work. The one exception is a company's own MCP server that accepts us with no registration by hand and no contact. Those are checked after launch (ROO-1407). Jobber's server has no automatic registration, so it is out for now.
-4. **Open.**
+4. **A connector of our own waits for a real customer.** ServiceChannel, Corrigo, UpKeep and Toast aren't in Composio and have no MCP server of their own that we could find. For launch we build nothing for them: no build, no research, no contact. ServiceChannel is first, and only when a real customer asks for it. Starting it, or paying for its API access, goes back to David then. If one of the four publishes its own open MCP server, it moves to level 2.
 
 ### Level 2: the 15 to add after launch
 
