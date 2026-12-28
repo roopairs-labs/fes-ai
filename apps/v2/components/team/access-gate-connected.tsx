@@ -7,6 +7,7 @@ import { useConvex, useConvexAuth, useMutation, useQueries, type RequestForQueri
 
 import { AuthModal } from "@/components/auth/auth-modal";
 import { Button } from "@/components/ui/button";
+import { sendOnceConfirmed, useConfirmEmail } from "@/lib/confirm-email";
 import { useOfflineHint } from "@/lib/connection-hint";
 import { accessGate, ME_TIMEOUT_MS, teamErrorText, type AccessMe, type OpenInvite } from "@/lib/team-access";
 import { teamApi } from "@/lib/team-api";
@@ -106,7 +107,7 @@ function NoSeat({ me, syncUrl }: { me: AccessMe; syncUrl: boolean }) {
           me={{ ...me, pendingRequest: request }}
           defaultName={user?.fullName ?? ""}
           onSubmit={async (args) => {
-            await requestAccess(args);
+            await sendOnceConfirmed(() => requestAccess(args));
           }}
           onAskAgain={() => askAgain({})}
           offline={offline}
@@ -162,6 +163,7 @@ export function AccessGate({
     answer?.signedIn && !isAuthenticated
       ? { signedIn: false, mode: answer.mode, member: null, pendingRequest: null }
       : answer;
+  useConfirmEmail(!!me && me.mode === "invite_only" && me.signedIn && !me.member && me.email === null);
   /* What they wait for, if anything. Every wait gets the full limit. Signing
      out starts a new one, often long after the page opened, and must not begin
      on the error screen. */

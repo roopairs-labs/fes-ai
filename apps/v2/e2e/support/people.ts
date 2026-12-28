@@ -18,6 +18,9 @@ export type NewPerson = {
   workspaceId?: string;
   firstName?: string;
   lastName?: string;
+  /** For "none": Clerk has their account, but its webhook about them never
+   *  reached our backend. */
+  unannounced?: boolean;
 };
 
 export type Person = {
@@ -40,6 +43,7 @@ export async function createPerson({
   workspaceId,
   firstName = "Sam",
   lastName = "Rivera",
+  unannounced = false,
 }: NewPerson): Promise<Person> {
   if (!SEATS.includes(seat)) throw new Error(`"${seat}" is not a seat. Use ${SEATS.join(", ")}.`);
   if (seat === "platform-admin") {
@@ -49,6 +53,10 @@ export async function createPerson({
   }
   const email = `${firstName}.${lastName}.${randomUUID().slice(0, 8)}@example.com`.toLowerCase();
   const person = { id: idOf(email), firstName, lastName, email };
+  if (unannounced && seat === "none") {
+    missed.set(person.id, { person, metadata: {} });
+    return { ...person, workspaceId: null };
+  }
   await announce(person);
   if (seat === "none") return { ...person, workspaceId: null };
 
@@ -78,8 +86,23 @@ function convexAs(userId: string): ConvexHttpClient {
   return client;
 }
 
-const announce = (person: { id: string; firstName: string; lastName: string; email: string }) =>
-  sendClerkWebhook("user.created", {
+type Account = Pick<Person, "id" | "firstName" | "lastName" | "email">;
+
+/** The accounts whose webhook got lost, as Clerk itself knows them. */
+const missed = new Map<string, { person: Account; metadata: object }>();
+
+export const privateMetadataOf = (id: string) => missed.get(id)?.metadata;
+
+/** Clerk sends a webhook about any change to an account. */
+export async function changePrivateMetadata(id: string, change: object) {
+  const account = missed.get(id);
+  if (!account) return;
+  Object.assign(account.metadata, change);
+  await announce(account.person, "user.updated");
+}
+
+const announce = (person: Account, type: "user.created" | "user.updated" = "user.created") =>
+  sendClerkWebhook(type, {
     id: person.id,
     first_name: person.firstName,
     last_name: person.lastName,
