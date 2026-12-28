@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useState } from "react";
 
 import { DocumentSync, type SaveDocument, type ServerCopy, type Surface } from "./document-sync";
 
@@ -36,12 +36,13 @@ export function useDocumentText({
   onUnsaved: () => void;
   onBothKept: () => void;
 }) {
+  const [sync] = useState(() => documents.get(documentId) ?? new DocumentSync(save));
   /** What the editor opens with, and follows while FES AI writes. After that
-   *  the editor has the text, and gets changes in place. */
-  const [text, setText] = useState<string | null>(null);
+   *  the editor has the text, and gets changes in place. A panel that's drawn
+   *  again (the window narrowed) opens with what the last one had. */
+  const [text, setText] = useState<string | null>(() => sync.current);
   const [failed, setFailed] = useState(false);
   const [bothKept, setBothKept] = useState(false);
-  const [sync] = useState(() => documents.get(documentId) ?? new DocumentSync(save));
 
   useEffect(() => {
     const forgetIfDone = () => {
@@ -68,17 +69,15 @@ export function useDocumentText({
 
   /* Before the browser can take another key: the editor opens for typing in
      the same update that brings the finished text. */
-  const isTypedIn = useRef(sync.isUnsent);
   const { text: serverText, version } = copy ?? {};
   useLayoutEffect(() => {
     if (serverText === undefined || version === undefined) return;
     const next = { text: serverText, version };
-    if (isTypedIn.current && !streaming) {
+    if (sync.isTypedIn && !streaming) {
       sync.receive(next);
       if (!sync.isAttached) setText(sync.current);
       return;
     }
-    isTypedIn.current = !streaming;
     sync.start(next, { isWriting: streaming });
     if (streaming || !sync.isAttached) setText(serverText);
   }, [sync, serverText, version, streaming]);

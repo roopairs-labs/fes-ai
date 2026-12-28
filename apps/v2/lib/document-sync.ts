@@ -63,6 +63,7 @@ export class DocumentSync {
   private unsentSince: number | null = null;
   private composingTimer: ReturnType<typeof setTimeout> | undefined;
   private isClosed = false;
+  private isWritten = true;
   private listeners: Listeners = { onFailed: () => {}, onBothKept: () => {}, onUnsaved: () => {} };
 
   constructor(private readonly save: SaveDocument) {}
@@ -85,9 +86,14 @@ export class DocumentSync {
     return this.isClosed && !this.isUnsent;
   }
 
-  /** What an editor that opens now has to show. */
+  /** What an editor that opens now has to show, or null before the first copy. */
   get current() {
-    return this.text;
+    return this.version < 0 ? null : this.text;
+  }
+
+  /** Whether someone can type in it, rather than FES AI writing it. */
+  get isTypedIn() {
+    return !this.isWritten;
   }
 
   open(listeners: Listeners) {
@@ -107,6 +113,7 @@ export class DocumentSync {
     this.base = this.text = text;
     this.shownBase = null;
     this.version = version;
+    this.isWritten = isWriting;
     if (this.surface && !isWriting) this.attach(this.surface);
   }
 

@@ -418,3 +418,33 @@ test("a document that was saved opens with the server's copy", async () => {
   pause();
   expect(sent()).toEqual(["a"]);
 });
+
+/** The window narrows: the panel is drawn anew, before the old one is gone. */
+const drawnAgain = (content: string) => {
+  act(() => root.render(<Panel key="narrow" content={content} streaming={false} />));
+  act(() => seen.connect(surface));
+};
+
+test("a panel that is drawn again still has the text", () => {
+  open("Freezer");
+  drawnAgain("Freezer");
+  expect(seen.text).toBe("Freezer");
+  expect(shown).toBe("Freezer");
+  expect(edits).toEqual([]);
+});
+
+test("what couldn't be saved stays when the panel is drawn again", async () => {
+  open("Freezer");
+  type("Freezer, belt ordered");
+  pause();
+  await refused(0);
+  drawnAgain("Freezer");
+  expect(shown).toBe("Freezer, belt ordered");
+  await refused(1);
+  expect(seen.failed).toBe(true);
+  expect(lost).toBe(0);
+  act(() => seen.retry());
+  await saved(2);
+  expect(seen.failed).toBe(false);
+});
+
