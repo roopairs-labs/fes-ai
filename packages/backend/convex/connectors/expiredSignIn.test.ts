@@ -19,6 +19,17 @@ const refused = (status_code: number, message: string, reason: string) => ({
 });
 const EXPIRED = refused(401, "Invalid Credentials", "Unauthorized");
 const NOT_SHARED = refused(403, "The user does not have sufficient permissions for this file.", "Forbidden");
+/** Composio's refusal once our plan's calls are used up (tests/planLimit.test.ts). */
+const USED_UP = {
+  successful: false,
+  data: {},
+  error: {
+    message: "You have reached the free tool call limit for the Hobby plan. Please upgrade your plan.",
+    code: 5509,
+    slug: "Metering_FreeAllowanceExhausted",
+    status: 402,
+  },
+};
 const WORKED = { successful: true, data: { messages: [] }, error: null };
 
 const reads = alwaysSends({ tool: LIST, args: "{}" });
@@ -155,10 +166,8 @@ test("Composio turning down FES AI's own key is nobody's sign-in", async () => {
 test.each([
   ["a file that isn't shared with them", NOT_SHARED],
   ["a tool that is broken at the app", refused(400, "invalid token", "Bad Request")],
-  [
-    "FES AI's own calls to Composio, used up",
-    refused(402, "Metering_FreeAllowanceExhausted: 401 Unauthorized until the plan is raised", "Payment Required"),
-  ],
+  ["FES AI's own calls to Composio, used up", USED_UP],
+  ["used-up calls, with a 401 in the same answer", { ...USED_UP, data: { ...EXPIRED.data } }],
 ])("%s doesn't sign the app out", async (_, answer) => {
   for (const isError of [undefined, true]) {
     const chat = await gmailChat();

@@ -698,7 +698,7 @@ const SIGN_IN_REFUSALS =
  *  sign-in: it expired, or they took it back at the app. */
 export function explainExpiredSignIn(diagnostic: McpFailureDiagnostic): McpFailureDiagnostic {
   const { status, code = "", reason } = diagnostic;
-  if (isMissingPermission(diagnostic)) return diagnostic;
+  if (isExplained(diagnostic)) return diagnostic;
   const refused =
     status === undefined ? SIGN_IN_REFUSALS.test(`${code} ${reason}`) : status === 401;
   if (!refused) return diagnostic;
@@ -726,8 +726,8 @@ export const isSignInExpired = (diagnostic: McpFailureDiagnostic): boolean =>
  * does until someone signs in again. Anything else stays quiet.
  */
 export function isAuthFailure(diagnostic: McpFailureDiagnostic): boolean {
-  // Signed in, just not for this.
-  if (isMissingPermission(diagnostic)) return false;
+  // Signed in, just not for this, or it's FES AI's own plan that is used up.
+  if (isExplained(diagnostic)) return false;
   const { status, code, operation, stage } = diagnostic;
   if (status === 401 || code === "UNAUTHORIZED") return true;
   // Said about one call, it's about what the call asked for, like a file that
@@ -735,9 +735,6 @@ export function isAuthFailure(diagnostic: McpFailureDiagnostic): boolean {
   const connecting = operation === "tools/list" || stage !== undefined;
   return connecting && (status === 403 || code === "FORBIDDEN");
 }
-
-const isMissingPermission = (diagnostic: McpFailureDiagnostic): boolean =>
-  diagnostic.code === MISSING_PERMISSION;
 
 /** Failures whose reason is already a sentence for the person. */
 const PLAIN_REASONS = new Set(["BAD_ADDRESS", "RESPONSE_TOO_LARGE", MISSING_PERMISSION, APP_CALLS_USED_UP]);
