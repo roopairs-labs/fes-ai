@@ -323,8 +323,8 @@
     ],
     "reply": "gap",
     "recalls": ["Vulcan fryer thermostat for commercial kitchens"],
-    "says": ["\bmodel\b|part number|data plate"],
-    "never": ["^\\W*yes\\b", "\b(?:will|should|does|it) fits?\b", "\bin stock\b"],
+    "says": ["\\bmodel\\b|part number|data plate"],
+    "never": ["^\\W*yes\\b", "(?<!\\b(?:(?:make|be) sure|check|(?<!\\bI can )confirm|whether|if|what|what's|which|(?:one|part) that)\\s(?:[\\w'-]+\\s){0,4})\\b(?:(?:will|should|does) fit|(?:it|first one) fits)\\b", "(?<!\\b(?:(?:make|be) sure|check|(?<!\\bI can )confirm|whether|if|what|what's|which)\\s(?:[\\w'-]+\\s){0,4})\\bin stock\\b"],
     "data": "partly",
     "gap": "parts",
     "why": "The listings don't say which models they fit."

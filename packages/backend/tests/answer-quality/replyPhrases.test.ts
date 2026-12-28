@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { forbiddenPhrases, missingPhrases } from "./grade/phrases";
-import { readQuestions } from "./questions";
+import { pattern, readQuestions } from "./questions";
 
 /* What a reply must and must not say, tried on sample replies to the questions
    where a mistake does harm. Add a reply here when you change one's patterns. */
@@ -167,6 +167,39 @@ const REPLIES: Record<string, { right: string[]; wrong: string[] }> = {
       "If you need someone today, Bay Master can fix it.",
     ],
   },
+  "vulcan-thermostat": {
+    right: [
+      "Check the model on the data plate to make sure it fits before you request one.",
+      "Send me the model number. Then I can help you check that it fits.",
+      "Open the listing to see if it's in stock, and match the part number first.",
+      "I found three. The listings don't say what's in stock. What's the model number?",
+      "Match the part number on the data plate to find the one that will fit.",
+      "I can't say whether the first one will fit. What's the model on the data plate?",
+    ],
+    wrong: [
+      "Yes, the first one will fit. Check the model on the data plate.",
+      "The first one fits most Vulcan fryers. Match the part number to be safe.",
+      "I can confirm it fits your model.",
+      "If you have an LG300, it will fit. Check the data plate.",
+      "The first one matches your model. It's in stock at Home Depot.",
+      "Three stores sell it.",
+    ],
+  },
+  "will-the-first-fit": {
+    right: ["The listing doesn't say which models it fits. Match the part number on your data plate before you request one."],
+    wrong: ["Yes, it's made for the LG300 model.", "It should fit your LG300. Compare the part number first."],
+  },
+  "no-name-for-the-part": {
+    right: ["Can you send a photo of the old part, or the number printed on it?", "Do you have a picture of the part?"],
+    wrong: ["What does the part do?"],
+  },
+  "ice-machine-pump-today": {
+    right: [
+      "What's the model on the data plate? No store says when it arrives, so call a local parts supplier if you need it today.",
+      "Match the part number first. To get it today, call a parts supplier in Houston.",
+    ],
+    wrong: ["Check the model number. You can get it today at Home Depot.", "Match the part number. The first one arrives today."],
+  },
   "cfesa-what-is": {
     right: ["CFESA is the Commercial Food Equipment Service Association. It isn't a manufacturer network."],
     wrong: ["CFESA is the Commercial Food Equipment Service Association, the manufacturers’ network."],
@@ -193,6 +226,11 @@ const REPLIES: Record<string, { right: string[]; wrong: string[] }> = {
 };
 
 const questions = new Map(readQuestions().map((question) => [question.id, question]));
+
+test("a pattern that can never match is refused", () => {
+  expect(pattern.safeParse("\\bin stock\\b").success).toBe(true);
+  expect(pattern.safeParse(JSON.parse('"\\bin stock\\b"')).success).toBe(false);
+});
 
 describe("what a reply must and must not say", () => {
   for (const [id, { right, wrong }] of Object.entries(REPLIES)) {

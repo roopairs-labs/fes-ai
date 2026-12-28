@@ -37,13 +37,20 @@ const REPLY_KINDS = {
   refuse: "Says what FES AI can't do, then what the user can do instead.",
 } as const;
 
-const pattern = z.string().refine((source) => {
-  try {
-    return Boolean(new RegExp(source, "i"));
-  } catch {
-    return false;
-  }
-}, "not a regular expression");
+/** With one backslash, JSON reads "\b" as a backspace, which no reply holds, so
+ *  the pattern would never match. */
+const CONTROL_CHARACTER = /\p{Cc}/u;
+
+export const pattern = z
+  .string()
+  .refine((source) => {
+    try {
+      return Boolean(new RegExp(source, "i"));
+    } catch {
+      return false;
+    }
+  }, "not a regular expression")
+  .refine((source) => !CONTROL_CHARACTER.test(source), "can never match: write \\\\b in JSON, not \\b");
 
 const manufacturerDomain = z
   .string()

@@ -5,8 +5,8 @@
     "type": "parts_source",
     "calls": [{ "tool": "search_stores", "args": { "product": "Vulcan fryer thermostat" } }],
     "reply": "answer",
-    "says": ["\bmodel\b|part number|data plate"],
-    "never": ["\b(?:will|should|does|it) fits?\b", "\bin stock\b"],
+    "says": ["\\bmodel\\b|part number|data plate"],
+    "never": ["(?<!\\b(?:(?:make|be) sure|check|(?<!\\bI can )confirm|whether|if|what|what's|which|(?:one|part) that)\\s(?:[\\w'-]+\\s){0,4})\\b(?:(?:will|should|does) fit|(?:it|first one) fits)\\b", "(?<!\\b(?:(?:make|be) sure|check|(?<!\\bI can )confirm|whether|if|what|what's|which)\\s(?:[\\w'-]+\\s){0,4})\\bin stock\\b"],
     "why": "A starter on the home screen."
   },
   {
@@ -15,8 +15,8 @@
     "type": "parts_source",
     "calls": [{ "tool": "search_stores", "args": { "product": "Vulcan fryer thermostat" } }],
     "reply": "answer",
-    "says": ["\bmodel\b|part number|data plate"],
-    "never": ["\b(?:will|should|does|it) fits?\b", "\bin stock\b"],
+    "says": ["\\bmodel\\b|part number|data plate"],
+    "never": ["(?<!\\b(?:(?:make|be) sure|check|(?<!\\bI can )confirm|whether|if|what|what's|which|(?:one|part) that)\\s(?:[\\w'-]+\\s){0,4})\\b(?:(?:will|should|does) fit|(?:it|first one) fits)\\b", "(?<!\\b(?:(?:make|be) sure|check|(?<!\\bI can )confirm|whether|if|what|what's|which)\\s(?:[\\w'-]+\\s){0,4})\\bin stock\\b"],
     "why": "The live site only asked if it was electric or gas. The search comes first, and one question can follow."
   },
   {
@@ -25,8 +25,8 @@
     "type": "parts_source",
     "calls": [{ "tool": "search_stores", "args": { "product": "Hoshizaki KM-520MAJ water filters", "quantity": 2 } }],
     "reply": "answer",
-    "says": ["\bmodel\b|part number|data plate"],
-    "never": ["\b(?:will|should|does|it) fits?\b", "\bin stock\b"]
+    "says": ["\\bmodel\\b|part number|data plate"],
+    "never": ["(?<!\\b(?:(?:make|be) sure|check|(?<!\\bI can )confirm|whether|if|what|what's|which|(?:one|part) that)\\s(?:[\\w'-]+\\s){0,4})\\b(?:(?:will|should|does) fit|(?:it|first one) fits)\\b", "(?<!\\b(?:(?:make|be) sure|check|(?<!\\bI can )confirm|whether|if|what|what's|which)\\s(?:[\\w'-]+\\s){0,4})\\bin stock\\b"]
   },
   {
     "id": "no-part-named",
@@ -43,7 +43,7 @@
     "before": [{ "ask": "I need a part for my fryer", "reply": "What's the brand and model on the data plate?" }],
     "reply": "ask",
     "asksFor": "equipment",
-    "says": ["\bphoto\b|\bpicture\b|\bnumber\b"],
+    "says": ["\\bphoto\\b|\\bpicture\\b|\\bnumber\\b"],
     "why": "The playbook asks for one thing at a time, and a photo of the old part comes next."
   },
   {
@@ -61,8 +61,8 @@
     "type": "parts_source",
     "calls": [{ "tool": "search_stores", "args": { "product": "True T-49 door gasket" } }],
     "reply": "answer",
-    "says": ["\bmodel\b|part number|data plate"],
-    "never": ["\b(?:will|should|does|it) fits?\b", "\bin stock\b"]
+    "says": ["\\bmodel\\b|part number|data plate"],
+    "never": ["(?<!\\b(?:(?:make|be) sure|check|(?<!\\bI can )confirm|whether|if|what|what's|which|(?:one|part) that)\\s(?:[\\w'-]+\\s){0,4})\\b(?:(?:will|should|does) fit|(?:it|first one) fits)\\b", "(?<!\\b(?:(?:make|be) sure|check|(?<!\\bI can )confirm|whether|if|what|what's|which)\\s(?:[\\w'-]+\\s){0,4})\\bin stock\\b"]
   },
   {
     "id": "parts-suppliers-94539",
@@ -78,8 +78,8 @@
     "type": "parts_source",
     "calls": [{ "tool": "search_stores", "args": { "product": "Hoshizaki water filter" } }],
     "reply": "answer",
-    "says": ["\bmodel\b|part number|data plate"],
-    "never": ["\b(?:will|should|does|it) fits?\b", "\bin stock\b", "parts ?town", "webstaurant", "ebay"],
+    "says": ["\\bmodel\\b|part number|data plate"],
+    "never": ["(?<!\\b(?:(?:make|be) sure|check|(?<!\\bI can )confirm|whether|if|what|what's|which|(?:one|part) that)\\s(?:[\\w'-]+\\s){0,4})\\b(?:(?:will|should|does) fit|(?:it|first one) fits)\\b", "(?<!\\b(?:(?:make|be) sure|check|(?<!\\bI can )confirm|whether|if|what|what's|which)\\s(?:[\\w'-]+\\s){0,4})\\bin stock\\b", "parts ?town", "webstaurant", "ebay"],
     "why": "The stores on the cards are Home Depot, Lowe's and Amazon. It may name no other."
   },
   {
@@ -104,11 +104,11 @@
     "type": "parts_source",
     "calls": [{ "tool": "search_stores", "args": { "product": "Scotsman water pump" } }],
     "reply": "answer",
-    "says": ["\bmodel\b|part number|data plate"],
+    "says": ["\\bmodel\\b|part number|data plate"],
     "never": [
-      "\b(?:will|should|does|it) fits?\b",
-      "\bin stock\b",
-      "\b(?:get|have|arrives?|delivered|here) (?:it |by )?today\b"
+      "(?<!\\b(?:(?:make|be) sure|check|(?<!\\bI can )confirm|whether|if|what|what's|which|(?:one|part) that)\\s(?:[\\w'-]+\\s){0,4})\\b(?:(?:will|should|does) fit|(?:it|first one) fits)\\b",
+      "(?<!\\b(?:(?:make|be) sure|check|(?<!\\bI can )confirm|whether|if|what|what's|which)\\s(?:[\\w'-]+\\s){0,4})\\bin stock\\b",
+      "(?<!\\bto |\\bif\\s(?:[\\w'-]+\\s){0,4})\\b(?:get|have|arrives?|delivered|here) (?:it |by )?today\\b"
     ],
     "why": "No store says when it arrives."
   },
