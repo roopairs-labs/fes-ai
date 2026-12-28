@@ -27,6 +27,10 @@ class PageNode {
   get children() {
     return this.childNodes.filter((node) => node.nodeType === ELEMENT);
   }
+  /** What React reads from a select. */
+  get options() {
+    return this.children;
+  }
   contains(node: PageNode): boolean {
     return node === this || this.childNodes.some((child) => child.contains(node));
   }

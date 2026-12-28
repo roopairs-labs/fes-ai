@@ -153,7 +153,7 @@ describe("who can move an order", () => {
       expect(matchesFilter(status, "closed")).toBe(true);
       expect(matchesFilter(status, "open")).toBe(false);
       expect(availableEvents(over, approver)).toEqual([]);
-      const row = <OrderRow order={{ ...over, abandoned: false }} now={1_766_000_400_000} onOpen={() => {}} />;
+      const row = <OrderRow order={{ ...over, buyerGone: false, abandoned: false }} now={1_766_000_400_000} onOpen={() => {}} />;
       expect(text(renderToStaticMarkup(row))).toContain(name);
       const detail = <OrderDetail order={over} viewer={approver} busy={null} onEvent={noopEvent} />;
       expect(text(renderToStaticMarkup(detail))).toContain(`${name} by Dana Boss`);
@@ -546,11 +546,36 @@ describe("reconciling a stuck checkout", () => {
     expect(exception).not.toMatch(/Nothing was placed|Close request|Cancel/);
   });
 
+  test("everyone else reads that nobody is buying it, with nothing to settle", () => {
+    const formerBuyer = { userId: "user_boss", canApprove: false };
+    for (const viewer of [otherApprover, requester, bystander, formerBuyer]) {
+      const html = renderToStaticMarkup(
+        <OrderDetail order={approved()} viewer={viewer} busy={null} onEvent={noopEvent} buyerGone onReconcile={settle} />,
+      );
+      const shown = text(html);
+      expect(html).not.toContain(`href="${HOME_DEPOT}"`);
+      expect(shown).toContain("Nobody is buying this anymore.");
+      expect(shown).toContain("an owner needs to check what happened before anyone buys it");
+      expect(shown).not.toMatch(/is buying (this\.|it)|Buyer|Reconcile|Open on/);
+    }
+    const row = text(
+      renderToStaticMarkup(
+        <OrderRow
+          order={{ ...approved(), buyerGone: true, abandoned: false }}
+          now={1_766_000_200_000}
+          onOpen={() => {}}
+        />,
+      ),
+    );
+    expect(row).toContain("Nobody is buying this anymore. An owner needs to check it.");
+    expect(row).not.toContain("Dana Boss");
+  });
+
   test("the list tells an owner a checkout was abandoned without opening it", () => {
     const row = (status: OrderStatus, abandoned: boolean) =>
       text(
         renderToStaticMarkup(
-          <OrderRow order={{ ...order(status, APPROVED), abandoned }} now={1_766_000_200_000} onOpen={() => {}} />,
+          <OrderRow order={{ ...order(status, APPROVED), buyerGone: abandoned, abandoned }} now={1_766_000_200_000} onOpen={() => {}} />,
         ),
       );
     const flagged = row("approved", true);
