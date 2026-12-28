@@ -163,3 +163,18 @@ Windows that stay open because something was typed (the agent form, a service re
 Keyboard, Safari's engine: in the recovery key window, Tab sometimes rests for one press on a hidden guard inside the window before reaching the next button. It does not leave the window. (FESA-81)
 
 Approval cards: a tool that only reads but gives back nothing usable says 'we couldn't confirm the result' and warns about running twice. Softer words need their own state on the card (from fes-ai#579).
+
+From the walk through the whole app (FESA-89, Dec 28). Small things with no pull request.
+
+- Orders: a bought order's History says "Waiting by <name>" for the person who asked. The one-line fix is on fes/cloud/walk-rest-c24 (49317d86), cut from fes-ai#225, and can open once that merges. No owner. (FESA-89)
+- Service requests: after sending one, a button says "Start another job" where everything else says "request". No owner. (FESA-89)
+- About page: signed in without a seat, the browser console shows a failed free-message check. What the person sees of it isn't settled. No owner. (FESA-89)
+- Shared chats: when you continue your own shared chat, FES AI reads the "Hidden in shared chats" line in its earlier reply without being told the app wrote it. No owner. (FESA-89)
+- Shared chats: on a shared page, pictures FES AI made come after all the other cards instead of where they were in the reply. From reading the code, not tried. No owner. (FESA-89)
+- Approval cards: on a small phone, a reply that ends in a card can open with Approve below the screen and no jump-to-latest button, though scrolling reaches it. Seen in 4 of 16 runs in WebKit. No owner. (FESA-89)
+- Approval cards: when a card can't go up because the app was removed or paused, the chat says "Skipped <action>: not allowed right now", which doesn't say what happened. No owner. (FESA-89)
+- Locked chats: with your own OpenRouter key and the model picker on Auto, locking a chat moves it to the Free model. `defaultLockedModel` (packages/backend/convex/lockedPolicy.ts) takes the first cleared tier. No owner. (FESA-89)
+- Documents: "Add to chat" puts the document's internal id in the message box and in the sent message (apps/v2/lib/composer-ingest.ts). No owner. (FESA-89)
+- Documents: one that was edited and reopened twice before fes-ai#507 may still read "$$ $$" where its checklist boxes were. From reading the code, not tried. No owner. (FESA-89)
+- Chat: on free messages, a zip or program already in a chat is still sent raw to the free model. Not tried against the real service, and a fix should keep scanned PDFs. No owner. (FESA-89)
+- Agents: with an agent chosen, "@" offers apps the agent can't use, and tagging one says "Couldn't reach" it though it's connected. A finished fix is on fes/cloud/walk-rest-e29 (9b864ef8). No owner. (FESA-89)
