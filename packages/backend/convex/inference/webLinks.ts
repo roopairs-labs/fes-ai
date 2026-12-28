@@ -156,29 +156,30 @@ export function ownLines(message: string): string {
     .join("\n");
 }
 
-/** Whether a message answers a form in the reply above it. A reply written
- *  again after the message holds another form, or none. */
-function answersForm(message: Doc<"messages">, reply: Doc<"messages"> | undefined): boolean {
-  return (reply?.phases ?? []).some(
-    (phase) => phase.kind === "question" && (phase.answered || reply!.updatedAt <= message.createdAt),
+/** What the person typed into a form. The app saves it there apart from the
+ *  options they picked, which are the assistant's words. */
+function typedInForms(phases: Phase[]): string[] {
+  return phases.flatMap((phase) =>
+    phase.kind === "question" ? (phase.answers ?? []).flatMap(({ text }) => text ?? []) : [],
   );
 }
 
+const typedLinks = (text: string): string[] => linksInText(ownLines(text));
+
 /** Every link in the chat that counts, oldest message first. */
 function linksInChat(rows: Doc<"messages">[], ownSince: number): string[] {
-  let reply: Doc<"messages"> | undefined;
+  let shown = new Set<string>();
   return rows.flatMap((row) => {
+    const isOwn = row.createdAt >= ownSince;
     if (row.role === "assistant") {
-      reply = row;
-      return resultLinks(row.phases ?? []);
+      const phases = row.phases ?? [];
+      shown = formLinks(phases);
+      return [...resultLinks(phases), ...(isOwn ? typedInForms(phases).flatMap(typedLinks) : [])];
     }
-    if (row.approvalContinuation || row.createdAt < ownSince) return [];
-    const links = linksInText(ownLines(row.content));
-    if (row.typed) return links;
-    // The answers to a form, and only the form tells which part was typed.
-    if (row.typed === false && !answersForm(row, reply)) return [];
-    const shown = formLinks(reply?.phases ?? []);
-    return links.filter((link) => !shown.has(withoutSentenceEnd(link)));
+    // The answers to a form repeat its words. What was typed is on the form.
+    if (!isOwn || row.approvalContinuation || row.typed === false) return [];
+    const links = typedLinks(row.content);
+    return row.typed ? links : links.filter((link) => !shown.has(withoutSentenceEnd(link)));
   });
 }
 
