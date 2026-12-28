@@ -24,6 +24,7 @@ import { UserMessage } from "./user-message";
    the memo miss every time. Callers hand down stable identities. */
 export const MessageRow = memo(function MessageRow({
   message,
+  isAnchored,
   canRollback,
   onRetryMessage,
   onEditMessage,
@@ -32,6 +33,9 @@ export const MessageRow = memo(function MessageRow({
   onRollbackMessage,
 }: {
   message: ChatMessage;
+  /** The scroller brings this row to the top when its turn is sent or
+   *  retried. One question at a time (lib/use-anchored-question.ts). */
+  isAnchored: boolean;
   /** Rollback is a checkpoint action: pointless on the last message, and
    *  off the table entirely while a reply is still writing itself. */
   canRollback: boolean;
@@ -66,7 +70,7 @@ export const MessageRow = memo(function MessageRow({
   return (
     <MessageScrollerItem
       messageId={message.id}
-      scrollAnchor={message.role === "user"}
+      scrollAnchor={isAnchored}
     >
       {message.role === "user" ? (
         <UserMessage
