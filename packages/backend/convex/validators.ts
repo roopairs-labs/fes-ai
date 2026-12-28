@@ -297,6 +297,8 @@ export const phaseValidator = v.union(
     completed: v.optional(v.string()),
     ok: v.optional(v.boolean()),
     error: v.optional(v.string()),
+    // The app got the call and answered with an error, so it was reached.
+    turnedDown: v.optional(v.boolean()),
     // Its sign-in had expired: the reply shows a Reconnect button for it.
     reconnectServerId: v.optional(v.id("mcpServers")),
     contentOffset: v.optional(v.number()),

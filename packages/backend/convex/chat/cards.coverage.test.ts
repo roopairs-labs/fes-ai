@@ -43,6 +43,7 @@ const RESULTS: [Kind, string, Record<string, unknown>][] = [
   ["chart", "finalizeLastPendingChart", { chart: { type: "bar", title: "Box temperature", series: [{ name: "F", values: [38, 50] }] } }],
   ["calc", "finalizeLastPendingCalc", { expression: "12 * 8", result: "96", label: "Shelf feet" }],
   ["mcp", "finalizeLastPendingMcp", { server: "Work Orders", tool: "close_order", completed: "Closed the order", ok: true }],
+  ["mcp", "finalizeLastPendingMcp", { server: "Work Orders", tool: "close_order", ok: false, error: "No such order", turnedDown: true }],
   ["skill", "finalizeLastPendingSkill", { name: "Gasket guide", ok: true }],
   ["history", "finalizeLastPendingHistory", { query: "door gasket", matches: 2 }],
   ["integrationSuggestion", "finalizeLastPendingIntegrationSuggestion", { query: "work orders", items: [] }],

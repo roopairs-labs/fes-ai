@@ -8,6 +8,8 @@ export const TRACKER_HOST = "tracker.e2e.invalid";
 export const TRACKER_URL = `https://${TRACKER_HOST}`;
 /** Works as it is, and with anything added to it. */
 export const TRACKER_KEY = "a-good-key";
+/** Works too, but every search gets an error for an answer. */
+export const TRACKER_KEY_NO_ASSETS = `${TRACKER_KEY}-no-assets`;
 /** The token a sign-in ends with, by the code its page handed back. */
 export const trackerToken = (code: string) => `a-good-token-${code}`;
 
@@ -72,6 +74,9 @@ async function answerMcp(request: Request): Promise<Response> {
   note(secret, method);
   if (!good || revoked.has(secret)) return new Response("Unauthorized", { status: 401 });
   if (id === undefined) return new Response(null, { status: 202 });
+  if (method === "tools/call" && secret === TRACKER_KEY_NO_ASSETS) {
+    return Response.json({ jsonrpc: "2.0", id, result: { isError: true, content: [{ type: "text", text: "Site not found." }] } });
+  }
   return Response.json({ jsonrpc: "2.0", id, result: RESULTS[method] });
 }
 

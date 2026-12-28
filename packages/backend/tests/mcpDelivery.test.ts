@@ -36,10 +36,11 @@ function serve(onCall: () => Promise<Response>) {
 
 const server: McpServerConfig = { id: "s1", revision: "r1", name: "Records", url: URL_, headers: [] };
 
-async function runApproved() {
+async function runApproved(on: McpServerConfig = server) {
   const outcomes: { ok: boolean; delivery?: string }[] = [];
+  const steps: { ok: boolean; turnedDown?: boolean }[] = [];
   const { tools } = createMcpGatewayTools({
-    resolveServers: async () => [server],
+    resolveServers: async () => [on],
     authorize: createApprovalGate({
       mode: "ask_before_actions",
       consumeApproval: async () => "approval_1",
@@ -50,7 +51,9 @@ async function runApproved() {
     }),
     onToolsListed: async () => {},
     onToolsListResult: async () => {},
-    onToolResult: async () => {},
+    onToolResult: async ({ ok, turnedDown }) => {
+      steps.push({ ok, ...(turnedDown ? { turnedDown } : {}) });
+    },
   });
   const execute = tools[MCP_CALL_TOOL_NAME].execute as (
     input: { integration: string; tool: string; arguments?: string },
@@ -60,7 +63,7 @@ async function runApproved() {
     { integration: "Records", tool: "delete_record", arguments: "{\"id\":1}" },
     { toolCallId: "call_1", messages: [] },
   );
-  return { text, outcomes };
+  return { text, outcomes, steps };
 }
 
 describe("delivery after dispatch", () => {
@@ -122,5 +125,34 @@ describe("delivery after dispatch", () => {
     serve(async () => Response.json({ jsonrpc: "2.0", id: 3, error: { code: -32602, message: "bad id" } }));
     const { outcomes } = await runApproved();
     expect(outcomes).toEqual([{ ok: false }]);
+  });
+});
+
+describe("whether the app was reached", () => {
+  const rpc = (body: object) => async () => Response.json({ jsonrpc: "2.0", id: 3, ...body });
+  const turnedDown = [{ ok: false, turnedDown: true }];
+  const unreached = [{ ok: false }];
+
+  test.each([
+    ["the tool answers with an error", rpc({ result: { isError: true, content: [{ type: "text", text: "Site not found." }] } }), turnedDown],
+    ["the server refuses what was asked", rpc({ error: { code: -32602, message: "Unknown site" } }), turnedDown],
+    ["the server answers with a 404", async () => new Response("No such record", { status: 404 }), turnedDown],
+    ["the key is refused", async () => new Response("Unauthorized", { status: 401 }), unreached],
+    ["a gateway is down", async () => new Response("Down", { status: 503 }), unreached],
+    ["the line drops", async () => Promise.reject(new TypeError("network connection lost")), unreached],
+  ])("%s", async (_name, onCall, expected) => {
+    serve(onCall);
+    expect((await runApproved()).steps).toEqual(expected);
+  });
+
+  test("FES AI's own plan is used up, so the app never heard", async () => {
+    serve(rpc({ result: { isError: true, content: [{ type: "text", text: "Metering_SpendLimitReached" }] } }));
+    const composio = { ...server, url: "https://backend.composio.dev/tool_router/trs_1/mcp" };
+    expect((await runApproved(composio)).steps).toEqual(unreached);
+  });
+
+  test("a call that works says neither", async () => {
+    serve(rpc({ result: { content: [{ type: "text", text: "Done" }] } }));
+    expect((await runApproved()).steps).toEqual([{ ok: true }]);
   });
 });

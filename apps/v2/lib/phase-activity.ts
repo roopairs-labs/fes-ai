@@ -158,7 +158,9 @@ export function completedLabel(phase: MessagePhase): string {
           const reason = phase.error.slice("Blocked:".length).trim();
           return `Skipped ${phase.tool ?? "an action"}${reason ? `: ${reason}` : ""}`;
         }
-        return `Couldn't reach ${phase.server ?? "that tool"}`;
+        return phase.turnedDown
+          ? `${phase.server ?? "The app"} answered with an error`
+          : `Couldn't reach ${phase.server ?? "that tool"}`;
       }
       if (phase.completed?.trim()) return phase.completed.trim();
       if (phase.tool === "mcp_list_tools") {

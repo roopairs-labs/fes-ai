@@ -15,6 +15,7 @@ import {
   formatMcpFailureDiagnostic,
   isAuthFailure,
   isExplained,
+  isPlanUsedUp,
   isSignInExpired,
   McpFailureError,
   type McpFailureDiagnostic,
@@ -405,6 +406,14 @@ export class McpDeliveryUnknownError extends McpFailureError {
   }
 }
 
+/** The app got the call and answered with an error. */
+class McpTurnedDownError extends McpFailureError {
+  constructor(diagnostic: McpFailureDiagnostic) {
+    super(diagnostic);
+    this.name = "McpTurnedDownError";
+  }
+}
+
 /** A tools/call answered with a redirect, which is never followed for the
  *  call: it was sent, and what the server did is unknown. Not a server
  *  fault, so the gateway records no connection error for it. */
@@ -717,7 +726,7 @@ export async function mcpCallTool(
     if (error instanceof McpCallRefusedError) throw error;
     if (outer?.aborted) throw new McpAbortedError();
     if (error instanceof McpDeliveryUnknownError) throw error;
-    if (error instanceof McpFailureError && answered) throw error;
+    if (error instanceof McpFailureError && answered) throw new McpTurnedDownError(error.diagnostic);
     const diagnostic = withMcpOperation(
       diagnosticFromThrownError(toolName, error),
       toolName,
@@ -823,6 +832,8 @@ export function createMcpGatewayTools({
     tool: string;
     ok: boolean;
     error?: string;
+    /** The app answered with an error. */
+    turnedDown?: boolean;
     reconnectServerId?: string;
   }) => Promise<void>;
   /** Persist a connection outcome for the settings UI ("Connected" / lastError). */
@@ -868,6 +879,11 @@ export function createMcpGatewayTools({
    *  FES AI's key down with the same 401, which no person can fix. */
   const explained = (server: McpServerConfig, failure: McpFailureDiagnostic) =>
     isComposioMcpUrl(server.url) ? failure : explainExpiredSignIn(failure);
+
+  /** A refused key or sign-in is about the connection, and a used-up plan never
+   *  got as far as the app. */
+  const answeredByApp = (failure: McpFailureDiagnostic) =>
+    !isAuthFailure(failure) && !isPlanUsedUp(failure);
 
   /** Offers the Reconnect button with a failure that a new sign-in fixes. */
   const reconnecting = (failure: McpFailureDiagnostic, id: string | undefined) =>
@@ -1092,6 +1108,7 @@ export function createMcpGatewayTools({
         server: string,
         diagnostic: McpFailureDiagnostic,
         serverId?: string,
+        turnedDown = false,
       ) => {
         const enriched = withMcpIntegration(diagnostic, server);
         const error = formatMcpFailureDiagnostic(enriched);
@@ -1100,6 +1117,7 @@ export function createMcpGatewayTools({
           tool: toolName,
           ok: false,
           error,
+          ...(turnedDown ? { turnedDown } : {}),
           ...reconnecting(diagnostic, serverId),
         });
         return error;
@@ -1252,6 +1270,7 @@ export function createMcpGatewayTools({
           tool: toolName,
           ok: !result.isError,
           ...(result.isError ? { error: result.text } : {}),
+          ...(result.failure && answeredByApp(result.failure) ? { turnedDown: true } : {}),
           ...(result.failure ? reconnecting(result.failure, server.id) : {}),
         });
         return result.failure
@@ -1304,7 +1323,8 @@ export function createMcpGatewayTools({
         );
         // Without one permission, the connection still works for the rest.
         if (!isExplained(diagnostic)) await saveServerResult(server, { failure: diagnostic });
-        await fail(server.name, diagnostic, server.id);
+        const turnedDown = error instanceof McpTurnedDownError && answeredByApp(diagnostic);
+        await fail(server.name, diagnostic, server.id, turnedDown);
         return failureForModel(server.name, diagnostic);
       }
     },

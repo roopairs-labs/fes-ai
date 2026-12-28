@@ -305,4 +305,10 @@ describe("held calls", () => {
       completedLabel({ kind: "mcp", server: "Work Orders", ok: false, error: "timeout" }),
     ).toBe("Couldn't reach Work Orders");
   });
+
+  test("an app that answered with an error isn't called out of reach", () => {
+    expect(
+      completedLabel({ kind: "mcp", server: "Work Orders", ok: false, error: "Site not found.", turnedDown: true }),
+    ).toBe("Work Orders answered with an error");
+  });
 });

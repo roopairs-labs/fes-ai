@@ -114,6 +114,8 @@ export type MessagePhase = {
   completed?: string;
   /** The app's sign-in had expired, so the reply offers to reconnect it. */
   reconnectServerId?: string;
+  /** The app answered with an error, so it was reached. */
+  turnedDown?: boolean;
   name?: string;
   matches?: number;
   expression?: string;
