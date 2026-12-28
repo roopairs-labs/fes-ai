@@ -134,7 +134,7 @@ test("an app that is paused while the reply runs isn't one to sign in to again",
   });
   const heard = await ask(chat);
   expect(heard).toContain("disconnected, paused or changed");
-  expect(await card(chat)).toBe("paused");
+  expect((await row(chat))?.authExpiredAt).toBeUndefined();
   expect(await offered(chat)).toEqual([]);
 });
 
