@@ -2690,9 +2690,9 @@ export async function runAssistantTurn(
             calculateBatch: createBatchCalculatorTool({
               onResult: persistCalc,
             }),
-            // Live weather (Open-Meteo, no key). Always on, like the
-            // calculators — "here" resolves from the user's shared coordinates
-            // when present, otherwise their timezone city.
+            // Live weather (Open-Meteo). Always on, like the calculators — "here"
+            // resolves from the user's shared coordinates when present,
+            // otherwise their timezone city.
             getWeather: createWeatherTool({
               defaultLocation: {
                 latitude: ctxLatitude,
