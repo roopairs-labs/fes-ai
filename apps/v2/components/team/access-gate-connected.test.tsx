@@ -19,6 +19,8 @@ const EMAIL = "dana@acme.test";
 
 let active = false;
 let me: AccessMe | undefined;
+/** What our server says is switched on. */
+let features: { inviteEmail: boolean } | undefined;
 /** What the screen asked Clerk or our server to do. */
 let asked: unknown[][] = [];
 /** How our server answers what it is asked. */
@@ -52,7 +54,7 @@ mock.module("convex/react", () => ({
       return reply();
     };
   },
-  useQueries: (requests: unknown) => (active ? { me } : convex.useQueries(requests as never)),
+  useQueries: (requests: unknown) => (active ? { me, features } : convex.useQueries(requests as never)),
   useConvexConnectionState: () =>
     active
       ? { isWebSocketConnected: connected, hasEverConnected: true, connectionCount: 1 }
@@ -326,6 +328,15 @@ describe("someone who asks for access", () => {
     expect(page.text()).toStartWith("Request received");
     expect(page.focused()).toBe("Request received");
     await page.unmount();
+  });
+
+  test("hears about an email only once our server says that approvals are emailed", () => {
+    expect(gate(waiting).text).not.toContain("email you");
+    features = { inviteEmail: false };
+    expect(gate(waiting).text).not.toContain("email you");
+    features = { inviteEmail: true };
+    expect(gate(waiting).text).toContain("If we approve your beta request, we'll email you an invite.");
+    features = undefined;
   });
 
   test("and comes back later keeps the focus where the page put it", async () => {

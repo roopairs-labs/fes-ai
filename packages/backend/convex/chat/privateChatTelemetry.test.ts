@@ -38,6 +38,8 @@ const ANSWERED = "Check the condenser coil first.";
 const NAMED = ANSWERED.replace(/\.$/, "");
 const LOOKED_UP = "compressor invoices";
 const PLACE = "Fremont";
+/** The key of Open-Meteo's paid plan, which goes in the link. */
+const WEATHER_KEY = "made-up-weather-key";
 const WORDS = [ASKED, EDITED, NAMED, LOOKED_UP, PLACE, PIXEL];
 
 const LOCK = { version: 1, salt: "c2FsdA", iterations: 1, passwordWrapped: "aXY.d3JhcA", recoveryWrapped: "aXY.d3JhcA" };
@@ -157,6 +159,8 @@ const usesTools = uses({
 let answer: Answer = answers;
 let asked: ModelRequest[] = [];
 let sent: { host: string; body: string }[] = [];
+let weatherLinks: string[] = [];
+let weatherIsDown = false;
 /** The server's log, with every field of a logged error written out. */
 let logged: string[] = [];
 
@@ -169,10 +173,14 @@ async function network(input: RequestInfo | URL, init?: RequestInit): Promise<Re
     asked.push(request);
     return answer(request);
   }
-  if (hostname === "geocoding-api.open-meteo.com") {
-    return Response.json({ results: [{ name: PLACE, latitude: 37.5, longitude: -121.9 }] });
+  if (hostname.endsWith("api.open-meteo.com")) {
+    weatherLinks.push(String(input));
+    if (weatherIsDown) throw new TypeError(`error sending request for url (${String(input)})`);
+    if (hostname.endsWith("geocoding-api.open-meteo.com")) {
+      return Response.json({ results: [{ name: PLACE, latitude: 37.5, longitude: -121.9 }] });
+    }
+    return Response.json(FORECAST);
   }
-  if (hostname === "api.open-meteo.com") return Response.json(FORECAST);
   sent.push({ host: hostname, body });
   return Response.json(BRAINTRUST_SETUP);
 }
@@ -231,6 +239,8 @@ beforeEach(() => {
   answer = answers;
   asked = [];
   sent = [];
+  weatherLinks = [];
+  weatherIsDown = false;
   logged = [];
   for (const level of ["log", "info", "warn", "error"] as const) {
     vi.spyOn(console, level).mockImplementation((...args: unknown[]) => {
@@ -260,6 +270,26 @@ test("an ordinary chat is traced and measured, words included", async () => {
     expect.arrayContaining(["weather_fetched", "chat_history_searched", "integrations_suggested"]),
   );
   expect(holdsWords(await jobs())).toBe(true);
+});
+
+test.each([
+  { name: "answers", down: false },
+  { name: "is down", down: true },
+])("the weather key goes to the weather service and nowhere else when it $name", async ({ down }) => {
+  vi.stubEnv("OPEN_METEO_API_KEY", WEATHER_KEY);
+  weatherIsDown = down;
+  answer = usesTools;
+  const { t, reply, jobs } = await chat({ incognito: false });
+
+  expect(reply).toMatchObject({ status: "complete", content: ANSWERED });
+  expect(weatherLinks.length).toBeGreaterThan(0);
+  for (const link of weatherLinks) {
+    expect(link).toMatch(/^https:\/\/customer-/);
+    expect(link).toContain(WEATHER_KEY);
+  }
+  const saved = await t.run((ctx) => ctx.db.query("messages").collect());
+  expect(toldWords().sort()).toEqual([BRAINTRUST, POSTHOG]);
+  expect(JSON.stringify([asked, sent, logged, saved, await jobs()])).not.toContain(WEATHER_KEY);
 });
 
 test("an ordinary chat's pictures each land on their own card and are measured, and the log says why one failed", async () => {
