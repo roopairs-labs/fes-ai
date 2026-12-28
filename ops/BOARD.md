@@ -2,9 +2,9 @@
 
 Kept by the release owner (FESA-53) and updated with each release. Assignments come from the Captain's roster.
 
-Last change: 2026-12-27 17:42 PT.
+Last change: 2026-12-27 17:54 PT.
 
-67 threads: 44 working, 23 stopped. PRs into `fes/cloud-integration`: 19 open, 430 merged, 1 closed.
+67 threads: 44 working, 23 stopped. PRs into `fes/cloud-integration`: 11 open, 437 merged, 2 closed.
 
 ## Releases to production
 
@@ -71,6 +71,7 @@ Last change: 2026-12-27 17:42 PT.
 | 55 | Dec 27, 17:06 | fes-ai#387 a finished answer shows its last words sooner; fes-ai#487 the warning before locking a chat names products and pictures too; fes-ai#471 GitHub's checks cover the types of the backend's tests | `c004dfb` | Live. All 42 smoke checks pass with nothing new against release 54, and the live styles match a clean build. What it changes shows only to a signed-in person, so it was not checked in production. |
 | 56 | Dec 27, 17:20 | fes-ai#472 "we were on fire tonight, 300 covers" is a great night, not a fire; fes-ai#493 shared chats show their charts, keep their cards in place and name a card that is hidden; fes-ai#492 a tab stops saying "Shared" once the link is stopped in another; fes-ai#485 locking a chat closes what was open beside it; fes-ai#474 Escape or a click beside the window keeps a half-written agent; fes-ai#473 the agent form says which skills and servers are paused; fes-ai#475 a server that passed its test says Connected once it's saved; fes-ai#490 Escape keeps a half-filled server on Integrations; fes-ai#484 History shows one name box on a computer; fes-ai#482 an access request from a deleted account closes | `bb7a598` | Live. All 42 smoke checks pass with nothing new against release 55, and the live styles match a clean build. What it changes shows only to a signed-in person, on a shared chat, or to our own staff, so it was not checked in production, and no model was asked anything. |
 | 57 | Dec 27, 17:30 | fes-ai#467 Google and Outlook are asked only for what our tools use; fes-ai#477 a refused OpenRouter key says so after you leave Settings, however slow the machine; fes-ai#483 on a phone in Safari, the OpenRouter key form comes fully into view; fes-ai#486 a locked chat without a key leads to Settings; fes-ai#502 a name you give a new chat isn't replaced by the automatic one; fes-ai#478 three tests that failed by chance; fes-ai#460 the answer score finishes a full run again | `7ca172f` | Live. All 42 smoke checks pass with nothing new against release 56, and the live styles match a clean build. What it changes shows only to a signed-in person, so it was not checked in production. fes-ai#467 hadn't talked to the real Composio, Google or Microsoft when it went out. |
+| 58 | Dec 27, 17:41 | fes-ai#505 typing in a document while FES AI edits it keeps both changes; fes-ai#468 apps nobody can connect say "Not available yet"; fes-ai#488 a chat that starts out locked is named after its first message | `0608710` | Live. All 42 smoke checks pass with nothing new against release 57, and the live styles match a clean build. What it changes shows only to a signed-in person, so it was not checked in production. |
 
 ## Threads
 

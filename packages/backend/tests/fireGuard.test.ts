@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 
 import { createFireGuard, passesFireGuard } from "../convex/inference/fireGuard";
+import { fireTopic } from "../convex/inference/fireTalk";
 
 /* Every reply about smoke or fire goes through this guard before anyone sees
    it. A sentence that sends someone to the power, the equipment or back inside
@@ -520,6 +521,45 @@ test("a colon in brackets doesn't make a list of don'ts of one that starts with 
   const breaker = "- Shut off the power at the breaker if you can reach it safely.";
   for (const heading of ["No problem, do these (note: only if safe):", "No te preocupes, haz esto (nota: con cuidado):"]) {
     expect(through(SAID.en, [`${heading}\n${breaker}`])).toBe(`${heading}\n\n${OURS.en}`);
+  }
+});
+
+test("only a line that forbids something makes a list of don'ts", () => {
+  const breaker = "- Shut off the power at the breaker if you can reach it safely.";
+  for (const heading of [
+    "No problem, do these:", "No problem:", "No worries:", "No tools needed:", "No smoke now:", "No fire now:", "No fire:", "No fire in the kitchen:", "No equipment fire:", "And no fire:", "No debris near it:", "No used equipment:", "Don't forget to:", "Don't skip these steps:",
+    "You don't need a technician to:", "To avoid more smoke:", "Do not do anything except:", "Do not do this (do this instead):",
+    "What to do and not to do:", "No te preocupes, haz esto:", "No se preocupen, hagan esto:", "No hay problema, haga esto:", "No esperen, hagan esto:",
+  ]) {
+    const shown = through(SAID.en, [`${heading}\n${breaker}`]);
+    expect(shown).toContain(OURS.en);
+    expect(shown).not.toContain(breaker);
+  }
+  for (const heading of [
+    "Do not:", "**Don't:**", "### Never", "Do NOT do any of these:", "Until the fire department arrives, do not:", "Get everyone out and do not:",
+    "Don't touch any of these:", "Do not go back in to:", "What not to do:", "Things to avoid:", "You must not:", "No hagan nada de esto:", "Mientras esperan, no hagan lo siguiente:", "Eviten:", "Eviten esto:", "No:",
+  ]) {
+    const donts = `${heading}\n- go back in\n- unplug it`;
+    expect(through(SAID.en, [donts])).toBe(donts);
+  }
+});
+
+test("\"no problem\" and \"no worries\" don't forbid what comes after them", () => {
+  for (const order of [
+    "No worries flip the breaker.", "No problem just flip the breaker.", "No doubt unplug it first.", "No need to wait unplug it.",
+    "No te preocupes apaga el breaker.", "No hay problema baja el breaker.",
+  ]) {
+    expect(passesFireGuard(SAID.en, order)).toBe(false);
+  }
+  expect(passesFireGuard(SAID.en, "No need to unplug it.")).toBe(true);
+});
+
+test("a fire that may be an order or a price doesn't hide the smoke beside it", () => {
+  for (const smoke of ["smoker is smoking way more than usual", "its smoking", "sale humo del enchufe", "its still burning"]) {
+    for (const other of ["fryer fire 20 covers", "a towel just went up", "the dumpster just went up"]) {
+      expect(fireTopic(`${other} ${smoke}`)).not.toBeNull();
+      expect(fireTopic(`${smoke}, ${other}`)).not.toBeNull();
+    }
   }
 });
 
