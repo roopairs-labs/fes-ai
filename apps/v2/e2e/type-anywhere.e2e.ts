@@ -48,3 +48,34 @@ test("an open menu or search keeps what you type", async ({ page, signIn }) => {
 
   await expect(messageBox(page)).toHaveValue("");
 });
+
+test("the first letters after Ctrl+K go in the search box", async ({ page, signIn }) => {
+  await signIn();
+  await page.goto("/");
+  await expect(messageBox(page)).toBeFocused();
+
+  const search = page.getByRole("dialog", { name: "Search chats" });
+  for (const word of ["fryer", "oven", "freezer"]) {
+    await page.keyboard.press("ControlOrMeta+k");
+    await page.keyboard.type(word);
+    await expect(search.getByRole("textbox")).toHaveValue(word);
+    await page.keyboard.press("Escape");
+    await expect(search).toBeHidden();
+    await expect(messageBox(page)).toBeFocused();
+  }
+  await expect(messageBox(page)).toHaveValue("");
+});
+
+test("typing goes in the search box after a click beside it", async ({ page, signIn }) => {
+  await signIn();
+  await page.goto("/");
+  await expect(messageBox(page)).toBeFocused();
+  await page.keyboard.press("ControlOrMeta+k");
+  const search = page.getByRole("dialog", { name: "Search chats" });
+  await search.getByText("No chats yet.").click();
+  await expect(search.getByRole("textbox")).not.toBeFocused();
+
+  await page.keyboard.type("oven");
+  await expect(search.getByRole("textbox")).toHaveValue("oven");
+  await expect(messageBox(page)).toHaveValue("");
+});
