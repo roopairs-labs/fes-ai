@@ -35,7 +35,7 @@ export function CopyUrl({ url }: { url: string }) {
           type="button"
           onClick={() => void copy()}
           aria-label={copied ? "Address copied" : "Copy address"}
-          className="inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-[#0c82f2] px-4 text-sm font-medium text-white transition hover:bg-[#0b76dc] active:scale-[0.97]"
+          className="inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-[#0a6fd1] px-4 text-sm font-medium text-white transition hover:bg-[#095fb4] active:scale-[0.97]"
         >
           <Glyph size={14} stroke={2} />
           {copied ? "Copied" : "Copy"}

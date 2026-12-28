@@ -35,7 +35,7 @@ export function QuestionsVisual() {
         {FES_STARTERS.slice(0, 4).map((question) => (
           <li
             key={question}
-            className="max-w-[90%] rounded-2xl rounded-br-md bg-[#0c82f2] px-3.5 py-2 text-white"
+            className="max-w-[90%] rounded-2xl rounded-br-md bg-[#0a6fd1] px-3.5 py-2 text-white"
           >
             {question}
           </li>
@@ -51,7 +51,7 @@ export function ArtifactVisual() {
     <div aria-hidden className={card}>
       <div className="flex items-center justify-between text-xs font-medium">
         <span>walk-in-temperatures</span>
-        <span className="rounded-full bg-[#0c82f2]/10 px-2 py-0.5 text-[10px] text-[#0c82f2]">
+        <span className="rounded-full bg-[#0c82f2]/10 px-2 py-0.5 text-[10px]">
           editable
         </span>
       </div>
