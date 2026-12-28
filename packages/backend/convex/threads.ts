@@ -215,8 +215,8 @@ async function getOwnedThread(ctx: any, threadId: string) {
 }
 
 /** Incognito chats are never listed, and a deleted one is gone at once, also
- *  while its owner can still undo that. A tab that has it open keeps it until
- *  then, so Undo has nothing to repair there. */
+ *  while its owner can still undo that. A tab that has it open keeps showing
+ *  it until it is removed, so Undo has nothing to repair there. */
 const isListed = (thread: Doc<"threads">) =>
   !thread.incognito && !isBeingDeleted(thread);
 
