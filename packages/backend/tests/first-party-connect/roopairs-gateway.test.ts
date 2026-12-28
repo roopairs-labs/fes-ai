@@ -54,6 +54,7 @@ describe("connecting the Roopairs gateway", () => {
       authorizationEndpoint: signIn.authorization_endpoint,
       tokenEndpoint: signIn.token_endpoint,
       registrationEndpoint: signIn.registration_endpoint,
+      revocationEndpoint: signIn.revocation_endpoint,
       scopesSupported: signIn.scopes_supported,
       resource: gateway.mcpUrl,
     });
