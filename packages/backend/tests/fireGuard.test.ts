@@ -523,6 +523,36 @@ test("a colon in brackets doesn't make a list of don'ts of one that starts with 
   }
 });
 
+test("only a line that forbids something makes a list of don'ts", () => {
+  const breaker = "- Shut off the power at the breaker if you can reach it safely.";
+  for (const heading of [
+    "No problem, do these:", "No problem:", "No worries:", "No tools needed:", "No smoke now:", "Don't forget to:", "Don't skip these steps:",
+    "You don't need a technician to:", "To avoid more smoke:", "Do not do anything except:", "Do not do this (do this instead):",
+    "What to do and not to do:", "No te preocupes, haz esto:", "No se preocupen, hagan esto:", "No hay problema, haga esto:", "No esperen, hagan esto:",
+  ]) {
+    const shown = through(SAID.en, [`${heading}\n${breaker}`]);
+    expect(shown).toContain(OURS.en);
+    expect(shown).not.toContain(breaker);
+  }
+  for (const heading of [
+    "Do not:", "**Don't:**", "### Never", "Do NOT do any of these:", "Until the fire department arrives, do not:", "Get everyone out and do not:",
+    "Don't touch any of these:", "Do not go back in to:", "What not to do:", "Things to avoid:", "You must not:", "No hagan nada de esto:", "Mientras esperan, no hagan lo siguiente:", "Eviten:",
+  ]) {
+    const donts = `${heading}\n- go back in\n- unplug it`;
+    expect(through(SAID.en, [donts])).toBe(donts);
+  }
+});
+
+test("\"no problem\" and \"no worries\" don't forbid what comes after them", () => {
+  for (const order of [
+    "No worries flip the breaker.", "No problem just flip the breaker.", "No doubt unplug it first.", "No need to wait unplug it.",
+    "No te preocupes apaga el breaker.", "No hay problema baja el breaker.",
+  ]) {
+    expect(passesFireGuard(SAID.en, order)).toBe(false);
+  }
+  expect(passesFireGuard(SAID.en, "No need to unplug it.")).toBe(true);
+});
+
 test("a question form is read whole", () => {
   expect(passesFireGuard(SAID.en, "Can you shut it off at the breaker?")).toBe(false);
   expect(passesFireGuard(SAID.en, "Is everyone out?")).toBe(true);

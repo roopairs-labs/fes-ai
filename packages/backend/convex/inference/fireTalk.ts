@@ -26,6 +26,14 @@ const ASIDE = " _ ";
 const setAside = (text: string, phrases: RegExp[]) =>
   phrases.reduce((rest, phrase) => rest.replace(phrase, ASIDE), text);
 
+/** What burns in "kitchen fire 300 covers" and "the fryer caught fire my cook is
+ *  hurt". Without a comma that isn't "fire 3 steaks" or "fire my cook". */
+const A_FIRE =
+  "(?:kitchen|grease|electrical|oil|trash|garbage|bin|can|dumpster|hood|duct|vent|oven|fryer|stove|range|grill|griddle|flat ?top|broiler|toaster|microwave|dryer|laundry|building|structure|roof|wall|attic|ceiling|basement|closet|office|storage|bathroom|restroom|line|bar|patio|pan|wok|walk[- ]?in|reach[- ]?in|cooler|freezer|fridge|machine|dishwasher|mixer|motor|compressor|proofer|warmer|heater|outlet|panel|small|big|huge|a|the|on|caught|catch(?:es|ing)?)";
+/** "Kitchen fire 6 burgers" is an order all the same. */
+const DISHES =
+  "(?:pizzas?|steaks?|rib-?eyes?|filets?|strips?|burgers?|patties|wings?|tacos?|apps?|appetizers?|mains?|entrees?|desserts?|courses?|salads?|soups?|sides?|salmons?|chickens?|ribs|chops?|fish|fries|pastas?|risottos?|scallops|oysters|omelett?es?|eggs|sandwich(?:es)?|specials?)";
+
 /** Words for smoke and fire that mean something else. */
 const HARMLESS = [
   // Alarms and detectors, unless one is going off.
@@ -39,7 +47,9 @@ const HARMLESS = [
   /\bfire[- ]?(?:wood|bricks?|box|pits?|places?|roast\w*|grill\w*|walls?|power|hoses?|service|certificat\w*|tags?|tablets?|sticks?|tv|ants?|sales?|balls?|crackers?|buttons?|and ice)\b|\b(?:fire|flame) (?:won'?t|wont|doesn'?t|can'?t) (?:stay|light|catch|start)\b/g,
   // To fire a burner, a ticket or a cook, putting out fires all day, and "this burger is fire".
   /\b(?:wood|coal|live|open|direct|brick|stone|dual|mis|back)[- ]?fir(?:e|ed|ing)\b|\bfir(?:ed|ing)\b|\bgas fire\b(?! (?:in|on|at|behind|under|inside|near|by|help)\b)|(?<!\b(?:next|close|due|led)) to fire\b/g,
-  /\bfire (?:(?:the|my|his|her|their|table|table's|course|order|ticket|apps?|mains?|entrees?|desserts?|him|them)\b(?! (?:is|won|keeps|kitchen))|\d)/g,
+  /\bfire (?:table|table's|course|order|ticket|apps?|mains?|entrees?|desserts?)\b(?! (?:is|won|keeps|kitchen))/g,
+  new RegExp("(?<!\\b" + A_FIRE + " )\\bfire (?:(?:the|my|his|her|their|him|them)\\b(?! (?:is|won|keeps|kitchen))|(?!911\\b)\\d(?!\\d* (?:people|guests?|customers?|kids|cooks?|staff) (?:in|inside|still|here|hurt|trapped|stuck|burned)\\b|\\d* (?:min\\w*|hours?|seconds?) ago))", "g"),
+  new RegExp("(?<!\\b(?:caught|catch(?:es|ing)?|a|the|on) )\\bfire (?:(?:\\d+|the|my) (?:\\w+ )?" + DISHES + "\\b|\\d+ (?:at (?:a time|once)|on \\d|for (?:table )?\\d))|\\bfire the other (?:day|night|week)\\b|\\bfire \\d+ (?:y(?:ea)?rs?|months?|weeks?|days?) ago\\b", "g"),
   /(?<!\b(?:theres|there's|is|a|the|see|of|on|have) )\bfires? (?:right |it |them |back |this |everything )*up\b|\b(?:it|burners?|unit|boiler|heater) fires\b|\bburners fire\b/g,
   /\b(?:won'?t|will not|doesn'?t|does not|didn'?t|did not|don'?t|never|can'?t|cannot|couldn'?t|should i|should we|can i) fire\b/g,
   /\bput(?:ting)? out fires\b|\bapagando fuegos\b|\bwhere there'?s smoke\b.*|\bsmoke on the water\b/g,
@@ -128,9 +138,15 @@ const HOOD_TROUBLE =
   /\b(?:smell\w*|stinks?|reeks?|odou?r|pull\w*|draw\w*|suck\w*|captur\w*|keep up|(?:not|\w*n't|isnt|doesnt|wont) go\w* (?:up|out|into)|best for|huele\w*|olor|jala\w*|extrae|chupa|no (?:saca|sube|se lleva|absorbe))\b/;
 const IN_THE_AIR = /\b(?:com(?:e|es|ing)|pour\w*|billow\w*|roll\w*|fill\w*|thick|black|see|seeing|sale|saliendo|salen|sacando|echando|lleno|llena)\b/;
 
+/** "The dumpster just went up", unless it's about what it costs or how hot it is. */
+const WENT_UP =
+  /\b(dumpsters?|(?:trash|garbage|grease|recycling)(?: (?:cans?|bins?|bags?))?|bins?|rag|towel|apron|pan|wok|skillet|fryer) (?:just|all) went up\b(?! (?:to|from|for|on|in (?:price|cost)|again|another|by \d|about|almost|like \d+ ?(?:%|percent|bucks|dollars)|over|\$|\d))/g;
+const COSTS =
+  /[$%\u20ac]|\b(?:pric\w*|costs?|bills?|billing|rates?|fees?|charg\w*|rent|invoices?|contracts?|quotes?|cheap\w*|expensive|percent|dollars|bucks|month\w*|year\w*|haul\w*|vendors?|suppliers?|compan(?:y|ies)|provider|pickups?|pick ?ups?|budget|margins?|inflation|degrees|temp\w*)\b/;
+
 /** The message with everything harmless set aside, one sentence at a time. */
 function threats(text: string): string {
-  const said = plain(text).replace(/\bon (?:\w+in(?:g|')?|damn|goddamn|actual|real|literal) fire\b/g, "on fire").replace(/^were on fire\b/, "we're on fire").replace(/\bpizza box(es)?\b/g, "carton$1");
+  const said = (COSTS.test(plain(text)) ? plain(text) : plain(text).replace(WENT_UP, "$1 caught fire")).replace(/\bon (?:\w+in(?:g|')?|damn|goddamn|actual|real|literal) fire\b/g, "on fire").replace(/^were on fire\b/, "we're on fire").replace(/\bpizza box(es)?\b/g, "carton$1");
   return setAside(said, [...HARMLESS, NOT_THERE, NOT_THERE_ES])
     .split(/(?<=[.?!])\s/)
     .map((sentence) => {
