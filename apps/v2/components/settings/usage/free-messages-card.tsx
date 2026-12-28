@@ -1,6 +1,7 @@
 "use client";
 
 import { FreeMessagesMeter } from "@/components/free-messages-meter";
+import { useKeyTrouble } from "@/lib/key-trouble";
 import { useFreeTierStatus } from "@/lib/use-free-tier";
 import { SettingsCard } from "../settings-rows";
 import { MeterCardSkeleton } from "./meter-card-skeleton";
@@ -20,7 +21,9 @@ function Statement({ title, body }: { title: string; body: string }) {
    no daily limit on their own OpenRouter key. */
 export function FreeMessagesCard() {
   const { data: status, failed } = useFreeTierStatus();
-  if (!status && !failed) return <MeterCardSkeleton />;
+  const keyTrouble = useKeyTrouble();
+  if ((!status && !failed) || keyTrouble === undefined)
+    return <MeterCardSkeleton />;
 
   return (
     <SettingsCard>
@@ -36,9 +39,10 @@ export function FreeMessagesCard() {
             <p className={`mt-3 border-t border-border pt-3 ${BODY}`}>
               {status.members > 1 &&
                 `Each person on your team adds ${status.dailyLimit / status.members} a day. `}
-              Every reply runs on one fast model. To use any model with no
-              daily limit from FES AI, add your own OpenRouter key in Settings
-              &gt; Models.
+              {keyTrouble ? `${keyTrouble}, so every` : "Every"} reply runs on
+              one fast model. To use any model with no daily limit from FES AI,{" "}
+              {keyTrouble ? "check your key" : "add your own OpenRouter key"} in
+              Settings &gt; Models.
             </p>
           </>
         ) : (

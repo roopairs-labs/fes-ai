@@ -99,6 +99,7 @@ export const INTEGRATIONS: readonly IntegrationEntry[] = [
     },
     status: "live",
     connect: { kind: "composio", toolkit: "quickbooks" },
+    note: "You need to be a QuickBooks admin to connect this.",
   },
   {
     id: "hubspot",

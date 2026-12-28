@@ -481,11 +481,18 @@ export function matchesSearch(
     .every((word) => text.includes(word));
 }
 
-/** The Connected view: what the person has connected, then what they
- *  disconnected and FES AI is still following up. */
+/** Whether the person finished connecting it. Paused, or in need of a new
+ *  sign-in, it still counts: they did connect it. */
+export function isConnected({ connection }: Pick<IntegrationItem, "connection">): boolean {
+  return connection != null && connection.status !== "pending";
+}
+
+/** The Connected view: what the person has connected, what they started to,
+ *  then what they disconnected and FES AI is still following up. */
 export const groupConnected = (apps: readonly IntegrationItem[]) =>
   [
-    { title: "Connected", items: apps.filter((app) => app.connection) },
+    { title: "Connected", items: apps.filter(isConnected) },
+    { title: "Not finished", items: apps.filter((app) => app.connection && !isConnected(app)) },
     {
       title: "Recently disconnected",
       items: apps.filter((app) => !app.connection && app.reminders.length > 0),

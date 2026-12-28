@@ -5,9 +5,20 @@ const CODE_REGION = /(```[\s\S]*?(?:```|$)|`[^`\n]*`)/g;
 // Existing $$...$$ math is protected the same way while we look at single-$.
 const DOLLAR_MATH_REGION = /(\$\$[^$]*?\$\$)/g;
 
-/* [\s\S] instead of the dotAll flag — v2's tsconfig targets pre-es2018. */
-const PAREN_MATH = /\\\(([\s\S]+?)\\\)/g;
-const BRACKET_MATH = /\\\[([\s\S]+?)\\\]/g;
+/* A backslash that has one before it is a character of the text. */
+const PAREN_MATH = /(?<!\\)\\\(((?:[^\\]|\\[^)])+?)\\\)/g;
+const BRACKET_MATH = /(?<!\\)\\\[((?:[^\\]|\\[^\]])+?)\\\]/g;
+
+/**
+ * Whether the inside of `\[…\]` is words. The editor used to save
+ * "[see note 2]" that way (components/editor/document-text.ts), and those
+ * documents are still there. It puts a backslash before a `_` or `*` in the
+ * text, so only one without it counts as a formula's.
+ */
+function isBracketedText(tex: string): boolean {
+  return !/\\[a-zA-Z]|[=^_+*<>{}|]/.test(tex.replace(/\\[^a-zA-Z]/g, ""));
+}
+
 /* A dollar sign with a digit after it starts a price, so it ends no formula. */
 const SINGLE_DOLLAR = /\$([^$\n]+?)\$(?!\d)/g;
 
@@ -67,7 +78,7 @@ export function normalizeMathDelimiters(content: string): string {
       return convertSingleDollars(
         part
           .replace(PAREN_MATH, (_, tex: string) => `$$${tex}$$`)
-          .replace(BRACKET_MATH, (_, tex: string) => `$$${tex}$$`),
+          .replace(BRACKET_MATH, (match, tex: string) => (isBracketedText(tex) ? match : `$$${tex}$$`)),
       );
     })
     .join("");

@@ -8,6 +8,7 @@ import {
 
 import { components, internal } from "./_generated/api";
 import { voidUnusedContinuation } from "./agentApprovals";
+import { readableMessage } from "./agentKit/plainWords";
 import { requireAgentForUser } from "./agents";
 import { isCurrentAttempt } from "./inference/replyAttempt";
 import { wholeText } from "./inference/wholeText";
@@ -149,7 +150,7 @@ async function formatMessage(
   return {
     id: message._id,
     role: message.role,
-    content: message.content,
+    content: message.role === "user" ? readableMessage(message.content) : message.content,
     createdAt: message.createdAt,
     // The lock flows send the newest updatedAt they read so the mutation can
     // refuse a transcript that changed mid-read (lockedThreads.ts).
@@ -162,9 +163,13 @@ async function formatMessage(
     integrations: await hydrateIntegrationMentions(
       ctx,
       cache,
-      message.integrations,
+      message.sealed ? undefined : message.integrations,
     ),
-    skills: await hydrateSkillMentions(ctx, cache, message.skills),
+    skills: await hydrateSkillMentions(
+      ctx,
+      cache,
+      message.sealed ? undefined : message.skills,
+    ),
     // The body is ciphertext; the client opens it with the thread's key.
     sealed: message.sealed === true,
     // A locked chat's tab sends the history to the model itself, and says

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
+import { COMPOSIO_MULTI_EXECUTE_TOOL } from "../convex/agentKit/plainWords";
 import {
-  COMPOSIO_MULTI_EXECUTE_TOOL,
   createApprovalGate,
   type ApprovalGateDeps,
   type GatedAction,

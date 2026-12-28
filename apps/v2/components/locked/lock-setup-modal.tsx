@@ -26,6 +26,7 @@ import { errorText } from "@/lib/integrations-data";
 import { ratePassword } from "@/lib/locked/crypto";
 import { downloadRecoveryKey } from "@/lib/locked/recovery-file";
 import { useLockActions } from "@/lib/locked/thread-lock";
+import { useKeyTrouble } from "@/lib/key-trouble";
 import { useModelAccess } from "@/lib/model-access";
 import { showToast } from "@/lib/toasts";
 import { useFreeTier } from "@/lib/use-free-tier";
@@ -352,13 +353,16 @@ function IntroAction({
 }) {
   const { isPaid } = useModelAccess();
   const freeTier = useFreeTier(isPaid);
+  const keyTrouble = useKeyTrouble(freeTier !== null);
   const { openModelKey } = useView();
 
   if (freeTier && !converting) {
     return (
       <>
         <StepHint tone="warn">
-          Locked chats need your own OpenRouter key.
+          {keyTrouble
+            ? `${keyTrouble}. Locked chats need a key that works.`
+            : "Locked chats need your own OpenRouter key."}
         </StepHint>
         <Button
           className="mt-4 h-10 w-full"
@@ -367,7 +371,7 @@ function IntroAction({
             openModelKey();
           }}
         >
-          Add your key
+          {keyTrouble ? "Check your key" : "Add your key"}
         </Button>
       </>
     );
@@ -377,7 +381,7 @@ function IntroAction({
       {freeTier && (
         <StepHint tone="warn">
           You can still read this chat. New replies need your own OpenRouter
-          key.
+          key{keyTrouble && " to work"}.
         </StepHint>
       )}
       <Button className="mt-4 h-10 w-full" onClick={onStart}>

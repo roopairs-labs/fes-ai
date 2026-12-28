@@ -8,10 +8,12 @@ import {
   catalogItem,
   comingSoonIn,
   groupConnected,
+  isConnected,
   listIntegrations,
   matchesSearch,
   mentionTargets,
   needsAttention,
+  ownServerItem,
   ownServers,
   searchApps,
   type IntegrationSources,
@@ -439,6 +441,28 @@ describe("what the person already has", () => {
       ["Recently disconnected", ["Slack"]],
     ]);
     expect(groupConnected(list().apps)).toEqual([]);
+  });
+
+  test("an app they never finished signing in to has a group of its own", () => {
+    const { apps } = list({
+      overview: overview({ connections: [composio("gmail"), composio("slack", { status: "pending" })] }),
+      servers: [server({ oauthConnected: false })],
+    });
+    const groups = groupConnected(apps).map(({ title, items }) => [title, items.map(({ name }) => name)]);
+    expect(groups).toEqual([
+      ["Connected", ["Gmail"]],
+      ["Not finished", expect.arrayContaining(["Slack", "MaintainX"])],
+    ]);
+  });
+
+  test("a server of their own is connected once there's nothing left to sign in to", () => {
+    const connected = (patch: Partial<McpServer>) => isConnected(ownServerItem(server(patch)));
+    expect(connected({ authMode: "headers", oauthConnected: false })).toBe(true);
+    expect(connected({})).toBe(true);
+    expect(connected({ oauthConnected: false })).toBe(false);
+    // They did connect these, and one of them needs a new sign-in.
+    expect(connected({ enabled: false })).toBe(true);
+    expect(connected({ needsReauth: true, oauthConnected: false })).toBe(true);
   });
 
   test("their own servers are the ones without a card", () => {

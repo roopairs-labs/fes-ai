@@ -431,11 +431,9 @@ export function assistantHistoryEvents(
         : `whirl ran ${asked} for the reply above. The results are no longer listed here; run it again if the user refers to them.`,
     );
   }
-  // Approval cards (agents that may take actions). The exact arguments are
-  // replayed so an approved call that has not run yet can be re-issued
-  // unchanged: the server only runs the call the user approved, byte for
-  // byte. Only the reply that approval started is asked to. Once it ran,
-  // lapsed or was cancelled, the record says so and stops asking for it.
+  // Approval cards (agents that may take actions), with their exact arguments.
+  // An approved call runs in the reply that approval started, and our own code
+  // makes it (approvedCall.ts), so the model is never asked to.
   const now = Date.now();
   for (const phase of message.phases ?? []) {
     if (phase.kind !== "approval" || !phase.tool) continue;
@@ -469,7 +467,7 @@ export function assistantHistoryEvents(
                 ? `whirl asked to run ${call}; the user approved it, and the approval expired with no result saved, so whether it ran is unknown. Do not run it again; ask the user to check the result first.`
                 : phase.decision === "approved"
                   ? mine
-                    ? `whirl asked to run ${call}; the user approved it. If it has not run yet, call it again with exactly these arguments.`
+                    ? `whirl asked to run ${call}; the user approved it, and FES AI makes that call itself before this reply. What came of it is at the end of this chat. Do not make it again.`
                     : `whirl asked to run ${call}; the user approved it, and it runs only in the reply that approval started. Do not run it in this one.`
                   : phase.decision === "denied"
                     ? `whirl asked to run ${call}; the user denied it. Do not run it.`

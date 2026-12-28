@@ -19,9 +19,11 @@ import { preloadImage } from "@/lib/image-cache";
 import {
   comingSoonIn,
   groupConnected,
+  isConnected,
   listIntegrations,
   matchesSearch,
   needsAttention,
+  ownServerItem,
   ownServers,
   type IntegrationSources,
 } from "@/lib/integration-list";
@@ -131,7 +133,8 @@ function IntegrationsPage() {
     [signedOut, overview, store, installed, servers],
   );
   const own = ownServers(servers, listed.apps);
-  const connected = listed.apps.filter((app) => app.connection).length + own.length;
+  const ownConnected = own.filter((server) => isConnected(ownServerItem(server))).length;
+  const connected = listed.apps.filter(isConnected).length + ownConnected;
   const openListing =
     dialog?.kind === "listing" ? (store?.find((row) => row.id === dialog.id) ?? null) : null;
 
@@ -182,7 +185,7 @@ function IntegrationsPage() {
   const groups = groupConnected(rest);
   const matches = attention.length + groups.flatMap((group) => group.items).length;
   // The person's own servers are listed below the cards.
-  const nothingConnected = matches === 0 && (q !== "" || own.length === 0);
+  const nothingConnected = matches === 0 && (q !== "" || ownConnected === 0);
 
   return (
     <div
