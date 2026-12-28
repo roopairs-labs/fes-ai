@@ -139,6 +139,7 @@ import type * as inference_mcpRevoke from "../inference/mcpRevoke.js";
 import type * as inference_mcpToolListing from "../inference/mcpToolListing.js";
 import type * as inference_modelTiers from "../inference/modelTiers.js";
 import type * as inference_mutationQueue from "../inference/mutationQueue.js";
+import type * as inference_namedIntegration from "../inference/namedIntegration.js";
 import type * as inference_openMeteo from "../inference/openMeteo.js";
 import type * as inference_plainDashes from "../inference/plainDashes.js";
 import type * as inference_reactArtifact from "../inference/reactArtifact.js";
@@ -442,6 +443,7 @@ declare const fullApi: ApiFromModules<{
   "inference/mcpToolListing": typeof inference_mcpToolListing;
   "inference/modelTiers": typeof inference_modelTiers;
   "inference/mutationQueue": typeof inference_mutationQueue;
+  "inference/namedIntegration": typeof inference_namedIntegration;
   "inference/openMeteo": typeof inference_openMeteo;
   "inference/plainDashes": typeof inference_plainDashes;
   "inference/reactArtifact": typeof inference_reactArtifact;

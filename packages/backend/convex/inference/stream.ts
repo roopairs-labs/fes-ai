@@ -2497,6 +2497,10 @@ export async function runAssistantTurn(
           mcpMentionedIntegrations && mcpMentionedIntegrations.length > 0
             ? mcpMentionedIntegrations
             : undefined,
+        askedIntegrations:
+          mcpIntegrations.length > 0
+            ? requestInfo.mcpServers.filter((server) => server.askedNow).map(({ name }) => name)
+            : undefined,
         skills: installedSkills.length > 0 ? installedSkills : undefined,
         mentionedSkills:
           mentionedSkills.length > 0 ? mentionedSkills : undefined,

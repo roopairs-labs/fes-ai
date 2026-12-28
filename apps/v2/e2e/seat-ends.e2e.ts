@@ -94,7 +94,7 @@ test("someone removed from a team loses their app connections, also for a reply 
     await servers(page).getByPlaceholder("Bearer …").fill(`Bearer ${key}`);
   });
   await addServer(page, "Sensors", () => servers(page).getByText("OAuth", { exact: true }).click());
-  await allow(page, () => servers(page).getByRole("button", { name: "Connect", exact: true }).click());
+  await allow(page, () => servers(page).getByRole("button", { name: "Connect Sensors" }).click());
   await expect(servers(page).getByText(/Connected just now$/)).toBeVisible();
 
   const invites = await pageOf(other);

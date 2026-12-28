@@ -7,14 +7,19 @@ type Box = { words: string | null; left: number; top: number; right: number; bot
 
 test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 
-/** Asks for a chart and waits until it is drawn. */
-async function askForChart(page: Page, setReply: (reply: Reply) => Promise<void>, chart: Record<string, unknown>) {
+/** Asks for a chart and waits for the words under it. */
+async function sendForChart(page: Page, setReply: (reply: Reply) => Promise<void>, chart: Record<string, unknown>) {
   const question = `Can you chart this? ${chart.title}`;
   await setReply({ to: question, steps: [{ tool: "createChart", input: chart }, { text: "Here it is." }] });
   await page.goto("/");
   await page.getByPlaceholder("Ask anything").fill(question);
   await page.getByRole("button", { name: "Send message" }).click();
   await expect(page.getByText("Here it is.")).toBeVisible();
+}
+
+/** Asks for a chart and waits until it is drawn. */
+async function askForChart(page: Page, setReply: (reply: Reply) => Promise<void>, chart: Record<string, unknown>) {
+  await sendForChart(page, setReply, chart);
   await expect(page.locator("svg.recharts-surface text").first()).toBeVisible();
 }
 
@@ -153,4 +158,110 @@ test("the name of the side axis stays clear of its numbers", async ({ page, setR
   await askForChart(page, setReply, { ...BUDGET, title: "Budget by store", yLabel: "Budget left in US dollars" });
 
   expect(overlaps(await boxesOf(page.locator("svg.recharts-surface text")))).toEqual([]);
+});
+
+const KITCHENS = {
+  type: "bar",
+  categories: [
+    "Northgate Food Hall",
+    "Harbor Point Cafe",
+    "Elm Street",
+    "Lakeside Commissary",
+    "Pine and Third",
+    "Riverside North",
+    "Riverside South",
+    "Old Mill Bakery",
+  ],
+  series: ["Repair spend"],
+  values: [[7320, 1850, 960, 4210, 2875, 6140, 5030, 1490]],
+  format: "currency",
+  currency: "USD",
+};
+
+for (const width of [390, 1280]) {
+  test(`every bar has its name, ${width} px wide`, async ({ page, setReply, signIn }) => {
+    const isName = ({ words }: Box) => !words?.startsWith("$");
+    const letters = (words: string | null) => words?.replace(/\s/g, "");
+    const names = KITCHENS.categories.map(letters);
+    await page.setViewportSize({ width, height: 844 });
+    await signIn();
+    await askForChart(page, setReply, { ...KITCHENS, title: `Repair spend by kitchen at ${width}` });
+
+    const [plot] = await boxesOf(page.locator("svg.recharts-surface"));
+    const shown = (await boxesOf(page.locator("svg.recharts-surface text"))).filter(isName);
+    expect(shown.map(({ words }) => letters(words))).toEqual(names);
+    expect(shown.filter(({ left, bottom }) => left < plot.left || bottom > plot.bottom + 1)).toEqual([]);
+
+    const picture = await downloadedWords(page);
+    expect(picture.boxes.map(({ words }) => letters(words))).toEqual(expect.arrayContaining(names));
+    expect(picture.boxes.filter(({ left, right }) => left < 0 || right > picture.width)).toEqual([]);
+  });
+}
+
+test("the reply stays where it is when a chart with long names arrives", async ({ page, setReply, signIn }) => {
+  /* The chart's code loads with the first chart. Holding it back shows the room
+     kept for it. */
+  let arrive = () => {};
+  const arrived = new Promise<void>((resolve) => (arrive = resolve));
+  await page.route("**/_next/static/chunks/*.js", async (route) => {
+    const response = await route.fetch();
+    if ((await response.text()).includes("recharts-responsive-container")) await arrived;
+    await route.fulfill({ response });
+  });
+
+  const title = "Repair spend, kitchen by kitchen";
+  const depth = async () => {
+    const [top] = await boxesOf(page.getByText(title, { exact: true }));
+    const [below] = await boxesOf(page.getByText("Here it is."));
+    return Math.round(below.top - top.top);
+  };
+  /* The card rises into place first. */
+  const settledDepth = async () => {
+    let last = await depth();
+    await expect(async () => {
+      const before = last;
+      await page.waitForTimeout(200);
+      last = await depth();
+      expect(last).toBe(before);
+    }).toPass();
+    return last;
+  };
+
+  await signIn();
+  await sendForChart(page, setReply, { ...KITCHENS, title });
+  const kept = await settledDepth();
+  await expect(page.locator("svg.recharts-surface")).toHaveCount(0);
+
+  arrive();
+  await expect(page.locator("svg.recharts-surface text").first()).toBeVisible();
+  expect(await settledDepth()).toBe(kept);
+});
+
+test("bars that have room for a name each all get one", async ({ page, setReply, signIn }) => {
+  const weeks = Array.from({ length: 20 }, (_, index) => `Wk ${index + 1}`);
+  await signIn();
+  await askForChart(page, setReply, {
+    type: "bar",
+    title: "Weekly repair spend",
+    categories: weeks,
+    series: ["Repairs"],
+    values: [weeks.map((_, index) => 900 + ((index * 7919) % 6400))],
+    format: "currency",
+    currency: "USD",
+  });
+  const chart = page.locator("svg.recharts-surface");
+  const names = chart.locator("text", { hasText: "Wk" });
+  const plot = () =>
+    chart.evaluate((svg) => {
+      const line = svg.querySelector(".recharts-cartesian-grid-horizontal line")!;
+      return Number(line.getAttribute("x2")) - Number(line.getAttribute("x1"));
+    });
+
+  /* The widths around the one where a bar is as narrow as a line of text. */
+  for (const width of [356, 360, 364]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect.poll(plot).toBeLessThan(width - 90);
+    expect(await plot()).toBeGreaterThanOrEqual(weeks.length * 12);
+    await expect(names).toHaveCount(weeks.length);
+  }
 });
