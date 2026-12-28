@@ -8,6 +8,7 @@ import { useConvex, useConvexAuth, useMutation, useQueries, type RequestForQueri
 import { AuthModal } from "@/components/auth/auth-modal";
 import { Button } from "@/components/ui/button";
 import { useOfflineHint } from "@/lib/connection-hint";
+import { useDeploymentFeatures } from "@/lib/deployment-features";
 import { accessGate, ME_TIMEOUT_MS, teamErrorText, type AccessMe, type OpenInvite } from "@/lib/team-access";
 import { teamApi } from "@/lib/team-api";
 import { WorkspaceModulesProvider } from "@/lib/workspace-modules";
@@ -60,6 +61,7 @@ function NoSeat({ me, syncUrl }: { me: AccessMe; syncUrl: boolean }) {
   const accept = useMutation(teamApi.acceptInvite);
   const { user } = useUser();
   const offline = useOfflineHint();
+  const { inviteEmail } = useDeploymentFeatures();
   const [joining, setJoining] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   /* What they passed on to ask for access instead, and where they were. Only
@@ -109,6 +111,7 @@ function NoSeat({ me, syncUrl }: { me: AccessMe; syncUrl: boolean }) {
             await requestAccess(args);
           }}
           onAskAgain={() => askAgain({})}
+          emailOn={inviteEmail}
           offline={offline}
         />
       )}

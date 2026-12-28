@@ -146,15 +146,18 @@ function Title({
 }
 
 export const PENDING_COPY = "Thanks. Check back here for a decision on your beta request.";
+/* Only a yes is emailed, as an invite. A no shows here and nowhere else. */
+export const PENDING_EMAIL_COPY =
+  "Thanks. If we approve your beta request, we'll email you an invite. Either way, our answer will show here.";
 
-export function RequestAccessPending({ takesFocus }: { takesFocus: boolean }) {
+export function RequestAccessPending({ takesFocus, emailOn }: { takesFocus: boolean; emailOn: boolean }) {
   return (
     <div className="flex flex-col items-center text-center">
       <IconCircleCheckFilled size={32} className="text-foreground" />
       <Title takesFocus={takesFocus} className="mt-3">
         Request received
       </Title>
-      <p className="mt-2 text-sm text-muted-foreground">{PENDING_COPY}</p>
+      <p className="mt-2 text-sm text-balance text-muted-foreground">{emailOn ? PENDING_EMAIL_COPY : PENDING_COPY}</p>
     </div>
   );
 }
@@ -275,6 +278,7 @@ export function RequestAccessScreen({
   me,
   onSubmit,
   onAskAgain,
+  emailOn = false,
   defaultName,
   offline,
 }: {
@@ -282,6 +286,8 @@ export function RequestAccessScreen({
   onSubmit: (args: ReturnType<typeof accessRequestArgs>) => Promise<void>;
   /** Asks for another invite, with what they told us before. */
   onAskAgain: () => Promise<unknown>;
+  /** Whether an approval goes out by email. */
+  emailOn?: boolean;
   defaultName?: string;
   offline?: boolean;
 }) {
@@ -294,7 +300,7 @@ export function RequestAccessScreen({
   if (request?.status === "denied" && request.createdAt !== askingAgain) {
     return <RequestRefused onAskAgain={() => setAskingAgain(request.createdAt)} />;
   }
-  if (request?.status === "pending") return <RequestAccessPending takesFocus={sent} />;
+  if (request?.status === "pending") return <RequestAccessPending takesFocus={sent} emailOn={emailOn} />;
   if (request?.status === "invite_ended") {
     return (
       <InviteEnded
