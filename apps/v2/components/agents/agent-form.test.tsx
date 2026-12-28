@@ -4,6 +4,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, mock, test } from "b
 import type { AgentPermissionMode } from "@whirl/backend/convex/agentKit/spec";
 import { renderToStaticMarkup } from "react-dom/server";
 
+import { mountInTest } from "../team/mount-in-test";
+
 /* What the agent form says about integrations and skills. Only the lists it reads are
    stood in for, and only while this file's tests run. */
 
@@ -55,8 +57,10 @@ beforeEach(() => {
   written = [];
 });
 
-/** What a group of choices offers, in order. */
-function offered(group: "Integrations" | "Skills", saved: string[] = []) {
+type Group = "Integrations" | "Skills";
+
+/** What a group of choices offers, in order, and whether each is picked. */
+function chips(group: Group, saved: string[] = []) {
   const markup = renderToStaticMarkup(
     <AgentForm
       initial={{ ...EMPTY_AGENT, tools: { builtin: [], integrations: saved }, skills: saved }}
@@ -66,10 +70,16 @@ function offered(group: "Integrations" | "Skills", saved: string[] = []) {
     />,
   );
   const [, inside = ""] = markup.split(`role="group" aria-label="${group}"`);
-  return [...inside.split("</div>")[0]!.matchAll(/<button[^>]*>(?:<svg.*?<\/svg>)?([^<]*)<\/button>/g)].map(
-    ([, label]) => label,
-  );
+  return [
+    ...inside
+      .split("</div>")[0]!
+      .matchAll(/<button[^>]* aria-pressed="(true|false)"[^>]*>(?:<svg.*?<\/svg>)?([^<]*)<\/button>/g),
+  ].map(([, pressed, label]) => ({ label, picked: pressed === "true" }));
 }
+
+const offered = (group: Group, saved?: string[]) => chips(group, saved).map(({ label }) => label);
+const picked = (group: Group, saved?: string[]) =>
+  chips(group, saved).flatMap((chip) => (chip.picked ? [chip.label] : []));
 
 /** The form's text between "Connected integrations" and "Skills". */
 function integrationsPart(mode: AgentPermissionMode, names: string[]) {
@@ -146,5 +156,41 @@ describe("what chats can't use right now", () => {
     installed = [{ name: "Quote format", enabled: false, available: true }];
     written = [{ name: "quote format", enabled: true }];
     expect(offered("Skills")).toEqual(["quote format"]);
+  });
+
+  test("a skill the agent has shows as picked and comes off, also when its namesake is spelled differently", async () => {
+    written = [
+      { name: "Quote format", enabled: false },
+      { name: "quote format", enabled: true },
+    ];
+    expect(picked("Skills")).toEqual([]);
+    expect(picked("Skills", ["Quote format"])).toEqual(["quote format"]);
+
+    /** The skills that are saved after pressing the chip this often. */
+    const savedAfter = async (presses: number) => {
+      let saved: readonly string[] | null = null;
+      const page = await mountInTest(
+        <AgentForm
+          initial={{ ...EMPTY_AGENT, name: "Cooler Desk", instructions: "Ask first.", skills: ["Quote format"] }}
+          submitLabel="Save"
+          onSave={async ({ skills }) => {
+            saved = skills;
+          }}
+          onCancel={() => {}}
+        />,
+      );
+      for (let i = 0; i < presses; i++) await page.press("quote format");
+      await page.press("Save");
+      await page.unmount();
+      return saved;
+    };
+    expect(await savedAfter(0)).toEqual(["Quote format"]);
+    expect(await savedAfter(1)).toEqual([]);
+    expect(await savedAfter(2)).toEqual(["quote format"]);
+  });
+
+  test("the same goes for a server", () => {
+    connected = ["work orders"];
+    expect(picked("Integrations", ["Work Orders"])).toEqual(["work orders"]);
   });
 });

@@ -85,12 +85,14 @@ function choices(
     const key = one.name.trim().toLowerCase();
     if (!byName.get(key)?.enabled) byName.set(key, one);
   }
+  /* The recipe's own spelling is the chip's value, so a name it already has
+     shows as picked and can be taken off, whatever its letters are now. */
+  const spelled = new Map(saved.map((name) => [name.trim().toLowerCase(), name]));
   return [
-    ...[...byName.values()].map(({ name, enabled }) =>
-      enabled
-        ? { value: name, label: name }
-        : { value: name, label: `${name} (paused)`, hint: hints.paused },
-    ),
+    ...[...byName].map(([key, { name, enabled }]) => {
+      const value = spelled.get(key) ?? name;
+      return enabled ? { value, label: name } : { value, label: `${name} (paused)`, hint: hints.paused };
+    }),
     ...saved
       .filter((name) => !byName.has(name.trim().toLowerCase()))
       .map((name) => ({ value: name, label: `${name} (${hints.gone})`, hint: hints.goneHint })),
