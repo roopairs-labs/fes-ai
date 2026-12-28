@@ -1,5 +1,20 @@
 # Connectors and integrations: configuration requirements
 
+## How any app connects
+
+David's rule, decided December 27, 2026. Take the first level that fits:
+
+1. **It's publicly available in Composio:** we use Composio.
+2. **It's not in Composio but has its own MCP server:** people connect to that.
+3. **It has neither:** we build our own plugin.
+4. **People can always add their own MCP server.**
+
+No paid middleman in between.
+
+Exception (Aside's suggestion, not David's): MaintainX is in Composio too (API key only), but the live card keeps MaintainX's own server because its one-click sign-in is easier for people.
+
+## What each connector needs
+
 What each connector the app offers needs in order to work: the environment variables or vendor settings it depends on, the vendor setup steps, and how to verify it. Verification uses the product itself or aggregate-only checks. Never read raw tables to check a deployment: `npx convex run connectors/migrate:health` returns counts only (no ids, names or account data).
 
 Where variables live: every connector secret is a Convex environment variable on the backend deployment (`npx convex env set NAME value`; list names with `npx convex env list`). The web app needs only its public URLs (`NEXT_PUBLIC_CONVEX_URL`, `NEXT_PUBLIC_CONVEX_SITE_URL`, `NEXT_PUBLIC_SITE_URL`) plus its auth keys. `CONVEX_SITE_URL` is provided by Convex and builds every OAuth and Composio callback URL; never set it by hand.
@@ -20,7 +35,7 @@ Where variables live: every connector secret is a Convex environment variable on
 
 Each user connects their own SaaS account through Composio's hosted sign-in. Chat then calls that toolkit's tools through a per-user Tool Router session pinned to the connected account (`packages/backend/convex/connectors/*`). The curated list comes from the integration registry, `packages/backend/convex/integrationRegistry/entries.ts`; any other toolkit in Composio's catalog is reachable through "Show more apps" at the bottom of the page.
 
-Each registry entry's `source` says why the app uses Composio and not the vendor's own MCP server. The vendor pages behind those reasons, read on December 27, 2026: [Google's servers](https://developers.google.com/workspace/guides/configure-mcp-servers) and [Google's app review](https://developers.google.com/workspace/gmail/api/auth/scopes), [Microsoft](https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/), [Slack](https://docs.slack.dev/ai/slack-mcp-server/), [Intuit](https://developer.intuit.com/app/developer/qbo/docs/get-started/develop-your-mcp-app), [HubSpot](https://developers.hubspot.com/docs/apps/developer-platform/build-apps/create-a-custom-mcp-connector), [Salesforce](https://developer.salesforce.com/docs/platform/hosted-mcp-servers/guide/setup-overview), [Notion](https://developers.notion.com/guides/mcp/build-mcp-client), [Airtable](https://airtable.com/developers/agents/mcp/getting-started) and [Twilio](https://www.twilio.com/docs/ai/mcp).
+This is level 1 of [the rule above](#how-any-app-connects). Each of these registry entries also has a `source` note on what stands in the way of the vendor's own MCP server. The vendor pages behind those reasons, read on December 27, 2026: [Google's servers](https://developers.google.com/workspace/guides/configure-mcp-servers) and [Google's app review](https://developers.google.com/workspace/gmail/api/auth/scopes), [Microsoft](https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/), [Slack](https://docs.slack.dev/ai/slack-mcp-server/), [Intuit](https://developer.intuit.com/app/developer/qbo/docs/get-started/develop-your-mcp-app), [HubSpot](https://developers.hubspot.com/docs/apps/developer-platform/build-apps/create-a-custom-mcp-connector), [Salesforce](https://developer.salesforce.com/docs/platform/hosted-mcp-servers/guide/setup-overview), [Notion](https://developers.notion.com/guides/mcp/build-mcp-client), [Airtable](https://airtable.com/developers/agents/mcp/getting-started) and [Twilio](https://www.twilio.com/docs/ai/mcp).
 
 - **Needs:** `COMPOSIO_API_KEY`, and `COMPOSIO_CALLBACK_VERIFIER` in production. `COMPOSIO_WEBHOOK_SECRET` is optional.
 - **Vendor setup (Composio dashboard, the project the API key belongs to):**
@@ -68,7 +83,7 @@ A native chat tool that asks public manufacturer service locators when FES Direc
 
 ## 5. Facility software (the Integrations page)
 
-Prefilled custom MCP servers for maintenance and work-order systems (the registry's entries that don't use Composio, evidence in `docs/fes/facility-software-mcp.md`). They are normal `mcpServers` rows. OAuth uses dynamic client registration with the callback `https://<deployment>.convex.site/mcp/oauth/callback`.
+Prefilled custom MCP servers for maintenance and work-order systems (the registry's entries that don't use Composio, plus Square, evidence in `docs/fes/facility-software-mcp.md`). They are normal `mcpServers` rows. OAuth uses dynamic client registration with the callback `https://<deployment>.convex.site/mcp/oauth/callback`.
 
 | Preset | Kind | Needs |
 |---|---|---|
@@ -76,9 +91,9 @@ Prefilled custom MCP servers for maintenance and work-order systems (the registr
 | FMX | OAuth, one click | FMX MCP access on the customer's account |
 | Limble | API key headers | A Limble API key pair from the customer's administrator |
 | Ecotrak | Coming soon | Ecotrak allowlists the app's OAuth callback host |
-| Square | Coming soon | Square allowlists the app's OAuth callback host |
+| Square | Coming soon | Listed here, but it is in Composio, so it connects there ([level 1](#how-any-app-connects)), not tested yet |
 | Roopairs | Coming soon | Someone with an account signs in to its own server once and asks a question |
-| ServiceChannel, Corrigo, UpKeep, Toast | Coming soon | No official MCP server yet |
+| ServiceChannel, Corrigo, UpKeep, Toast | Coming soon | In neither Composio nor an official MCP server, so each needs our own plugin ([level 3](#how-any-app-connects)) |
 
 - **Needs:** `MCP_ENCRYPTION_KEY`.
 - **Vendor setup:** for vendors that allowlist callbacks, register `https://<deployment>.convex.site/mcp/oauth/callback`. If the Convex site host changes, update every allowlist entry.
