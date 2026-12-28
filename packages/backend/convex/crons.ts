@@ -77,6 +77,15 @@ crons.interval(
   {},
 );
 
+// The same for revoking direct sign-ins after someone's seat ended
+// (connectors/signInRevoke.ts).
+crons.interval(
+  "sweep ended sign-ins",
+  { minutes: 10 },
+  internal.connectors.signInRevoke.sweep,
+  {},
+);
+
 // Forget applied Composio webhook ids after a day (see connectors/webhooks.ts).
 crons.interval(
   "sweep composio webhook ids",
