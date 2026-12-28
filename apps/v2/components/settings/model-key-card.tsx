@@ -26,38 +26,9 @@ import { SITE_NAME } from "@/lib/site";
 import { showToast } from "@/lib/toasts";
 import { ArmRemoveButton } from "./arm-remove-button";
 import { SettingsRow } from "./settings-rows";
+import { useKeyCardShown } from "./use-key-card-shown";
 
 const KEYS_URL = "https://openrouter.ai/keys";
-
-/* Time to read a message, and for a slow phone to finish fading the card. */
-const READ_MS = 2_000;
-
-/** Says in a pop-up what the card says, when people may not see it there: the
- *  card has gone, or goes before they could read it. Leaving fades it out for
- *  a moment, and OpenRouter's answer can come during that. */
-function usePopUpIfGone() {
-  const gone = useRef(false);
-  const unread = useRef<{ message: string; since: number } | null>(null);
-
-  useEffect(() => {
-    gone.current = false;
-    return () => {
-      gone.current = true;
-      const last = unread.current;
-      if (last && Date.now() - last.since < READ_MS) showToast(last.message);
-    };
-  }, []);
-
-  return {
-    tell(message: string) {
-      if (gone.current) showToast(message);
-      else unread.current = { message, since: Date.now() };
-    },
-    forget() {
-      unread.current = null;
-    },
-  };
-}
 
 /* A ref for what turns up in the card after a press. The card is the last one
    on the page, so on a phone that can be below the screen. */
@@ -117,14 +88,13 @@ function KeyForm({
   const [value, setValue] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const { tell, forget } = usePopUpIfGone();
+  const { isThisShown } = useKeyCardShown();
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (pending) return;
     setPending(true);
     setError(null);
-    forget();
     try {
       await onSave(value);
       setValue("");
@@ -133,15 +103,10 @@ function KeyForm({
       setError(said || "Couldn't save that key. Try again?");
       /* Only the server's words. Without any, the connection may have dropped
          after the key was saved. */
-      if (said) tell(said);
+      if (said && !isThisShown()) showToast(said);
     } finally {
       setPending(false);
     }
-  };
-
-  const cancel = () => {
-    forget();
-    onCancel?.();
   };
 
   /* Settings closes on an Escape that nobody claimed. */
@@ -149,7 +114,7 @@ function KeyForm({
     if (event.key !== "Escape" || !onCancel) return;
     event.preventDefault();
     event.stopPropagation();
-    if (!pending) cancel();
+    if (!pending) onCancel();
   };
 
   return (
@@ -176,7 +141,7 @@ function KeyForm({
               type="button"
               variant="ghost"
               disabled={pending}
-              onClick={cancel}
+              onClick={onCancel}
             >
               Cancel
             </Button>
@@ -214,29 +179,43 @@ export function ModelKeyCard({
   const [checking, setChecking] = useState(false);
   const [replacing, setReplacing] = useState(false);
   const replaceButton = useRef<HTMLButtonElement>(null);
-  const { tell, forget } = usePopUpIfGone();
+  const cursorToReplace = useRef(false);
+  const { isAnyShown } = useKeyCardShown();
   const key = settings?.key ?? null;
   const working = key?.status === "valid";
 
-  const stopReplacing = () => {
+  /* The field takes the cursor with it when it goes. It can go after a new key
+     is saved, when the page hears that the key works. */
+  const moveCursor = () => {
+    if (!cursorToReplace.current || !replaceButton.current) return;
+    cursorToReplace.current = false;
+    /* Unless they had already moved on to something else. */
+    if (document.activeElement === document.body) replaceButton.current.focus();
+  };
+  useEffect(moveCursor, [working, replacing]);
+
+  const closeForm = () => {
     flushSync(() => setReplacing(false));
-    /* The field took the cursor with it, unless they had already moved on to
-       something else. */
-    if (document.activeElement === document.body) replaceButton.current?.focus();
+    moveCursor();
+  };
+
+  const stopReplacing = () => {
+    cursorToReplace.current = true;
+    closeForm();
   };
 
   const save = async (apiKey: string) => {
-    await saveKey(apiKey);
-    stopReplacing();
+    const { status } = await saveKey(apiKey);
+    cursorToReplace.current = status === "valid";
+    closeForm();
   };
 
   const recheck = async () => {
     setChecking(true);
-    forget();
     try {
       const { status } = await recheckKey();
-      if (status === "invalid")
-        tell(
+      if (status === "invalid" && !isAnyShown())
+        showToast(
           "OpenRouter turned your key down. Copy a fresh one from openrouter.ai/keys.",
         );
     } catch (cause) {
@@ -280,7 +259,7 @@ export function ModelKeyCard({
                 {checking ? "Checking…" : "Check again"}
               </Button>
             )}
-            {working && !replacing && (
+            {working && settings?.canStore && !replacing && (
               <Button
                 ref={replaceButton}
                 variant="secondary"

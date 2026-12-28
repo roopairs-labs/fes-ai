@@ -23,7 +23,13 @@ async function openLog(page: Page, setReply: (reply: Reply) => Promise<void>, qu
   await page.goto("/");
   await page.getByPlaceholder("Ask anything").fill(question);
   await page.getByPlaceholder("Ask anything").press("Enter");
+  await expect(page.getByText("It is open beside the chat.")).toBeVisible();
+
+  /* It opens by itself while it is being written, unless the reply was done
+     before the page heard of it. */
   const editor = page.locator('.ProseMirror[contenteditable="true"]');
+  const isOpen = await page.getByRole("button", { name: "Close document" }).isVisible();
+  if (!isOpen) await page.getByRole("button", { name: /Cooler log sheet/ }).click();
   await expect(editor.locator("th, td")).toHaveCount(4);
   return editor;
 }

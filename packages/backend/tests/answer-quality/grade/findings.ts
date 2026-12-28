@@ -9,7 +9,7 @@ export const RULES = {
   results_forgotten: "The next turn no longer knows which companies were on the cards.",
   no_rule: "Nothing in the model's instructions names this as something not to guess.",
   not_nearest_first: "The cards are not nearest first.",
-  far_away: "Most cards for a search near a ZIP are over 100 miles away or have no distance.",
+  far_away: "It shows companies over 100 miles from the ZIP while someone is closer, or doesn't say that nobody is.",
   wrong_first: "The best company is not the first card.",
 } as const;
 

@@ -151,3 +151,47 @@ describe("a title never shimmers for good", () => {
     expect(limits.mock.calls.flat().some((ms) => ms > 0 && ms <= MINUTE)).toBe(true);
   });
 });
+
+describe("a name its owner gave the chat stays", () => {
+  const rename = (t: T, threadId: Id<"threads">) =>
+    t.withIdentity(BOB).mutation(api.threads.updateThread, { threadId, title: "Line 2 walk-in" });
+  const kept = { title: "Line 2 walk-in", titleStatus: "ready" };
+
+  /** Title requests stay unanswered until the test answers them. */
+  function heldTitle() {
+    let answer: ((title: string) => void) | undefined;
+    stubTitles(() => new Promise((resolve) => (answer = resolve)));
+    return {
+      asked: () => eventually(() => expect(answer).toBeDefined()),
+      answer: (title: string) => answer!(title),
+    };
+  }
+
+  const titleJobsDone = (t: T) =>
+    eventually(async () => {
+      const jobs = await t.run((ctx) => ctx.db.system.query("_scheduled_functions").collect());
+      const titles = jobs.filter(({ name }) => /ThreadTitle$/.test(name));
+      expect(titles.map(({ state }) => state.kind)).toEqual(["success"]);
+    });
+
+  test.each([
+    ["the first automatic one", async (t: T) => (await send(t)).threadId],
+    [
+      "a new one that was asked for",
+      async (t: T) => {
+        const { threadId } = await namedChat(t);
+        await t.withIdentity(BOB).mutation(api.threads.regenerateTitle, { threadId });
+        return threadId;
+      },
+    ],
+  ])("when %s arrives after it", async (_name, ask) => {
+    const t = setup();
+    const held = heldTitle();
+    const threadId = await ask(t);
+    await held.asked();
+    await rename(t, threadId);
+    held.answer("Warm walk-in");
+    await titleJobsDone(t);
+    expect(await titled(t, threadId)).toEqual(kept);
+  });
+});

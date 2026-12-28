@@ -423,6 +423,9 @@ export const addToolkit = action({
     // the flag before sessions can match their accounts
     // (https://docs.composio.dev/docs/authentication/session-cant-find-account,
     // field: https://docs.composio.dev/reference/api-reference/auth-configs/postAuthConfigs).
+    // Gmail and the other apps in connectors/appAccess.ts have their own tool
+    // list, and sign people in with their own smaller auth config. This one is
+    // only for when that is refused (connectors/authConfigs.ts).
     const authJson = await composioFetch(`/api/v3.1/auth_configs`, {
       method: "POST",
       body: {

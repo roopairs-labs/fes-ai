@@ -37,6 +37,7 @@ import {
 import { freeCapCopy, freeResetAt, resetTimeLabel } from "@/lib/free-tier";
 import { buildMessageRenderPlan } from "@/lib/message-render-plan";
 import { useIsImageModelKey } from "@/lib/model-catalog";
+import { useModelKey } from "@/lib/model-key";
 import { isCompactPhase } from "@/lib/phase-activity";
 import { withoutUnfinishedTable } from "@/lib/unfinished-table";
 import { useClock } from "@/lib/use-clock";
@@ -85,6 +86,10 @@ const MODEL_KEY_COPY: Record<
   no_key: {
     headline: "Add your OpenRouter key to start chatting.",
     subline: "Paste it in Settings > Models, then try again.",
+  },
+  locked_no_key: {
+    headline: "Locked chats need your own OpenRouter key.",
+    subline: "Add it in Settings > Models, then try again.",
   },
   key_invalid: {
     headline: "OpenRouter turned down your key.",
@@ -476,11 +481,15 @@ function ErrorBanner({
             {freeCapped ? "Add my key" : "Open Settings"}
           </button>
         )}
-        {modelKey && onRetry && (
-          <button type="button" onClick={onRetry} className={SECONDARY_PILL}>
-            Try again
-          </button>
-        )}
+        {modelKey &&
+          onRetry &&
+          (error.problem === "locked_no_key" ? (
+            <RetryWithKey onRetry={onRetry} />
+          ) : (
+            <button type="button" onClick={onRetry} className={SECONDARY_PILL}>
+              Try again
+            </button>
+          ))}
         {modelKey || freeCapped ? null : gate ? (
           <button
             type="button"
@@ -502,6 +511,18 @@ function ErrorBanner({
         )}
       </div>
     </div>
+  );
+}
+
+/** Try again, once this person has saved a key. Before that it only fails
+ *  the same way. */
+function RetryWithKey({ onRetry }: { onRetry: () => void }) {
+  const { settings, failed } = useModelKey();
+  if (!settings?.key && !failed) return null;
+  return (
+    <button type="button" onClick={onRetry} className={SECONDARY_PILL}>
+      Try again
+    </button>
   );
 }
 

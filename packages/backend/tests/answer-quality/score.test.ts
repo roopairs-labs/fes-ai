@@ -5,7 +5,7 @@ import { join } from "node:path";
 
 import { MODEL_IDS } from "../../convex/inference/billing";
 import { EMERGENCY_SAFETY_SYSTEM_INSTRUCTION } from "../../convex/prompts";
-import { streamed, type Model, type ModelRequest } from "./chat";
+import { openApp, streamed, type Model, type ModelRequest } from "./chat";
 import { readQuestions, type Question } from "./questions";
 import { QUESTION_TYPES } from "./questionTypes";
 import { scoreReport } from "./scoreReport";
@@ -57,6 +57,23 @@ describe("asking the app", () => {
     expect(replies[0]!.answer.read).toContain("Cal West Service");
   });
 
+  test("a store search goes out without waiting for a press of Search, and a follow-up can use what it found", async () => {
+    const { replies } = await ask(only("find-vulcan-thermostat", "will-the-first-fit"), standIn);
+    const [search, followUp] = ["find-vulcan-thermostat", "will-the-first-fit"].map((id) => replies.find((reply) => reply.id === id)!.answer);
+    expect(search!.saved).toMatchObject([{ tool: "search_stores", input: { term: "Vulcan fryer thermostat" }, output: { status: "searched" } }]);
+    expect(followUp!.read).toContain("Vulcan fryer thermostat for commercial kitchens | $84.20 | Home Depot");
+  });
+
+  test("the app gets a made-up environment, and closing it gives yours back", () => {
+    Object.assign(process.env, { MINE_ALONE: "kept" });
+    const app = openApp();
+    const inside = { mine: process.env.MINE_ALONE, key: process.env.OPENROUTER_API_KEY };
+    app.close();
+    const after = process.env.MINE_ALONE;
+    delete process.env.MINE_ALONE;
+    expect({ ...inside, after }).toEqual({ mine: undefined, key: "not-a-key", after: "kept" });
+  });
+
   test("chats that run side by side keep their own answers", async () => {
     const { replies } = await ask(oneOfEach, ({ id }) => async () => (await Bun.sleep(Math.random() * 30), streamed(`This is ${id}.`)));
     for (const { id, answer } of replies) expect(answer.text).toBe(`This is ${id}.`);
@@ -83,6 +100,14 @@ describe("the limits", () => {
     const run = await ask(quick, says("What's your ZIP code?", 0.03), { calls: 500, dollars: 1 });
     expect(run.used.dollars).toBeGreaterThan(0.9);
     expect(run.used.dollars).toBeLessThanOrEqual(1);
+  });
+
+  test("a call that breaks off counts toward the dollars", async () => {
+    const run = await ask(only("hobart-no-place"), () => async () => {
+      throw new Error("the connection was closed");
+    });
+    expect(run.used.calls).toBeGreaterThan(0);
+    expect(run.used.dollars).toBeGreaterThan(0);
   });
 
   test("an answer cut short by the limit isn't judged", async () => {
@@ -121,7 +146,22 @@ test("the report says what passed, what failed and why", () => {
   ]) expect(page).toContain(line);
 });
 
+test("a question asked more than once fails when one try does", () => {
+  const answer = { lookups: [], saved: [], read: "", unrecorded: [] };
+  const replies = ["What's your ZIP code?", "What's your ZIP code? And the brand?"].map((text, index) => ({ id: "hobart-no-place", try: index + 1, answer: { ...answer, text } }));
+  const graded = replies.map((reply) => gradeReply(only(reply.id)[0]!, reply));
+  const page = scoreReport(graded, { used: { calls: 2, dollars: 0 } }, { model: "a test", code: "a commit" });
+  expect(page).toContain("0 of 1 questions passed (0%). 1 failed, and 0 couldn't be judged.");
+  expect(page).toContain("1 of 2 tries failed. This is the first of them.");
+});
+
 /* ---- The command ----------------------------------------------------- */
+
+test("a run that stops at its limit says so, and ends with code 2", () => {
+  const run = score(["--stand-in", "--only", "nearby-94539,hobart-no-place", "--calls", "1"], {});
+  expect(run.printed).toContain("It stopped early. It reached its limit of 1 calls or $2.");
+  expect(run.code).toBe(2);
+});
 
 const KEY = ["sk-or-v1", "made-up-for-this-test"].join("-");
 
