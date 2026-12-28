@@ -27,6 +27,7 @@ function DialogContent({
   keepMounted,
   dim = true,
   backdropClassName,
+  onKeyUp,
   ...props
 }: DialogPrimitive.Popup.Props & {
   /* Keeps the portal in the DOM while closed — heavyweight popups (the
@@ -63,12 +64,25 @@ function DialogContent({
           "raised fixed top-[22vh] left-1/2 z-50 w-[calc(100vw-2rem)] max-w-sm -translate-x-1/2 rounded-xl bg-popover p-4 text-popover-foreground ring-1 ring-border duration-150 outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
           className,
         )}
+        onKeyUp={(event) => {
+          onKeyUp?.(event)
+          if (event.key === "Tab") scrollClearOfStickyFooter(event.currentTarget, event.target)
+        }}
         {...props}
       >
         {children}
       </DialogPrimitive.Popup>
     </DialogPortal>
   )
+}
+
+/* WebKit leaves a field that Tab reached where it is when it's inside the
+   window, also when the sticky footer is on top of it. */
+function scrollClearOfStickyFooter(popup: Element, field: EventTarget) {
+  const footer = popup.querySelector("[data-slot=dialog-sticky-footer]")
+  if (field instanceof Element && footer && !footer.contains(field)) {
+    field.scrollIntoView({ block: "nearest" })
+  }
 }
 
 function DialogHeader({ className, ...props }: React.ComponentProps<"div">) {

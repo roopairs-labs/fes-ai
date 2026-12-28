@@ -37,13 +37,15 @@ async function endsWithButtons(window: Locator) {
 async function fieldsStayClear(page: Page, first: Locator, last: Locator) {
   await first.focus();
   for (let i = 0; i < 60; i++) {
+    /* The field under the buttons, if the one with the focus is. */
     const covered = await page.evaluate(() => {
       const field = document.activeElement!;
-      const { left, top: y, width, height } = field.getBoundingClientRect();
-      const top = document.elementFromPoint(left + width / 2, y + height / 2);
-      return top !== null && !field.contains(top) && top.closest("[data-slot=dialog-sticky-footer]") !== null;
+      const box = field.getBoundingClientRect();
+      const top = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+      if (!top?.closest("[data-slot=dialog-sticky-footer]") || field.closest("[data-slot=dialog-sticky-footer]")) return null;
+      return `${field.tagName} ${field.textContent?.slice(0, 40)} from ${Math.round(box.top)} to ${Math.round(box.bottom)}`;
     });
-    expect(covered).toBe(false);
+    expect(covered).toBeNull();
     if (await last.evaluate((node) => node === document.activeElement)) return;
     await page.keyboard.press("Tab");
   }
@@ -110,6 +112,20 @@ test.describe("on a small phone", () => {
     await staysInView(form, "Cancel");
     await endsWithButtons(form);
     await fieldsStayClear(page, form.getByLabel("Equipment"), form.getByRole("button", { name: "Submit request" }));
+
+    await scrollTo(form, 0);
+    await form.getByRole("button", { name: "Cancel" }).click();
+    await expect(form).toHaveCount(0);
+  });
+
+  test("the purchase request form's Cancel stays in view", async ({ page, signIn }) => {
+    await signIn();
+    await page.goto("/orders");
+    await page.getByRole("button", { name: "New purchase request" }).first().click();
+    const form = page.getByRole("dialog", { name: "New purchase request" });
+    await staysInView(form, "Cancel");
+    await endsWithButtons(form);
+    await fieldsStayClear(page, form.getByLabel("Product link"), form.getByRole("button", { name: "Send for approval" }));
 
     await scrollTo(form, 0);
     await form.getByRole("button", { name: "Cancel" }).click();
