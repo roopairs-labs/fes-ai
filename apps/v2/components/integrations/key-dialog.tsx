@@ -77,6 +77,10 @@ function KeyForm({
   const headers = keys.fields.map(({ key }) => ({ key, value: (values[key] ?? "").trim() }));
 
   const save = async () => {
+    if (headers.some(({ value }) => !value)) {
+      setError("Fill in every field first.");
+      return;
+    }
     onSaving(true);
     setError(null);
     try {
@@ -133,11 +137,7 @@ function KeyForm({
         <Button type="button" variant="ghost" disabled={saving} onClick={onClose}>
           Cancel
         </Button>
-        <Button
-          type="submit"
-          disabled={saving || headers.some(({ value }) => !value)}
-          className="min-w-[92px]"
-        >
+        <Button type="submit" disabled={saving} className="min-w-[92px]">
           {saving ? <Spinner /> : serverId ? "Save keys" : "Connect"}
         </Button>
       </div>

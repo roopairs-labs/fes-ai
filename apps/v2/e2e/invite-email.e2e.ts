@@ -3,7 +3,7 @@ import type { APIRequestContext, Page } from "@playwright/test";
 import { expect } from "./support/fixtures";
 import { joinedAdmin, test } from "./support/invites";
 import type { Email } from "./support/resend";
-import { OUTSIDE_URL } from "./support/server";
+import { baseURL, OUTSIDE_URL } from "./support/server";
 
 test.skip(process.env.E2E_INVITE_EMAIL !== "on", "Needs E2E_INVITE_EMAIL=on, so that the backend emails its invites.");
 
@@ -70,4 +70,40 @@ test("an email that didn't go out, or may not have, never shows as sent", async 
   await expect(row("refused@example.com")).toContainText("The email wasn't sent. Resend it, or copy the link.");
   await invite("outage@example.com");
   await expect(row("outage@example.com")).toContainText("We can't tell if the email went out. Resend it, or copy the link.");
+});
+
+test("someone who asks for access is told a yes comes by email, and only a yes does", async ({
+  browser,
+  page,
+  request,
+  signIn,
+}) => {
+  await signIn({ seat: "platform-admin" });
+  const office = await browser.newContext({ baseURL, storageState: await page.context().storageState() });
+  const requests = await office.newPage();
+  await requests.goto("/settings/access-requests");
+  const decide = async (email: string, decision: string) => {
+    const card = requests.locator(`[data-request="${email}"]`);
+    await card.getByRole("button", { name: decision }).click();
+    await expect(card).toBeHidden();
+  };
+  const ask = async (firstName: string) => {
+    const { email } = await signIn({ seat: "none", firstName, lastName: "Ortiz" });
+    await page.goto("/");
+    await page.getByRole("textbox", { name: "Company" }).fill(`${firstName}'s Diner`);
+    await page.getByRole("button", { name: "Request access" }).click();
+    await expect(page.getByText("If we approve your beta request, we'll email you an invite.")).toBeVisible();
+    return email;
+  };
+
+  const refused = await ask("Rae");
+  await decide(refused, "Deny");
+  await expect(page.getByRole("heading", { name: "Your request wasn't approved" })).toBeVisible();
+
+  const approved = await ask("Dana");
+  await decide(approved, "Approve as owner");
+  await expect(page.getByRole("heading", { name: "Join Dana's Diner" })).toBeVisible();
+  await expect.poll(async () => (await emailsTo(request, approved)).length).toBe(1);
+  expect(await emailsTo(request, refused)).toEqual([]);
+  await office.close();
 });

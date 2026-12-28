@@ -21,6 +21,26 @@ test("someone finds Limble, connects it with keys and disconnects it", async ({ 
   await expect(card.getByRole("button", { name: "Connect Limble" })).toBeVisible();
 });
 
+test("a search is read out, and the keyboard keeps its place", async ({ page, signIn }) => {
+  await signIn();
+  await page.goto("/integrations");
+
+  const search = page.getByRole("searchbox", { name: "Search integrations" });
+  const status = page.getByRole("main").getByRole("status");
+  await search.fill("limble");
+  await expect(status).toHaveText("1 integration matches “limble”.");
+  await search.fill("zzz");
+  await expect(status).toHaveText("Nothing matching “zzz”.");
+  await search.fill("");
+
+  const filters = page.getByRole("group", { name: "Filter integrations" });
+  const connected = filters.getByRole("button", { name: "Connected" });
+  await connected.press("Enter");
+  await expect(connected).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "See all integrations" }).press("Enter");
+  await expect(filters.getByRole("button", { name: "All" })).toBeFocused();
+});
+
 /* The search window stays in the page while it is closed. */
 test("Escape closes what is open, then leaves the page", async ({ page, signIn }) => {
   await signIn();
