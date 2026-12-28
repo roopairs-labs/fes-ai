@@ -12,6 +12,7 @@ import type { ReadableStream as WebStream } from "node:stream/web";
 import { answerClerk, sessionToken } from "./clerk";
 import { answerClerkApi } from "./clerk-api";
 import { clerkScript } from "./clerk-browser";
+import { answerComposio, askedOfComposio, COMPOSIO_HOST } from "./composio";
 import { answerDirectory } from "./directory";
 import { answerLimble } from "./limble";
 import { answerModel, setReply } from "./model";
@@ -19,7 +20,7 @@ import { createPerson, deleteAccount } from "./people";
 import { answerResend, emailsTo } from "./resend";
 import { CLERK_HOST, OUTSIDE_URL } from "./server";
 import { answerStores } from "./stores";
-import { answerTracker, TRACKER_HOST } from "./tracker";
+import { answerTracker, askedOfTracker, TRACKER_HOST } from "./tracker";
 import { answerWeather } from "./weather";
 
 /* Everything outside this machine, as far as the app can tell. The backend
@@ -34,6 +35,7 @@ const people = new Map<string, Awaited<ReturnType<typeof createPerson>>>();
 
 const SITES: Record<string, Answer> = {
   [CLERK_HOST]: answerClerk,
+  [COMPOSIO_HOST]: answerComposio,
   "api.open-meteo.com": answerWeather,
   "api.resend.com": answerResend,
   "fes.directory": answerDirectory,
@@ -116,6 +118,11 @@ async function answerPageOrTest(request: Request): Promise<Response> {
     case "POST /names":
     case "POST /sign-out":
       return new Response(null, { status: 204 });
+    case "GET /asked":
+      return Response.json({
+        composio: askedOfComposio(url.searchParams.get("person")),
+        tracker: askedOfTracker(url.searchParams.get("secret")),
+      });
     case "GET /emails":
       return Response.json(emailsTo(url.searchParams.get("to")));
     case "PUT /replies":

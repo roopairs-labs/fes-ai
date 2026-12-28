@@ -35,22 +35,22 @@ describe("mustHandOver", () => {
 describe("leaveWarning", () => {
   test("invite only: leaving closes the whole app, your own chats too", () => {
     expect(leaveWarning("invite_only", false)).toBe(
-      "You lose access to this workspace right away, including your own chats. To come back, you need a new invite.",
+      "You lose access to this workspace right away, including your own chats. To come back, you need a new invite. Leaving also disconnects your apps.",
     );
   });
 
   test("open product: your own chats stay, so it doesn't say you lose them", () => {
     expect(leaveWarning("public", false)).toBe(
-      "You lose access to this workspace right away. To come back, you need a new invite.",
+      "You lose access to this workspace right away. To come back, you need a new invite. Leaving also disconnects your apps.",
     );
   });
 
   test("alone: nobody is left to open it or to send an invite", () => {
     expect(leaveWarning("invite_only", true)).toBe(
-      "You're the only person here, so nobody will be able to open this workspace, its orders or its service requests. To get back in, you have to request access. Your chats stay yours, but you can't open them until you're in a workspace again.",
+      "You're the only person here, so nobody will be able to open this workspace, its orders or its service requests. To get back in, you have to request access. Your chats stay yours, but you can't open them until you're in a workspace again. Leaving also disconnects your apps.",
     );
     expect(leaveWarning("public", true)).toBe(
-      "You're the only person here, so nobody will be able to open this workspace, its orders or its service requests. To get back in, you have to ask us.",
+      "You're the only person here, so nobody will be able to open this workspace, its orders or its service requests. To get back in, you have to ask us. Leaving also disconnects your apps.",
     );
   });
 });
