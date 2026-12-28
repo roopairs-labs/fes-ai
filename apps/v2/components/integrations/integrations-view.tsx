@@ -17,9 +17,11 @@ import { preloadImage } from "@/lib/image-cache";
 import {
   groupApps,
   groupConnected,
+  isConnected,
   listIntegrations,
   matchesSearch,
   needsAttention,
+  ownServerItem,
   ownServers,
   type IntegrationSources,
 } from "@/lib/integration-list";
@@ -114,7 +116,8 @@ function IntegrationsPage() {
     [signedOut, overview, store, installed, servers],
   );
   const own = ownServers(servers, listed.apps);
-  const connected = listed.apps.filter((app) => app.connection).length + own.length;
+  const ownConnected = own.filter((server) => isConnected(ownServerItem(server))).length;
+  const connected = listed.apps.filter(isConnected).length + ownConnected;
   const openListing =
     dialog?.kind === "listing" ? (store?.find((row) => row.id === dialog.id) ?? null) : null;
 
@@ -164,7 +167,7 @@ function IntegrationsPage() {
   const groups = filter === "all" ? groupApps(rest) : groupConnected(rest);
   const soon = filter === "all" ? listed.soon.filter((entry) => matchesSearch(entry, q)) : [];
   // "Connected" lists the person's own servers too, below the cards.
-  const onlyOwn = filter === "connected" && !q && own.length > 0;
+  const onlyOwn = filter === "connected" && !q && ownConnected > 0;
   const matches = attention.length + groups.flatMap((group) => group.items).length + soon.length;
   const nothing = !onlyOwn && matches === 0;
 

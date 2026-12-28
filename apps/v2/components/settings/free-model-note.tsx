@@ -5,16 +5,15 @@ import { IconKeyFilled } from "@tabler/icons-react";
 import type { ModelKeyView } from "@whirl/backend/convex/modelKeys/manage";
 
 import { Button } from "@/components/ui/button";
+import { KEY_TROUBLE } from "@/lib/key-trouble";
 import { EASE_OUT } from "@/lib/motion";
 import { SettingsCard, SettingsRow } from "./settings-rows";
 
 const REASON: Record<ModelKeyView["status"] | "missing", string> = {
   missing:
     "Every reply uses it until you add your own OpenRouter key. After that, chat offers the models you turn on below.",
-  invalid:
-    "OpenRouter turned your key down, so every reply uses the free model until you fix it.",
-  unverified:
-    "We haven't been able to check your OpenRouter key yet, so every reply uses the free model for now.",
+  invalid: `${KEY_TROUBLE.invalid}, so every reply uses the free model until you fix it.`,
+  unverified: `${KEY_TROUBLE.unverified}, so every reply uses the free model for now.`,
   valid: "",
 };
 

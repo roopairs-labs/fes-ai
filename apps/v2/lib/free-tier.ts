@@ -97,10 +97,12 @@ const FREE_CAP_HEADLINES: Record<FreeCapReason, { out: string; reset: string }> 
 };
 
 /** What a reply refused at a daily cap says. `resets` is when the count
- *  resets (resetTimeLabel), or null once it has. */
+ *  resets (resetTimeLabel), or null once it has. `hasKey` is for someone who
+ *  saved a key of their own that isn't working. */
 export function freeCapCopy(
   reason: FreeCapReason,
   resets: string | null,
+  hasKey = false,
 ): { headline: string; subline: string } {
   const { out, reset } = FREE_CAP_HEADLINES[reason];
   if (resets === null) {
@@ -108,6 +110,6 @@ export function freeCapCopy(
   }
   return {
     headline: out,
-    subline: `Come back ${resets}, or add your own OpenRouter key in Settings > Models to keep going now.`,
+    subline: `Come back ${resets}, or ${hasKey ? "check your" : "add your own"} OpenRouter key in Settings > Models to keep going now.`,
   };
 }

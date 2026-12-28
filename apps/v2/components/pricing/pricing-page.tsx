@@ -9,6 +9,7 @@ import { motion } from "motion/react";
 import { PaywallView } from "@/components/analytics/paywall-view";
 import { Button } from "@/components/ui/button";
 import { NO_PAID_PLANS } from "@/lib/free-tier";
+import { useKeyTrouble } from "@/lib/key-trouble";
 import { pinRasterPath, rise } from "@/lib/motion";
 import type { PublicOffer } from "@/lib/public-offer";
 import { cn } from "@/lib/utils";
@@ -30,6 +31,7 @@ function PageHeader({ title, lede }: { title: string; lede: string }) {
 
 export function PricingPage({ offer }: { offer: PublicOffer }) {
   const router = useRouter();
+  const keyTrouble = useKeyTrouble(!offer.paidPlans);
   const [leaving, setLeaving] = useState(false);
 
   /* The back link plays the shell-face exit before routing; modified
@@ -99,6 +101,7 @@ export function PricingPage({ offer }: { offer: PublicOffer }) {
             <motion.div {...rise(0.1)} className="mt-8">
               <FreeOffer
                 offer={offer}
+                keyTrouble={keyTrouble}
                 action={
                   <Button
                     size="lg"

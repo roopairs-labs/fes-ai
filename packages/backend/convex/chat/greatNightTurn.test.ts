@@ -16,7 +16,7 @@ const modules = import.meta.glob("/convex/**/*.ts");
 const BOB = { subject: "bob", issuer: "https://test.fes.ai", tokenIdentifier: "https://test.fes.ai|bob" };
 const NIGHT = "we were on fire tonight, 300 covers";
 const AS_READ = "we were great tonight, 300 guests";
-const REAL = "200 covers and the dumpster just went up";
+const REAL = "we were on fire tonight and i think its still going in the wall";
 // Fake, split so the secret scan doesn't read it as a real key.
 const DEPLOYMENT_KEY = "sk-or-" + "test-deployment";
 
