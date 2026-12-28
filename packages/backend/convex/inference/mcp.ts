@@ -9,8 +9,10 @@ import {
   diagnosticFromHttpResponse,
   diagnosticFromMcpPayload,
   diagnosticFromThrownError,
+  explainMissingPermission,
   formatMcpFailureDiagnostic,
   isAuthFailure,
+  isMissingPermission,
   McpFailureError,
   type McpFailureDiagnostic,
   unusableIntegration,
@@ -552,6 +554,17 @@ function flattenContent(result: unknown): string {
   return "";
 }
 
+/** Composio's answer to a call the app refused: `successful: false` at the top.
+ *  Further in it is about one item of an answer that worked. */
+function saysUnsuccessful(text: string): boolean {
+  if (!text.trimStart().startsWith("{")) return false;
+  try {
+    return (JSON.parse(text) as { successful?: unknown }).successful === false;
+  } catch {
+    return false;
+  }
+}
+
 export type McpCallResult = {
   text: string;
   isError: boolean;
@@ -636,7 +649,7 @@ export async function mcpCallTool(
       // outcome. Only a 4xx is the server's own refusal.
       if (res.status >= 500) throw new McpDeliveryUnknownError(diagnostic);
       answered = true;
-      throw new McpFailureError(diagnostic);
+      throw new McpFailureError(explainMissingPermission(diagnostic));
     }
     const msg = await readRpcMessage(res, 3);
     if (!msg || (msg.result === undefined && !msg.error)) {
@@ -645,10 +658,13 @@ export async function mcpCallTool(
     answered = true;
     if (msg?.error) {
       throw new McpFailureError(
-        diagnosticFromMcpPayload(
-          toolName,
-          msg.error,
-          msg.error.message ?? `The integration rejected ${toolName}.`,
+        explainMissingPermission(
+          diagnosticFromMcpPayload(
+            toolName,
+            msg.error,
+            msg.error.message ?? `The integration rejected ${toolName}.`,
+          ),
+          JSON.stringify(msg.error),
         ),
       );
     }
@@ -657,8 +673,13 @@ export async function mcpCallTool(
     const text = raw.slice(0, maxChars);
     const truncated = raw.length > maxChars;
     const isError = Boolean((result as { isError?: boolean })?.isError);
-    if (isError) {
-      const failure = diagnosticFromMcpPayload(toolName, result, text);
+    // Composio can answer a refused call with `successful: false` and no
+    // isError.
+    const refused = isError || saysUnsuccessful(raw);
+    const failure = refused
+      ? explainMissingPermission(diagnosticFromMcpPayload(toolName, result, text), raw)
+      : undefined;
+    if (failure && (isError || isMissingPermission(failure))) {
       return {
         text: formatMcpFailureDiagnostic(failure),
         isError: true,
@@ -1204,7 +1225,8 @@ export function createMcpGatewayTools({
             ? { ok: false, delivery: "unknown" }
             : { ok: false },
         );
-        await saveServerResult(server, diagnostic);
+        // Without one permission, the connection still works for the rest.
+        if (!isMissingPermission(diagnostic)) await saveServerResult(server, diagnostic);
         await fail(server.name, diagnostic);
         return failureForModel(server.name, diagnostic);
       }

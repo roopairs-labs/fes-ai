@@ -92,7 +92,7 @@ test("the mutation queue retries a mutation that timed out (it never committed)"
     },
   };
   const runMutation = createMutationQueue(ctx as never, { sleep: async () => {} });
-  await expect(runMutation({} as never, {} as never)).resolves.toBe("saved");
+  await expect<Promise<unknown>>(runMutation({} as never, {} as never)).resolves.toBe("saved");
   expect(calls).toBe(2);
 });
 
@@ -171,10 +171,10 @@ test("an ordinary chat's log entry says why it failed and where, each once", () 
 
 test("a tool past its deadline hands the model a partial-answer note instead of hanging", async () => {
   const slow = withToolDeadline(
-    { execute: () => new Promise<string>(() => {}) },
+    { execute: (_input: unknown, _options: unknown) => new Promise<string>(() => {}) },
     { ms: 20 },
   );
-  const fast = withToolDeadline({ execute: async () => "result" }, { ms: 1000 });
+  const fast = withToolDeadline({ execute: async (_input: unknown, _options: unknown) => "result" }, { ms: 1000 });
   await expect(slow.execute!({} as never, {} as never)).resolves.toBe(
     TOOL_DEADLINE_MESSAGE,
   );
@@ -183,7 +183,7 @@ test("a tool past its deadline hands the model a partial-answer note instead of 
 });
 
 test("a tool without execute passes through untouched", () => {
-  const bare = { description: "client tool" };
+  const bare: { description: string; execute?: () => void } = { description: "client tool" };
   expect(withToolDeadline(bare, { ms: 10 })).toBe(bare);
 });
 

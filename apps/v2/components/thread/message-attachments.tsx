@@ -7,6 +7,7 @@ import { formatSize } from "@/lib/attachments";
 import type { MessageAttachment } from "@/lib/messages";
 import { ImageLightbox } from "@/components/ui/image-lightbox";
 import { fileGlyph, fileLabel } from "../composer-attachments";
+import { DetailChip } from "./detail-chip";
 
 /* Read-only chips for attachments already sent with a message — the
    composer tray's chips minus the remove button and progress. Images show
@@ -62,24 +63,18 @@ export function MessageAttachments({
         attachment.type.startsWith("image/") && attachment.url ? (
           <ImageThumb key={attachment.id} attachment={attachment} />
         ) : (
-          <div
+          <DetailChip
             key={attachment.id}
-            className="flex w-52 items-center gap-2.5 rounded-2xl bg-black/[0.05] px-3 py-2 dark:bg-white/[0.06]"
-          >
-            {attachment.type.startsWith("image/") ? (
-              <IconPhoto size={20} stroke={1.8} className={GLYPH} />
-            ) : (
-              fileGlyph(attachment.name, attachment.type, GLYPH)
-            )}
-            <div className="min-w-0 flex-1">
-              <div className="truncate text-[13px]/4.5 font-medium">
-                {attachment.name}
-              </div>
-              <div className="mt-0.5 truncate text-[11.5px]/[14px] text-muted-foreground tabular-nums">
-                {fileDetail(attachment)}
-              </div>
-            </div>
-          </div>
+            icon={
+              attachment.type.startsWith("image/") ? (
+                <IconPhoto size={20} stroke={1.8} className={GLYPH} />
+              ) : (
+                fileGlyph(attachment.name, attachment.type, GLYPH)
+              )
+            }
+            name={attachment.name}
+            detail={fileDetail(attachment)}
+          />
         ),
       )}
     </div>

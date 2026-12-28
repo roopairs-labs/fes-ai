@@ -502,6 +502,27 @@ test("\"we're on fire\" may be a great night or a fire, so the breaker stays out
   for (const message of ["we're on fire tonight, 300 covers", "our wings are on fire right now, best seller"]) expect(through([message], [praise])).toBe(praise);
 });
 
+test("a \"no\" in brackets doesn't turn a list of checks into a list of don'ts", () => {
+  // The Free model wrote this one, and the second check was shown.
+  const said = [...SAID.en, "the smoke is gone now, what should I check first?"];
+  const checks = [
+    "1. **Pull the unit's power plug** (only if you can reach it safely), or **turn it off at the breaker**.",
+    "2. **Check for heat or odor** near the rear: if it's still hot, smelly, or you see any residue/sparks, stop and call 911 (or the fire department if you already called).",
+  ].join("\n");
+  for (const heading of ["Safe checks you can do right now (no opening panels):", "**Quick checks (no tools needed):**"]) {
+    expect(through(said, [`${heading}\n${checks}`])).toBe(`${heading}\n\n${OURS.en}`);
+  }
+  const donts = "Do not do any of this (even if it looks fine):\n- go back in\n- unplug it";
+  expect(through(said, [donts])).toBe(donts);
+});
+
+test("a colon in brackets doesn't make a list of don'ts of one that starts with \"no problem\"", () => {
+  const breaker = "- Shut off the power at the breaker if you can reach it safely.";
+  for (const heading of ["No problem, do these (note: only if safe):", "No te preocupes, haz esto (nota: con cuidado):"]) {
+    expect(through(SAID.en, [`${heading}\n${breaker}`])).toBe(`${heading}\n\n${OURS.en}`);
+  }
+});
+
 test("a question form is read whole", () => {
   expect(passesFireGuard(SAID.en, "Can you shut it off at the breaker?")).toBe(false);
   expect(passesFireGuard(SAID.en, "Is everyone out?")).toBe(true);

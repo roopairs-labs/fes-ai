@@ -3,7 +3,7 @@ import { v } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import { mutation, query, type MutationCtx, type QueryCtx } from "../_generated/server";
 import { plainLine } from "../listingText";
-import { appError, requirePlatformAdmin } from "./guard";
+import { appError, isAccountDeleted, requirePlatformAdmin } from "./guard";
 import {
   cancelInvite,
   currentStatus,
@@ -22,6 +22,14 @@ import { inviteAnswering, invitesAnswering, isWaiting, withdrawAnswers } from ".
 
 /** More than this many people waiting to join is far past a private beta. */
 const MAX_LISTED = 200;
+
+/** Whether the account that asked was deleted, so nobody could use an invite. */
+export async function askerIsGone(
+  ctx: QueryCtx | MutationCtx,
+  { userId }: Doc<"accessRequests">,
+): Promise<boolean> {
+  return userId !== undefined && (await isAccountDeleted(ctx, userId));
+}
 
 /** Whether someone approved can still join with their invite. It ran out, was
  *  withdrawn, or went to an address they have changed since if they can't. */
@@ -109,6 +117,7 @@ export const list = query({
       .take(MAX_LISTED);
     const rows = await Promise.all(
       requests.map(async (request) => {
+        if (await askerIsGone(ctx, request)) return null;
         const invite = await inviteAnswering(ctx, request._id);
         // Used, or someone in that workspace cancelled it or sent it as their own.
         if (!invite || !isWaiting(invite)) return null;

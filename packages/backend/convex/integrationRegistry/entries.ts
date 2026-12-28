@@ -30,16 +30,18 @@ export const INTEGRATIONS: readonly IntegrationEntry[] = [
     source: GOOGLE,
     status: "live",
     connect: { kind: "composio", toolkit: "gmail" },
+    note: "Google will ask for full access to your email, including deleting it for good, and for your email address. FES AI can move email to the trash, but not delete it for good.",
   },
   {
     id: "googlecalendar",
     name: "Google Calendar",
-    description: "Check your calendar and add events.",
+    description: "Check your calendar, and add or change events.",
     category: "Email and calendar",
     logo: { file: "googlecalendar.svg" },
     source: GOOGLE,
     status: "live",
     connect: { kind: "composio", toolkit: "googlecalendar" },
+    note: "Google will ask to view and edit events on all your calendars.",
   },
   {
     id: "googlesheets",
@@ -50,6 +52,7 @@ export const INTEGRATIONS: readonly IntegrationEntry[] = [
     source: GOOGLE,
     status: "live",
     connect: { kind: "composio", toolkit: "googlesheets" },
+    note: "Google will ask to see, edit, create and delete all your spreadsheets, and for your email address. To use one, paste its link in chat.",
   },
   {
     id: "googledrive",
@@ -60,6 +63,7 @@ export const INTEGRATIONS: readonly IntegrationEntry[] = [
     source: GOOGLE,
     status: "live",
     connect: { kind: "composio", toolkit: "googledrive" },
+    note: "Google will ask to see, edit, create and delete all your Drive files, and for your email address. FES AI can move files to the trash, but not delete them for good.",
   },
   {
     id: "outlook",
@@ -70,6 +74,7 @@ export const INTEGRATIONS: readonly IntegrationEntry[] = [
     source: { from: "composio", why: "Microsoft's own MCP server is billed by use." },
     status: "live",
     connect: { kind: "composio", toolkit: "outlook" },
+    note: "Microsoft will ask to read your email, send email as you, manage your calendars, see your profile, and stay connected.",
   },
   {
     id: "slack",

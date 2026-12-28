@@ -54,7 +54,7 @@ the repo root picks up the wrong binary):
 
 ```sh
 cd apps/v2 && bunx tsc --noEmit
-cd packages/backend && bunx tsc -p convex --noEmit
+cd packages/backend && bunx tsc -p convex --noEmit && bunx tsc -p tests --noEmit
 ```
 
 Backend tests use two runners: Bun's for most suites and Vitest (in Convex's

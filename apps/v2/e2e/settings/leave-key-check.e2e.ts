@@ -49,6 +49,32 @@ for (const { way, screen, press } of WAYS_OUT) {
   });
 }
 
+test("the pop-up doesn't wait for a slow machine to put the card away", async ({ page, signIn }) => {
+  await page.clock.install();
+  const convex = await openKey(page, signIn);
+  await field(page).fill("refused-key-0001");
+  convex.hold(save);
+  await button(page, "Save key").click();
+  await expect.poll(() => convex.isHeld(save)).toBe(true);
+
+  /* Nothing that fades gets any further from here. */
+  await page.clock.pauseAt(Date.now() + 10_000);
+  await button(page, "Back").click();
+  convex.release(save);
+  await expect(popUps(page)).toContainText("OpenRouter didn't accept that key.");
+  await expect(field(page)).toHaveCount(1);
+});
+
+test("a key that was refused while the card was open isn't brought up again after leaving", async ({ page, signIn }) => {
+  await openKey(page, signIn);
+  await field(page).fill("refused-key-0001");
+  await button(page, "Save key").click();
+  await expect(page.getByRole("alert").filter({ hasText: "OpenRouter didn't accept that key." })).toBeVisible();
+  await button(page, "Back").click();
+  await expect(field(page)).toHaveCount(0);
+  expect(await popUps(page).count()).toBe(0);
+});
+
 test("a new key that's refused once the card has gone says so in a pop-up", async ({ page, signIn }) => {
   const convex = await openKey(page, signIn);
   await field(page).fill("refused-key-0001");
@@ -94,4 +120,23 @@ test("Check again says a key was refused in the card, and in a pop-up only if th
   await button(page, "Back").click();
   convex.release(recheck);
   await expect(popUps(page)).toContainText("OpenRouter turned your key down.");
+});
+
+test("back at the card before Check again has its answer, only the card says it", async ({ page, signIn }) => {
+  const convex = await openKey(page, signIn);
+  await field(page).fill(`outage-refused-${crypto.randomUUID()}`);
+  await button(page, "Save key").click();
+  await expect(page.getByText("Not checked yet")).toBeVisible();
+
+  convex.hold(recheck);
+  await button(page, "Check again").click();
+  await expect.poll(() => convex.isHeld(recheck)).toBe(true);
+  await button(page, "Back").click();
+  await expect(field(page)).toHaveCount(0);
+  await page.goBack();
+  await expect(field(page)).toBeVisible();
+  convex.release(recheck);
+  await expect(page.getByText("OpenRouter turned this key down")).toBeVisible();
+  await page.waitForTimeout(500);
+  expect(await popUps(page).count()).toBe(0);
 });
