@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { useMutation } from "convex/react";
 import {
   IconCircleOff,
@@ -71,6 +72,18 @@ export function SkillsCard() {
   // null = no editor; "new" = add form; otherwise the custom skill id open.
   const [editing, setEditing] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<Confirming | null>(null);
+  const card = useRef<HTMLElement>(null);
+
+  /* The form took the place of the button that opened it. The keyboard goes
+     back there once the form is gone, unless they moved on to something else.
+     A slow save can end after they opened another form, which stays. */
+  const closeForm = () => {
+    flushSync(() => setEditing((open) => (open === editing ? null : open)));
+    if (document.activeElement !== document.body) return;
+    card.current
+      ?.querySelector<HTMLElement>(`[data-opens="${editing}"]`)
+      ?.focus();
+  };
 
   const toggleInstall = (item: InstalledSkill, enabled: boolean) => {
     setInstallEnabled({ installId: item.installId, enabled }).catch(
@@ -102,7 +115,7 @@ export function SkillsCard() {
 
   return (
     <>
-      <section>
+      <section ref={card}>
         <SettingsGroupHeader
           title="Your skills"
           description="Chats use these on their own when they fit the question."
@@ -111,6 +124,7 @@ export function SkillsCard() {
               <Button
                 variant="secondary"
                 size="sm"
+                data-opens="new"
                 onClick={() => setEditing("new")}
               >
                 <IconPlus size={14} stroke={2} />
@@ -125,8 +139,9 @@ export function SkillsCard() {
               <CustomSkillForm
                 onSave={async (args) => {
                   await addSkill(args);
+                  showToast(`${args.name} added.`);
                 }}
-                onCancel={() => setEditing(null)}
+                onCancel={closeForm}
               />
             </div>
           )}
@@ -180,6 +195,7 @@ export function SkillsCard() {
                             variant="ghost"
                             size="icon-sm"
                             aria-label={`Edit ${item.name}`}
+                            data-opens={item.id}
                             className="text-muted-foreground"
                             onClick={() => setEditing(item.id)}
                           >
@@ -212,8 +228,9 @@ export function SkillsCard() {
                             description: args.description ?? "",
                             instructions: args.instructions,
                           });
+                          showToast(`${args.name} saved.`);
                         }}
-                        onCancel={() => setEditing(null)}
+                        onCancel={closeForm}
                       />
                     )}
                   </InstalledRow>

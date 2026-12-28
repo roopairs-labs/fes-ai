@@ -5,18 +5,36 @@ import { internalMutation, type MutationCtx } from "../_generated/server";
 import { recordWorkspaceEvent } from "../workspaceEvents/record";
 import { activeMembershipFor, appError, displayEmailFor, isAccountDeleted, isPlatformAdminUserId } from "./guard";
 import { endSeat, hasOwner } from "./members";
+import { isOpen, withdrawAnswers } from "./requestInvites";
 import { roleValidator } from "./validators";
 
-/* What a deleted Clerk account changes in a workspace. The seat ends the way
-   it does when a member is removed, and nothing the person made is erased.
+/* What a deleted Clerk account changes. A seat ends the way it does when a
+   member is removed, a request for access closes, and nothing the person made
+   is erased.
 
    Clerk tells us afterwards, so an only owner can't be asked to hand over
    first, the way members.ts asks someone who leaves. Nobody is promoted in
    their place either: if others are left, the log says workspace_without_owner,
    and a person on our side picks the new owner with appointOwner. */
 
-/** Ends the seat of a deleted account, if it had one. */
+/** Nobody is left to let in, so what they asked for closes, and an invite our
+ *  staff answered with stops working. No name goes on the decision. */
+async function closeRequests(ctx: MutationCtx, userId: string): Promise<void> {
+  const requests = await ctx.db
+    .query("accessRequests")
+    .withIndex("by_user", (q) => q.eq("userId", userId))
+    .order("desc")
+    .take(20);
+  for (const request of requests) {
+    if (!isOpen(request)) continue;
+    await withdrawAnswers(ctx, request._id);
+    await ctx.db.patch(request._id, { status: "denied", decidedBy: undefined, decidedAt: Date.now() });
+  }
+}
+
+/** Closes the requests of a deleted account, and ends its seat if it had one. */
 export async function onClerkAccountDeleted(ctx: MutationCtx, subject: string): Promise<void> {
+  await closeRequests(ctx, subject);
   const seat = await activeMembershipFor(ctx, subject);
   if (!seat) return;
   await endSeat(ctx, seat, subject, { accountDeleted: true });

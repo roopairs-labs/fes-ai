@@ -68,7 +68,9 @@ Provided by the platform, do not set: `NODE_ENV`, `VERCEL_ENV`,
 | `COMPOSIO_API_KEY` | Optional (the Composio apps on the Integrations page), secret | Key `fes-ai-local-dev` in project `fes_ai` | Scoped key from a separate prod project (for example `fes_ai_prod`) |
 | `COMPOSIO_WEBHOOK_SECRET` | Optional, secret | Unset | Signing secret of the prod webhook pointed at `https://<prod-name>.convex.site/composio/webhook` |
 | `COMPOSIO_CALLBACK_VERIFIER` | Required in production | Unset | On, read in the dashboards on December 27, 2026, and has to stay on. Composio's verifier URL is `https://ai.fes.directory/connectors/verify`. OAuth sign-ins finish only with both |
+| `COMPOSIO_DEFAULT_PERMISSIONS` | Leave unset | Unset | Unset. `all`, or app names as in `gmail,outlook`, takes those apps back to Composio's wider permissions (`docs/fes/connectors-config.md`, section 1) |
 | `EXA_API_KEY` | Optional, secret | Unset | Only if web search is wanted |
+| `OPEN_METEO_API_KEY` | Optional, secret | Unset: weather and the city against ZIP check use Open-Meteo's free servers | On since December 27, 2026: the key of our commercial plan, which has its own servers. Open-Meteo takes it in the link, so a link must never be logged |
 | `SUPERMEMORY_API_KEY` | Optional, secret | Unset | Only if long-term memory is wanted |
 | `AUTUMN_SECRET_KEY` | Leave unset | Unset | Unset (billing off) |
 | `POSTHOG_PROJECT_TOKEN`, `POSTHOG_HOST` | Optional | Unset | Same token and host as the web app |

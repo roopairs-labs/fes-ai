@@ -35,13 +35,19 @@ export function RenameDialog({
   const [value, setValue] = useState(initialValue);
   const inputRef = useRef<HTMLInputElement>(null);
 
+  /* Filled as it opens. A name that arrives later leaves what is typed alone. */
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) setValue(initialValue);
+  }
+
   useEffect(() => {
     if (!open) return;
-    setValue(initialValue);
     /* After the popup mounts, so focus + select land on the real input. */
     const id = requestAnimationFrame(() => inputRef.current?.select());
     return () => cancelAnimationFrame(id);
-  }, [open, initialValue]);
+  }, [open]);
 
   const trimmed = value.trim();
   const submittable = trimmed.length > 0 && trimmed !== initialValue.trim();

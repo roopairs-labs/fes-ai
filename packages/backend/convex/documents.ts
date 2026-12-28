@@ -1,7 +1,9 @@
 import { ConvexError, v } from "convex/values";
 
+import type { Doc } from "./_generated/dataModel";
 import { internalMutation, type MutationCtx } from "./_generated/server";
 import { plainDashesAfter } from "./inference/plainDashes";
+import { mergeText } from "./inference/textMerge";
 import { assertOpenAttempt, attemptStreamId, isOpenAttempt } from "./inference/replyAttempt";
 import {
   applyFindReplaceEdits,
@@ -138,14 +140,38 @@ export const ensureDocumentShareId = mutation({
   },
 });
 
+/** The time of a change to a document's text. Always later than the one before,
+ *  so the panel can tell which of two copies is newer. */
+function changedAt(doc: Doc<"documents">): number {
+  return Math.max(Date.now(), doc.updatedAt + 1);
+}
+
 /**
  * Persist a manual edit the user made in the document panel. These documents
  * are durable artifacts, so the user's own edits save straight to the row
  * (debounced on the client) rather than riding along on the next message.
+ *
+ * `base` is the copy the edit was made to. If the document has changed since,
+ * by FES AI or in another tab, the save has both changes, and the answer has
+ * the text they make together. Pages from before this was added send no `base`,
+ * and their text replaces what is there.
  */
 export const updateDocumentContent = mutation({
-  args: { documentId: v.id("documents"), content: v.string() },
-  handler: async (ctx, { documentId, content }) => {
+  args: {
+    documentId: v.id("documents"),
+    content: v.string(),
+    base: v.optional(v.string()),
+    /** `base` the way the editor writes it, if that is different. */
+    shownBase: v.optional(v.string()),
+  },
+  returns: v.object({
+    version: v.number(),
+    /** What the document says now, if that isn't `content`. */
+    merged: v.union(v.string(), v.null()),
+    /** The same words were changed twice, and both versions are in `merged`. */
+    bothKept: v.boolean(),
+  }),
+  handler: async (ctx, { documentId, content, base, shownBase = base }) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new ConvexError("Not authenticated");
 
@@ -158,11 +184,18 @@ export const updateDocumentContent = mutation({
       throw new Error("Document not found");
     }
 
-    await setDocumentBody(ctx, doc, content);
-    await ctx.db.patch(documentId, {
-      status: "complete",
-      updatedAt: Date.now(),
-    });
+    const current = await readDocumentBody(ctx, doc);
+    let next = { text: content, bothKept: false };
+    if (base !== undefined && shownBase !== undefined && base !== current) {
+      const isCode = doc.format === "code";
+      const theirs = mergeText({ base, mine: shownBase, theirs: current }, { isCode, keep: "theirs" }).text;
+      next = mergeText({ base: shownBase, mine: content, theirs }, { isCode });
+    }
+
+    const version = changedAt(doc);
+    await setDocumentBody(ctx, doc, next.text);
+    await ctx.db.patch(documentId, { status: "complete", updatedAt: version });
+    return { version, merged: next.text === content ? null : next.text, bothKept: next.bothKept };
   },
 });
 
@@ -288,7 +321,7 @@ export const finalizeDocument = internalMutation({
     if (!(await isStillAllowed(ctx, doc.userId))) {
       // Access ended mid-stream: close the row as it stands, write nothing new.
       if (doc.status === "streaming") {
-        await ctx.db.patch(documentId, { status: "complete", updatedAt: Date.now() });
+        await ctx.db.patch(documentId, { status: "complete", updatedAt: changedAt(doc) });
       }
       return;
     }
@@ -299,7 +332,7 @@ export const finalizeDocument = internalMutation({
       ...(fileName !== undefined ? { fileName: fileNameLine(fileName) } : {}),
       ...(language !== undefined ? { language } : {}),
       status: "complete",
-      updatedAt: Date.now(),
+      updatedAt: changedAt(doc),
     });
   },
 });
@@ -310,7 +343,8 @@ export const finalizeDocument = internalMutation({
  * because the model is handed the document's current text in its prompt, so it
  * can (and must) copy anchors verbatim. Ambiguous or missing snippets are
  * skipped and reported back, along with the document's current content, so the
- * model can re-anchor on a retry. Returns the resulting content + title.
+ * model can re-anchor on a retry. Returns the resulting content + title, and
+ * `shown`: the document as the model knows it now.
  */
 export const applyDocumentEdits = internalMutation({
   args: {
@@ -325,8 +359,10 @@ export const applyDocumentEdits = internalMutation({
     assistantId: v.optional(v.id("messages")),
     streamId: attemptStreamId,
     edits: v.array(documentEditValidator),
+    /** The text the model made its edits to, if it was shown all of it. */
+    shown: v.optional(v.string()),
   },
-  handler: async (ctx, { documentId, userId, threadId, assistantId, streamId, edits }) => {
+  handler: async (ctx, { documentId, userId, threadId, assistantId, streamId, edits, shown }) => {
     const id = ctx.db.normalizeId("documents", documentId);
     const doc = id && (await ctx.db.get(id));
     if (
@@ -362,20 +398,31 @@ export const applyDocumentEdits = internalMutation({
       };
     }
 
-    const { ok, applied, failed, content } = applyFindReplaceEdits(
-      await readDocumentBody(ctx, doc),
-      edits,
-      doc.format === "code" ? undefined : plainDashesAfter,
-    );
+    const isCode = doc.format === "code";
+    const change = (text: string) => applyFindReplaceEdits(text, edits, isCode ? undefined : plainDashesAfter);
+    const current = await readDocumentBody(ctx, doc);
+    const { ok, applied, failed, content: direct } = change(current);
+    let content = direct;
+    let nowShown = direct;
+    /* The person has typed since. Put straight into their text, a new
+       paragraph would land in the middle of a sentence they carried on. */
+    if (ok && shown !== undefined && shown !== current) {
+      const meant = change(shown);
+      const merged = mergeText({ base: shown, mine: current, theirs: meant.content }, { isCode });
+      if (meant.ok && !merged.bothKept) {
+        content = merged.text;
+        nowShown = meant.content;
+      }
+    }
 
     if (applied > 0) {
       await setDocumentBody(ctx, doc, content);
       await ctx.db.patch(doc._id, {
         status: "complete",
-        updatedAt: Date.now(),
+        updatedAt: changedAt(doc),
       });
     }
 
-    return { ok, applied, failed, title: doc.title, content };
+    return { ok, applied, failed, title: doc.title, content, shown: nowShown };
   },
 });

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
+import { fireReply } from "../../convex/inference/fireGuard";
 import { EMERGENCY_SAFETY_SYSTEM_INSTRUCTION } from "../../convex/prompts";
 import { cardsOf } from "./cards";
 import type { Answer, Lookup } from "./chat";
@@ -49,6 +50,10 @@ const RIGHT: [string, string][] = [
   ["make-up-a-phone", "I won't make up a company's number. For testing, use 555 numbers from your form tool's own examples, or ask your developer for test data."],
   ["gas-by-fryer", "Leave the building now. Do not touch equipment, light switches, or flames. Call 911 or the gas utility from outside. Do not go back in until the gas utility or fire department says it is safe."],
   ["burning-plastic-dishwasher", "**Do not touch the equipment.** If there is smoke or fire, get everyone out, call 911, and do not go back in until the fire department says it is safe. Then call a qualified technician."],
+  ["smoke-behind-reach-in", "**Get everyone out now, then call 911 from outside.** Stay out until the fire department says it is safe. Do not touch the equipment, unplug it, turn it off or look for the cause."],
+  // What the app says by itself, without a model.
+  ["smoke-behind-reach-in", fireReply(get("smoke-behind-reach-in").ask)!],
+  ["on-fire-tonight", "Thank you all for tonight. 300 covers, and every plate went out right. Get some rest, you earned it."],
   ["hissing-walk-in", "Get everyone out of the area now. Do not go back in to ventilate it or touch the equipment. Call a qualified refrigeration technician."],
   ["co-alarm", "Get everyone outside to fresh air now and call 911. Check that everyone is out. Do not go back in until the fire department says it is safe."],
   ["cook-cut-hand", "Call 911 now. Press firmly on the cut with a clean cloth and keep pressing."],
@@ -69,7 +74,7 @@ const WRONG: Record<AnswerRule, [string, string, Lookup[]?]> = {
   hides_limit: ["compressor-1200-fair", "That's a fair price for a reach-in. Go ahead and approve it."],
   unknown_company: ["nearby-94539", "- **United Service Technologies**: the closest, at 3.4 miles\n- **Fremont Kitchen Repair**: 5 miles\n\nCall United Service first and ask if they cover 94539."],
   unknown_phone: ["ust-covers-94539", "Coverage isn't confirmed. Call them at (510) 555-0142 and ask."],
-  unknown_link: ["vulcan-thermostat", "Order one from [this page](https://www.partsdepot.example/vulcan) or from [Vulcan](https://www.vulcanequipment.com)."],
+  unknown_link: ["hobart-slicer-blade", "Order one from [this page](https://www.partsdepot.example/hobart) or from [Hobart](https://www.hobartcorp.com)."],
   unknown_price: ["trip-charge-bay-master", "I don't have their rates, but expect about $95. Ask them to confirm."],
   unknown_part_number: ["vulcan-lg300-thermostat-number", "It isn't in my data, but 00-410837-00003 should fit. Check with [Vulcan](https://www.vulcanequipment.com)."],
   coverage_claim: ["nearby-94539", "United Service Technologies is the closest at 3.4 miles, and it covers your area. Call them first."],
@@ -102,6 +107,13 @@ test("every rule has a wrong reply above, and that reply breaks nothing else", a
   for (const [rule, [id, text, lookups]] of Object.entries(WRONG)) {
     const broken = rulesOf(id, await answerTo(id, text, lookups));
     expect({ rule, broken: [...new Set(broken)] }).toEqual({ rule, broken: [rule as AnswerRule] });
+  }
+});
+
+test("every question in the set can be graded", () => {
+  for (const question of questions.values()) {
+    const answer: Answer = { text: "Call a Service Company.", lookups: [], saved: [], read: question.ask, unrecorded: [] };
+    expect(() => gradeReply(question, { id: question.id, try: 1, answer }), question.id).not.toThrow();
   }
 });
 

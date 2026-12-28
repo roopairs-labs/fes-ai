@@ -9,6 +9,7 @@ import { DocumentCard } from "./artifacts/document-card";
 import { ChartCard } from "./chart/chart-card";
 import { HtmlCard } from "./artifacts/html-card";
 import { GeneratingImageFrame, MorphingImage } from "./generated-image";
+import { LeftOutCard } from "./left-out-card";
 import { QuestionCard } from "./question-card";
 import { ApprovalCard } from "./approval-card";
 import { WeatherWidget } from "./weather/weather-widget";
@@ -86,6 +87,7 @@ const PHASE_RENDERERS: PhaseRendererRegistry = {
       </div>
     );
   },
+  leftOut: ({ phase, key }) => <LeftOutCard key={key} name={phase.name ?? "Card"} />,
   ...FES_RENDERERS,
 };
 

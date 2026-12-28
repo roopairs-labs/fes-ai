@@ -10,6 +10,7 @@ import {
   accessRequestProblem,
   BetaLanding,
   PENDING_COPY,
+  PENDING_EMAIL_COPY,
   RequestAccessForm,
   RequestAccessScreen,
 } from "./access-gate";
@@ -121,6 +122,22 @@ describe("request access form", () => {
     expect(out).toContain(PENDING_COPY);
     expect(PENDING_COPY).not.toContain("email");
     expect(out).not.toContain('type="submit"');
+  });
+
+  test("with invite emails on, it promises an email for a yes only", () => {
+    const out = text(
+      renderToStaticMarkup(
+        <RequestAccessScreen
+          me={me({ pendingRequest: { status: "pending", createdAt: 1 } })}
+          onSubmit={async () => {}}
+          onAskAgain={async () => {}}
+          emailOn
+        />,
+      ),
+    );
+    expect(out).toContain(PENDING_EMAIL_COPY);
+    expect(PENDING_EMAIL_COPY).toContain("If we approve");
+    expect(out).not.toContain(PENDING_COPY);
   });
 });
 

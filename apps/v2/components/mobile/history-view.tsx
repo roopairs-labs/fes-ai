@@ -88,7 +88,10 @@ export function HistoryView() {
           <ThreadList />
         )}
       </div>
-      <UserButton />
+      {/* The rail has this one too, wherever there is a rail. */}
+      <div className="shrink-0 md:hidden">
+        <UserButton />
+      </div>
     </div>
   );
 }

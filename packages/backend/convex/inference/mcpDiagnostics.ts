@@ -593,6 +593,36 @@ export function formatMcpFailureDiagnostic(
   return JSON.stringify({ ok: false, error: diagnostic });
 }
 
+const MISSING_PERMISSION = "MISSING_PERMISSION";
+
+/** How Google, Microsoft and OAuth servers (RFC 6750) say that the sign-in
+ *  works but doesn't cover this call. A file the person can't open is another
+ *  matter: Google calls that insufficientFilePermissions. */
+const PERMISSION_REFUSALS =
+  /insufficient authentication scopes|ACCESS_TOKEN_SCOPE_INSUFFICIENT|\binsufficientPermissions\b|\binsufficient permission\b|\binsufficient_scope\b|missing scope permissions|\bErrorAccessDenied\b/i;
+
+/**
+ * The same failure in plain words when the app refused it because the person
+ * didn't give that permission. `answer` is what the app said, in full.
+ */
+export function explainMissingPermission(
+  diagnostic: McpFailureDiagnostic,
+  answer = "",
+): McpFailureDiagnostic {
+  if (!PERMISSION_REFUSALS.test(`${diagnostic.code} ${diagnostic.reason} ${answer}`)) {
+    return diagnostic;
+  }
+  return createMcpFailureDiagnostic({
+    ...diagnostic,
+    code: MISSING_PERMISSION,
+    reason: "FES AI wasn't given the permission this needs in this app.",
+    validationDetails: undefined,
+    retrySafe: false,
+    retryGuidance:
+      "Nothing was changed. Tell the user in plain words which permission is missing, and how to give it: open Integrations, choose Sign in again in the app's menu, and allow everything it asks for. The app's other tools still work. Don't try this one again in this reply.",
+  });
+}
+
 /**
  * Whether a failure means "the stored credential no longer works" rather than
  * "something went wrong once".
@@ -602,6 +632,8 @@ export function formatMcpFailureDiagnostic(
  * does until someone signs in again. Anything else stays quiet.
  */
 export function isAuthFailure(diagnostic: McpFailureDiagnostic): boolean {
+  // Signed in, just not for this.
+  if (isMissingPermission(diagnostic)) return false;
   return (
     diagnostic.status === 401 ||
     diagnostic.status === 403 ||
@@ -610,8 +642,11 @@ export function isAuthFailure(diagnostic: McpFailureDiagnostic): boolean {
   );
 }
 
+export const isMissingPermission = (diagnostic: McpFailureDiagnostic): boolean =>
+  diagnostic.code === MISSING_PERMISSION;
+
 /** Failures whose reason is already a sentence for the person. */
-const PLAIN_REASONS = new Set(["BAD_ADDRESS", "RESPONSE_TOO_LARGE"]);
+const PLAIN_REASONS = new Set(["BAD_ADDRESS", "RESPONSE_TOO_LARGE", MISSING_PERMISSION]);
 /** JSON-RPC's code for a protocol version the server doesn't speak. */
 const UNSUPPORTED_VERSION = "-32022";
 /** Reasons written here because the server gave none. */

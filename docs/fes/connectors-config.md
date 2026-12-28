@@ -1,5 +1,20 @@
 # Connectors and integrations: configuration requirements
 
+## How any app connects
+
+David's rule, decided December 27, 2026. Take the first level that fits:
+
+1. **It's publicly available in Composio:** we use Composio.
+2. **It's not in Composio but has its own MCP server:** people connect to that.
+3. **It has neither:** we build our own plugin.
+4. **People can always add their own MCP server.**
+
+No paid middleman in between.
+
+Exception (Aside's suggestion, not David's): MaintainX is in Composio too (API key only), but the live card keeps MaintainX's own server because its one-click sign-in is easier for people.
+
+## What each connector needs
+
 What each connector the app offers needs in order to work: the environment variables or vendor settings it depends on, the vendor setup steps, and how to verify it. Verification uses the product itself or aggregate-only checks. Never read raw tables to check a deployment: `npx convex run connectors/migrate:health` returns counts only (no ids, names or account data).
 
 Where variables live: every connector secret is a Convex environment variable on the backend deployment (`npx convex env set NAME value`; list names with `npx convex env list`). The web app needs only its public URLs (`NEXT_PUBLIC_CONVEX_URL`, `NEXT_PUBLIC_CONVEX_SITE_URL`, `NEXT_PUBLIC_SITE_URL`) plus its auth keys. `CONVEX_SITE_URL` is provided by Convex and builds every OAuth and Composio callback URL; never set it by hand.
@@ -11,6 +26,7 @@ Where variables live: every connector secret is a Convex environment variable on
 | `COMPOSIO_API_KEY` | The Composio apps on the Integrations page, admin Extensions | Yes, for any Composio connector |
 | `COMPOSIO_CALLBACK_VERIFIER` | Composio sign-ins finish on the app's `/connectors/verify` page | Yes in production, where it is on and has to stay on. Composio's project setting must point at that page (below) |
 | `COMPOSIO_WEBHOOK_SECRET` | Composio expiry webhook (`/composio/webhook`) | Recommended, for "Needs reconnect" on expiry |
+| `COMPOSIO_DEFAULT_PERMISSIONS` | Takes Gmail, Google Calendar, Google Sheets, Google Drive or Outlook back to Composio's own, wider permissions (section 1) | Leave unset. Only to go back |
 | `MCP_ENCRYPTION_KEY` | Custom MCP servers and OAuth presets (encrypted headers and tokens) | Yes, for every app on the Integrations page that isn't a Composio one |
 | `FES_DIRECTORY_MCP_URL` | FES Directory tools in chat | Yes, for FES search |
 | `FES_DIRECTORY_MCP_TOKEN` | FES Directory, only when the endpoint requires a bearer token | Optional |
@@ -20,15 +36,20 @@ Where variables live: every connector secret is a Convex environment variable on
 
 Each user connects their own SaaS account through Composio's hosted sign-in. Chat then calls that toolkit's tools through a per-user Tool Router session pinned to the connected account (`packages/backend/convex/connectors/*`). The curated list comes from the integration registry, `packages/backend/convex/integrationRegistry/entries.ts`; any other toolkit in Composio's catalog is reachable through "Show more apps" at the bottom of the page.
 
-Each registry entry's `source` says why the app uses Composio and not the vendor's own MCP server. The vendor pages behind those reasons, read on December 27, 2026: [Google's servers](https://developers.google.com/workspace/guides/configure-mcp-servers) and [Google's app review](https://developers.google.com/workspace/gmail/api/auth/scopes), [Microsoft](https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/), [Slack](https://docs.slack.dev/ai/slack-mcp-server/), [Intuit](https://developer.intuit.com/app/developer/qbo/docs/get-started/develop-your-mcp-app), [HubSpot](https://developers.hubspot.com/docs/apps/developer-platform/build-apps/create-a-custom-mcp-connector), [Salesforce](https://developer.salesforce.com/docs/platform/hosted-mcp-servers/guide/setup-overview), [Notion](https://developers.notion.com/guides/mcp/build-mcp-client), [Airtable](https://airtable.com/developers/agents/mcp/getting-started) and [Twilio](https://www.twilio.com/docs/ai/mcp).
+This is level 1 of [the rule above](#how-any-app-connects). Each of these registry entries also has a `source` note on what stands in the way of the vendor's own MCP server. The vendor pages behind those reasons, read on December 27, 2026: [Google's servers](https://developers.google.com/workspace/guides/configure-mcp-servers) and [Google's app review](https://developers.google.com/workspace/gmail/api/auth/scopes), [Microsoft](https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/), [Slack](https://docs.slack.dev/ai/slack-mcp-server/), [Intuit](https://developer.intuit.com/app/developer/qbo/docs/get-started/develop-your-mcp-app), [HubSpot](https://developers.hubspot.com/docs/apps/developer-platform/build-apps/create-a-custom-mcp-connector), [Salesforce](https://developer.salesforce.com/docs/platform/hosted-mcp-servers/guide/setup-overview), [Notion](https://developers.notion.com/guides/mcp/build-mcp-client), [Airtable](https://airtable.com/developers/agents/mcp/getting-started) and [Twilio](https://www.twilio.com/docs/ai/mcp).
 
 - **Needs:** `COMPOSIO_API_KEY`, and `COMPOSIO_CALLBACK_VERIFIER` in production. `COMPOSIO_WEBHOOK_SECRET` is optional.
 - **Vendor setup (Composio dashboard, the project the API key belongs to):**
   1. Set the project's callback verifier URL to `<app origin>/connectors/verify`, then `COMPOSIO_CALLBACK_VERIFIER=on`. Production has both, read in the Composio and Convex dashboards on December 27, 2026, and has to keep both: with only one of them, no OAuth connection can finish. A deployment without them finishes sign-ins on the callback instead.
   2. Add a webhook to `https://<deployment>.convex.site/composio/webhook` for the `connected_account.expired` event, and put its signing secret in `COMPOSIO_WEBHOOK_SECRET`.
-  3. Each curated toolkit needs an auth config Composio can use. Toolkits with Composio-managed auth work as is. A toolkit without managed auth (check the toolkit page in Composio's catalog) needs a custom auth config created with the app's own credentials for that provider, or removal from the registry.
+  3. Each curated toolkit needs an auth config Composio can use. Toolkits with Composio-managed auth work as is. A toolkit without managed auth (check the toolkit page in Composio's catalog) needs a custom auth config created with the app's own credentials for that provider, or removal from the registry. In "Show more apps", one that only takes OAuth and has no managed auth says "Not available yet" in place of its button, and `flow.connect` refuses it.
   4. Check the Composio plan's tool-call allowance against expected use, including any separate cap on Composio-managed apps.
   5. Instant: every session the app creates from now on sets `instant: false`, so it never spends from the org's Composio balance through Composio-owned accounts, whatever the project's "Instant Toolkits" setting (https://docs.composio.dev/docs/instant-tools). Sessions stored before that keep Composio's default (Instant permitted) until they are recreated: a pinned session on its next re-pin, a link session when Composio drops it, and a stored no-auth session only when the row is removed and added again. Keep the project's "Instant Toolkits" setting off (its default) to cover them.
+- **What Google and Microsoft are asked for:** `packages/backend/convex/connectors/appAccess.ts` has the permissions and the tools for Gmail, Google Calendar, Google Sheets, Google Drive and Outlook. The first time someone connects one of them, the app makes its own auth config at Composio ("FES AI gmail" and so on) that asks for only those, and uses it for everybody after that. The key needs read and write access to auth configs.
+  - Every permission on the list is one Composio's managed app asks for by default. Composio passes other ones on, but Google can then show "This app is blocked" (https://docs.composio.dev/docs/authentication/controlling-scopes#google-scope-approvals, https://github.com/ComposioHQ/composio/issues/3281). Asking Gmail for less than full mail access needs a Google app of our own.
+  - Nobody is stopped by a refused one (`connectors/authConfigs.ts`). When Composio refuses it, or doesn't answer when the auth config is made, the same click signs in the old way, and the log says `Composio didn't take the smaller permissions`. When Google's or Microsoft's page refuses it, or Composio refuses the finished connection its session, connecting again goes the old way, until the small one has worked for one person.
+  - Older auth configs and the people connected with them stay as they are. Somebody connected before gets the small set when they sign in again, and the shorter tool list then or when their session is made again.
+  - **To go back:** `npx convex env set --prod COMPOSIO_DEFAULT_PERMISSIONS all`, or app names, as in `gmail,outlook` (the others are `googlecalendar`, `googlesheets` and `googledrive`). It works on the next click, with no release, and gives the app all of Composio's tools again. The card then says that the sign-in asks for more. `npx convex env remove --prod COMPOSIO_DEFAULT_PERMISSIONS` undoes it.
 - **After deploying session pinning:** run `npx convex run connectors/migrate:pinSessions` once. The Integrations page also re-pins a user's rows when they open it.
 - **Verify:**
   1. As a seated member, open Integrations and connect one of the Composio apps. You go to Composio's sign-in, then back to the app.
@@ -68,7 +89,7 @@ A native chat tool that asks public manufacturer service locators when FES Direc
 
 ## 5. Facility software (the Integrations page)
 
-Prefilled custom MCP servers for maintenance and work-order systems (the registry's entries that don't use Composio, evidence in `docs/fes/facility-software-mcp.md`). They are normal `mcpServers` rows. OAuth uses dynamic client registration with the callback `https://<deployment>.convex.site/mcp/oauth/callback`.
+Prefilled custom MCP servers for maintenance and work-order systems (the registry's entries that don't use Composio, plus Square, evidence in `docs/fes/facility-software-mcp.md`). They are normal `mcpServers` rows. OAuth uses dynamic client registration with the callback `https://<deployment>.convex.site/mcp/oauth/callback`.
 
 | Preset | Kind | Needs |
 |---|---|---|
@@ -76,9 +97,9 @@ Prefilled custom MCP servers for maintenance and work-order systems (the registr
 | FMX | OAuth, one click | FMX MCP access on the customer's account |
 | Limble | API key headers | A Limble API key pair from the customer's administrator |
 | Ecotrak | Coming soon | Ecotrak allowlists the app's OAuth callback host |
-| Square | Coming soon | Square allowlists the app's OAuth callback host |
+| Square | Coming soon | Listed here, but it is in Composio, so it connects there ([level 1](#how-any-app-connects)), not tested yet |
 | Roopairs | Coming soon | Someone with an account signs in to its own server once and asks a question |
-| ServiceChannel, Corrigo, UpKeep, Toast | Coming soon | No official MCP server yet |
+| ServiceChannel, Corrigo, UpKeep, Toast | Coming soon | In neither Composio nor an official MCP server, so each needs our own plugin ([level 3](#how-any-app-connects)) |
 
 - **Needs:** `MCP_ENCRYPTION_KEY`.
 - **Vendor setup:** for vendors that allowlist callbacks, register `https://<deployment>.convex.site/mcp/oauth/callback`. If the Convex site host changes, update every allowlist entry.

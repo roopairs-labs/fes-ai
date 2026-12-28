@@ -45,20 +45,19 @@ function ExternalLink({ href, children }: { href: string; children: React.ReactN
 
 /* An abandoned checkout shows no way to the store and no buyer: the
    approver who claimed it can no longer buy it. */
-export function OrderFacts({ order, recovery = null }: { order: PurchaseOrder; recovery?: OrderRecovery }) {
-  const abandoned = recovery === "abandoned";
+export function OrderFacts({ order, buyerGone = false }: { order: PurchaseOrder; buyerGone?: boolean }) {
   const tracking =
     order.carrier && order.trackingNumber ? trackingUrl(order.carrier, order.trackingNumber) : null;
   return (
     <dl className="grid grid-cols-2 gap-x-4 gap-y-3">
       <Fact label="Store">
-        {abandoned ? storeHost(order.url) : <ExternalLink href={order.url}>{storeHost(order.url)}</ExternalLink>}
+        {buyerGone ? storeHost(order.url) : <ExternalLink href={order.url}>{storeHost(order.url)}</ExternalLink>}
       </Fact>
       <Fact label="Quantity">{order.quantity}</Fact>
       <Fact label="Spend up to">{formatCents(order.maxCents)}</Fact>
       {order.totalCents !== undefined && <Fact label="Total paid">{formatCents(order.totalCents)}</Fact>}
       <Fact label="Requested by">{order.requesterName}</Fact>
-      {order.status === "approved" && !abandoned && (
+      {order.status === "approved" && !buyerGone && (
         <Fact label="Buyer">{approverName(order.history) ?? "The approver"}</Fact>
       )}
       {order.po && <Fact label="PO number">{order.po}</Fact>}
@@ -123,6 +122,7 @@ export function OrderDetail({
   viewer,
   busy,
   onEvent,
+  buyerGone = false,
   recovery = null,
   onReconcile,
   onCorrect,
@@ -131,6 +131,8 @@ export function OrderDetail({
   viewer: Viewer;
   busy: BusyAction | null;
   onEvent: SendEvent;
+  /** The approver buying it can't anymore. Everyone on the team is told. */
+  buyerGone?: boolean;
   /** From a fresh orderById read; only owners ever get one. */
   recovery?: OrderRecovery;
   onReconcile?: SendReconcile;
@@ -145,7 +147,7 @@ export function OrderDetail({
         <StatusPill status={order.status} />
         <h2 className="text-[16px]/6 font-semibold tracking-tight break-words">{order.title}</h2>
       </div>
-      <OrderFacts order={order} recovery={recovery} />
+      <OrderFacts order={order} buyerGone={buyerGone || recovery === "abandoned"} />
       {recovery === "abandoned" ? (
         reconcile
       ) : (
@@ -155,6 +157,7 @@ export function OrderDetail({
             viewer={viewer}
             busy={busy}
             onEvent={onEvent}
+            buyerGone={buyerGone}
             canReconcile={recovery === "over_limit" && !!onReconcile}
           />
           {reconcile}

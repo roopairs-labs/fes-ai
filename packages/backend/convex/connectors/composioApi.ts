@@ -110,6 +110,9 @@ export type ComposioToolkit = {
   categories: string[];
   noAuth: boolean;
   managedAuth: boolean;
+  /** People can only sign in through an OAuth app that we'd have to register
+   *  first, so nobody can connect it yet. */
+  needsOwnApp: boolean;
 };
 
 type Json = Record<string, unknown>;
@@ -120,6 +123,22 @@ function str(value: unknown): string | undefined {
 
 function obj(value: unknown): Json {
   return value !== null && typeof value === "object" ? (value as Json) : {};
+}
+
+/** The kinds of sign-in that go through an OAuth app registered with the
+ *  provider. DCR_OAUTH isn't one: the provider makes the app by itself
+ *  (https://docs.composio.dev/docs/apps-and-toolkits/provider-mcps). */
+const OAUTH_APP_SCHEMES = new Set(["OAUTH1", "OAUTH2"]);
+
+/** How people can sign in to a toolkit. The list of toolkits and a single one
+ *  say it in different fields. */
+function authSchemes(item: Json): string[] {
+  const schemes = Array.isArray(item.auth_schemes)
+    ? item.auth_schemes
+    : Array.isArray(item.auth_config_details)
+      ? item.auth_config_details.map((detail) => obj(detail).mode)
+      : [];
+  return schemes.map((scheme) => str(scheme)?.toUpperCase()).filter((s) => s !== undefined);
 }
 
 function parseToolkit(item: Json): ComposioToolkit | null {
@@ -133,14 +152,23 @@ function parseToolkit(item: Json): ComposioToolkit | null {
         .slice(0, 3)
     : [];
   const managed = item.composio_managed_auth_schemes;
+  const managedAuth = Array.isArray(managed) && managed.length > 0;
+  const noAuth = item.no_auth === true;
+  const schemes = authSchemes(item);
   return {
     slug,
     name: str(item.name) ?? slug,
     description: str(meta.description) ?? "",
     logoUrl: str(meta.logo),
     categories,
-    noAuth: item.no_auth === true,
-    managedAuth: Array.isArray(managed) && managed.length > 0,
+    noAuth,
+    managedAuth,
+    // Composio not saying how is no reason to refuse.
+    needsOwnApp:
+      !noAuth &&
+      !managedAuth &&
+      schemes.length > 0 &&
+      schemes.every((scheme) => OAUTH_APP_SCHEMES.has(scheme)),
   };
 }
 
@@ -184,7 +212,7 @@ export type SessionConfig = {
   userId: string;
   toolkit: string;
   authConfigId?: string;
-  tools?: string[];
+  tools?: readonly string[];
   /**
    * Pin the session to exactly this connected account. Without it, Composio
    * picks the user's newest ACTIVE account for the toolkit at execution time.
@@ -295,6 +323,31 @@ export function createComposioClient(
   }
 
   return {
+    /**
+     * Make an auth config that signs people in through Composio's own app and
+     * asks for these permissions only
+     * (https://docs.composio.dev/docs/authentication/controlling-scopes#set-scopes-with-composio-managed-auth).
+     * Sessions only find the accounts of one that has the Tool Router flag
+     * (https://docs.composio.dev/docs/authentication/session-cant-find-account).
+     */
+    async createAuthConfig(toolkit: string, scopes: string): Promise<string> {
+      const json = await call("/auth_configs", {
+        method: "POST",
+        body: {
+          toolkit: { slug: toolkit },
+          auth_config: {
+            type: "use_composio_managed_auth",
+            name: `FES AI ${toolkit}`,
+            credentials: { scopes },
+            is_enabled_for_tool_router: true,
+          },
+        },
+      });
+      const id = str(obj(json.auth_config).id);
+      if (!id) throw new ComposioApiError("Composio didn't return an auth config.", 502);
+      return id;
+    },
+
     async createSession(config: SessionConfig): Promise<ComposioSession> {
       const json = await call("/tool_router/session", {
         method: "POST",

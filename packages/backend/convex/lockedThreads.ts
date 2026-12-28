@@ -445,7 +445,12 @@ export const deleteReplyStreams = internalMutation({
  * ever passes through it.
  */
 export const createLockedThread = mutationGeneric({
-  args: { lock: threadLockValidator, lockedTitle: v.string() },
+  args: {
+    lock: threadLockValidator,
+    /** Left out until the first message names the chat (sendLockedMessage).
+     *  A tab from before that seals the placeholder here. */
+    lockedTitle: v.optional(v.string()),
+  },
   handler: async (ctx, { lock, lockedTitle }) => {
     const userId = await getCurrentUserId(ctx);
     const now = Date.now();
