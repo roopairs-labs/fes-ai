@@ -4,7 +4,8 @@ Checked 23 Dec 2026. Backs the facility software entries in the integration
 registry, `packages/backend/convex/integrationRegistry/entries.ts`, which the
 Integrations page shows. Which way an app connects is decided by
 [the rule in connectors-config.md](connectors-config.md#how-any-app-connects):
-Composio first, then the vendor's own MCP server, then our own plugin.
+Composio first, then the vendor's own MCP server when anyone can connect to it.
+We build a connector of our own only when a real customer asks.
 
 **How each row was checked.** An unauthenticated MCP `initialize` POST to the
 URL, then the discovery documents the server pointed at
@@ -42,16 +43,10 @@ same `resource` value, so no code change was needed.
 
 - **One click today:** MaintainX, FMX. Each user still needs the vendor plan
   that includes MCP (MaintainX Assist; FMX early access).
-- **Needs a vendor allowlist entry for our callback host
-  (`aromatic-swordfish-453.convex.site`), not a client ID, to use the vendor's
-  own server:** Ecotrak, Square.
-  Ask Ecotrak through its customer success team; Square has a request form
-  (we did not submit it). When Ecotrak approves, add its URL above as a custom
-  server and sign in once. If that works, make its registry entry
-  `status: "live"` with `connect: { kind: "oauth", url }`. Square is in
-  Composio, so [the rule](connectors-config.md#how-any-app-connects) sends it
-  there (not tested yet). If the Convex site host ever changes (custom domain),
-  the allowlist entries must change too.
+- **Only takes callback addresses it has approved:** Ecotrak, Square. We don't
+  ask for that (David, December 27, 2026: level 3 in `connectors-config.md`).
+  Square connects through Composio, which has its own sign-in for it. Ecotrak
+  stays "Coming soon".
 - **Needs keys from the customer, no vendor step:** Limble.
 - **No official MCP:** ServiceChannel, Corrigo, UpKeep, Toast. Composio's
   catalog doesn't have them either (checked December 27, 2026).
