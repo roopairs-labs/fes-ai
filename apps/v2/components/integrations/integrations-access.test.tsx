@@ -148,7 +148,7 @@ test("turned off, the page says who can turn it on and offers only to disconnect
   for (const name of ["Gmail", "Parts Lookup", "Work Orders"]) expect(page).toContain(name);
   expect(page).toContain("Recently disconnected Dropbox");
   expect(page).toContain("+3 more still being removed.");
-  for (const gone of ["Route Planner", "Advanced", "Reconnect", "Show more apps"]) expect(page).not.toContain(gone);
+  for (const gone of ["Route Planner", "Advanced", "Reconnect", "Categories", "All toolkits"]) expect(page).not.toContain(gone);
   expect(offered).toEqual(["Disconnect", "Disconnect and revoke access", "Disconnect", "Disconnect"]);
 });
 

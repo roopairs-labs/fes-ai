@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 
 import type { CatalogCategory } from "@whirl/backend/convex/connectors/categories";
 import { matchCount, SearchStatus } from "@/components/search-status";
@@ -40,17 +40,17 @@ export function CatalogApps({
   actions,
 }: AppsProps & { category: CatalogCategory | null }) {
   const { page, loading, loadingMore, canLoadMore, loadMore } = useCatalogPages(category);
-  const [asked, setAsked] = useState(false);
+  const pressed = useRef(false);
   const section = useRef<HTMLElement>(null);
   const items = page && settled(browseApps(page.cards, listed, page.category, CATALOG_PAGE));
 
   /* The button goes away with the last page, so the keyboard moves off it. */
-  const done = page !== null && !canLoadMore && !loadingMore;
   useEffect(() => {
-    if (!asked || !done) return;
-    setAsked(false);
-    section.current?.focus({ preventScroll: true });
-  }, [asked, done]);
+    if (loadingMore || !pressed.current) return;
+    pressed.current = false;
+    if (!canLoadMore) section.current?.focus({ preventScroll: true });
+  }, [loadingMore, canLoadMore]);
+  const grew = page !== null && page.cards.length > CATALOG_PAGE;
 
   return (
     <section ref={section} tabIndex={-1} aria-busy={loading} className="mb-7 outline-none">
@@ -62,14 +62,14 @@ export function CatalogApps({
       ) : (
         <AppGridLoading />
       )}
-      <SearchStatus text={asked && items && !loadingMore ? `${plural(items.length, "app")} shown.` : ""} />
+      <SearchStatus text={grew && items && !loadingMore ? `${plural(items.length, "app")} shown.` : ""} />
       {(canLoadMore || loadingMore) && !loading && (
         <div className="mt-4 flex justify-center">
           <Button
             variant="secondary"
             aria-disabled={loadingMore}
             onClick={() => {
-              setAsked(true);
+              pressed.current = true;
               loadMore();
             }}
           >
