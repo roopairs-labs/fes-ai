@@ -6,6 +6,7 @@ import { readInput, type FesInput, type FieldRule, type InputRules } from "./inp
 import { FAR_MILES, nearestFirst } from "./nearestFirst";
 import { askedBrand, rankForBrand } from "./provenance";
 import { placeConflictNotice, type PlaceGeoDeps } from "./placeCheck";
+import { serviceFallbackInput, type LocalBrandService } from "./serviceSearch";
 import { duplicateForModel, errorForModel, noticeForModel, summarizeForModel } from "./summary";
 
 /* The 8 native FES Directory tools. Always on and unmetered: they read public
@@ -55,7 +56,7 @@ const PLACE: FieldRule = {
    to pass it. */
 const USER_ZIP: FieldRule = {
   ...ZIP,
-  description: "The user's 5-digit US ZIP. Always pass it when they gave one; results come back nearest first.",
+  description: "The user's 5-digit US ZIP, including one from earlier in the chat. A ZIP alone is enough; do not ask for a city too.",
 };
 
 /** The contract's slug limit (docs/fes/fes-mcp-contract.json). */
@@ -84,11 +85,15 @@ const ONE_CALL =
 const SPECS: Record<FesToolName, ToolSpec> = {
   search_companies: {
     description:
-      "Search FES Directory for food equipment companies (service companies, manufacturers, reps, dealers, parts suppliers) by text, type, brand, ZIP or place. Use for most \"find me a…\" questions. Results show as cards." + ONE_CALL,
+      "Search FES Directory for companies, not individual parts or prices. For a local installer or repairer when there is no brand-service match (or no brand was given), use type service-companies and the user's ZIP or city. Use only the equipment type as query, such as refrigeration, not the brand, model or part. Results show as cards." + ONE_CALL,
     input: {
       type: "object",
       properties: {
-        query: { type: "string", maxLength: 120 },
+        query: {
+          type: "string",
+          maxLength: 120,
+          description: "Text to search. For repair or installation by equipment type, put the trade here (e.g. refrigeration), not in equipment. Omit brand, model and part in a fallback search.",
+        },
         type: CATEGORY,
         brand: { type: "string", maxLength: 80, description: "Brand name or slug." },
         zip: USER_ZIP,
@@ -103,7 +108,7 @@ const SPECS: Record<FesToolName, ToolSpec> = {
   },
   nearby: {
     description:
-      "List companies near a ZIP, covered first, then by distance (defaults to service companies). Use when the user gives a ZIP, wants who is close and names no brand. It isn't matched to brands: for one they named, use find_by_brand, and come here only if that finds nobody. Pass the equipment and brand they named." + ONE_CALL,
+      "List companies near a ZIP, covered first, then by distance (defaults to service companies). This only matches distance and coverage, not brands or equipment. If they ask who can install or repair a known brand, use find_by_brand with relation services first. For a local search by equipment type, use search_companies instead." + ONE_CALL,
     input: {
       type: "object",
       properties: {
@@ -126,7 +131,7 @@ const SPECS: Record<FesToolName, ToolSpec> = {
   },
   find_by_brand: {
     description:
-      "Find companies tied to one brand: who services it, is listed by it, reps it, sells it or stocks its parts. Each result says why it matched. For a repair, use relation services and the user's ZIP, and pass the equipment they named." +
+      "Find companies tied to one brand: who services it, is listed by it, reps it, sells it or stocks its parts. For repair or installation, use relation services (never parts), the user's ZIP or city, and the kind of equipment. Use brand and location already given in the chat. Parts suppliers do not establish who repairs or installs equipment." +
       ` With a ZIP, companies over ${FAR_MILES} miles away show only when nobody is closer, unless relation is reps, sells or parts. If the user wants to look farther, use search_companies with the brand and a radius, or leave out the ZIP.` +
       ONE_CALL,
     input: {
@@ -225,11 +230,13 @@ export function createFesTools({
   client,
   onPhase,
   geo = {},
+  localService,
 }: {
   client: FesClient;
   onPhase: (write: FesPhaseWrite) => Promise<void>;
   /** Geocoder for the city-vs-ZIP check (placeCheck.ts); tests inject one. */
   geo?: PlaceGeoDeps;
+  localService?: LocalBrandService | null;
 }): Record<FesToolName, Tool> {
   /** Lookup key -> the answer it has or is waiting for. Failures don't stay. */
   const answers = new Map<string, Promise<Answer>>();
@@ -243,26 +250,60 @@ export function createFesTools({
     return conflict;
   };
 
+  async function lookup(name: FesToolName, input: FesInput, callId: string, stop?: AbortSignal): Promise<Answer> {
+    const kind = FES_TOOLS[name].phase;
+    let result: FesResult;
+    let text: string;
+    try {
+      const output = oneLine(await client.call(name, serverArgs(name, input), stop));
+      result = brandFirst(nearestFirst({ tool: name, input, output } as FesResult));
+      await onPhase({ kind, toolCallId: callId, result });
+      text = summarizeForModel(result, {
+        serviceFallback: !localService,
+        equipmentFallback: !!localService && name === "search_companies" && input.type === "service-companies"
+          && input.query === localService.trade && input.zip === localService.zip,
+      });
+    } catch (error) {
+      const failure =
+        error instanceof FesDirectoryError
+          ? error
+          : new FesDirectoryError("server", "Something went wrong reading FES Directory.");
+      await onPhase({ kind, toolCallId: callId, error: failure.message });
+      return { callId, text: errorForModel(name, failure), ok: false };
+    }
+    if (!localService || result.tool !== "find_by_brand" || result.output.results.length) {
+      return { callId, text, ok: true };
+    }
+
+    const fallback = serviceFallbackInput(input, localService);
+    const key = lookupKey("search_companies", fallback);
+    const found = await (answers.get(key) ?? startLookup("search_companies", fallback, `${callId}:service-fallback`, stop, key));
+    const note = found.ok
+      ? "Already searched by equipment type at the same location. Do not repeat the lookup. Say any matches are local options, not confirmed for the brand."
+      : "The equipment-type fallback could not be completed. Do not say there are no local companies.";
+    return {
+      callId,
+      text: `${text}\n\n${note} Don't ask for the ZIP or city again.\n\n${found.text}`,
+      ok: true,
+    };
+  }
+
+  async function startLookup(name: FesToolName, input: FesInput, callId: string, stop: AbortSignal | undefined, key: string) {
+    const run = lookup(name, input, callId, stop);
+    answers.set(key, run);
+    let answered = false;
+    try {
+      const result = await run;
+      answered = result.ok;
+      return result;
+    } finally {
+      if (!answered) answers.delete(key);
+    }
+  }
+
   const entries = FES_TOOL_NAMES.map((name) => {
     const spec = SPECS[name];
     const kind = FES_TOOLS[name].phase;
-
-    const lookup = async (input: FesInput, callId: string, stop?: AbortSignal): Promise<Answer> => {
-      try {
-        const output = oneLine(await client.call(name, serverArgs(name, input), stop));
-        const result = brandFirst(nearestFirst({ tool: name, input, output } as FesResult));
-        await onPhase({ kind, toolCallId: callId, result });
-        return { callId, text: summarizeForModel(result), ok: true };
-      } catch (error) {
-        const failure =
-          error instanceof FesDirectoryError
-            ? error
-            : new FesDirectoryError("server", "Something went wrong reading FES Directory.");
-        await onPhase({ kind, toolCallId: callId, error: failure.message });
-        return { callId, text: errorForModel(name, failure), ok: false };
-      }
-    };
-
     const skip = async (toolCallId: string, why: string) => {
       await onPhase({ kind, toolCallId, skipped: true });
       return noticeForModel(name, why);
@@ -274,7 +315,13 @@ export function createFesTools({
       /* The handshake runs while the model writes the details. */
       onInputStart: ({ abortSignal }) => client.prepare(abortSignal),
       execute: async (raw, { toolCallId, abortSignal }) => {
-        const read = readInput(spec.input, raw);
+        const serviceArgs = localService && name === "find_by_brand" ? {
+          ...(raw && typeof raw === "object" ? raw : {}),
+          brand: localService.brand,
+          zip: localService.zip,
+          relation: "services",
+        } : raw;
+        const read = readInput(spec.input, serviceArgs);
         if (!read.ok) {
           return skip(
             toolCallId,
@@ -292,19 +339,7 @@ export function createFesTools({
           await onPhase({ kind, toolCallId, duplicateOf: first.callId });
           return first.ok ? duplicateForModel(name, first.callId) : first.text;
         }
-        /* No await between the check above and this claim when the key is
-           new, so a parallel twin finds it and waits for our answer. */
-        const run = lookup(input, toolCallId, abortSignal);
-        answers.set(key, run);
-        let answered = false;
-        try {
-          const { ok, text } = await run;
-          answered = ok;
-          return text;
-        } finally {
-          /* It also throws, when neither the card nor its error could be saved. */
-          if (!answered) answers.delete(key);
-        }
+        return (await startLookup(name, input, toolCallId, abortSignal, key)).text;
       },
     });
     return [name, fesTool] as const;

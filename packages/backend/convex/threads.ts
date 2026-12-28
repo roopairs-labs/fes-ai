@@ -21,6 +21,7 @@ import { approvedCallMayBeSent, rollBackApprovals } from "./agentApprovals";
 import { settleIfJobDies } from "./jobWatch";
 import { removeThread } from "./threadCleanup";
 import { clearCompactionSummary, isCompacting } from "./threadCompaction";
+import { mayFinishDelete } from "./threadDeletion";
 import { clampSearchTerms } from "./searchTerms";
 import { modelKeyValidator } from "./validators";
 import { BRANCH_TOO_LARGE_ERROR, copiedRowFits } from "./messageLimits";
@@ -622,16 +623,22 @@ export const setModel = mutationGeneric({
   },
 });
 
+/** Finishes a delete whose Undo ran out. False when it was undone, or started
+ *  again, in another tab: the chat stays. */
 export const deleteThread = mutationGeneric({
   args: {
     threadId: v.id("threads"),
+    // Which delete this is (threadDeletion.start). Older tabs send none.
+    attempt: v.optional(v.string()),
   },
-  handler: async (ctx, { threadId }) => {
+  returns: v.boolean(),
+  handler: async (ctx, { threadId, attempt }) => {
     await getOwnedThread(ctx, threadId);
+    if (!(await mayFinishDelete(ctx, threadId, attempt))) return false;
     /* Uploaded files stay: other chats may show the same one by storageId.
        Documents and pages go, since fork and branch copy those into new rows. */
     await removeThread(ctx, { threadId, purge: false });
-    return null;
+    return true;
   },
 });
 

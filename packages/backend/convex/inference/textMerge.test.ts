@@ -118,6 +118,11 @@ describe("one word or number changed on both sides", () => {
     ["10:30 am", "10:45 am", "11:30 am"],
     ["2026-12-28", "2026-12-29", "2027-12-28"],
     ["WR55X-10943", "WR55X-10944", "WR60X-10943"],
+    ["16×25", "20×25", "16×26"],
+    ["16 x 25 x 1", "20 x 25 x 1", "16 x 25 x 2"],
+    ['24" x 36"', '30" x 36"', '24" x 40"'],
+    ["1 200 lb", "1 300 lb", "2 200 lb"],
+    ["555 123-4567", "555 123-4568", "556 123-4567"],
     ["save 10%", "save 15%", "save 20"],
     ["well-known", "ill-known", "well-done"],
     ["note\\_2", "note\\_3", "memo\\_2"],
@@ -133,8 +138,8 @@ describe("one word or number changed on both sides", () => {
   });
 
   test("two numbers in one line are still two", () => {
-    expect(merge("Filter 30 x 36, $8.50.", "Filter 24 x 40, $8.50.", "Filter 24 x 36, $8.50.")).toEqual(
-      both("Filter 30 x 40, $8.50."),
+    expect(merge("Filter 30 x 36, $8.50.", "Filter 24 x 36, $9.50.", "Filter 24 x 36, $8.50.")).toEqual(
+      both("Filter 30 x 36, $9.50."),
     );
     expect(merge("| 7 | 8 |", "| 6 | 9 |", "| 6 | 8 |")).toEqual(both("| 7 | 9 |"));
     expect(merge("**6** gallons", "8 gallons", "6 gallons")).toEqual(both("**8** gallons"));
@@ -142,10 +147,10 @@ describe("one word or number changed on both sides", () => {
 
   test("a place inside a word or number is told from one beside it", () => {
     const cut = (marked: string) => cutsWord(marked.replace("^", ""), marked.indexOf("^"));
-    for (const inside of ["6^0", "6^.5", "6.^5", "-^4 F", "1,^200", "1^ 1/2", "10^:30", "gallon^s", "WR55X^-10943", "don^'t", "10^%"]) {
+    for (const inside of ["6^0", "6^.5", "6.^5", "-^4 F", "1,^200", "1^ 1/2", "10^:30", "gallon^s", "WR55X^-10943", "don^'t", "10^%", "16^×25", "16 x^ 25", "1^ 200"]) {
       expect(cut(inside), inside).toBe(true);
     }
-    for (const beside of ["6^ gallons", "6^.", "6^, 5", "Milk:^ 6", "- ^4", "margin:^12px", "foo^.bar", "f(^6)", "|^6|", "^6", "6^", "**^6"]) {
+    for (const beside of ["6^ gallons", "6^.", "6^, 5", "Milk:^ 6", "- ^4", "margin:^12px", "foo^.bar", "f(^6)", "|^6|", "6^ x", "6 ^gallons x 2", "3^ 25", "**6^** x", "^6", "6^", "**^6"]) {
       expect(cut(beside), beside).toBe(false);
     }
   });
