@@ -21,6 +21,14 @@ permissions:
 env:
   BUN_VERSION: 1.4.5
   GITLEAKS_VERSION: 8.30.1
+  # What WebKit needs and the runner image lacks: 40 packages with their
+  # dependencies. Playwright's own list brings in 187, so it is only used when
+  # WebKit does not start with these.
+  WEBKIT_LIBRARIES: >-
+    libavif16 libbacktrace0 libevent-2.1-7t64 libflite1 libgraphene-1.0-0
+    libgstreamer-gl1.0-0 libgstreamer-plugins-base1.0-0 libgstreamer-plugins-extra1.0-0
+    libgtk-4-1 libharfbuzz-icu0 libhyphen0 libmanette-0.2-0 libopus0 libsecret-1-0
+    libsoup-3.0-0 libwayland-server0 libwoff1 libx264-165
 
 # Deploy waits for every job here, so they run side by side and the slowest
 # one decides how long a release waits.
@@ -104,22 +112,13 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      # LIBRARIES is what WebKit needs and the runner image lacks: 40 packages
-      # with their dependencies. Playwright's own list brings in 187, so it is
-      # only used below, when WebKit does not start with these. They install
-      # while the steps after this one run.
+      # These install while the steps after this one run.
       - name: Install WebKit's libraries
         id: libraries
         if: matrix.engine == 'webkit'
         background: true
         continue-on-error: true
-        env:
-          LIBRARIES: >-
-            libavif16 libbacktrace0 libevent-2.1-7t64 libflite1 libgraphene-1.0-0
-            libgstreamer-gl1.0-0 libgstreamer-plugins-base1.0-0 libgstreamer-plugins-extra1.0-0
-            libgtk-4-1 libharfbuzz-icu0 libhyphen0 libmanette-0.2-0 libopus0 libsecret-1-0
-            libsoup-3.0-0 libwayland-server0 libwoff1 libx264-165
-        run: sudo sh -c "apt-get update && apt-get install -y --no-install-recommends $LIBRARIES"
+        run: sudo sh -c "apt-get update && apt-get install -y --no-install-recommends $WEBKIT_LIBRARIES"
 
       - uses: ./.github/actions/setup
 
@@ -159,6 +158,51 @@ jobs:
           E2E_SKIP_BUILD: 1
           E2E_INVITE_EMAIL: "on"
         run: bun run test:e2e invite-email --project=${{ matrix.engine }}
+
+  # The WebKit above is newer than most people's Safari, so it can miss bugs they
+  # still have. This one is 26.5, from Playwright 1.61.1. No older one is built
+  # for this runner image. It only runs on a release's pull request: often enough
+  # to stop a bug before it is live, without more jobs for every other one.
+  older-webkit:
+    name: browser (webkit 26.5, ${{ matrix.part }})
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1/4, 2/4, 3/4, 4/4]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Install WebKit's libraries
+        id: libraries
+        background: true
+        continue-on-error: true
+        run: sudo sh -c "apt-get update && apt-get install -y --no-install-recommends $WEBKIT_LIBRARIES"
+
+      - uses: ./.github/actions/setup
+
+      - name: Install WebKit 26.5
+        working-directory: apps/v2
+        run: |
+          bun add --dev --no-save @playwright/test@1.61.1
+          bunx playwright install --no-progress webkit
+
+      - name: Wait for WebKit's libraries
+        wait: libraries
+
+      - name: Check that WebKit starts
+        working-directory: apps/v2
+        run: |
+          bunx playwright screenshot --browser=webkit about:blank "$RUNNER_TEMP/blank.png" ||
+            bunx playwright install-deps webkit
+
+      - name: Build and test in the browser
+        working-directory: apps/v2
+        env:
+          E2E_SKIP_TYPECHECK: 1
+        run: bun run test:e2e --project=webkit --shard=${{ matrix.part }}
 
   secrets-scan:
     runs-on: ubuntu-latest
