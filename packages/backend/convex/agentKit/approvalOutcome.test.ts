@@ -101,6 +101,8 @@ describe("the whole call was turned down", () => {
     expect({ outcome, reason }).toEqual({ outcome: "failed", reason: why });
     expect(heard).toContain("The approved action did not run.");
     expect(heard).toContain('"safe":false');
+    // The step says the app answered, unless our used-up plan refused the request.
+    expect(await answeredErrors(chat)).toEqual([!why.startsWith("FES AI has used up")]);
 
     // Later replies hear that too, without the app's words.
     let told = "";
@@ -146,6 +148,8 @@ describe("the answer doesn't show whether it ran", () => {
     expect(heard).toContain("nothing shows whether the approved action ran.");
     expect(heard).not.toMatch(/did not run|nothing was (changed|sent)/i);
     expect(heard).toContain('"safe":false');
+    // All of these are answers, so none of them shows the app as out of reach.
+    expect(await answeredErrors(chat)).toEqual([true]);
 
     // Asking again warns that it may run twice.
     chat.model = alwaysSends(WARM);
@@ -178,6 +182,12 @@ test("a search that ran but couldn't give its result back isn't shown as one tha
 const steps = async (chat: Chat) =>
   (await chat.messages()).flatMap(({ phases }) => (phases ?? []).flatMap((step) => (step.kind === "mcp" ? [step.ok] : [])));
 
+/** Whether each app call's step says the app answered with an error. */
+const answeredErrors = async (chat: Chat) =>
+  (await chat.messages()).flatMap(({ phases }) =>
+    (phases ?? []).flatMap((step) => (step.kind === "mcp" ? [step.answeredError === true] : [])),
+  );
+
 describe("a Composio batch", () => {
   const args = (count: number) =>
     JSON.stringify({ tools: Array.from({ length: count }, () => ({ tool_slug: "GMAIL_SEND_EMAIL", arguments: { to: "ops@acme.test" } })) });
@@ -194,6 +204,7 @@ describe("a Composio batch", () => {
     expect(result.heard).toContain('"results"');
     // The step in the chat is a success only when something worked.
     expect(await steps(chat)).toEqual([worked.some(Boolean)]);
+    expect(await answeredErrors(chat)).toEqual([!worked.some(Boolean)]);
     if (reason) expect(result.heard).toContain("which did and which didn't");
   });
 });
@@ -224,5 +235,6 @@ test("an app that can't be reached was never asked", async () => {
   await chat.approve((await chat.openCards())[0]!);
   expect(chat.calls).toEqual([]);
   expect((await chat.cards())[0]).toMatchObject({ outcome: "failed", reason: "FES AI couldn't reach Gmail." });
+  expect(await answeredErrors(chat)).toEqual([false]);
   expect(heard).toContain("The approved action did not run.");
 });

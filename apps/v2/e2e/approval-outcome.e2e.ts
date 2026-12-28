@@ -2,7 +2,7 @@ import { expect, test } from "./support/fixtures";
 import { BROKEN_SITE, CLOSED_SITE, TRACKER_KEY, TRACKER_URL } from "./support/tracker";
 
 /* An app can answer an approved call and still say no. The card must not say
-   that it ran. */
+   that it ran, and the step above it must not say the app was out of reach. */
 
 const CASES = [
   {
@@ -45,5 +45,7 @@ test("a card says when the app turned the call down, and when nobody can tell", 
     await expect(page.getByText(says, { exact: true })).toBeVisible();
     await expect(page.getByText(why, { exact: true })).toBeVisible();
     await expect(page.getByText("You approved this. It ran.")).toHaveCount(0);
+    await expect(page.getByText("Tracker answered with an error", { exact: true })).toBeVisible();
+    await expect(page.getByText("Couldn't reach Tracker")).toHaveCount(0);
   }
 });

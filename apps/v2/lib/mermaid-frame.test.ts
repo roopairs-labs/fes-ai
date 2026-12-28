@@ -166,6 +166,22 @@ describe("the renderer inside the frame", () => {
     expect(fake.overlapped()).toBe(false);
   });
 
+  test("a drawing is described before the next one starts", async () => {
+    const fake = fakeMermaid();
+    const order: string[] = [];
+    const render = createFrameRenderer(fake.mermaid, {
+      ...config,
+      describe: async (svg, code) => {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        order.push(`${fake.calls.length} drawn, ${code.length > 0}`);
+        return svg.replace("<svg", '<svg role="img"');
+      },
+    });
+    const [first] = await Promise.all([render(request(1)), render(request(2))]);
+    expect(first).toBe(`<svg role="img" id="${mermaidSvgId(1)}"></svg>`);
+    expect(order).toEqual(["1 drawn, true", "2 drawn, true"]);
+  });
+
   test("a diagram that doesn't parse or throws answers null and cleans up", async () => {
     expect(await createFrameRenderer(fakeMermaid({ valid: false }).mermaid, config)(request(1))).toBeNull();
     const cleaned: string[] = [];
