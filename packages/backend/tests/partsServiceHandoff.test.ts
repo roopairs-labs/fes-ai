@@ -11,9 +11,21 @@ import { openApp, scripted, streamed } from "./answer-quality/chat";
 const gasket = "I need a replacement door gasket for a True T-49 refrigerator. Compare my options.";
 const repair = "Who repairs True refrigerators near 94538?";
 
+function openRoutingApp() {
+  const fetchDescriptor = Object.getOwnPropertyDescriptor(globalThis, "fetch")!;
+  const app = openApp();
+  return {
+    ask: app.ask,
+    close() {
+      app.close();
+      Object.defineProperty(globalThis, "fetch", fetchDescriptor);
+    },
+  };
+}
+
 describe("parts and service routing", () => {
   test("a named product search is the first model step, including after a service question", async () => {
-    const app = openApp();
+    const app = openRoutingApp();
     const firstChoices: unknown[] = [];
     try {
       const answer = await app.ask(
@@ -37,7 +49,7 @@ describe("parts and service routing", () => {
   });
 
   test("installation after parts forces a company lookup, not a store search", async () => {
-    const app = openApp();
+    const app = openRoutingApp();
     const routing: unknown[] = [];
     const instructions: string[] = [];
     try {
