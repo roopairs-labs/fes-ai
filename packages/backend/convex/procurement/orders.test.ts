@@ -439,6 +439,31 @@ describe("manual checkout reconciliation", () => {
     expect(order?.history.at(-1)).toMatchObject({ by: "alice", reconciled: true });
     expect(order?.recovery).toBeNull();
   });
+  test.each(["remove", "demote"])("%s: the whole team reads that the buyer is gone, and only an owner can settle it", async (change) => {
+    const { alice, bob, devon, chris, workspaceId, args } = await fixture();
+    const id = await bob.mutation(request, args);
+    const target = { workspaceId, id };
+    const seenBy = async (client: typeof alice) => {
+      const [row] = await orders(client);
+      const order = (await client.query(orderById, target))!;
+      return { list: [row.buyerGone, row.abandoned], order: [order.buyerGone, order.recovery] };
+    };
+    expect(await seenBy(bob)).toEqual({ list: [false, false], order: [false, null] });
+    await devon.mutation(transition, { ...target, event: "approve" });
+    expect(await seenBy(bob)).toEqual({ list: [false, false], order: [false, null] });
+    expect(await seenBy(alice)).toEqual({ list: [false, false], order: [false, "over_limit"] });
+
+    const { membershipId } = (await alice.query(api.membership.members.list, {})).find((row) => row.userId === "devon")!;
+    if (change === "remove") await alice.mutation(api.membership.members.remove, { membershipId });
+    else await alice.mutation(api.membership.members.setRole, { membershipId, role: "member" });
+    expect(await seenBy(alice)).toEqual({ list: [true, true], order: [true, "abandoned"] });
+    for (const teammate of change === "remove" ? [bob] : [bob, devon])
+      expect(await seenBy(teammate)).toEqual({ list: [true, false], order: [true, null] });
+    expect(await chris.query(orderById, target)).toBeNull();
+
+    await alice.mutation(reconcile, { ...target, resolution: unpaid });
+    expect(await seenBy(bob)).toEqual({ list: [false, false], order: [false, null] });
+  });
   test("only owners see abandoned checkouts flagged in the list, never another team's or an active buyer's", async () => {
     const { t, alice, bob, chris, devon, workspaceId, elsewhere, args } = await fixture();
     const erin = t.withIdentity(user("erin"));
