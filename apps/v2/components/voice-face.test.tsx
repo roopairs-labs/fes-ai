@@ -70,7 +70,10 @@ test("Open Settings puts the message bar back and goes to the key itself", () =>
   const done: string[] = [];
   face("key", () => done.push("cancelled"));
   const globals = globalThis as { window?: unknown };
-  globals.window = { history: { pushState: (_state: null, _title: string, url: string) => done.push(url) } };
+  globals.window = {
+    location: { pathname: "/" },
+    history: { pushState: (_state: null, _title: string, url: string) => done.push(url) },
+  };
   presses.get("Open Settings")?.();
   delete globals.window;
   expect(done).toEqual(["cancelled", "/settings/models#openrouter-key"]);
