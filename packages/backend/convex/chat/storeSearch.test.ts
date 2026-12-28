@@ -1,10 +1,12 @@
 /// <reference types="vite/client" />
 import streaming from "@convex-dev/persistent-text-streaming/test";
 import { convexTest } from "convex-test";
+import type { FunctionArgs } from "convex/server";
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { api, internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
+import { encryptSecret } from "../inference/crypto";
 import schema from "../schema";
 import type { StoreSearchResult } from "../storeSearch/types";
 
@@ -89,7 +91,13 @@ function products(store: string): Response {
   return Response.json({ jsonrpc: "2.0", id: 1, result: { structuredContent: { results } } });
 }
 
-type ModelRequest = { stream?: boolean; tools?: { function: { name: string } }[]; messages: unknown[] };
+type ModelRequest = {
+  stream?: boolean;
+  tools?: { function: { name: string } }[];
+  messages: unknown[];
+  tool_choice?: unknown;
+  reasoning?: { enabled?: boolean };
+};
 
 /** Stands in for the model and for Zinc, and keeps everything they were sent. */
 function fakeNetwork(steps: Array<() => Response | Promise<Response>>, answer: (store: string) => Response | Promise<Response> = products) {
@@ -130,11 +138,13 @@ const lastReply = async (t: T) =>
 async function send(
   t: T,
   content: string,
-  extra: { threadId?: Id<"threads">; incognito?: boolean; agentId?: string; typed?: true } = {},
+  extra: Pick<FunctionArgs<typeof api.messages.sendUserMessage>, "threadId" | "incognito" | "agentId" | "typed" | "integrations" | "options"> = {},
 ) {
-  await t.withIdentity(as("ann")).mutation(api.messages.sendUserMessage, { content, typed: true, ...extra });
-  await t.finishAllScheduledFunctions(() => vi.advanceTimersByTime(0));
-  return await lastReply(t);
+  const { assistantId } = await t.withIdentity(as("ann")).mutation(api.messages.sendUserMessage, { content, typed: true, ...extra });
+  await t.finishAllScheduledFunctions(() => {
+    if (vi.isFakeTimers()) vi.advanceTimersByTime(0);
+  });
+  return await t.run(async (ctx) => (await ctx.db.get(assistantId))!);
 }
 
 const cards = (reply: Doc<"messages">) =>
@@ -396,6 +406,60 @@ describe("a reply that never searched the stores", () => {
     expect(cards(reply)).toEqual([box("Vulcan fryer thermostat")]);
     expect(reply.phases!.at(-1)).toMatchObject({ kind: "fes_products", contentOffset: reply.content.length });
     expect(sent).toEqual([]);
+  });
+
+  test.each([
+    { model: "Auto", thinking: true },
+    { model: "Basic", thinking: true },
+    { model: "Fast", thinking: true },
+    { model: "Auto", thinking: false },
+  ])("keeps provider tool choice automatic on $model with thinking=$thinking", async ({ model: chosen, thinking }) => {
+    vi.useRealTimers();
+    vi.stubEnv("FES_ACCESS_MODE", "public");
+    const t = setup();
+    await seat(t);
+    vi.stubEnv("MODEL_KEY_ENCRYPTION_KEY", Buffer.alloc(32, 7).toString("base64"));
+    const keyCipher = await encryptSecret("sk-or-" + "fixture", "modelKeys");
+    await t.run((ctx) => ctx.db.insert("userModelKeys", {
+      userId: "ann", provider: "openrouter", keyCipher, status: "valid", verifiedAt: Date.now(), last4: "ture", createdAt: 1,
+    }));
+    const { model } = fakeNetwork([asksBack]);
+    const reply = await send(t, ASK, { options: { model: chosen, thinking, search: false } });
+    expect(reply).toMatchObject({ status: "complete", content: "Is it electric or gas?" });
+    expect(model[0]?.tool_choice).toBe("auto");
+    if (thinking) expect(model[0]?.reasoning?.enabled).toBe(true);
+    expect(cards(reply)).toEqual([box("Vulcan fryer thermostat")]);
+  });
+
+  test("keeps the store offer after tagging an integration in an earlier turn", async () => {
+    vi.stubEnv("FES_ACCESS_MODE", "public");
+    const t = setup();
+    await seat(t);
+    const serverId = await t.run((ctx) => ctx.db.insert("mcpServers", {
+      userId: "ann", name: "Tracker", url: "https://tracker.example.test/mcp", enabled: true, createdAt: 1, updatedAt: 1,
+    }));
+    fakeNetwork([() => textStep("Nothing is due.")]);
+    const { threadId } = await send(t, "@Tracker what is due?", { integrations: [{ serverId, name: "Tracker" }] });
+    vi.setSystemTime(Date.now() + 60_000);
+    fakeNetwork([asksBack]);
+    const reply = await send(t, ASK, { threadId });
+    expect(reply.content).toBe("Is it electric or gas?");
+    expect(cards(reply)).toEqual([box("Vulcan fryer thermostat")]);
+  });
+
+  test("does not force a repair search before a gas safety reply", async () => {
+    const t = setup();
+    await seat(t);
+    vi.stubEnv("FES_DIRECTORY_MCP_URL", "https://directory.example.test/mcp");
+    const safety = "Leave the building now. Do not touch equipment, light switches, or flames. Call 911 or the gas utility from outside.";
+    const { model, unexpected } = fakeNetwork([() => textStep(safety)]);
+    const reply = await send(t, "Who can repair my True freezer that smells like gas near 94538?", {
+      options: { model: "Fast", thinking: false, search: false },
+    });
+
+    expect(model[0]?.tool_choice).toBe("none");
+    expect(unexpected).toEqual([]);
+    expect(reply.content.startsWith(safety)).toBe(true);
   });
 
   test("one press of Search fills that card with products", async () => {

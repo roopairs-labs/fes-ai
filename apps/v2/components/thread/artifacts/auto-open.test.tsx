@@ -2,10 +2,12 @@
 // intentionally does not include Bun's ambient types in its client tsconfig.
 import { afterAll, afterEach, beforeAll, expect, mock, test } from "bun:test";
 
-import { act } from "react";
+import { PresenceContext } from "motion/react";
+import { act, type ReactNode } from "react";
 
 import { mountInTest } from "@/components/team/mount-in-test";
 import type { MessagePhase } from "@/lib/messages";
+import { OpenChat } from "@/lib/open-chat";
 
 /* A file opens by itself while it's being written, and at no other time. The
    cards run for real; only their read of the file is stood in for. */
@@ -122,5 +124,42 @@ test("a document opens while it's being written, but not from a reply that broke
 
   await screen.render(documentCard({ documentId: "new-document", pending: true }, false));
   expect(screen.text()).toContain("Open: new-document");
+  await screen.unmount();
+});
+
+/** The fade in chat-view.tsx: the chat that was left stays on the page until
+ *  it's done. */
+const fadingChat = (isPresent: boolean, children: ReactNode) => (
+  <PresenceContext value={{ id: "chat", isPresent, register: () => () => {} }}>
+    <OpenChat>{children}</OpenChat>
+  </PresenceContext>
+);
+
+test.each([
+  ["a page", pageCard({ htmlId: "late-page", pending: true }, false), "Open: late-page"],
+  ["a document", documentCard({ documentId: "late-document", pending: true }, false), "Open: late-document"],
+])("%s that starts in the chat you just left doesn't open beside the next one", async (_what: string, card: ReactNode, opened: string) => {
+  const left = await mountInTest(fadingChat(true, <OpenFile />));
+  await left.render(fadingChat(false, <OpenFile />));
+  await left.render(fadingChat(false, card));
+  expect(left.text()).toContain("Nothing open");
+  await left.unmount();
+
+  /* Back in that chat, it opens as it would have. */
+  const back = await mountInTest(fadingChat(true, card));
+  expect(back.text()).toContain(opened);
+  await back.unmount();
+});
+
+test.each([
+  ["a page", pageCard({ htmlId: "page-on-return", pending: true }, false), "Open: page-on-return"],
+  ["a document", documentCard({ documentId: "document-on-return", pending: true }, false), "Open: document-on-return"],
+])("%s opens if you're back before its chat has left the page", async (_what: string, card: ReactNode, opened: string) => {
+  const screen = await mountInTest(fadingChat(true, <OpenFile />));
+  await screen.render(fadingChat(false, card));
+  expect(screen.text()).toContain("Nothing open");
+
+  await screen.render(fadingChat(true, card));
+  expect(screen.text()).toContain(opened);
   await screen.unmount();
 });

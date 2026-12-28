@@ -190,3 +190,10 @@ test("a line break in a cell is read back, and nothing else is read as HTML", ()
     "<td><strong>one<br>two</strong><br>three &lt;br&gt; &lt;b&gt;four&lt;/b&gt; <code>&lt;br&gt;</code></td>",
   );
 });
+
+test("a Word or PDF file doesn't get the width a column has on the screen", () => {
+  const seven = Array.from({ length: 7 }, (_, column) => th(`Day ${column + 1}`));
+  const node = editorWith(table(row(...seven))).state.doc.firstChild!;
+  const [, attributes] = node.type.spec.toDOM!(node) as readonly unknown[];
+  expect(attributes).toEqual({ style: "min-width: 175px" });
+});

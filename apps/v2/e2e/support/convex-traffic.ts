@@ -13,7 +13,7 @@ type FromPage =
   | { type: "Connect" };
 type FromConvex =
   | { type: "Transition"; modifications: { type: string; queryId: number }[] }
-  | { type: "ActionResponse"; requestId: number }
+  | { type: "ActionResponse" | "MutationResponse"; requestId: number }
   | { type: "Ping" };
 
 /** Stands between the page and the backend, so a test can make a request fail,
@@ -24,7 +24,7 @@ export async function interceptConvex(page: Page) {
   const holding = new Set<string>();
   const queries = new Map<number, string>();
   const actions = new Map<number, string>();
-  const mutations: { name: string; args: unknown }[] = [];
+  const mutations: { name: string; args: unknown; requestId: number; answered?: boolean }[] = [];
   const sockets = new Set<WebSocketRoute>();
   let held: { name: string; send: () => void }[] = [];
 
@@ -48,13 +48,16 @@ export async function interceptConvex(page: Page) {
       if (message.type !== "Mutation") return convex.send(raw);
 
       const { requestId, udfPath: name, args } = message;
-      mutations.push({ name, args: args[0] });
+      mutations.push({ name, args: args[0], requestId });
       const refusal = { type: "MutationResponse", requestId, success: false, result: "Server Error", logLines: [] };
       sendOrHold(name, () => (failing.has(name) ? socket.send(JSON.stringify(refusal)) : convex.send(raw)));
     });
 
     convex.onMessage((raw) => {
       const message: FromConvex = JSON.parse(String(raw));
+      if (message.type === "MutationResponse") {
+        for (const sent of mutations) if (sent.requestId === message.requestId) sent.answered = true;
+      }
       if (message.type === "ActionResponse")
         return sendOrHold(actions.get(message.requestId) ?? "", () => socket.send(raw));
       if (message.type !== "Transition") return socket.send(raw);
@@ -87,6 +90,9 @@ export async function interceptConvex(page: Page) {
       sockets.clear();
       await Promise.all(open.map((socket) => socket.close({ code: 4000, reason: "Cut by the test" })));
     },
+    /** The backend has done it, or refused to. */
+    isAnswered: (mutation: Mutation) =>
+      mutations.some(({ name, answered }) => answered && name === getFunctionName(mutation)),
     /** What the page asked for, in order, including what's held or failed. */
     sent: <M extends Mutation>(mutation: M) =>
       mutations

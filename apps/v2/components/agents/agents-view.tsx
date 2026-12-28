@@ -5,6 +5,7 @@ import { useConvexAuth } from "convex/react";
 import { IconPlus } from "@tabler/icons-react";
 
 import type { Id } from "@whirl/backend/convex/_generated/dataModel";
+import { AGENT_LIMITS } from "@whirl/backend/convex/agentKit/spec";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import {
@@ -76,7 +77,7 @@ export function AgentsView() {
 
 function AgentsPage() {
   const { isAuthenticated } = useConvexAuth();
-  const { openHome } = useView();
+  const { openHome, agentsOpen } = useView();
   const { starters, mine, createAgent, updateAgent, removeAgent } = useAgents();
   const { search: searchOn } = useDeploymentFeatures();
   const [editing, setEditing] = useState<Editing | null>(null);
@@ -86,6 +87,15 @@ function AgentsPage() {
   const start = (agent: Agent) => {
     setNextChatAgent(agent.key);
     openHome();
+  };
+
+  /* The server refuses one too many. Say so before it's written. */
+  const startNew = (next: Extract<Editing, { kind: "new" }>) => {
+    if (mine && mine.length >= AGENT_LIMITS.perUser) {
+      showToast(`You can have up to ${AGENT_LIMITS.perUser} agents. Delete one first.`);
+      return;
+    }
+    setEditing(next);
   };
 
   const save = async (input: AgentInput) => {
@@ -110,6 +120,10 @@ function AgentsPage() {
       );
   };
 
+  /* This page stays mounted behind a chat, so its windows step aside with it.
+     The form waits as it was left. The delete question doesn't. */
+  if (!agentsOpen && deleting !== null) setDeleting(null);
+
   return (
     <div className="flex min-h-0 flex-1 overflow-y-auto px-4 [scrollbar-gutter:stable_both-edges] md:px-6">
       <div className="mx-auto h-fit w-full max-w-3xl pt-[max(1rem,env(safe-area-inset-top))] pb-10 md:pt-10 md:pb-16">
@@ -123,8 +137,10 @@ function AgentsPage() {
           </div>
           {isAuthenticated && (
             <Button
+              /* The limit can't be checked until it's known how many there are. */
+              disabled={mine === undefined}
               onClick={() =>
-                setEditing({ kind: "new", initial: EMPTY_AGENT, title: "New agent" })
+                startNew({ kind: "new", initial: EMPTY_AGENT, title: "New agent" })
               }
             >
               <IconPlus data-icon="inline-start" />
@@ -148,7 +164,7 @@ function AgentsPage() {
                     onCopy={
                       isAuthenticated
                         ? () =>
-                            setEditing({
+                            startNew({
                               kind: "new",
                               title: `Copy of ${agent.name}`,
                               initial: {
@@ -198,12 +214,15 @@ function AgentsPage() {
       {/* Escape or a click beside the window doesn't throw away what was typed,
           the way Settings keeps a half-written skill. Cancel still does. */}
       <Dialog
-        open={editing !== null}
+        open={agentsOpen && editing !== null}
         onOpenChange={(open) => {
           if (!open && !form.current?.querySelector("[data-unsaved]")) setEditing(null);
         }}
       >
-        <DialogContent className="top-[6vh] max-h-[88dvh] max-w-lg overflow-y-auto">
+        <DialogContent
+          keepMounted={editing !== null}
+          className="top-[6vh] max-h-[88dvh] max-w-lg overflow-y-auto"
+        >
           <DialogHeader>
             <DialogTitle>
               {editing?.kind === "edit" ? `Edit ${editing.agent.name}` : editing?.title}

@@ -123,11 +123,18 @@ function scratch(): CanvasRenderingContext2D | null {
   return measureContext;
 }
 
-function textWidth(text: string, size: number, weight = 400): number {
+function textWidth(text: string, size: number, weight = 400, font = FONT): number {
   const context = scratch();
   if (!context) return text.length * size * 0.55;
-  context.font = `${weight} ${size}px ${FONT}`;
+  context.font = `${weight} ${size}px ${font}`;
   return context.measureText(text).width;
+}
+
+/** Measures text that is laid out once and shown twice: on the page in the
+ *  app's font and in the picture in its own. It fits both if the wider fits. */
+export function plotTextRuler(size: number): (text: string) => number {
+  const { fontFamily } = window.getComputedStyle(document.body);
+  return (text) => Math.max(textWidth(text, size), textWidth(text, size, 400, fontFamily));
 }
 
 /* The app's ink is written in oklch, and getComputedStyle hands oklch back

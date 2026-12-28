@@ -141,7 +141,13 @@ export const chatReceipt = query({
   args: { workspaceId: v.id("workspaces"), expectedActorUserId: v.string(), requestKey: v.string() },
   returns: v.union(
     v.null(),
-    v.object({ id: v.id("purchaseOrders"), status: orderStatus, askAgainKey: v.string(), ...askedFields }),
+    v.object({
+      id: v.id("purchaseOrders"),
+      status: orderStatus,
+      buyerGone: v.boolean(),
+      askAgainKey: v.string(),
+      ...askedFields,
+    }),
   ),
   handler: async (ctx, { workspaceId, expectedActorUserId, requestKey }) => {
     const member = await requireMember(ctx, { minRole: PERMISSIONS.orders.request });
@@ -153,9 +159,11 @@ export const chatReceipt = query({
     const requests = await chatRequests(ctx, workspaceId, member.userId, requestKey);
     if (requests.length === 0) return null;
     const asked = Number(requests[0].requestKey.slice(requestKey.length + 1) || 1);
-    const { _id: id, status, url, title, quantity, maxCents, shipTo, po } = requests.find(isOpen) ?? requests[0];
+    const latest = requests.find(isOpen) ?? requests[0];
+    const { _id: id, status, url, title, quantity, maxCents, shipTo, po } = latest;
     return {
       id, status, url, title, quantity, maxCents, shipTo, po,
+      buyerGone: (await recoveryFor(ctx, latest)) === "abandoned",
       askAgainKey: `${requestKey}_${String(asked + 1).padStart(2, "0")}`,
     };
   },

@@ -30,6 +30,7 @@ import {
   updateLoadedPages,
   type PagedStore,
 } from "./paged-lists";
+import { newClientSendId } from "./client-send-id";
 import { ANALYTICS_EVENTS, captureEvent } from "./posthog";
 import { requestDelete, showToast, usePendingDeleteIds } from "./toasts";
 import { looksLikeConvexId } from "./thread-route";
@@ -529,6 +530,8 @@ export function useThreadActions() {
   ).withOptimisticUpdate((store, args) => {
     removeThreadLocally(store, args.threadId);
   });
+  const startDeleteMutation = useMutation(api.threadDeletion.start);
+  const undoDeleteMutation = useMutation(api.threadDeletion.undo);
   const shareThreadMutation = useMutation(api.threads.shareThread);
   /* Not optimistic: until the server answers, the link still works. */
   const unshareThreadMutation = useMutation(api.threads.unshareThread);
@@ -583,18 +586,35 @@ export function useThreadActions() {
         });
       },
       /* Hidden immediately; the hard delete only fires if the undo
-         window on the toast runs out. */
-      requestDelete: (thread: Pick<ThreadSummary, "id" | "title">) =>
+         window on the toast runs out, and nobody pressed Undo or Delete
+         for this chat in another tab since. */
+      requestDelete: (thread: Pick<ThreadSummary, "id" | "title">) => {
+        const attempt = newClientSendId();
         requestDelete({
           id: thread.id,
           message: `Deleted "${thread.title}"`,
           errorMessage: `Couldn't delete "${thread.title}". Try again.`,
+          restoredMessage: `"${thread.title}" was brought back in another tab.`,
+          restoreErrorMessage: `Couldn't bring "${thread.title}" back.`,
+          start: () =>
+            startDeleteMutation({
+              threadId: thread.id,
+              attempt,
+              pressedAt: Date.now(),
+            }),
+          restore: () =>
+            undoDeleteMutation({ threadId: thread.id, pressedAt: Date.now() }),
           commit: async () => {
-            await deleteThreadMutation({ threadId: thread.id });
+            const deleted = await deleteThreadMutation({
+              threadId: thread.id,
+              attempt,
+            });
+            if (deleted === false) return;
             editKept(thread.id, null);
             captureEvent(ANALYTICS_EVENTS.threadDeleted);
           },
-        }),
+        });
+      },
       compact: async (threadId: Id<"threads">) => {
         try {
           await compactThread({ threadId });
@@ -609,6 +629,8 @@ export function useThreadActions() {
       regenerateTitleMutation,
       setPinnedMutation,
       setFolderMutation,
+      startDeleteMutation,
+      undoDeleteMutation,
       deleteThreadMutation,
       shareThreadMutation,
       unshareThreadMutation,

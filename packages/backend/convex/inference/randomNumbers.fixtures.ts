@@ -8,7 +8,7 @@ export function randomFrom(seed: number) {
 }
 type Random = ReturnType<typeof randomFrom>;
 
-const NUMBERS = ["6", "60", "6.5", "1,200", "-4", "3/4", "1 1/2", "10:30", "15%", "WR55X-10943", "2026-12-28"];
+const NUMBERS = ["6", "60", "6.5", "1,200", "-4", "3/4", "1 1/2", "10:30", "15%", "WR55X-10943", "2026-12-28", "16×25", "1 200"];
 const LINES = ["Milk: # gallons", "- Freezer # F, cooler # F", "| Filter | # | # |", "Call at #. Order #."];
 
 export function randomNumbers(random: Random): string {
@@ -22,7 +22,7 @@ export function retyped(random: Random, text: string): string {
   for (let edit = 0; edit <= random(3); edit += 1) {
     const digits = [...next.matchAll(/\d/g)].map(({ index }) => index + random(2));
     const at = digits.length > 0 && random(4) ? digits[random(digits.length)] : random(next.length + 1);
-    const typed = random(3) ? "0123456789.,-/%: "[random(17)] : "";
+    const typed = random(3) ? "0123456789.,-/%: ×"[random(18)] : "";
     next = next.slice(0, at) + typed + next.slice(at + (typed ? random(2) : 1));
   }
   return next;
@@ -33,9 +33,10 @@ export function retyped(random: Random, text: string): string {
  *  textMerge.ts, so that one can check the other. */
 function numbersIn(text: string): string[] {
   return text
-    .replace(/(\d) (?=\d+\/\d)/g, "$1~")
+    .replace(/(\d) (?=\d+\/\d|\d{3}(?![\p{L}\d]))/gu, "$1~")
     .replace(/-{2,}/g, " -")
     .replace(/-(?![\p{L}\d]|\.\d)|(?<![\p{L}\d])-(?=\p{L})/gu, " ")
+    .replace(/(?<!\d)×|×(?!\d)/g, " ")
     .replace(/(?<!\d)%|%(?=[\p{L}\d-])/gu, " ")
     .split(/[\s|()]+|(?<!\d)[.,:/]+|[.,:/]+(?!\d)/)
     .filter((part) => /\d/.test(part));

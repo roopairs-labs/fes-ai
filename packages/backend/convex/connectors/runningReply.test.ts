@@ -106,18 +106,21 @@ const sayDone = () =>
 
 type Ids = { seat: Id<"memberships">; server: Id<"mcpServers"> };
 
-/** Runs one reply; `midway` happens while the model's first step is in flight. */
-async function reply(midway: (t: T, ids: Ids) => Promise<unknown>) {
+/** Runs one reply; `midway` happens while the model's first step is in flight.
+ *  A question that names the server has its tools read before that. */
+async function reply(midway: (t: T, ids: Ids) => Promise<unknown>, content = "which orders are open?") {
   const t = setup();
   const ids = await seed(t);
   const toServer: { method: string; authorization: string | null }[] = [];
   let steps = 0;
+  let sentBefore = 0;
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input instanceof Request ? input.url : input);
     const body = JSON.parse(String(init?.body ?? "{}")) as { stream?: boolean; method?: string; id?: number };
     if (url === CHAT_COMPLETIONS && body.stream === true) {
       steps += 1;
       if (steps > 1) return sayDone();
+      sentBefore = toServer.length;
       await midway(t, ids);
       return askForTools();
     }
@@ -133,12 +136,12 @@ async function reply(midway: (t: T, ids: Ids) => Promise<unknown>) {
     }
     return new Response("not expected", { status: 400 });
   });
-  await t.withIdentity(BOB).mutation(api.messages.sendUserMessage, { content: "what can Tracker do?" });
+  await t.withIdentity(BOB).mutation(api.messages.sendUserMessage, { content });
   await t.finishAllScheduledFunctions(() => vi.advanceTimersByTime(0));
   const last = await t.run(async (ctx) =>
     (await ctx.db.query("messages").collect()).filter((m) => m.role === "assistant").at(-1),
   );
-  return { toServer, steps, status: last?.status, phases: last?.phases ?? [] };
+  return { toServer, sentAfter: toServer.slice(sentBefore), steps, status: last?.status, phases: last?.phases ?? [] };
 }
 
 beforeAll(async () => {
@@ -191,5 +194,17 @@ describe("a server changed while a reply is running", () => {
       t.withIdentity(BOB).mutation(api.mcpServers.setServerEnabled, { id: server, enabled: false }),
     );
     expect(run.toServer).toEqual([]);
+  });
+
+  test.each<[string, (t: T, ids: Ids) => Promise<unknown>]>([
+    ["the person's seat ended", (t, { seat }) => t.run((ctx) => ctx.db.patch(seat, { status: "removed" }))],
+    ["removed", (t, { server }) => t.withIdentity(BOB).mutation(api.mcpServers.removeServer, { id: server })],
+    ["disconnected", (t, { server }) => t.withIdentity(BOB).mutation(api.mcpOAuthFlow.disconnectOAuth, { id: server })],
+    ["switched off", (t, { server }) =>
+      t.withIdentity(BOB).mutation(api.mcpServers.setServerEnabled, { id: server, enabled: false })],
+  ])("%s, after the question named it: nothing more is sent", async (_label, change) => {
+    const run = await reply(change, "what can Tracker do?");
+    expect(run.toServer.map((r) => r.method)).toContain("tools/list");
+    expect(run.sentAfter).toEqual([]);
   });
 });
