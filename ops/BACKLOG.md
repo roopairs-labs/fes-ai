@@ -172,7 +172,7 @@ From the walk through the whole app (FESA-89, Dec 28). Small things with no pull
 - Shared chats: when you continue your own shared chat, FES AI reads the "Hidden in shared chats" line in its earlier reply without being told the app wrote it. No owner. (FESA-89)
 - Shared chats: on a shared page, pictures FES AI made come after all the other cards instead of where they were in the reply. From reading the code, not tried. No owner. (FESA-89)
 - Approval cards: on a small phone, a reply that ends in a card can open with Approve below the screen and no jump-to-latest button, though scrolling reaches it. Seen in 4 of 16 runs in WebKit. No owner. (FESA-89)
-- Approval cards: when a card can't go up because the app was removed or paused, the chat says "Skipped <action>: not allowed right now", which doesn't say what happened. No owner. (FESA-89)
+- Approval cards: when a card can't go up because the app was removed or paused, the chat's step still says "Skipped <action>: not allowed right now", which doesn't say what happened. fes-ai#608 fixes what the reply is told about it, not this line. No owner. (FESA-89)
 - Locked chats: with your own OpenRouter key and the model picker on Auto, locking a chat moves it to the Free model. `defaultLockedModel` (packages/backend/convex/lockedPolicy.ts) takes the first cleared tier. No owner. (FESA-89)
 - Documents: "Add to chat" puts the document's internal id in the message box and in the sent message (apps/v2/lib/composer-ingest.ts). No owner. (FESA-89)
 - Documents: one that was edited and reopened twice before fes-ai#507 may still read "$$ $$" where its checklist boxes were. From reading the code, not tried. No owner. (FESA-89)
