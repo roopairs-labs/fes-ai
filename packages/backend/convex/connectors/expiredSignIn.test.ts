@@ -114,6 +114,28 @@ describe("an app's sign-in was taken back", () => {
   });
 });
 
+test("the older kind of answer, with the status only in its text, counts too", async () => {
+  const chat = await gmailChat();
+  gmailAnswers({ successful: false, data: {}, error: EXPIRED.data.http_error });
+  await ask(chat);
+  expect(await card(chat)).toBe("needs_reconnect");
+  expect(await offered(chat)).toEqual([chat.serverId]);
+});
+
+test("Composio turning down FES AI's own key is nobody's sign-in", async () => {
+  const chat = await gmailChat();
+  const rest = globalThis.fetch;
+  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) =>
+    String(input).startsWith("https://backend.composio.dev/")
+      ? Response.json({ error: { message: "Invalid API key" } }, { status: 401 })
+      : await rest(input, init),
+  );
+  await ask(chat);
+  expect((await row(chat))?.lastError).toBeDefined();
+  expect(await card(chat)).toBe("connected");
+  expect(await offered(chat)).toEqual([]);
+});
+
 test.each([
   ["a file that isn't shared with them", NOT_SHARED],
   ["a tool that is broken at the app", refused(400, "invalid token", "Bad Request")],
