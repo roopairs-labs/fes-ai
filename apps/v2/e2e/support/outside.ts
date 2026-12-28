@@ -20,7 +20,7 @@ import { createPerson, deleteAccount } from "./people";
 import { answerResend, emailsTo } from "./resend";
 import { CLERK_HOST, OUTSIDE_URL } from "./server";
 import { answerStores } from "./stores";
-import { answerTracker, askedOfTracker, TRACKER_HOST } from "./tracker";
+import { answerTracker, askedOfTracker, takeTrackerDown, TRACKER_HOST } from "./tracker";
 import { answerWeather } from "./weather";
 
 /* Everything outside this machine, as far as the app can tell. The backend
@@ -125,6 +125,9 @@ async function answerPageOrTest(request: Request): Promise<Response> {
       });
     case "GET /emails":
       return Response.json(emailsTo(url.searchParams.get("to")));
+    case "DELETE /tracker":
+      takeTrackerDown(url.searchParams.get("secret") ?? "");
+      return new Response(null, { status: 204 });
     case "PUT /replies":
       setReply(await request.json());
       return new Response(null, { status: 204 });
