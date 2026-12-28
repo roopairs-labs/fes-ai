@@ -215,9 +215,11 @@ export async function runLocator(
     // A partial answer (a source failed) is not cached, so the next ask retries it.
     (answer) => isLocatorOutput(answer) && !answer.sources.some((s) => s.status === "error"),
   );
-  /* A cached answer is keyed by the canonical brand and ZIP, so the brand spelling and the
-     place label shown come from this ask, not the one that filled the cache. */
-  return asked ? output : { ...output, brand, origin: originOf(where), cached: true };
+  /* A cached answer is keyed by the canonical brand and ZIP, so the brand spelling, the
+     notes and the place label shown come from this ask, not the one that filled the cache. */
+  if (asked) return output;
+  const notes = notesFor(brand, brandSources, onBrand, onGeneral, output.sources, output.results);
+  return { ...output, brand, origin: originOf(where), notes, cached: true };
 }
 
 /* ---- Labels ---------------------------------------------------------- */

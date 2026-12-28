@@ -1,4 +1,4 @@
-import { openMeteoUrl } from "../inference/openMeteo";
+import { openMeteoUrl, usPlacesQuery, type GeoRow } from "../inference/openMeteo";
 import { readJsonCapped } from "../inference/urlSafety";
 
 /* "I'm in Buffalo, NY 11211": 11211 is Brooklyn, 290 miles away. The model
@@ -32,14 +32,6 @@ const ABBREVIATIONS = Object.fromEntries(
   Object.entries(STATES).map(([abbr, name]) => [name.toLowerCase(), abbr]),
 );
 
-type GeoRow = {
-  name?: string;
-  admin1?: string;
-  latitude: number;
-  longitude: number;
-  postcodes?: string[];
-};
-
 type Point = { label: string; state: string | null; lat: number; lng: number; postcodes: string[] };
 
 export type PlaceGeoDeps = { fetch?: typeof fetch; timeoutMs?: number };
@@ -53,26 +45,15 @@ export async function checkPlaceConflict(
   deps: PlaceGeoDeps = {},
 ): Promise<PlaceCheck> {
   try {
-    const { city, state } = parsePlace(place);
+    const named = splitZip(place).place;
+    const city = cityName(named);
     if (!city) return { conflict: false };
     const [zipRows, cityRows] = await Promise.all([
       search(zip, deps),
       search(city, deps),
     ]);
-    const zipPoint = toPoint(zipRows[0]);
-    if (!zipPoint) return { conflict: false };
-    /* "Washington 98101" names the state. */
-    const namesState = zipPoint.state !== null && abbreviation(place) === zipPoint.state;
-    if (namesState || placeGap(place, zipPoint.label) === 0) return { conflict: false };
-    /* Many cities share a name. One near the ZIP is enough to agree; if none
-       is, ask about the geocoder's best match. */
-    const cities = cityRows
-      .filter((row) => !state || abbreviation(row.admin1) === state)
-      .flatMap((row) => toPoint(row) ?? []);
-    const agrees = (point: Point) =>
-      point.postcodes.includes(zip) || milesBetween(zipPoint, point) <= CONFLICT_MILES;
-    const [cityPoint] = cities;
-    if (!cityPoint || cities.some(agrees)) return { conflict: false };
+    const { zipPoint, cityPoint, same } = comparePlaces({ zip, place: named }, zipRows, cityRows);
+    if (!zipPoint || !cityPoint || same) return { conflict: false };
     return {
       conflict: true,
       zip,
@@ -84,6 +65,29 @@ export async function checkPlaceConflict(
   } catch {
     return { conflict: false };
   }
+}
+
+/** A ZIP and a named place, from what the geocoder has for the ZIP and for the
+ *  place's city. No `cityPoint` means it doesn't know that city. */
+export function comparePlaces(
+  { zip, place }: { zip: string; place: string },
+  zipRows: GeoRow[],
+  cityRows: GeoRow[],
+): { zipPoint: Point | null; cityPoint: Point | null; same: boolean } {
+  const { state } = parsePlace(place);
+  const zipPoint = toPoint(zipRows[0]);
+  if (!zipPoint) return { zipPoint, cityPoint: null, same: false };
+  /* Many cities share a name. One near the ZIP is enough to agree; if none
+     is, ask about the geocoder's best match. */
+  const cities = cityRows
+    .filter((row) => !state || abbreviation(row.admin1) === state)
+    .flatMap((row) => toPoint(row) ?? []);
+  const agrees = (point: Point) =>
+    point.postcodes.includes(zip) || milesBetween(zipPoint, point) <= CONFLICT_MILES;
+  /* "Washington 98101" names the state. */
+  const namesState = zipPoint.state !== null && abbreviation(place) === zipPoint.state;
+  const same = namesState || placeGap(place, zipPoint.label) === 0 || cities.some(agrees);
+  return { zipPoint, cityPoint: cities[0] ?? null, same };
 }
 
 /** The one city-vs-ZIP gate the directory tools and the manufacturer locator
@@ -134,6 +138,23 @@ export function stateName(state: string): string {
   return STATES[state] ?? state;
 }
 
+/** A US ZIP goes last, but for the country: a code before the city is another country's. */
+const ZIP_AT_END = /^(?:(.*?)[\s,]+)?(\d{5})(?:-\d{4})?(?:[\s,]+(?:USA?|United States))?$/i;
+
+/** "Fremont CA 94538" is "Fremont, CA" and 94538. */
+export function splitZip(text: string): { place: string; zip: string | null } {
+  const [, before = "", zip = null] = ZIP_AT_END.exec(text.trim()) ?? ["", text.trim()];
+  const place = before.replace(/[\s,]+([a-z]{2})$/i, (end, letters: string) =>
+    abbreviation(letters) ? `, ${letters.toUpperCase()}` : end,
+  );
+  return { place, zip };
+}
+
+/** The city a place names: "Fremont" for "Fremont, CA". */
+export function cityName(place: string): string {
+  return parsePlace(place).city;
+}
+
 /** The state is the last part that names one, and the city is the part before it:
  *  "Georgetown, Washington, DC" is in DC, not Washington. */
 function parsePlace(place: string): { city: string; state: string | null; text: string } {
@@ -165,10 +186,7 @@ function toPoint(row: GeoRow | undefined): Point | null {
 
 async function search(name: string, deps: PlaceGeoDeps): Promise<GeoRow[]> {
   const doFetch = deps.fetch ?? fetch;
-  const url = openMeteoUrl(
-    "geocode",
-    `name=${encodeURIComponent(name)}&count=10&language=en&format=json&countryCode=US`,
-  );
+  const url = openMeteoUrl("geocode", usPlacesQuery(name));
   const response = await doFetch(url, { signal: AbortSignal.timeout(deps.timeoutMs ?? TIMEOUT_MS) });
   if (!response.ok) return [];
   const data = (await readJsonCapped(response)) as { results?: GeoRow[] };
