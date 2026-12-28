@@ -30,6 +30,7 @@ const BACKEND_PACKAGE = resolve("../../packages/backend");
 const FUNCTION_ENV = {
   CLERK_JWT_ISSUER_DOMAIN: ISSUER,
   CLERK_WEBHOOK_SECRET: WEBHOOK_SECRET,
+  COMPOSIO_API_KEY: "e2e",
   FES_ACCESS_MODE: "invite_only",
   FES_PLATFORM_ADMIN_USER_IDS: PLATFORM_ADMIN_ID,
   FES_DIRECTORY_MCP_URL: "https://fes.directory/mcp/fes",

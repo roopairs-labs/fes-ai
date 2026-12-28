@@ -368,7 +368,7 @@ describe("plain-chat continuation, production wiring", () => {
     expect((await callInTurn(t, reply.streamId!)).result).toContain("email sent");
   });
 
-  test("two approvals at once: each reply is told to run its own call and leave the other", async () => {
+  test("two approvals at once: each reply gets its own call to run and leaves the other", async () => {
     const { t, threadId } = await setup();
     const first = await cardRaised(t, threadId);
     const busy = await userTurn(t, threadId);
@@ -384,8 +384,9 @@ describe("plain-chat continuation, production wiring", () => {
       const reply = await newestAssistant(t, threadId);
       const { info, result } = await callInTurn(t, reply.streamId!, 1, undefined, args);
       expect(info.approvalContinuation).toBe(mine);
+      expect(info.approvedCall).toEqual({ approvalId: mine, integration: "Gmail", tool: "GMAIL_SEND_EMAIL", arguments: args });
       const told = JSON.stringify(info.messages);
-      expect(told.match(/call it again with exactly these arguments/g)).toHaveLength(1);
+      expect(told.match(/FES AI makes that call itself before this reply/g)).toHaveLength(1);
       if (mine === first) {
         expect(told).toMatch(/it runs only in the reply that approval started\. Do not run it in this one/);
       }

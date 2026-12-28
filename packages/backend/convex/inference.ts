@@ -54,7 +54,7 @@ import { readCustomModel, readTierOverride } from "./models";
 import { DOCUMENT_CONTEXT_BUDGET, HTML_CONTEXT_BUDGET } from "./prompts";
 import { documentShareLink, visualShareLink } from "./shareLinks";
 import { quoteCopiedMessages } from "./sharing/sharedHistory";
-import { isComposioReady } from "./connectors/state";
+import { composioStatus, isComposioReady } from "./connectors/state";
 import { reviewedListing } from "./integrationListing";
 import {
   findRuntimeCustomSkill,
@@ -69,6 +69,8 @@ import {
   filterSkillsForAgent,
   PLAIN_CHAT_APPROVAL_KEY,
 } from "./agentKit/policy";
+import { approvedInstruction } from "./agentKit/plainWords";
+import type { ApprovedCall } from "./inference/approvedCall";
 import {
   attachmentValidator,
   calcItemValidator,
@@ -105,6 +107,12 @@ function messageTextForSupermemory(message: {
   }
 
   return parts.join("\n\n");
+}
+
+/** Whether we wrote this message, after an approval. Once the person edits it,
+ *  the words are theirs. */
+function isOurApprovalLine(message: Pick<Doc<"messages">, "approvalContinuation" | "createdAt" | "updatedAt">) {
+  return message.approvalContinuation !== undefined && message.updatedAt === message.createdAt;
 }
 
 /** The prompt shows documents and pages until its budget runs out. */
@@ -239,6 +247,7 @@ export const getRequestForStream = internalQuery({
     );
     let integrationsAllowed = true;
     let approvalContinuation: Id<"agentApprovals"> | undefined;
+    let approvedCall: ApprovedCall | undefined;
     if (latestUserMessage?.approvalContinuation) {
       const approvalId = latestUserMessage.approvalContinuation;
       const approval = await ctx.db.get(approvalId);
@@ -253,6 +262,14 @@ export const getRequestForStream = internalQuery({
         (await approvalBindingProblem(ctx, approval)) === null
       ) {
         approvalContinuation = approvalId;
+        // Its name now: a plain chat's app may be renamed after the card went up.
+        const server = approval.serverId ? await ctx.db.get(approval.serverId) : null;
+        approvedCall = {
+          approvalId,
+          integration: server?.name ?? approval.integration,
+          tool: approval.tool,
+          arguments: approval.arguments,
+        };
       }
       // Rows are deleted after a day; the card still says how it ended.
       const closedUnused = approval
@@ -280,12 +297,21 @@ export const getRequestForStream = internalQuery({
           (message.integrations ?? []).map((m) => m.serverId),
         ),
     );
+    const enabledServers = filterServersForAgent(
+      integrationsAllowed && !integrationsOff ? mcpServerRows : [],
+      agent,
+    ).filter((row) => row.enabled);
+    // Apps that Composio says need a new sign-in. The chat can't use them, but
+    // it can offer to reconnect them.
+    const signedOutServers = enabledServers
+      .filter(({ composio }) => composio && composioStatus(composio) === "needs_reconnect")
+      .map(({ _id, name }) => ({ id: _id, name }));
     const mcpServers = await Promise.all(
-      filterServersForAgent(integrationsAllowed && !integrationsOff ? mcpServerRows : [], agent)
+      enabledServers
         // Enabled only — and a Composio connector must also be connected
         // before the model may see it, mirroring how unconnected OAuth
         // servers drop out in the stream's config resolution.
-        .filter((row) => row.enabled && isComposioReady(row))
+        .filter(isComposioReady)
         .map(async (row) => {
           const listing = await reviewedListing(ctx, row.integrationId);
           return {
@@ -492,7 +518,17 @@ export const getRequestForStream = internalQuery({
     const open = await openApprovals(ctx, thread._id, (messages[0] ?? assistant).createdAt);
     const cards = { runNow: approvalContinuation ?? null, deadCards: open.dead };
     let pendingEvents = assistantHistoryEvents({ phases: open.leftOut }, cards);
-    for (const message of quoteCopiedMessages(withPraiseInPlainWords(hydratedHistory), { shareLinks, answering: true })) {
+    const approvalCards = new Map(
+      [...open.leftOut, ...messages.flatMap(({ phases }) => phases ?? [])].flatMap((phase) =>
+        phase.kind === "approval" && phase.approvalId ? [[phase.approvalId, phase] as const] : [],
+      ),
+    );
+    // The chat shows an approval in plain words. The model needs the exact call.
+    const modelHistory = hydratedHistory.map((message) => {
+      const card = isOurApprovalLine(message) && approvalCards.get(message.approvalContinuation!);
+      return card ? { ...message, content: approvedInstruction(card) } : message;
+    });
+    for (const message of quoteCopiedMessages(withPraiseInPlainWords(modelHistory), { shareLinks, answering: true })) {
       if (message.role === "assistant") {
         pendingEvents.push(
           ...assistantHistoryEvents(message, { shareLinks, lookups, ...cards }),
@@ -625,6 +661,7 @@ export const getRequestForStream = internalQuery({
       incognito: thread.incognito ?? false,
       // The approval this turn continues, when it may still run (above).
       approvalContinuation,
+      approvedCall,
       ranActions: ranActions(messages),
       hasOversizedAttachment,
       hasOversizedHistory,
@@ -649,13 +686,18 @@ export const getRequestForStream = internalQuery({
       memoryEnabled: (memorySettings?.enabled ?? true) && !lastUserMessage?.fromSharedChat,
       agent,
       mcpServers,
+      signedOutServers,
       integrationsOff,
       installedSkills,
       threadDocuments,
       threadHtmlArtifacts,
       messages: modelMessages,
       // What the person wrote, oldest first, without files or tool results.
-      said: messages.flatMap(({ role, content }) => (role === "user" ? [content] : [])),
+      // The line after an approval names a tool, and one called "Report smoke
+      // in the kitchen" is no report of smoke.
+      said: messages.flatMap((message) =>
+        message.role === "user" ? [isOurApprovalLine(message) ? "Approved." : message.content] : [],
+      ),
     };
   },
 });
@@ -1207,6 +1249,7 @@ export const finalizeLastPendingMcp = internalMutation({
     completed: v.optional(v.string()),
     ok: v.optional(v.boolean()),
     error: v.optional(v.string()),
+    reconnectServerId: v.optional(v.id("mcpServers")),
     contentOffset: v.optional(v.number()),
   },
   handler: async (
@@ -1220,6 +1263,7 @@ export const finalizeLastPendingMcp = internalMutation({
       completed,
       ok,
       error,
+      reconnectServerId,
       contentOffset,
     },
   ) => {
@@ -1238,6 +1282,7 @@ export const finalizeLastPendingMcp = internalMutation({
       ...(completed !== undefined ? { completed } : {}),
       ...(ok !== undefined ? { ok } : {}),
       ...(error !== undefined ? { error } : {}),
+      ...(reconnectServerId !== undefined ? { reconnectServerId } : {}),
       ...(offset !== undefined ? { contentOffset: offset } : {}),
     });
 

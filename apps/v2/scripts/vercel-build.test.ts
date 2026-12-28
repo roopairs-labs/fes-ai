@@ -70,6 +70,56 @@ describe("a document that doesn't match the schema", () => {
   }
 });
 
+test("what a document holds stays out if Convex rewords its line", () => {
+  const { code, output } = build(
+    ["✖ Schema validation failed.", 'messages/j57 is invalid: "my private words"', 'Value: "my private words does not match the schema"', "Path: .role"],
+    1,
+  );
+  expect(code).toBe(1);
+  expect(output).toBe("✖ Schema validation failed.\nPath: .role\n");
+});
+
+test("a document written during the deploy is named the same way", () => {
+  const { output } = build(['New document in table "messages" does not match the schema: `"my private words"` is wrong.'], 1);
+  expect(output).toContain('New document in table "messages" does not match the schema.');
+  expect(output).not.toContain("my private words");
+});
+
+describe("a refusal that isn't at the start of its line", () => {
+  const refusal = `${HEAD}: \`"my private words"\` does not match literal validator.`;
+  for (const line of [
+    `✖ ${refusal}`,
+    `  ${refusal}`,
+    `Error: ${refusal}`,
+    `\u001b[1;31m${refusal}\u001b[0m`,
+    `✖ Schema validation failed: ${refusal}`,
+    '[CONVEX M(seed:put)] Uncaught Error: New document in table "messages" does not match the schema: `"my private words"` is wrong.',
+  ]) {
+    test(`${JSON.stringify(line.slice(0, 40))}: says where, not what`, () => {
+      const { output } = build([line, 'Value: "my private words"', "Path: .role"], 1);
+      expect(output).toMatch(/ in table "messages" does not match the schema\. What it holds isn't shown.*\nPath: \.role\n$/);
+      expect(output).not.toContain("my private words");
+    });
+  }
+
+  test("in other words, it is cut where the document can start", () => {
+    expect(build(['✖ Schema validation failed: messages/j57 is "my private words"'], 1).output).toBe("✖ Schema validation failed\n");
+    expect(build(['✖ messages/j57 does not match the schema: "my private words"', 'Value: "my private words"'], 1).output).toBe("✖ messages/j57 does not match the schema\n");
+  });
+});
+
+test("a document that quotes a refusal isn't named", () => {
+  const quoted = 'New document in table "my_private_words" does not match the schema';
+  const { output } = build([`${HEAD}: Value does not match validator.`, quoted, `Value: "${quoted}"`], 1);
+  expect(output).toContain(HEAD);
+  expect(output).not.toContain("my_private_words");
+});
+
+test("a line of the site's build that sounds like a refusal hides nothing", () => {
+  const lines = ["next.config: images does not match the schema", "✔ Deployed Convex functions to https://example.convex.cloud"];
+  expect(build(lines, 0)).toEqual({ code: 0, output: `${lines.join("\n")}\n` });
+});
+
 test("the build fails if the filter does, even when Convex is happy", () => {
   writeFileSync(join(folder, "node"), "#!/bin/sh\nexit 3\n");
   chmodSync(join(folder, "node"), 0o755);

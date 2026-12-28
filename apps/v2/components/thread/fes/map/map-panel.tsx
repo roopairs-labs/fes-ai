@@ -92,6 +92,7 @@ export function MapPanelBody({ view, fullscreen }: { view: FesMapView; fullscree
             index={selectedIndex + 1}
             mapped={isPoint(points.get(selectedCompany.slug)) || points.get(selectedCompany.slug) === undefined}
             view={view}
+            takesFocus={selection?.from === "map"}
             onDismiss={() => selectMapCompany(null)}
           />
         )}

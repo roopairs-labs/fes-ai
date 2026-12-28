@@ -15,6 +15,7 @@ import type { Id } from "@whirl/backend/convex/_generated/dataModel";
 import { stopAssistantStream } from "./assistant-stream";
 import type { AttachmentUpload } from "./attachments";
 import type { ChartSpec } from "./chart-spec";
+import type { AppSays, Wording } from "@whirl/backend/convex/agentKit/plainWords";
 import type { LocatorResult } from "@whirl/backend/convex/fes/locatorTypes";
 import type { FesResult } from "@whirl/backend/convex/fes/schemas";
 import type { StoreSearchResult } from "@whirl/backend/convex/storeSearch/types";
@@ -111,6 +112,8 @@ export type MessagePhase = {
   /** Store-configured MCP lifecycle copy, snapshotted by the backend. */
   action?: string;
   completed?: string;
+  /** The app's sign-in had expired, so the reply offers to reconnect it. */
+  reconnectServerId?: string;
   name?: string;
   matches?: number;
   expression?: string;
@@ -161,6 +164,12 @@ export type MessagePhase = {
   agentName?: string;
   arguments?: string;
   actions?: string[];
+  /* Where each of those lines comes from, and what the app itself says about
+     the tool (convex/agentKit/plainWords.ts). */
+  wording?: Wording[];
+  appSays?: AppSays;
+  /* Whose account it runs on, or the address of a server you added. */
+  account?: string;
   decision?: "approved" | "denied";
   /* What became of it: the approved call ran (executed / failed), the
      request was voided (cancelled / expired), or it was sent and access

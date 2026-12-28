@@ -22,6 +22,10 @@ export const ONLY_ONE_HERE = "You're the only person here, so nobody can open th
 /** What leaving costs. While the app is invite only, a person without a seat
  *  can't open any of it, their own chats included. */
 export function leaveWarning(mode: AccessMode, alone: boolean): string {
+  return `${lostAccess(mode, alone)} Leaving also disconnects your apps.`;
+}
+
+function lostAccess(mode: AccessMode, alone: boolean): string {
   if (!alone) {
     const lost = mode === "public" ? "" : ", including your own chats";
     return `You lose access to this workspace right away${lost}. To come back, you need a new invite.`;
