@@ -1007,6 +1007,11 @@ body {
        own scrollbar-gutter utilities. */
     scrollbar-gutter: stable;
   }
+  /* The app's own panes scroll, never the document. Its lane would stay
+     empty, and a window's dimming can't reach into it. */
+  html:has(.app-frame) {
+    scrollbar-gutter: auto;
+  }
   /* The browser draws an open list itself, and draws it light unless told. */
   .dark select {
     color-scheme: dark;

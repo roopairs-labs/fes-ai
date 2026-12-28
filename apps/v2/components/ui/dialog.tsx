@@ -45,6 +45,10 @@ function DialogContent({
       {dim && (
         <DialogPrimitive.Backdrop
           data-slot="dialog-backdrop"
+          /* A press beside the popup would move the focus to the page behind
+             it, also when the dialog stays open to keep what was typed. The
+             click still arrives, and closes the ones that close on it. */
+          onMouseDown={(event) => event.preventDefault()}
           className={cn(
             "fixed inset-0 z-50 bg-black/40 duration-150 data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0",
             backdropClassName,
