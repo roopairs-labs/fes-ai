@@ -93,15 +93,10 @@ describe("a chat saved with the old line", () => {
     return { chat, line };
   }
 
-  test("reads plainly in the chat, a shared chat and search, and stays as it was saved", async () => {
+  test("reads plainly in the chat and search, and stays as it was saved", async () => {
     const { chat, line } = await oldChat();
     const plain = "Approved: Send email with Gmail.";
     expect((await shown(chat)).at(-1)?.content).toBe(plain);
-
-    const { shareId } = await chat.as.mutation(api.threads.shareThread, { threadId: chat.threadId });
-    const page = await chat.t.query(api.threads.getSharedThread, { shareId });
-    expect(JSON.stringify(page)).toContain(plain);
-    expect(JSON.stringify(page)).not.toContain("GMAIL_SEND_EMAIL");
 
     const found = await chat.as.query(api.historySearch.deepSearch, { query: "Gmail" });
     expect(JSON.stringify(found)).toContain(plain);

@@ -26,6 +26,7 @@ import { modelKeyValidator } from "./validators";
 import { BRANCH_TOO_LARGE_ERROR, copiedRowFits } from "./messageLimits";
 import { appError, mutationGeneric, queryGeneric } from "./membership/guard";
 import { bumpTranscriptRevision, LOCKED_THREAD_TITLE } from "./lockedThreads";
+import { isApprovalLine } from "./agentKit/plainWords";
 import { hiddenFiles, sharedWords } from "./sharing/hiddenFiles";
 import { canUseThread, decideThreadAccess } from "./sharing/threadAccess";
 import { messageFileRefs, recordFileThreads } from "./uploads/ownership";
@@ -1405,11 +1406,12 @@ function publicArtifactPhases(phases: any[] | undefined) {
   return out;
 }
 
-/** What the share page shows of a chat: no failed replies, and a document or
- *  visual only where a message has a card for it. */
+/** What the share page shows of a chat: no failed replies, no lines that name
+ *  an approved action's app or tool, and a document or visual only where a
+ *  message has a card for it. */
 function sharePageContents(messages: any[]) {
   const shown = messages.filter(
-    (message) => message.role !== "assistant" || message.status !== "error",
+    (message) => !isApprovalLine(message) && (message.role !== "assistant" || message.status !== "error"),
   );
   const fileIds = new Set(
     shown.flatMap((message) =>

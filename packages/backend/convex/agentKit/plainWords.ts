@@ -158,8 +158,8 @@ export function appSays(tool: { name: string; title?: string; description?: stri
   return said.title || said.description ? said : undefined;
 }
 
-/** The line in the chat once someone approves. Other people can read it in a
- *  shared chat, so it leaves out the account and what is sent to whom. */
+/** The line in the chat once someone approves. It leaves out the account and
+ *  what is sent to whom, which are on the card. */
 export function approvedLine(actions: readonly string[], integration: string): string {
   return actions.length === 1
     ? `Approved: ${actions[0]}.`
@@ -173,6 +173,15 @@ export function approvedInstruction(card: { tool?: string; server?: string }): s
 
 /** That instruction was what the chat showed until Dec 27, 2026. */
 const OLD_APPROVED_LINE = /^Approved\. Go ahead and run "([\w./:-]{1,128})" on ((?:(?!\. ).)+)\.$/;
+
+const APPROVED_LINE = /^Approved: .+\.$/;
+
+/** Whether we wrote this message after an approval, so it names an app and
+ *  maybe a tool. A branch loses `approvalContinuation` and an edited line keeps
+ *  it, so the words decide. What a person sends is marked `typed`. */
+export function isApprovalLine({ role, content, typed }: { role: string; content: string; typed?: boolean }): boolean {
+  return role === "user" && !typed && (OLD_APPROVED_LINE.test(content) || APPROVED_LINE.test(content));
+}
 
 /** A saved message as the chat shows it: an old line after an approval reads
  *  like a new one. */

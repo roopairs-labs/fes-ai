@@ -2,7 +2,7 @@ import { v } from "convex/values";
 
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
-import { readableMessage } from "../agentKit/plainWords";
+import { isApprovalLine } from "../agentKit/plainWords";
 import {
   httpAction as publicHttpAction,
   internalMutation,
@@ -17,6 +17,7 @@ import { decideThreadAccess, threadAudiencesEnabled } from "./threadAccess";
    - no phases (reasoning, tool calls, search sources, artifact internals),
    - no model, token, cost, memory or stream metadata,
    - no integration or skill mention chips (they point at the owner's installs),
+   - no app or tool in the line after an approval,
    - no storage URLs, inline data or extracted text for attachments.
    A reader downloads an attachment through GET /sharing/attachment, which
    re-checks thread access on every request and streams the bytes with
@@ -44,7 +45,7 @@ export function formatMessageForViewer(message: Doc<"messages">): ViewerMessage 
   return {
     id: message._id,
     role: message.role,
-    content: message.role === "user" ? readableMessage(message.content) : message.content,
+    content: isApprovalLine(message) ? "Approved." : message.content,
     createdAt: message.createdAt,
     ...(message.status ? { status: message.status } : {}),
     attachments: (message.attachments ?? []).map((attachment) => ({

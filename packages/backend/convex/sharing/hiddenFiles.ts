@@ -1,5 +1,4 @@
 import type { Doc } from "../_generated/dataModel";
-import { readableMessage } from "../agentKit/plainWords";
 
 type SentFile = NonNullable<Doc<"messages">["attachments"]>[number];
 
@@ -28,7 +27,7 @@ export function hiddenFiles({ role, attachments = [] }: Pick<Doc<"messages">, "r
  */
 export function sharedWords({ role, content, typed }: Pick<Doc<"messages">, "role" | "content" | "typed">): string {
   if (role !== "user") return content;
-  return readableMessage(content)
+  return content
     .split("\n")
     .map((line) => {
       if (typed && !line.startsWith(">")) return line;

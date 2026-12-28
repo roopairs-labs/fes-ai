@@ -109,7 +109,7 @@ function messageTextForSupermemory(message: {
 
 /** Whether we wrote this message, after an approval. Once the person edits it,
  *  the words are theirs. */
-function isApprovalLine(message: Pick<Doc<"messages">, "approvalContinuation" | "createdAt" | "updatedAt">) {
+function isOurApprovalLine(message: Pick<Doc<"messages">, "approvalContinuation" | "createdAt" | "updatedAt">) {
   return message.approvalContinuation !== undefined && message.updatedAt === message.createdAt;
 }
 
@@ -505,7 +505,7 @@ export const getRequestForStream = internalQuery({
     );
     // The chat shows an approval in plain words. The model needs the exact call.
     const modelHistory = hydratedHistory.map((message) => {
-      const card = isApprovalLine(message) && approvalCards.get(message.approvalContinuation!);
+      const card = isOurApprovalLine(message) && approvalCards.get(message.approvalContinuation!);
       return card ? { ...message, content: approvedInstruction(card) } : message;
     });
     for (const message of quoteCopiedMessages(modelHistory, { shareLinks, answering: true })) {
@@ -674,7 +674,7 @@ export const getRequestForStream = internalQuery({
       // The line after an approval names a tool, and one called "Report smoke
       // in the kitchen" is no report of smoke.
       said: messages.flatMap((message) =>
-        message.role === "user" ? [isApprovalLine(message) ? "Approved." : message.content] : [],
+        message.role === "user" ? [isOurApprovalLine(message) ? "Approved." : message.content] : [],
       ),
     };
   },
