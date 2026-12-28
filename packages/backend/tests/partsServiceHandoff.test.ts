@@ -117,7 +117,7 @@ describe("parts and service routing", () => {
     });
     const answer = await tools.find_by_brand.execute!(
       { brand: "True", relation: "parts", equipment: "True T-49 door gasket", limit: 5 },
-      { toolCallId: "service", messages: [] },
+      { toolCallId: "service", messages: [], context: undefined },
     );
     const near = { zip: "94538" };
     expect(calls).toEqual([
