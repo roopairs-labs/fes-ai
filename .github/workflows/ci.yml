@@ -177,6 +177,13 @@ jobs:
           E2E_SKIP_TYPECHECK: 1
         run: bun run test:e2e --project=webkit --shard=${{ matrix.part }}
 
+      - name: What was on the page (for now)
+        if: always()
+        working-directory: apps/v2
+        run: |
+          find test-results -name error-context.md -print -exec cat {} + | head -c 200000 || true
+          grep -hiE "error|warn|timed out|refus" /tmp/*/backend.log | cut -c1-300 | tail -80 || true
+
   secrets-scan:
     runs-on: ubuntu-latest
     timeout-minutes: 10
