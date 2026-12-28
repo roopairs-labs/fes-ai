@@ -151,3 +151,5 @@ Before recording, analytics or billing is switched on: four follow-ups from the 
 Windows that stay open because something was typed (the agent form, a service request note, Add a memory): nothing says why Escape or a click beside them did nothing. Cancel or Close still works. (FESA-81)
 
 Keyboard, Safari's engine: in the recovery key window, Tab sometimes rests for one press on a hidden guard inside the window before reaching the next button. It does not leave the window. (FESA-81)
+
+Approval cards: a tool that only reads but gives back nothing usable says 'we couldn't confirm the result' and warns about running twice. Softer words need their own state on the card (from fes-ai#579).
