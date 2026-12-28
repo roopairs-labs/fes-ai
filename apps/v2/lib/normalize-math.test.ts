@@ -25,3 +25,16 @@ test("a formula between single dollar signs is still a formula", () => {
   }
   expect(normalizeMathDelimiters("| $x^2$ | $y = 5$<br>$z = 6$ |")).toBe("| $$x^2$$ | $$y = 5$$<br>$$z = 6$$ |");
 });
+
+test("words in brackets that were saved with backslashes stay words", () => {
+  for (const text of ["Clean it \\[see note 2\\] first.", "- \\[ \\] Fan\n- \\[x\\] Belt", "\\[note\\_2\\]", "\\[and/or\\]"]) {
+    expect(normalizeMathDelimiters(text)).toBe(text);
+  }
+});
+
+test("a formula in LaTeX's own brackets is still a formula", () => {
+  for (const formula of [" x^2 = 4 ", "\nQ = m c_p \\Delta T\n", "\\frac{1}{2}", "a + b", "x \\\\[4pt] y = 2 \\\\"]) {
+    expect(normalizeMathDelimiters(`So \\[${formula}\\] holds.`)).toBe(`So $$${formula}$$ holds.`);
+    expect(normalizeMathDelimiters(`So \\(${formula}\\) holds.`)).toBe(`So $$${formula}$$ holds.`);
+  }
+});
