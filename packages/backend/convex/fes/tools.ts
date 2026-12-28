@@ -253,10 +253,12 @@ export function createFesTools({
   async function lookup(name: FesToolName, input: FesInput, callId: string, stop?: AbortSignal): Promise<Answer> {
     const kind = FES_TOOLS[name].phase;
     let result: FesResult;
+    let text: string;
     try {
       const output = oneLine(await client.call(name, serverArgs(name, input), stop));
       result = brandFirst(nearestFirst({ tool: name, input, output } as FesResult));
       await onPhase({ kind, toolCallId: callId, result });
+      text = summarizeForModel(result, { serviceFallback: !localService });
     } catch (error) {
       const failure =
         error instanceof FesDirectoryError
@@ -266,7 +268,7 @@ export function createFesTools({
       return { callId, text: errorForModel(name, failure), ok: false };
     }
     if (!localService || result.tool !== "find_by_brand" || result.output.results.length) {
-      return { callId, text: summarizeForModel(result), ok: true };
+      return { callId, text, ok: true };
     }
 
     const fallback = serviceFallbackInput(input, localService);
@@ -277,7 +279,7 @@ export function createFesTools({
       : "The equipment-type fallback could not be completed. Do not say there are no local companies.";
     return {
       callId,
-      text: `${summarizeForModel(result, { serviceFallback: false })}\n\n${note} Don't ask for the ZIP or city again.\n\n${found.text}`,
+      text: `${text}\n\n${note} Don't ask for the ZIP or city again.\n\n${found.text}`,
       ok: true,
     };
   }
