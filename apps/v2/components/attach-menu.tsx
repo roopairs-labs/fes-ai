@@ -46,7 +46,7 @@ function MentionSubmenu({
         {icon}
         {label}
       </DropdownMenuSubTrigger>
-      <DropdownMenuSubContent className="max-h-72 min-w-52 p-1">
+      <DropdownMenuSubContent className="max-h-72 min-w-52 max-w-[min(20rem,calc(100vw-1.5rem))] p-1">
         {mentions.map((mention) => (
           <DropdownMenuItem
             key={mention.serverId}
