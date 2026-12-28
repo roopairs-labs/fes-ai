@@ -4,6 +4,7 @@ import { expect, test } from "../support/fixtures";
 import type { Reply } from "../support/model";
 
 const LOG = "Cooler log\n\n| Unit | Temp |\n| --- | --- |\n| Cooler 1 | 38 F |\n\nEnd of log.";
+const BARE = "| Unit | Temp |\n| --- | --- |\n| Cooler 1 | 38 F |";
 const SHEET =
   '<table><tr><td colspan="100%">March</td></tr><tr><td>Site</td><td>Hours</td></tr><tr><td>Oakland</td><td>41</td></tr></table>';
 const CELLS = [
@@ -12,11 +13,11 @@ const CELLS = [
 ].flat();
 
 /** Has FES AI write the log, and returns its editor once it can be typed in. */
-async function openLog(page: Page, setReply: (reply: Reply) => Promise<void>, question: string) {
+async function openLog(page: Page, setReply: (reply: Reply) => Promise<void>, question: string, content = LOG) {
   await setReply({
     to: question,
     steps: [
-      { tool: "createDocument", input: { title: "Cooler log sheet", content: LOG } },
+      { tool: "createDocument", input: { title: "Cooler log sheet", content } },
       { text: "It is open beside the chat." },
     ],
   });
@@ -105,6 +106,33 @@ async function typeBesideButtons(page: Page, cell: Locator) {
   expect((await cell.boundingBox())!.height).toBeGreaterThan(height);
 }
 
+/** With a table first in the document there is no room above it: the buttons
+ *  have to stay off the toolbar there, and off the table. */
+async function typeInFirstTable(page: Page, editor: Locator) {
+  const buttons = page.getByRole("button", { name: "Delete table" }).locator("..");
+  const panel = page.locator("[data-panel-scroll]").filter({ has: editor });
+  for (const cell of [editor.locator("th").first(), editor.locator("td").first()]) {
+    await cell.click();
+    await page.keyboard.press("End");
+    await page.keyboard.type(" by the back door");
+    const covered = async () => {
+      const strip = (await buttons.boundingBox())!;
+      const below = (await panel.boundingBox())!;
+      const table = (await editor.getByRole("table").boundingBox())!;
+      return {
+        toolbar: strip.y < below.y,
+        table: strip.y < table.y + table.height && table.y < strip.y + strip.height,
+      };
+    };
+    await expect.poll(covered).toEqual({ toolbar: false, table: false });
+  }
+}
+
+test("a table at the top of a document keeps its buttons off the toolbar and the words", async ({ browserName, page, setReply, signIn }) => {
+  await signIn();
+  await typeInFirstTable(page, await openLog(page, setReply, `Start a bare sheet for ${browserName}.`, BARE));
+});
+
 test("a table's buttons stay clear of the cell someone types in", async ({ browserName, page, setReply, signIn }) => {
   await signIn();
   const editor = await openLog(page, setReply, `Start a freezer temperature sheet for ${browserName}.`);
@@ -119,6 +147,11 @@ test.describe("on a phone", () => {
     await signIn();
     const editor = await openLog(page, setReply, `Start a pocket freezer sheet for ${browserName}.`);
     await typeBesideButtons(page, editor.locator("td").first());
+  });
+
+  test("a table at the top keeps its buttons off the toolbar and the words", async ({ browserName, page, setReply, signIn }) => {
+    await signIn();
+    await typeInFirstTable(page, await openLog(page, setReply, `Start a bare pocket sheet for ${browserName}.`, BARE));
   });
 
   test("a table's buttons are in front of the document", async ({ browserName, page, setReply, signIn }) => {
