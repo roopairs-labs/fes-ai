@@ -31,6 +31,8 @@ export type ConnectionView = {
   status: DisplayStatus;
   error: string | null;
   connectedAt: number | null;
+  /** How people connect it, in plain words (offered.ts). */
+  signIn?: string;
   /** Who signed in ("sam@example.com"). Null until Composio has said, and for
    *  apps that never do. */
   account: string | null;
@@ -149,12 +151,14 @@ export const overview = query({
   args: {},
   handler: async (ctx) => {
     const configured = composioApiKey() !== null;
+    const saved = (slug: string) =>
+      ctx.db
+        .query("composioToolkits")
+        .withIndex("by_slug", (q) => q.eq("slug", slug))
+        .unique();
     const curated: ConnectorCard[] = await Promise.all(
       CURATED_TOOLKITS.map(async ({ slug, name }) => {
-        const cached = await ctx.db
-          .query("composioToolkits")
-          .withIndex("by_slug", (q) => q.eq("slug", slug))
-          .unique();
+        const cached = await saved(slug);
         return {
           slug,
           name: cached?.name ?? name,
@@ -185,6 +189,7 @@ export const overview = query({
         status: displayStatus(row),
         error: install.error ?? row.lastError ?? null,
         connectedAt: row.lastConnectedAt ?? null,
+        signIn: (await saved(install.toolkit))?.signIn,
         account: install.accountName ?? null,
         canRevoke: install.connectedAccountId !== undefined,
       });

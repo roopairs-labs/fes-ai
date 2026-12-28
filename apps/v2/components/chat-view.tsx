@@ -35,8 +35,6 @@ import { registerQuoteInsert } from "@/lib/composer-ingest";
 import { isStarter } from "@/lib/fes-starters";
 import { claimSharedText } from "@/lib/share-target";
 import {
-  latchIncognitoThread,
-  sweepsDone,
   useIncognitoActions,
   useIncognitoState,
 } from "@/lib/incognito";
@@ -83,6 +81,7 @@ import { HomeFooter } from "./home-footer";
 import { HomeGreeting, HomeSuggestions } from "./home-intro";
 import { ModuleSetupOffer } from "./module-setup/module-setup-offer";
 import { IncognitoToggle } from "./incognito-toggle";
+import { LeaveIncognito } from "./leave-incognito";
 import { QuoteSelectionPopover } from "./quote-selection";
 import { ThreadPrefetcher } from "./thread-prefetcher";
 import { LockedGate } from "./locked/locked-gate";
@@ -175,13 +174,13 @@ function dispatchCapture(captured: unknown): DraftCapture {
 }
 
 export function ChatView({
-  activeThread,
+  activeThread: addressThread,
 }: {
   /** undefined while unknown, null when the routed chat doesn't exist for
    *  this user (see useThreadSummary). */
   activeThread?: ThreadSummary | null;
 }) {
-  const { threadId: routeThreadId, openThread, openHome } = useView();
+  const { threadId: addressThreadId, openThread, openHome } = useView();
   const { isAuthenticated, isLoading } = useConvexAuth();
   const actions = useMessageActions();
   const queueActions = useQueueActions();
@@ -191,7 +190,11 @@ export function ChatView({
      URL stays on "/" so nothing routes to (or bookmarks) a thread that's
      about to be deleted. */
   const incognito = useIncognitoState();
-  const { leave: leaveIncognito } = useIncognitoActions();
+  /* An incognito chat stays on screen until its question is answered
+     (leave-incognito.tsx), so an address that leads away doesn't count yet. */
+  const routeThreadId = incognito.enabled ? null : addressThreadId;
+  const activeThread = incognito.enabled ? undefined : addressThread;
+  const { start: startIncognito } = useIncognitoActions();
   const threadId = incognito.enabled ? incognito.threadId : routeThreadId;
   /* A routed id can be a typo, a truncated link, a deleted chat or another
      account's: "missing" shows a not-found pane. Thread-scoped queries that
@@ -269,13 +272,6 @@ export function ChatView({
      while it's unlocked: recording has to stop before the password is
      typed, not after. */
   useSuppressReplay(isLocked);
-
-  /* History can still land on a real thread mid-incognito (back button) —
-     honor the navigation, and take the ephemeral chat with us. Ephemeral
-     means ephemeral; the explicit toggle is where the confirm lives. */
-  useEffect(() => {
-    if (incognito.enabled && routeThreadId !== null) leaveIncognito();
-  }, [incognito.enabled, routeThreadId, leaveIncognito]);
 
   /* The draft rides lib/composer-draft's store, not state up here: only the
      pill subscribes, so a keystroke never reconciles the transcript (or
@@ -578,8 +574,7 @@ export function ChatView({
        a slow send must not wipe what the user typed since, or a locked
        chat's draft they moved to. */
     try {
-      if (incognito.enabled && !threadId) await sweepsDone();
-      const targetThreadId = await actions.send({
+      const send = () => actions.send({
         threadId: threadId ?? undefined,
         text,
         /* An answer to a form comes through here too, and isn't the draft. */
@@ -595,13 +590,15 @@ export function ChatView({
           ? { agentId: chatAgent.agentKey }
           : {}),
       });
+      /* Incognito never navigates — the thread id latches into the store
+         and the URL keeps pretending nothing happened. */
+      let targetThreadId: string | null = null;
+      if (incognito.enabled && !threadId) await startIncognito(send);
+      else targetThreadId = await send();
       clearSentDraft(capture);
       /* The pick belonged to this new chat; the next one starts plain. */
       if (!threadId) setNextChatAgent(null);
-      /* Incognito never navigates — the thread id latches into the store
-         and the URL keeps pretending nothing happened. */
-      if (incognito.enabled) latchIncognitoThread(targetThreadId);
-      else if (!threadId && mayOpenSentThread(capture.path, currentPath())) {
+      if (targetThreadId && !threadId && mayOpenSentThread(capture.path, currentPath())) {
         openThread(targetThreadId);
       }
     } catch (error) {
@@ -733,6 +730,7 @@ export function ChatView({
   return (
     <div className="relative flex min-h-0 min-w-0 flex-1">
       <QuoteSelectionPopover />
+      <LeaveIncognito to={addressThreadId} />
       <div
         ref={columnRef}
         className={cn(

@@ -3,7 +3,9 @@
 import { lazy, Suspense } from "react";
 
 import type { ChartSpec } from "@/lib/chart-spec";
+import { extraDepth } from "./bar-names";
 import { plotHeight } from "./chart-data";
+import { useBarNames } from "./use-bar-names";
 
 /* Recharts is the single biggest dependency in the thread bundle, and it
    draws exactly one thing: the inline chart card. Most conversations never
@@ -16,7 +18,8 @@ import { plotHeight } from "./chart-data";
    cards sit inside a streaming transcript, and a chart that grew into
    place after loading would shove the reply the reader is following. The
    placeholder reserves the exact box the real plot fills — chart-data.ts
-   owns those numbers for both — so the swap moves nothing. */
+   owns those numbers for both, and the names under a bar chart are laid out
+   here for both — so the swap moves nothing. */
 
 const ChartPlotImpl = lazy(() =>
   import("./chart-plot").then((module) => ({ default: module.ChartPlot })),
@@ -31,23 +34,25 @@ export function ChartPlot(props: {
    *  paints its charts at rest rather than replaying every one. */
   draw: boolean;
 }) {
+  const { box, names } = useBarNames(props.spec);
   return (
-    <Suspense
-      fallback={
-        /* Mirrors the wrapper every branch of the real plot renders, so the
-           card's height is identical before and after the chunk lands. */
-        <div
-          className="mt-3 w-full"
-          style={{
-            height: plotHeight(
-              props.spec.type,
-              props.spec.categories?.length ?? 0,
-            ),
-          }}
-        />
-      }
-    >
-      <ChartPlotImpl {...props} />
-    </Suspense>
+    <div ref={box}>
+      <Suspense
+        fallback={
+          /* Mirrors the wrapper every branch of the real plot renders, so the
+             card's height is identical before and after the chunk lands. */
+          <div
+            className="mt-3 w-full"
+            style={{
+              height:
+                plotHeight(props.spec.type, props.spec.categories?.length ?? 0) +
+                extraDepth(names),
+            }}
+          />
+        }
+      >
+        <ChartPlotImpl {...props} barNames={names} />
+      </Suspense>
+    </div>
   );
 }

@@ -6,7 +6,7 @@ import { plainDashesAfter } from "./inference/plainDashes";
 import { mergeText } from "./inference/textMerge";
 import { assertOpenAttempt, attemptStreamId, isOpenAttempt } from "./inference/replyAttempt";
 import {
-  applyFindReplaceEdits,
+  applyEditsSince,
   findReplaceEditValidator,
 } from "./inference/textMatch";
 import {
@@ -339,12 +339,11 @@ export const finalizeDocument = internalMutation({
 
 /**
  * Apply whirl's targeted find/replace edits to a document. Each `find` must
- * match the current content EXACTLY and appear exactly once — no fuzzy matching,
- * because the model is handed the document's current text in its prompt, so it
- * can (and must) copy anchors verbatim. Ambiguous or missing snippets are
- * skipped and reported back, along with the document's current content, so the
- * model can re-anchor on a retry. Returns the resulting content + title, and
- * `shown`: the document as the model knows it now.
+ * match the text the model was shown and appear exactly once (textMatch.ts).
+ * Ambiguous or missing snippets are skipped and reported back, along with the
+ * document's current content, so the model can re-anchor on a retry. So is the
+ * whole call when the person has changed the same words since. Returns the
+ * resulting content + title, and `shown`: the document as the model knows it now.
  */
 export const applyDocumentEdits = internalMutation({
   args: {
@@ -399,21 +398,12 @@ export const applyDocumentEdits = internalMutation({
     }
 
     const isCode = doc.format === "code";
-    const change = (text: string) => applyFindReplaceEdits(text, edits, isCode ? undefined : plainDashesAfter);
     const current = await readDocumentBody(ctx, doc);
-    const { ok, applied, failed, content: direct } = change(current);
-    let content = direct;
-    let nowShown = direct;
-    /* The person has typed since. Put straight into their text, a new
-       paragraph would land in the middle of a sentence they carried on. */
-    if (ok && shown !== undefined && shown !== current) {
-      const meant = change(shown);
-      const merged = mergeText({ base: shown, mine: current, theirs: meant.content }, { isCode });
-      if (meant.ok && !merged.bothKept) {
-        content = merged.text;
-        nowShown = meant.content;
-      }
-    }
+    const { ok, applied, failed, content, shown: nowShown } = applyEditsSince(
+      { shown: shown ?? current, current, isCode },
+      edits,
+      isCode ? undefined : plainDashesAfter,
+    );
 
     if (applied > 0) {
       await setDocumentBody(ctx, doc, content);

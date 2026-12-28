@@ -329,6 +329,18 @@ export function createEditDocumentTool({
   onNoChange: () => Promise<void>;
 }) {
   const shown = new Map(documents.map(({ id, content }) => [id, content]));
+  /* The model can send several calls at once. Each is made to the text the
+     one before it left. */
+  let lastCall: Promise<unknown> = Promise.resolve();
+  const applyInTurn = (documentId: Id<"documents">, edits: { find: string; replace: string }[]) => {
+    const call = lastCall.then(async () => {
+      const result = await applyEdits({ documentId, edits, shown: shown.get(documentId) });
+      if (result.shown !== undefined) shown.set(documentId, result.shown);
+      return result;
+    });
+    lastCall = call.catch(() => {});
+    return call;
+  };
   return tool({
     description:
       "Edit an existing document with exact, unique current-text replacements.",
@@ -370,15 +382,11 @@ export function createEditDocumentTool({
     }),
     execute: async ({ documentId, edits }) => {
       const id = documentId as Id<"documents">;
-      const result = await applyEdits({
-        documentId: id,
+      const result = await applyInTurn(
+        id,
         // Models add fields of their own, such as replace_all.
-        edits: edits
-          .slice(0, MAX_EDITS_PER_CALL)
-          .map(({ find, replace }) => ({ find, replace })),
-        shown: shown.get(documentId),
-      });
-      if (result.shown !== undefined) shown.set(documentId, result.shown);
+        edits.slice(0, MAX_EDITS_PER_CALL).map(({ find, replace }) => ({ find, replace })),
+      );
       // A card shows only when something actually changed. A full miss drops the
       // pending card entirely (no failure surfaced to the user); a partial apply
       // shows as a success ("updated · N changes"). Either way the model gets the

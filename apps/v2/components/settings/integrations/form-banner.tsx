@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils";
 const TONES = {
   good: "bg-emerald-500/[0.08] text-emerald-700 dark:bg-emerald-400/[0.1] dark:text-emerald-300",
   warning: "bg-amber-500/[0.08] text-amber-700 dark:bg-amber-400/[0.1] dark:text-amber-300",
-  bad: "bg-destructive/[0.08] text-destructive",
+  bad: "bg-destructive/[0.08] text-rose-700 dark:text-destructive",
 };
 const ICONS = { good: IconCheck, warning: IconAlertTriangle, bad: null };
 

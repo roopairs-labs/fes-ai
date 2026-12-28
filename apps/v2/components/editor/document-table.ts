@@ -1,6 +1,6 @@
 import { Table, TableCell, TableHeader, TableRow } from "@tiptap/extension-table";
 import type { Node } from "@tiptap/pm/model";
-import { TableMap } from "@tiptap/pm/tables";
+import { columnResizing, tableEditing, TableMap, TableView } from "@tiptap/pm/tables";
 import { Extension } from "@tiptap/react";
 
 /* How a table in a document is saved.
@@ -155,7 +155,19 @@ function readLineBreaks({ tokens, Token }: Parsed) {
 /** The parser is set up again before every parse, and once is enough. */
 const taught = new WeakSet<MarkdownIt>();
 
+/* Room for a long word in every column nobody has dragged: a table with more
+   columns than fit scrolls sideways. This is only for the screen. TipTap's own
+   `cellMinWidth` would also go into the Word and PDF files, where the table has
+   to fit the page, and would stop a column from being dragged narrower. */
+const COLUMN_WIDTH = 104;
+
 const DocumentTable = Table.extend({
+  addNodeView() {
+    return ({ node }) => new TableView(node, COLUMN_WIDTH);
+  },
+  addProseMirrorPlugins() {
+    return [columnResizing({ defaultCellMinWidth: COLUMN_WIDTH, View: null }), tableEditing()];
+  },
   addStorage() {
     return {
       markdown: {
@@ -205,6 +217,6 @@ export const DocumentTables = Extension.create({
         },
       }),
     );
-    return [DocumentTable.configure({ resizable: true }), TableRow, cell, header];
+    return [DocumentTable, TableRow, cell, header];
   },
 });

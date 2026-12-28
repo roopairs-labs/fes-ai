@@ -20,6 +20,7 @@ import {
 import { EASE_OUT } from "@/lib/motion";
 import { onDemand, useOnDemand } from "@/lib/on-demand";
 import { MASK_TEXT } from "@/lib/replay-guard";
+import { useFollowsReply } from "@/lib/use-follows-reply";
 import { useSendGlide } from "@/lib/use-send-glide";
 import { cn } from "@/lib/utils";
 import { isChunkLoadError } from "@/components/errors/client-errors";
@@ -123,6 +124,7 @@ export function ThreadView({
     setViewport(el);
   }, []);
   useLoadOlderOnScrollUp(viewport, messages, older);
+  const followsReply = useFollowsReply(generating, viewport);
   return (
     /* Censored in session replay, at the one place every transcript passes
        through: the chat face, the share viewer and the debug page all mount
@@ -164,7 +166,7 @@ export function ThreadView({
                 tool-use stack) scrollToEnd'ed mid-animation: a visible
                 flicker. At rest the view stays exactly where it is. */}
             <MessageScrollerProvider
-              autoScroll={generating}
+              autoScroll={followsReply}
               defaultScrollPosition={defaultScrollPosition}
               scrollEdgeThreshold={EDGE_THRESHOLD_PX}
               scrollPreviousItemPeek={PREVIOUS_TURN_PEEK_PX}

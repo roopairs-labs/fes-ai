@@ -1,9 +1,9 @@
+import type { CatalogCategory } from "@whirl/backend/convex/connectors/categories";
 import { INTEGRATIONS } from "@whirl/backend/convex/integrationRegistry/entries";
-import {
-  INTEGRATION_CATEGORIES,
-  type IntegrationEntry,
-  type IntegrationKeyField,
-  type LiveIntegration,
+import type {
+  IntegrationEntry,
+  IntegrationKeyField,
+  LiveIntegration,
 } from "@whirl/backend/convex/integrationRegistry/types";
 import type { Id } from "@whirl/backend/convex/_generated/dataModel";
 
@@ -11,7 +11,6 @@ import type { ConnectorCard, ConnectorsOverview, Revocation } from "./connectors
 import type { MentionTarget } from "./integrations";
 import type { InstalledIntegration, StoreIntegration } from "./integrations-data";
 import type { McpServer } from "./mcp-servers";
-import { FALLBACK_CATEGORY, groupByCategory, STORE_CATEGORY_ORDER } from "./store-categories";
 
 /* Everything on the Integrations page, as one list. The apps come from the
    registry, from listings an admin approved, and from Composio's wider
@@ -62,10 +61,14 @@ export type IntegrationItem = {
   description: string;
   /** What the person should know before connecting. */
   note?: string;
-  category: string;
+  /** Composio's categories it sits in. None when all we know is its name. */
+  categories: readonly CatalogCategory[];
+  /** How people connect it, in plain words: "OAuth", "API key". */
+  signIn?: string;
   logo: ItemLogo;
   verified: boolean;
-  /** Null for a listing that was taken down after the person connected it. */
+  /** Null for a listing that was taken down after the person connected it, and
+   *  for an app of ours that nobody can connect yet. */
   connect: ItemConnect | null;
   keys?: ItemKeys;
   /** Nobody can connect it yet, so it has no Connect button. */
@@ -76,7 +79,7 @@ export type IntegrationItem = {
   reminders: Revocation[];
 };
 
-export type ComingSoonItem = Pick<IntegrationItem, "id" | "name" | "description" | "category" | "logo">;
+export type ComingSoonItem = Pick<IntegrationItem, "id" | "name" | "description" | "categories" | "logo">;
 
 export type IntegrationSources = {
   entries?: readonly IntegrationEntry[];
@@ -100,6 +103,37 @@ const WHITE = "#fff";
 const ASKS_FOR_MORE =
   "Right now this app's sign-in asks for more than FES AI uses. Read the list before you allow it.";
 
+/** Composio's category for each of the store's shelves (store-categories.ts).
+ *  "Everything else" has none. */
+const CATEGORY_OF_SHELF: Readonly<Record<string, CatalogCategory>> = {
+  Productivity: "Productivity & Project Management",
+  "Developer tools": "Developer Tools & DevOps",
+  "Data & analytics": "Data & Analytics",
+  "Docs & knowledge": "Document & File Management",
+  Communication: "Collaboration & Communication",
+  "Media & design": "Design & Creative Tools",
+  "Business & finance": "Finance & Accounting",
+  "Search & web": "Data & Analytics",
+};
+
+const shelfCategories = (shelf: string | null | undefined): CatalogCategory[] => {
+  const category = shelf ? CATEGORY_OF_SHELF[shelf] : undefined;
+  return category ? [category] : [];
+};
+
+/** How people connect a listing. Composio's own answer isn't in it. */
+const listingSignIn = ({
+  authMode,
+  composioConnect,
+}: Pick<StoreIntegration, "authMode" | "composioConnect">): string | undefined =>
+  composioConnect
+    ? undefined
+    : authMode === "oauth"
+      ? "OAuth"
+      : authMode === "apiKey"
+        ? "API key"
+        : "No sign-in";
+
 /** Where Composio serves an app's logo. Search results carry this address,
  *  but a saved connection doesn't. */
 const composioLogo = (toolkit: string) =>
@@ -119,7 +153,8 @@ export function sameMcpUrl(a: string, b: string): boolean {
   return norm(a) === norm(b);
 }
 
-const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+const nameKey = (name: string) => name.trim().toLowerCase();
+const sameName = (a: string, b: string) => nameKey(a) === nameKey(b);
 
 /** A connection that works can still be switched off. */
 const withPause = (status: ConnectionStatus, enabled: boolean | undefined): ConnectionStatus =>
@@ -234,19 +269,19 @@ export function listIntegrations({
   const apps: IntegrationItem[] = [];
   const comingSoon: ComingSoonItem[] = [];
 
-  const asksForMore = new Set(
-    overview?.curated?.filter((card) => card.asksForMore).map((card) => card.slug),
-  );
+  const curated = new Map(overview?.curated?.map((card) => [card.slug, card]));
   const listedToolkits = new Set<string>();
   for (const entry of entries) {
-    const { id, name, description, category } = entry;
+    const { id, name, description } = entry;
+    const categories = [entry.category];
     const logo: ItemLogo = { url: `/logos/${entry.logo.file}`, tile: entry.logo.tile ?? WHITE };
-    if (entry.status === "coming-soon") {
-      comingSoon.push({ id, name, description, category, logo });
+    const shared = { id, name, description, categories, logo, verified: false };
+    if (entry.status !== "live") {
+      if (entry.status === "coming-soon") comingSoon.push({ id, name, description, categories, logo });
+      else apps.push({ ...shared, connect: null, notReady: true, connection: null, reminders: [] });
       continue;
     }
     const { connect, note } = entry;
-    const shared = { id, name, description, note, category, logo, verified: false };
     if (connect.kind === "composio") {
       const { toolkit } = connect;
       listedToolkits.add(toolkit);
@@ -256,7 +291,8 @@ export function listIntegrations({
       if (overview?.configured === false && !connection && reminders.length === 0) continue;
       apps.push({
         ...shared,
-        note: asksForMore.has(toolkit) ? ASKS_FOR_MORE : note,
+        note: curated.get(toolkit)?.asksForMore ? ASKS_FOR_MORE : note,
+        signIn: curated.get(toolkit)?.signIn,
         connect: { via: "composio", toolkit },
         connection,
         reminders,
@@ -266,6 +302,8 @@ export function listIntegrations({
     const server = servers && vendorServer(entry, servers);
     apps.push({
       ...shared,
+      note,
+      signIn: connect.kind === "oauth" ? "OAuth" : "API key",
       connect: connect.kind === "oauth" ? { via: "oauth", url: connect.url } : { via: "keys" },
       ...(connect.kind === "headers"
         ? { keys: { url: connect.url, fields: connect.fields, help: note } }
@@ -289,7 +327,8 @@ export function listIntegrations({
       id: `listing:${listing.id}`,
       name: listing.name,
       description: listing.description ?? "",
-      category: listing.category ?? FALLBACK_CATEGORY,
+      categories: shelfCategories(listing.category),
+      signIn: listingSignIn(listing),
       logo: { url: listing.logoUrl, svg: listing.iconSvg },
       verified: listing.verified,
       connect: { via: "listing", id: listing.id },
@@ -305,7 +344,8 @@ export function listIntegrations({
       id: listing ? `listing:${listing.id}` : `server:${item.serverId}`,
       name: item.name,
       description: item.description ?? "",
-      category: listing?.category ?? FALLBACK_CATEGORY,
+      categories: shelfCategories(listing?.category),
+      signIn: listingSignIn(item),
       logo: { url: item.logoUrl, svg: item.iconSvg },
       verified: item.verified,
       connect: listing ? { via: "listing", id: listing.id } : null,
@@ -317,12 +357,20 @@ export function listIntegrations({
 
   // Connected through the wider catalog, or disconnected from it and still
   // being followed up.
+  const signInOf = new Map(overview?.connections.map(({ toolkit, signIn }) => [toolkit, signIn]));
   for (const { toolkit, name } of [...(overview?.connections ?? []), ...(overview?.revocations ?? [])]) {
     if (listedToolkits.has(toolkit)) continue;
     listedToolkits.add(toolkit);
     apps.push(
       catalogItem(
-        { slug: toolkit, name, description: "", logoUrl: composioLogo(toolkit), categories: [] },
+        {
+          slug: toolkit,
+          name,
+          description: "",
+          logoUrl: composioLogo(toolkit),
+          categories: [],
+          signIn: signInOf.get(toolkit),
+        },
         composioBySlug.get(toolkit) ?? null,
         remindersBySlug.get(toolkit) ?? [],
       ),
@@ -335,7 +383,8 @@ export function listIntegrations({
   };
 }
 
-/** An app from Composio's wider catalog. */
+/** An app from Composio's catalog. Which categories it is in stays on the
+ *  server, which pages through one at a time. */
 export function catalogItem(
   card: ConnectorCard,
   connection: Connection | null = null,
@@ -345,7 +394,8 @@ export function catalogItem(
     id: `catalog:${card.slug}`,
     name: card.name,
     description: card.description,
-    category: FALLBACK_CATEGORY,
+    categories: [],
+    signIn: card.signIn,
     logo: { url: card.logoUrl, tile: WHITE },
     verified: false,
     connect: { via: "composio", toolkit: card.slug },
@@ -355,36 +405,81 @@ export function catalogItem(
   };
 }
 
-/** Whether the main list already has a catalog app, connected or coming soon. */
-export function isListed(
-  card: ConnectorCard,
-  { apps, soon }: { apps: readonly IntegrationItem[]; soon: readonly ComingSoonItem[] },
-): boolean {
-  return (
-    apps.some(
-      (app) =>
-        sameName(app.name, card.name) ||
-        (app.connect?.via === "composio" && app.connect.toolkit === card.slug),
-    ) || soon.some((entry) => entry.id === card.slug || sameName(entry.name, card.name))
-  );
+type Listed = { apps: readonly IntegrationItem[]; soon: readonly ComingSoonItem[] };
+
+const inCategory = (
+  { categories }: Pick<IntegrationItem, "categories">,
+  category: CatalogCategory | null,
+) => category === null || categories.includes(category);
+
+/** The cards for a run of Composio's catalog. An app we wrote up or the person
+ *  connected keeps its own card, and one that connects some other way (its own
+ *  server, a listing) isn't here at all, since it already has its place. */
+function catalogCards(cards: readonly ConnectorCard[], { apps, soon }: Listed): IntegrationItem[] {
+  const bySlug = new Map<string, IntegrationItem>();
+  const elsewhere = new Set(soon.map(({ name }) => nameKey(name)));
+  for (const app of apps) {
+    if (app.connect?.via === "composio") bySlug.set(app.connect.toolkit, app);
+    else elsewhere.add(nameKey(app.name));
+  }
+  return cards.flatMap((card) => {
+    const own = bySlug.get(card.slug);
+    if (own) {
+      return { ...own, description: own.description || card.description, signIn: own.signIn ?? card.signIn };
+    }
+    return elsewhere.has(nameKey(card.name)) ? [] : catalogItem(card);
+  });
 }
+
+/** One category, or every app: Composio's, most used first, as far as the
+ *  person has loaded them. Apps that aren't in Composio have no place in that
+ *  order, so they come right after the first `lead` of its apps, where loading
+ *  more doesn't move them. Before the catalog is first saved, the page has only
+ *  the apps it knows. */
+export function browseApps(
+  cards: readonly ConnectorCard[],
+  listed: Listed,
+  category: CatalogCategory | null,
+  lead: number,
+): IntegrationItem[] {
+  const here = listed.apps.filter((app) => inCategory(app, category));
+  if (cards.length === 0) return here;
+  const others = here.filter((app) => app.connect?.via !== "composio");
+  return [
+    ...catalogCards(cards.slice(0, lead), listed),
+    ...others,
+    ...catalogCards(cards.slice(lead), listed),
+  ];
+}
+
+/** What a search found: the apps the page knows already, which show at once,
+ *  then the rest of the catalog's. */
+export function searchApps(
+  cards: readonly ConnectorCard[],
+  listed: Listed,
+  query: string,
+): IntegrationItem[] {
+  const known = listed.apps.filter((app) => matchesSearch(app, query));
+  const shown = new Set(known.map(({ id }) => id));
+  return [...known, ...catalogCards(cards, listed).filter(({ id }) => !shown.has(id))];
+}
+
+export const comingSoonIn = (
+  soon: readonly ComingSoonItem[],
+  category: CatalogCategory | null,
+): ComingSoonItem[] => soon.filter((entry) => inCategory(entry, category));
 
 /** Every word has to appear somewhere in the app's name, text or category. */
 export function matchesSearch(
-  item: Pick<IntegrationItem, "name" | "description" | "category">,
+  item: Pick<IntegrationItem, "name" | "description" | "categories">,
   query: string,
 ): boolean {
-  const text = `${item.name} ${item.description} ${item.category}`.toLowerCase();
+  const text = `${item.name} ${item.description} ${item.categories.join(" ")}`.toLowerCase();
   return query
     .toLowerCase()
     .split(/\s+/)
     .every((word) => text.includes(word));
 }
-
-/** The page's groups: the registry's categories, then the ones approved
- *  listings are filed under. */
-export const groupApps = (apps: readonly IntegrationItem[]) =>
-  groupByCategory(apps, [...INTEGRATION_CATEGORIES, ...STORE_CATEGORY_ORDER]);
 
 /** Whether the person finished connecting it. Paused, or in need of a new
  *  sign-in, it still counts: they did connect it. */
@@ -447,7 +542,7 @@ export function ownServerItem(server: McpServer): IntegrationItem {
     id: `server:${id}`,
     name,
     description: "",
-    category: FALLBACK_CATEGORY,
+    categories: [],
     logo: { url: null },
     verified: false,
     connect: null,

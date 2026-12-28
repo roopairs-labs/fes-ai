@@ -1,19 +1,7 @@
 /* One shape for every connector, whatever sits behind it. Plain data with no
    server imports, so the web app can read it too. */
 
-/** The groups on the Integrations page, in the order people see them. */
-export const INTEGRATION_CATEGORIES = [
-  "Email and calendar",
-  "Files",
-  "Accounting",
-  "CRM",
-  "Field service",
-  "CMMS and facility",
-  "POS",
-  "Messaging",
-] as const;
-
-export type IntegrationCategory = (typeof INTEGRATION_CATEGORIES)[number];
+import type { CatalogCategory } from "../connectors/categories";
 
 /** The app's logo, on a white tile. The file is in apps/v2/public/logos, and
  *  docs/fes/integration-logos.md says where it came from. */
@@ -57,7 +45,9 @@ type IntegrationDetails = {
   name: string;
   /** One line on what chat can do with it. */
   description: string;
-  category: IntegrationCategory;
+  /** Composio's category that fits best. For an app in Composio's own catalog,
+   *  the page goes by where Composio has it. */
+  category: CatalogCategory;
   logo: IntegrationLogo;
   source: IntegrationSource;
 };
@@ -71,8 +61,10 @@ export type LiveIntegration = IntegrationDetails & {
 };
 
 /** Listed, but not connectable: it carries no address, so nothing can link to it.
- *  "Show more apps" leaves it out too, so listing an app that people can connect
- *  there today takes that away. */
-export type ComingSoonIntegration = IntegrationDetails & { status: "coming-soon" };
+ *  "coming-soon" is one we're about to add. "not-available" is one nobody is
+ *  working on (levels 3 and 4 in docs/fes/connectors-config.md). */
+export type UnavailableIntegration = IntegrationDetails & {
+  status: "coming-soon" | "not-available";
+};
 
-export type IntegrationEntry = LiveIntegration | ComingSoonIntegration;
+export type IntegrationEntry = LiveIntegration | UnavailableIntegration;

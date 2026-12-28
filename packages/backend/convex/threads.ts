@@ -29,7 +29,7 @@ import { appError, mutationGeneric, queryGeneric } from "./membership/guard";
 import { bumpTranscriptRevision, LOCKED_THREAD_TITLE } from "./lockedThreads";
 import { isApprovalLine } from "./agentKit/plainWords";
 import { hiddenFiles, sharedWords } from "./sharing/hiddenFiles";
-import { leftOutCards } from "./sharing/leftOutCards";
+import { leftOutCards, withLeftOutNotes } from "./sharing/leftOutCards";
 import { chartsIn } from "./sharing/sharedCharts";
 import { canUseThread, decideThreadAccess, isBeingDeleted } from "./sharing/threadAccess";
 import { codeWithoutOwnFiles, ownFilesIn, withoutOwnFiles, withoutTaggedNames, type OwnFile } from "./sharing/ownFiles";
@@ -830,7 +830,8 @@ async function linkCopiedFiles(ctx: any, messageId: string, phases: any[]) {
  * share page shows: message text + the documents and visualizations a message
  * has a card for — deep-copied into new owned rows, with phase references
  * remapped and fresh public tokens minted. A photo or file sent with a question
- * is only named (hiddenFiles). Generated pictures, reasoning, search sources, tool
+ * is only named (hiddenFiles), and so is a card that isn't shown, such as a
+ * company list (withLeftOutNotes). Generated pictures, reasoning, search sources, tool
  * calls, the model and stream state are all dropped. Returns the new thread id.
  */
 export const forkSharedThread = mutationGeneric({
@@ -942,15 +943,16 @@ export const forkSharedThread = mutationGeneric({
     // history stays ordered and the visitor's seeded message lands after it.
     let copied = 0;
     for (const message of shown) {
-      const phases = forkArtifactPhases(sharedPhases(message, files), copies);
+      const reply = withLeftOutNotes(sharedContent(message, files), sharedPhases(message, files));
+      const phases = forkArtifactPhases(reply.phases, copies);
       const attachments = hiddenFiles(message);
-      const hasText = Boolean(message.content && message.content.trim());
+      const hasText = Boolean(reply.content.trim());
       if (!hasText && phases.length === 0 && attachments.length === 0) continue;
       const messageId = await ctx.db.insert("messages", {
         threadId: newThreadId,
         userId,
         role: message.role,
-        content: sharedContent(message, files),
+        content: reply.content,
         createdAt: message.createdAt,
         updatedAt: now,
         ...mark(message),
@@ -1414,8 +1416,10 @@ function publicArtifactPhases(phases: any[] | undefined) {
     op: "create" | "edit";
     editCount: number | null;
     contentOffset: number | null;
+    /** Its place among the reply's cards, for those with no words between. */
+    index: number;
   }> = [];
-  for (const phase of phases) {
+  for (const [index, phase] of phases.entries()) {
     const isDoc = phase.kind === "document" && phase.documentId;
     const isHtml = phase.kind === "html" && phase.htmlId;
     if ((isDoc || isHtml) && phase.ok !== false) {
@@ -1430,6 +1434,7 @@ function publicArtifactPhases(phases: any[] | undefined) {
           typeof phase.editCount === "number" ? phase.editCount : null,
         contentOffset:
           typeof phase.contentOffset === "number" ? phase.contentOffset : null,
+        index,
       });
     }
   }
@@ -1620,7 +1625,7 @@ export const getSharedThread = queryGeneric({
       createdAt: number;
       artifacts: ReturnType<typeof publicArtifactPhases>;
       images: string[];
-      charts: Pick<ReturnType<typeof chartsIn>[number], "chart" | "contentOffset">[];
+      charts: Pick<ReturnType<typeof chartsIn>[number], "chart" | "contentOffset" | "index">[];
       leftOut: ReturnType<typeof leftOutCards>;
       attachments: ReturnType<typeof hiddenFiles>;
     }> = [];
@@ -1635,13 +1640,13 @@ export const getSharedThread = queryGeneric({
       const charts: (typeof messages)[number]["charts"] = [];
       for (const { chart, contentOffset, index, live } of chartsIn(phases)) {
         if (!live) {
-          charts.push({ chart, contentOffset });
+          charts.push({ chart, contentOffset, index });
           continue;
         }
         // Withheld like a visual that reads live data, with the same card.
         const refId = `${m._id}:${index}`;
         visualizations[refId] = { title: chart.title, content: "", kind: "inline", runtime: "html", shortId: null, dataLocked: true };
-        artifacts.push({ kind: "html", refId, op: "create", editCount: null, contentOffset });
+        artifacts.push({ kind: "html", refId, op: "create", editCount: null, contentOffset, index });
       }
       const images = await generatedImageUrls(m);
       const attachments = hiddenFiles(m);

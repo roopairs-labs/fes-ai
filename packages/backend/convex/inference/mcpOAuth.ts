@@ -445,11 +445,14 @@ export async function discoverAndRegister({
   mcpUrl,
   redirectUri,
   ownUrl = true,
+  appName,
 }: {
   mcpUrl: string;
   redirectUri: string;
   /** Whether the person typed the URL. For a store app, somebody else did. */
   ownUrl?: boolean;
+  /** The app, when the URL is the one on FES AI's own card for it. */
+  appName?: string;
 }): Promise<{ meta: AuthServerMetadata; client: RegisteredClient }> {
   try {
     const meta = await discoverAuthServer(mcpUrl);
@@ -467,6 +470,9 @@ export async function discoverAndRegister({
     if (error instanceof ConvexError) throw error;
     const reason =
       error instanceof Error ? error.message : "Couldn't set up sign-in for this server.";
+    if (appName && error instanceof UnreachableError) {
+      throw new ConvexError(new UnreachableError(appName).message);
+    }
     if (ownUrl) throw new ConvexError(reason);
     if (error instanceof UnreachableError) {
       throw new ConvexError(new UnreachableError(error.host).message);

@@ -7,6 +7,7 @@ import { api } from "@whirl/backend/convex/_generated/api";
 
 import { useModelAccess } from "@/lib/model-access";
 import { dismissUpdateToast, showToast, showUpdateToast } from "@/lib/toasts";
+import { useOptionalQuery } from "@/lib/use-optional-query";
 import { useView } from "@/lib/view";
 import { OfflinePill } from "./offline-pill";
 import { Button } from "./ui/button";
@@ -29,7 +30,7 @@ export type ActiveMultiplier = {
 };
 
 export function useActiveMultiplier(): ActiveMultiplier | null {
-  const event = useQuery(api.admin.getActiveMultiplier) as
+  const event = useOptionalQuery(api.admin.getActiveMultiplier, {}, "Usage promotion") as
     ActiveMultiplier | null | undefined;
   const [now, setNow] = useState(0);
   useEffect(() => {

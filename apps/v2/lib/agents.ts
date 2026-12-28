@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useSyncExternalStore } from "react";
+import { useCallback, useState, useSyncExternalStore } from "react";
 import { useConvexAuth, useMutation, useQuery } from "convex/react";
 
 import { api } from "@whirl/backend/convex/_generated/api";
@@ -14,6 +14,7 @@ import {
 } from "@whirl/backend/convex/agentKit/spec";
 import { errorText } from "./integrations-data";
 import { showToast } from "./toasts";
+import { useOptionalQuery, useQueryResult } from "./use-optional-query";
 
 /* Client bindings for agents (convex/agents.ts): the list, the mutators,
    which agent a chat runs as, and the pick for the next new chat. */
@@ -131,18 +132,29 @@ export function currentPick(
 
 /**
  * Which agent the composer is set to. In a chat it is the chat's own agent
- * (stored on the thread); on home it is the pick for the next new chat.
+ * (stored on the thread); on home it is the pick for the next new chat. A
+ * chat whose agent can't be read shows none, and still runs as it: the server
+ * goes by the thread.
  */
 export function useChatAgent(threadId: string | null, enabled: boolean) {
   const { isAuthenticated } = useConvexAuth();
-  const live = useQuery(
+  const live = useOptionalQuery(
     api.agents.threadAgent,
     threadId && enabled && isAuthenticated
       ? { threadId: threadId as Id<"threads"> }
       : "skip",
+    "Chat agent",
   );
   const pending = useNextChatAgent();
-  const list = useQuery(api.agents.listAgents, !threadId && pending ? {} : "skip");
+  /* Once the list fails this stops asking, so it's the picker's and the Agents
+     page's own Try again that decides when to ask again. */
+  const [gaveUp, setGaveUp] = useState(false);
+  const { data: list, failed } = useQueryResult(
+    api.agents.listAgents,
+    !threadId && pending && !gaveUp ? {} : "skip",
+    "Agents",
+  );
+  if (failed && !gaveUp) setGaveUp(true);
   const setThreadAgent = useMutation(api.agents.setThreadAgent);
 
   const setAgentKey = useCallback(

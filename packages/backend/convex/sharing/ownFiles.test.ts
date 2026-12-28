@@ -44,6 +44,9 @@ const CHART = {
 const shown = (made: string) => `It is a Model 5:\n\n*Photo. Hidden in shared chats.*\n\n![Sketch](${made})`;
 const whole = (made: string) => `${shown(made)}\n\nThe cards above have the rest.`;
 
+/** The same in a continued chat, which has a line for the weather card too. */
+const noted = (words: string) => words.replace("Model 5:", "Model 5:\n\n*Weather. Hidden in shared chats.*");
+
 /** Gus sends a photo and asks about it. The reply, a document and a visual show
  *  it again, next to a picture FES AI made. Another document and visual don't. */
 async function sharedChat(t: T) {
@@ -137,6 +140,16 @@ const savedLinks = (t: T, threadId: Id<"threads">) =>
   });
 const words = (messages: Pick<Doc<"messages">, "content">[]) => messages.map(({ content }) => content);
 
+test("a note at the end of a sentence has one full stop", () => {
+  const link = "https://files.example/roof";
+  const files = [{ name: "roof.jpg", photo: true, links: [link] }];
+  const shown = (text: string) => withoutOwnFiles(text, files);
+
+  expect(shown(`See [the roof](${link}). Then call.`)).toBe("See *Photo. Hidden in shared chats*. Then call.");
+  expect(shown(`It's at ${link}, by the door.`)).toBe("It's at Photo. Hidden in shared chats, by the door.");
+  expect(shown(`![Roof](${link})\n\nCall first.`)).toBe("*Photo. Hidden in shared chats.*\n\nCall first.");
+});
+
 describe("a photo its owner sent", () => {
   test("stays out of the share page, and the rest shows", async () => {
     const t = setup();
@@ -168,8 +181,8 @@ describe("a photo its owner sent", () => {
 
     const [question, reply] = await rows(t, threadId as Id<"threads">);
     expect(question!.content).toBe("What does @photo say?");
-    expect(reply!.content).toBe(whole(made));
-    expect(beforeCards(reply!, reply!.phases!)).toEqual([shown(made), shown(made), shown(made), whole(made), whole(made)]);
+    expect(reply!.content).toBe(noted(whole(made)));
+    expect(beforeCards(reply!, reply!.phases!)).toEqual([noted(shown(made)), noted(shown(made)), noted(shown(made)), noted(whole(made)), noted(whole(made))]);
     const copy = JSON.stringify(await t.query(api.threads.getSharedThread, { shareId: again, sandboxedPreview: true }));
     expect(copy).toContain(made);
     expect(copy).not.toContain(photo);
