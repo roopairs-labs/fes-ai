@@ -757,7 +757,9 @@ function callNotSent(failure: McpFailureDiagnostic): McpFailureDiagnostic {
   return createMcpFailureDiagnostic({
     ...failure,
     retrySafe: !isAuthFailure(failure),
-    retryGuidance: isAuthFailure(failure)
+    retryGuidance: isSignInExpired(failure)
+      ? `${failure.retry.guidance} The call was never made; no provider action was sent.`
+      : isAuthFailure(failure)
       ? "Reconnect the integration or fix its permissions before retrying; no provider action was sent."
       : "Retry once the integration is reachable; no provider action was sent.",
     retryAfterSeconds: failure.retry.afterSeconds,
@@ -1142,13 +1144,10 @@ export function createMcpGatewayTools({
       } catch (error) {
         if (isAccessDenial(error)) return ACCESS_ENDED_TOOL_RESULT;
         if (error instanceof McpAbortedError) return MCP_CANCELLED_TOOL_RESULT;
-        const failure = explained(
-          server,
-          callNotSent(
-            withMcpIntegration(
-              diagnosticFromThrownError("tools/list", error),
-              server.name,
-            ),
+        const failure = callNotSent(
+          explained(
+            server,
+            withMcpIntegration(diagnosticFromThrownError("tools/list", error), server.name),
           ),
         );
         await fail(server.name, failure, server.id);
