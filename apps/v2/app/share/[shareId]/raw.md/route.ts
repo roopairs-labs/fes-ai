@@ -58,6 +58,8 @@ export async function GET(
     headers: {
       "Content-Type": "text/plain; charset=utf-8",
       "Cache-Control": "no-store",
+      /* The pages say this in their head, and plain text has none. */
+      "X-Robots-Tag": "noindex, nofollow",
     },
   });
 }
