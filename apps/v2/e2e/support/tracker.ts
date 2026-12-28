@@ -15,6 +15,10 @@ type Message = { id?: number; method: string };
 
 const asked = new Map<string, string[]>();
 const revoked = new Set<string>();
+const down = new Set<string>();
+
+/** From now on it is out of order for whoever has this key. */
+export const takeTrackerDown = (secret: string) => void down.add(secret);
 
 /** Every request made with this key or token, in order. */
 export const askedOfTracker = (secret: string | null): string[] => asked.get(secret ?? "") ?? [];
@@ -68,6 +72,7 @@ export async function answerTracker(request: Request): Promise<Response> {
 async function answerMcp(request: Request): Promise<Response> {
   const secret = (request.headers.get("Authorization") ?? "").replace("Bearer ", "");
   const good = secret.startsWith(TRACKER_KEY) || secret.startsWith(trackerToken(""));
+  if (down.has(secret)) return new Response("Service unavailable", { status: 503 });
   const { id, method }: Message = await request.json();
   note(secret, method);
   if (!good || revoked.has(secret)) return new Response("Unauthorized", { status: 401 });
