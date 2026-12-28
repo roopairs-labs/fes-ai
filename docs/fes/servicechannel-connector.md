@@ -18,6 +18,9 @@ official MCP server (checked 23 Dec 2026; see `facility-software-mcp.md`).
 It does have a full REST API (v3 plus OData) with OAuth 2.0 and a public
 sandbox. Until a connector exists, the Facility software card lists
 ServiceChannel as "Coming soon".
+It isn't in Composio either, which makes it level 3 of
+[the rule for how apps connect](connectors-config.md#how-any-app-connects): we
+build our own.
 
 ## Who uses it
 
