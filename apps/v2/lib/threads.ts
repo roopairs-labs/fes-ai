@@ -30,6 +30,7 @@ import {
   updateLoadedPages,
   type PagedStore,
 } from "./paged-lists";
+import { clearThreadMessageCache } from "./message-cache";
 import { ANALYTICS_EVENTS, captureEvent } from "./posthog";
 import { requestDelete, showToast, usePendingDeleteIds } from "./toasts";
 import { looksLikeConvexId } from "./thread-route";
@@ -592,11 +593,16 @@ export function useThreadActions() {
           message: `Deleted "${thread.title}"`,
           errorMessage: `Couldn't delete "${thread.title}". Try again.`,
           restoreErrorMessage: `Couldn't bring "${thread.title}" back.`,
-          start: () => startDeleteMutation({ threadId: thread.id }),
+          start: async () => {
+            await startDeleteMutation({ threadId: thread.id });
+            clearThreadMessageCache(thread.id);
+          },
           restore: () => undoDeleteMutation({ threadId: thread.id }),
           commit: async () => {
             await deleteThreadMutation({ threadId: thread.id });
             editKept(thread.id, null);
+            /* Again: a tab with the chat open may have saved it since. */
+            clearThreadMessageCache(thread.id);
             captureEvent(ANALYTICS_EVENTS.threadDeleted);
           },
         }),
