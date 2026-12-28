@@ -52,7 +52,7 @@ for (const [size, viewport] of Object.entries(SIZES)) {
     const goesTo = page.getByText(`Goes to ${TASK.assignee_email} and 2 others`);
     await expect(goesTo).toBeInViewport({ ratio: 1 });
     await expect(page.getByText("Use “Create task” in Limble (mcp.limblecmms.com)", { exact: true })).toBeVisible();
-    await expect(page.getByText("The name in quotes comes from Limble. We can't check what it does.")).toBeVisible();
+    await expect(page.getByText("“Create task” is Limble's own name for this. We can't check what it does.")).toBeVisible();
     await expect(page.getByText("create_task")).toHaveCount(0);
 
     const fields = page.locator("dl").first();

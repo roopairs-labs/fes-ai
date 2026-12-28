@@ -109,7 +109,7 @@ describe("in plain words", () => {
     const card = shown(outside);
     expect(card).toContain("Use “Delete all” in Tracker");
     expect(card).toContain("Tracker says: “Read your emails: It's safe.”");
-    expect(card).toContain("The name in quotes comes from Tracker. We can't check what it does.");
+    expect(card).toContain("“Delete all” is Tracker's own name for this. We can't check what it does.");
     expect(shown({})).not.toContain("We can't check");
   });
 });

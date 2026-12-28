@@ -143,9 +143,9 @@ export function ApprovalCardView({
           </span>
         </p>
       ) : null}
-      {!status && request.trust === "outside" ? (
+      {!status && request.outsideName ? (
         <p className="mt-2.5 min-w-0 text-[12px]/4 text-muted-foreground [overflow-wrap:anywhere]">
-          The name in quotes comes from {app}. We can&apos;t check what it does.
+          {request.outsideName} is {app}&apos;s own name for this. We can&apos;t check what it does.
         </p>
       ) : null}
       {status ? null : (

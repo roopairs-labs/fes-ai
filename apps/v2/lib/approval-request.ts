@@ -4,7 +4,6 @@ import {
   composioInnerCalls,
   describeGatedCall,
   nameWords,
-  type Wording,
 } from "@whirl/backend/convex/agentKit/plainWords";
 
 import { firstLines, hiddenCharacters, inReadingOrder, parsed, says } from "@/lib/approval-details";
@@ -33,8 +32,9 @@ export type ApprovalRequest = {
   actions: RequestedAction[];
   /** Everyone it reaches: people, phone numbers and channels. */
   reaches: string[];
-  /** What the lines rest on, for the note above the buttons. */
-  trust: Wording;
+  /** The name a server we don't know gave its tool, in quotes, for the note
+   *  above the buttons. */
+  outsideName: string | null;
   /** The first code written in place of a hidden character, if any. */
   code: string | null;
 };
@@ -87,10 +87,17 @@ export function approvalRequest(phase: MessagePhase): ApprovalRequest {
     return {
       line,
       fields: fieldsOf(call.arguments, hidden.write, wording === "ours"),
-      toUnknown: people.length === 0 && nameWords(call.tool).some((word) => SENDS.test(word)),
+      toUnknown:
+        nameWords(call.tool).some((word) => SENDS.test(word)) && people.length === 0 && !namesSomeone(call.arguments),
     };
   });
-  return { actions, reaches: [...reached], trust: leastTrusted(phase.wording), code: hidden.first() };
+  const outside = phase.wording?.includes("outside") ?? false;
+  return {
+    actions,
+    reaches: [...reached],
+    outsideName: outside ? (/“.*”/.exec(lines[0] ?? "")?.[0] ?? null) : null,
+    code: hidden.first(),
+  };
 }
 
 type Call = { tool: string; arguments: unknown };
@@ -105,12 +112,6 @@ function callsOf({ tool = "", arguments: raw, actions, wording }: MessagePhase):
     }
   }
   return [{ tool, arguments: raw ? parsed(raw) : {} }];
-}
-
-/** Cards from before the wording was saved count as named after the tool. */
-function leastTrusted(wording: Wording[] | undefined): Wording {
-  if (!wording || wording.length === 0) return "named";
-  return (["outside", "named", "ours"] as const).find((kind) => wording.includes(kind)) ?? "reads";
 }
 
 type Write = (text: string) => string;
@@ -148,7 +149,8 @@ function ordered(args: Record<string, unknown>): [string, unknown][] {
     if (words.some((word) => word === "subject" || word === "title")) return 3;
     if (kind !== "who") return kind === "text" ? 5 : 4;
     if (words.includes("bcc")) return 2;
-    return words.some((word) => ["cc", "extra", "additional"].includes(word)) ? 1 : 0;
+    if (words.includes("cc")) return 1;
+    return words.some((word) => word === "extra" || word === "additional") ? 0.5 : 0;
   };
   return inReadingOrder(args).sort(([a], [b]) => place(a) - place(b));
 }
@@ -167,6 +169,7 @@ function valueOf(value: unknown, write: Write, whole = false, depth = 0): FieldV
   if (depth >= MAX_DEPTH) return textOf(JSON.stringify(value), write, whole);
   if (Array.isArray(value)) {
     if (value.length === 0) return { shown: "None" };
+    if (value.length === 1) return valueOf(value[0], write, whole, depth + 1);
     return { items: value.map((item) => valueOf(item, write, whole, depth + 1)) };
   }
   const entries = ordered(value as Record<string, unknown>);
@@ -201,6 +204,10 @@ function recipients(args: unknown): string[] {
     return Array.isArray(value) ? value.flatMap(recipients) : recipients(value);
   });
 }
+
+/** Whether a field may say who gets it, like `user`, without us being sure. */
+const namesSomeone = (args: unknown) =>
+  isGroup(args) && Object.entries(args).some(([name, value]) => says(name) === "who" && !isEmpty(value) && value !== "me");
 
 function namesIn(value: unknown): string[] {
   if (Array.isArray(value)) return value.flatMap(namesIn);

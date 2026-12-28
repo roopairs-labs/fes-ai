@@ -34,7 +34,7 @@ describe("what a card shows without its details", () => {
       user_id: "me",
     };
     expect(fieldsOf(phase(args))).toEqual([
-      ["To: ops@acme.test", "Bcc: [boss@acme.test]", "Subject: Walk-in", "Body: It's at 50F."],
+      ["To: ops@acme.test", "Bcc: boss@acme.test", "Subject: Walk-in", "Body: It's at 50F."],
     ]);
     expect(approvalRequest(phase(args)).reaches).toEqual(["ops@acme.test", "boss@acme.test"]);
   });
@@ -117,16 +117,16 @@ describe("who it reaches", () => {
 
   test("a send that names nobody says so, and a task doesn't", () => {
     const unknown = (tool: string, args = {}) => approvalRequest(phase(args, { tool })).actions[0]?.toUnknown;
-    expect(unknown("GMAIL_SEND_DRAFT", { draft_id: "r1" })).toBe(true);
+    expect(unknown("GMAIL_SEND_DRAFT", { draft_id: "r1", user_id: "me" })).toBe(true);
+    expect(unknown("send_message", { user: "U123", text: "hi" })).toBe(false);
     expect(unknown("GMAIL_SEND_EMAIL", { to: "ops@acme.test" })).toBe(false);
     expect(unknown("create_task", { title: "Fix it" })).toBe(false);
   });
 });
 
-test("a card is trusted as little as the least known thing on it", () => {
-  const trust = (...wording: NonNullable<MessagePhase["wording"]>) => approvalRequest(phase({}, { wording })).trust;
-  expect(trust("reads", "ours", "named")).toBe("named");
-  expect(trust("reads", "outside")).toBe("outside");
-  expect(trust("reads")).toBe("reads");
-  expect(approvalRequest(phase({}, { wording: undefined })).trust).toBe("named");
+test("only a server we don't know has its tool's name repeated by the buttons", () => {
+  const actions = ["Use “Delete all” in Tracker"];
+  const named = (wording: MessagePhase["wording"]) => approvalRequest(phase({}, { actions, wording })).outsideName;
+  expect(named(["outside"])).toBe("“Delete all”");
+  for (const wording of [["named"], ["ours"], undefined] as MessagePhase["wording"][]) expect(named(wording)).toBeNull();
 });
