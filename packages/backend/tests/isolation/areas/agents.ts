@@ -81,7 +81,7 @@ export const agents = defineArea({
     }),
     on.mutation(api.agents.createAgent, () => ({ ...RECIPE, description: DESCRIPTION })),
     on.mutation(api.agents.createAgent, () => RECIPE, { when: "without a description" }),
-    on.mutation(api.agents.updateAgent, (side) => ({ ...RECIPE, id: side.agent, description: DESCRIPTION })),
+    on.mutation(api.agents.updateAgent, (side) => ({ ...RECIPE, id: side.agent, description: DESCRIPTION, expectedUpdatedAt: NOW })),
     on.mutation(api.agents.updateAgent, (side) => ({ ...RECIPE, id: side.agent }), { when: "without a description" }),
     on.mutation(api.agents.removeAgent, (side) => ({ id: side.agent })),
     on.query(api.agents.threadAgent, (side) => ({ threadId: side.chat })),
