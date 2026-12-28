@@ -2,6 +2,7 @@
 
 import { IconCheck, IconRobotFace, IconSettings } from "@tabler/icons-react";
 
+import { SectionErrorBoundary } from "@/components/errors/section-error-boundary";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -18,7 +19,8 @@ import { useTurnedOff } from "@/lib/workspace-modules";
 /* The composer's agent chip. Empty, it is a quiet icon; with an agent picked
    it wears the agent's name, so you always know who is answering. On home
    the pick applies to the next new chat; in a chat it switches that chat.
-   Not there when a workspace admin turned Agents off for this person. */
+   Not there when a workspace admin turned Agents off for this person. When
+   the agents can't load it says so in its own place, and the chat stays. */
 
 function Row({
   label,
@@ -49,16 +51,23 @@ function Row({
   );
 }
 
-export function AgentPicker({
-  value,
-  onChange,
-}: {
+type PickerProps = {
   value: string | null;
   onChange: (key: string | null) => void;
-}) {
+};
+
+export function AgentPicker(props: PickerProps) {
+  if (useTurnedOff("agents")) return null;
+  return (
+    <SectionErrorBoundary label="Agents" variant="compact">
+      <AgentMenu {...props} />
+    </SectionErrorBoundary>
+  );
+}
+
+function AgentMenu({ value, onChange }: PickerProps) {
   const { starters, mine } = useAgents();
   const { openAgents } = useView();
-  if (useTurnedOff("agents")) return null;
   const all: Agent[] = [...(starters ?? []), ...(mine ?? [])];
   const current = value ? all.find((agent) => agent.key === value) : undefined;
 
