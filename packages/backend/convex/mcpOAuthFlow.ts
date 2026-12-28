@@ -10,6 +10,7 @@ import {
 } from "./_generated/server";
 import { decryptSecret, encryptSecret } from "./inference/crypto";
 import { isPaidCustomer } from "./inference/billing";
+import { INTEGRATIONS } from "./integrationRegistry/entries";
 import {
   answerIsFrom,
   buildAuthorizationUrl,
@@ -353,10 +354,14 @@ export const startOAuth = action({
     if (!siteUrl) throw new Error("CONVEX_SITE_URL is not configured.");
     const redirectUri = `${siteUrl}/mcp/oauth/callback`;
 
+    const card = INTEGRATIONS.find(
+      (app) => app.status === "live" && app.connect.kind === "oauth" && app.connect.url === server.url,
+    );
     const { meta, client } = await discoverAndRegister({
       mcpUrl: server.url,
       redirectUri,
       ownUrl: server.integrationId === undefined,
+      appName: card?.name,
     }).catch(async (error: unknown) => {
       // The pop-up with the reason is gone in seconds. The row keeps it.
       await ctx.runMutation(internal.mcpServers.recordConnectionResult, {

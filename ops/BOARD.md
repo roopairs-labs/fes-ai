@@ -2,9 +2,9 @@
 
 Kept by the release owner (FESA-53) and updated with each release. Assignments come from the Captain's roster.
 
-Last change: 2026-12-27 19:03 PT.
+Last change: 2026-12-27 19:36 PT.
 
-67 threads: 44 working, 23 stopped. PRs into `fes/cloud-integration`: 34 open, 455 merged, 1 closed.
+67 threads: 44 working, 23 stopped. PRs into `fes/cloud-integration`: 38 open, 468 merged, 1 closed.
 
 ## Releases to production
 
@@ -77,6 +77,8 @@ Last change: 2026-12-27 19:03 PT.
 | 61 | Dec 27, 18:16 | fes-ai#476 approval cards say what will happen in plain words, and one Approve runs exactly the call on the card, once; fes-ai#499 shared chats: photos and files you sent stay private in replies and documents too; fes-ai#23 one more browser test passes in WebKit 26.5, and the README says how to run them there | `0650a8d` | Live. All 42 smoke checks pass with nothing new against release 60, and the live styles match a clean build. What it changes for signed-in people was not checked in production. Going back: keep the optional fields wording, appSays and account in agentKit/validators.ts. |
 | 62 | Dec 27, 18:36 | fes-ai#520 a tool an agent wasn't given leaves nothing in the chat; fes-ai#518 a link typed into a form is read from the form's saved answers | `0fe4e0e` | Live. All 42 smoke checks pass with nothing new against release 61, and the live styles match a clean build. What it changes for signed-in people was not checked in production. |
 | 63 | Dec 27, 18:50 | fes-ai#508 when someone leaves a company, is removed or deletes their account, the apps they connected are disconnected too, for seats that end from this release on; fes-ai#521 the manufacturer locator reads a robots.txt quickly, whatever is in it; fes-ai#524 the backlog says what stays for after launch | `32b0b24` | Live. All 42 smoke checks pass with nothing new against release 62, and the live styles match a clean build. What it changes for signed-in people was not checked in production. Going back: keep the table endedSignIns and the optional field seatEnded on composioCleanup. |
+| 64 | Dec 27, 19:02 | fes-ai#526 on the results map every company at one address can be picked, and the keyboard keeps its place; fes-ai#523 with one agent open in two tabs, the later save doesn't undo the earlier one; fes-ai#527 on Requests, picking Cancelled from the list asks first, like the button; fes-ai#528 the first letters after Ctrl+K go in the search box | `051920a` | Live. All 42 smoke checks pass with nothing new against release 63, and the live styles match a clean build. What it changes for signed-in people was not checked in production. Going back: undo page and server together, or keep the optional expectedUpdatedAt on agents:updateAgent, or saving an agent fails in tabs that have the new page. |
+| 65 | Dec 27, 19:20 | fes-ai#522 an expired app sign-in is noticed at the first refused call, with a Reconnect button in the chat; fes-ai#540 on phones and tablets names, emails and buttons stay whole; fes-ai#530 what a stored document holds stays out of the deploy log however Convex words it; fes-ai#532 a page view leaves out the tab's title, and a locked chat opened early isn't recorded | `2d2eb5e` | Live. All 42 smoke checks pass with nothing new against release 64, and the live styles match a clean build. What it changes for signed-in people was not checked in production. Going back: keep the optional field reconnectServerId on a chat's app call in validators.ts. |
 
 ## Threads
 

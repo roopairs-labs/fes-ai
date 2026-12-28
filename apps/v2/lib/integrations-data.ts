@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef } from "react";
 import { useConvexAuth, useQuery } from "convex/react";
+import type { FunctionReturnType } from "convex/server";
 import { ConvexError } from "convex/values";
 
 import { api } from "@whirl/backend/convex/_generated/api";
@@ -9,6 +10,7 @@ import type { Id } from "@whirl/backend/convex/_generated/dataModel";
 import { useCachedList } from "./cached-list";
 import type { McpServer } from "./mcp-servers";
 import { oauthMessageOrigins, readOAuthMessage } from "./oauth-message";
+import { useOptionalQuery } from "./use-optional-query";
 
 /* Client bindings for the /integrations store. Rows follow the app-wide
    cache-then-live pattern: the last visit's list paints immediately from
@@ -112,10 +114,21 @@ export function useSuggestedIntegrations(
  *  out (callers gate the signed-out face before this matters). */
 export function useInstalledIntegrations(): InstalledIntegration[] | null {
   const { isAuthenticated } = useConvexAuth();
-  const live = useQuery(
-    api.integrationStore.listInstalled,
-    isAuthenticated ? {} : "skip",
+  return useInstalledRows(useQuery(api.integrationStore.listInstalled, isAuthenticated ? {} : "skip"));
+}
+
+/** The same installs for a line in a chat, which only takes its icon and
+ *  words from them and is there without them too. */
+export function useInstalledBranding(): InstalledIntegration[] | null {
+  const { isAuthenticated } = useConvexAuth();
+  return useInstalledRows(
+    useOptionalQuery(api.integrationStore.listInstalled, isAuthenticated ? {} : "skip", "Integration icons"),
   );
+}
+
+function useInstalledRows(
+  live: FunctionReturnType<typeof api.integrationStore.listInstalled> | undefined,
+): InstalledIntegration[] | null {
   const rows = useMemo(
     () =>
       live?.map(
@@ -149,10 +162,7 @@ export function useInstalledIntegrations(): InstalledIntegration[] | null {
  */
 export function useExpiredIntegrations(): McpServer[] {
   const { isAuthenticated } = useConvexAuth();
-  const servers = useQuery(
-    api.mcpServers.listServers,
-    isAuthenticated ? {} : "skip",
-  );
+  const servers = useOptionalQuery(api.mcpServers.listServers, isAuthenticated ? {} : "skip", "Expired sign-ins");
   return useMemo(
     () => (servers ?? []).filter((server) => server.needsReauth),
     [servers],

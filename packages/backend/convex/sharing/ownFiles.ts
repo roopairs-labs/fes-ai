@@ -12,6 +12,9 @@ const PHOTO_PLACEHOLDER = `data:image/svg+xml,${encodeURIComponent(
     '<text x="160" y="94" text-anchor="middle" font-family="sans-serif" font-size="14" fill="#888">Photo hidden in shared chats</text></svg>',
 )}`;
 
+/** The words a shared chat has where it leaves something out. */
+export const hiddenNote = (name: string) => `${name}. Hidden in shared chats.`;
+
 const literal = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** The photos and files sent in a chat. They stay private when it is shared,
@@ -40,20 +43,24 @@ export function withoutTaggedNames(text: string, files: OwnFile[]): string {
     );
 }
 
+/** A note's own full stop, where the writing goes on with its own. */
+const SECOND_STOP = /(?<=(?:Photo|File)\. Hidden in shared chats)\.(?=\*?[.,;:!?])/g;
+
 /** Writing with a note where it showed or linked one of the files. */
 export function withoutOwnFiles(text: string, files: OwnFile[]): string {
   return files.reduce(
     (whole, { photo, links }) =>
       links.reduce((words, link) => {
         if (!words.includes(link)) return words;
-        const note = `${photo ? "Photo" : "File"}. Hidden in shared chats.`;
+        const note = hiddenNote(photo ? "Photo" : "File");
         const target = `\\(\\s*<?${literal(link)}>?(?:\\s[^)]*)?\\)`;
         const label = "\\[(?:[^\\[\\]\\\\]|\\\\.|\\[[^\\[\\]]*\\])*\\]";
         return words
           .replace(new RegExp(`!${label}${target}`, "g"), `*${note}*`)
           .replace(new RegExp(`${label}${target}`, "g"), `*${note}*`)
           .replaceAll(`<${link}>`, note)
-          .replaceAll(link, note);
+          .replaceAll(link, note)
+          .replace(SECOND_STOP, "");
       }, whole),
     text,
   );

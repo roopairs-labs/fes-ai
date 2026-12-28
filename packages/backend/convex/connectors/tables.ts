@@ -4,12 +4,28 @@ import { v } from "convex/values";
 import { composioToolkitFields, connectorRequestValidator } from "./validators";
 
 export const connectorTables = {
-  // Cached Composio catalog metadata (name, logo, categories) for the
-  // curated Connectors list. Filled by connectors/sync.ts on a cron and on
-  // demand; Settings falls back to the names in connectors/catalog.ts.
-  composioToolkits: defineTable(composioToolkitFields).index("by_slug", [
-    "slug",
-  ]),
+  // Composio's whole catalog, saved once a day by connectors/sync.ts, so
+  // browsing and searching it ask Composio nothing. The page falls back to the
+  // names in connectors/catalog.ts for the apps on our own list.
+  composioToolkits: defineTable(composioToolkitFields)
+    .index("by_slug", ["slug"])
+    .index("by_syncedAt", ["syncedAt"])
+    .searchIndex("search_name", { searchField: "name", filterFields: ["offered"] })
+    .searchIndex("search_description", { searchField: "description", filterFields: ["offered"] }),
+  // Where each offered app stands, most used first: one row for the whole
+  // catalog ("all") and one for each category it is in (categories.ts).
+  composioShelves: defineTable({
+    shelf: v.string(),
+    rank: v.number(),
+    slug: v.string(),
+  })
+    .index("by_shelf_and_rank", ["shelf", "rank"])
+    .index("by_slug", ["slug"]),
+  // The last time the catalog was saved. One row.
+  composioCatalogSync: defineTable({
+    startedAt: v.number(),
+    finishedAt: v.optional(v.number()),
+  }),
   // The auth config we made for each app in connectors/appAccess.ts, and the
   // permissions it asks for. One row for each app, replaced when they change
   // (connectors/authConfigs.ts).

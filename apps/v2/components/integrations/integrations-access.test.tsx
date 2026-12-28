@@ -66,6 +66,7 @@ await standIn("convex/react", {
   useConvexAuth: () => ({ isLoading: false, isAuthenticated: signedIn }),
   useQuery: (query: never, args: never) => (args === "skip" ? undefined : ANSWERS[getFunctionName(query)]),
   useQueries: () => ({}),
+  usePaginatedQuery: () => ({ results: [], status: "Exhausted", loadMore() {} }),
   useMutation: () => async () => null,
   useAction: () => async () => null,
 });
@@ -81,6 +82,8 @@ await standIn("@/components/ui/dropdown-menu", {
   DropdownMenu: inline,
   DropdownMenuContent: inline,
   DropdownMenuTrigger: inline,
+  DropdownMenuRadioGroup: inline,
+  DropdownMenuRadioItem: inline,
   DropdownMenuItem: ({ children }: { children: ReactNode }) => {
     offered.push(words(renderToStaticMarkup(<>{children}</>)));
     return null;
@@ -145,7 +148,7 @@ test("turned off, the page says who can turn it on and offers only to disconnect
   for (const name of ["Gmail", "Parts Lookup", "Work Orders"]) expect(page).toContain(name);
   expect(page).toContain("Recently disconnected Dropbox");
   expect(page).toContain("+3 more still being removed.");
-  for (const gone of ["Route Planner", "Advanced", "Reconnect", "Show more apps"]) expect(page).not.toContain(gone);
+  for (const gone of ["Route Planner", "Advanced", "Reconnect", "Categories", "All toolkits"]) expect(page).not.toContain(gone);
   expect(offered).toEqual(["Disconnect", "Disconnect and revoke access", "Disconnect", "Disconnect"]);
 });
 

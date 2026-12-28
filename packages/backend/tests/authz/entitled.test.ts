@@ -50,6 +50,7 @@ const LISTED: Readonly<Record<string, readonly string[]>> = {
   "reached in tests/authz/routes.test.ts": ["messages:generateAttachmentUploadUrl"],
   "reached in convex/agentKit/agents.test.ts": ["agents:threadAgent"],
   "reached in convex/chat/storeSearchCard.test.ts": ["storeSearch:fromCard"],
+  "reached in convex/connectors/browse.test.ts": ["connectors/browse:page", "connectors/browse:search"],
   "reached in convex/connectors/connectors.test.ts": [
     "connectors/flow:completeVerifiedAuth",
     "connectors/overview:dismissRevocation",

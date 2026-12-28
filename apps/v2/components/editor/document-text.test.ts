@@ -2,12 +2,11 @@
 // intentionally does not include Bun's ambient types in its client tsconfig.
 import { expect, test } from "bun:test";
 import { Editor, type JSONContent } from "@tiptap/react";
-import StarterKit from "@tiptap/starter-kit";
 import { Markdown } from "tiptap-markdown";
 
 import { normalizeMathDelimiters } from "@/lib/normalize-math";
 
-import { DocumentText } from "./document-text";
+import { DocumentKit } from "./document-text";
 import { getMarkdown } from "./editor-markdown";
 import { registerMathParsing } from "./markdown-it-math";
 import { BlockMath, InlineMath } from "./math-extension";
@@ -21,8 +20,7 @@ function editorWith(content: JSONContent[]) {
   return new Editor({
     element: null,
     extensions: [
-      StarterKit.configure({ text: false }),
-      DocumentText,
+      DocumentKit,
       InlineMath,
       BlockMath,
       Markdown.configure({ html: false, linkify: true, breaks: true }),

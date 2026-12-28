@@ -12,6 +12,9 @@ const instructions = (page: Page, name: string) => form(page, name).getByPlaceho
 /** Beside the window, or under it on a phone. */
 const clickBeside = (page: Page) => page.mouse.click(6, page.viewportSize()!.height - 6);
 
+/** What has the focus, if it's on the page and not in a window over it. */
+const focusBehind = (page: Page) => page.locator("body > :not([data-base-ui-portal]) :focus");
+
 async function openNew(page: Page) {
   await page.getByRole("button", { name: "New agent" }).click();
   await expect(instructions(page, "New agent")).toBeVisible();
@@ -36,6 +39,23 @@ for (const width of ["desktop", "phone"] as const) {
 
       await form(page, "New agent").getByRole("button", { name: "Cancel" }).click();
       await expect(form(page, "New agent")).toHaveCount(0);
+    });
+
+    test("after a click beside the window, the keyboard is still in it", async ({ page, signIn }) => {
+      await signIn();
+      await page.goto("/agents");
+      await openNew(page);
+      await instructions(page, "New agent").fill(TEXT);
+      await clickBeside(page);
+      await expect(instructions(page, "New agent")).toBeFocused();
+      await page.keyboard.type(" Then call.");
+      await expect(instructions(page, "New agent")).toHaveValue(`${TEXT} Then call.`);
+
+      /* More than once around the form, and never to the page behind it. */
+      for (let i = 0; i < 25; i++) {
+        await page.keyboard.press("Tab");
+        await expect(focusBehind(page)).toHaveCount(0);
+      }
     });
   });
 }

@@ -55,7 +55,7 @@ describe("your place in the workspace", () => {
       const out = seat(actor, [OWNER, ADMIN, MEMBER]);
       expect(out.leaveShown).toBe(true);
       expect(out.leaveDisabled).toBe(false);
-      expect(out.text).toContain("including your own chats. To come back, you need a new invite.");
+      expect(out.text).toContain("Your own saved chats stay in your account. You can open them again once you're in a workspace.");
     }
   });
 });
