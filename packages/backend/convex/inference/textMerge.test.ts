@@ -91,6 +91,14 @@ describe("the same words changed on both sides", () => {
     expect(merge(table("41"), table("39"), table("38")).text).toBe(table("39") + "\n| Cooler | 41 |");
   });
 
+  test("keeps a line that ends in a line break in its paragraph, without a stray backslash", () => {
+    const lines = (milk: string) => `Eggs: 10.\\\nMilk: ${milk}\\\nButter: 4.`;
+    expect(merge(lines("7 crates."), lines("8 gallons."), lines("6 gallons."))).toEqual({
+      text: "Eggs: 10.\\\nMilk: 8 gallons.\\\nMilk: 7 crates.\\\nButter: 4.",
+      bothKept: true,
+    });
+  });
+
   test("repeats only the line that differs", () => {
     const base = "Milk: 6\nTea: 2";
     expect(merge("Milk: 7\nTea: 3", "Milk: 8\nTea: 2 boxes", base, true)).toEqual({
@@ -123,6 +131,7 @@ describe("one word or number changed on both sides", () => {
     ['24" x 36"', '30" x 36"', '24" x 40"'],
     ["1 200 lb", "1 300 lb", "2 200 lb"],
     ["555 123-4567", "555 123-4568", "556 123-4567"],
+    ["(555) 123-4567", "(556) 123-4567", "(555) 123-4568"],
     ["save 10%", "save 15%", "save 20"],
     ["well-known", "ill-known", "well-done"],
     ["note\\_2", "note\\_3", "memo\\_2"],
@@ -147,10 +156,10 @@ describe("one word or number changed on both sides", () => {
 
   test("a place inside a word or number is told from one beside it", () => {
     const cut = (marked: string) => cutsWord(marked.replace("^", ""), marked.indexOf("^"));
-    for (const inside of ["6^0", "6^.5", "6.^5", "-^4 F", "1,^200", "1^ 1/2", "10^:30", "gallon^s", "WR55X^-10943", "don^'t", "10^%", "16^×25", "16 x^ 25", "1^ 200"]) {
+    for (const inside of ["6^0", "6^.5", "6.^5", "-^4 F", "1,^200", "1^ 1/2", "10^:30", "gallon^s", "WR55X^-10943", "don^'t", "10^%", "16^×25", "16 x^ 25", "1^ 200", "(555)^ 123-4567"]) {
       expect(cut(inside), inside).toBe(true);
     }
-    for (const beside of ["6^ gallons", "6^.", "6^, 5", "Milk:^ 6", "- ^4", "margin:^12px", "foo^.bar", "f(^6)", "|^6|", "6^ x", "6 ^gallons x 2", "3^ 25", "**6^** x", "^6", "6^", "**^6"]) {
+    for (const beside of ["6^ gallons", "6^.", "6^, 5", "Milk:^ 6", "- ^4", "margin:^12px", "foo^.bar", "f(^6)", "|^6|", "6^ x", "6 ^gallons x 2", "3^ 25", "**6^** x", "(6)^ 25", "+1 ^(555) 123-4567", "^6", "6^", "**^6"]) {
       expect(cut(beside), beside).toBe(false);
     }
   });
@@ -186,6 +195,41 @@ test("no word either side adds is ever lost", () => {
     expect(expected.filter((word) => !words.has(word)), `seed ${seed}`).toEqual([]);
   }
 });
+
+/** A line break in a document is a backslash at the end of the line. With
+ *  nothing below it to go on with, it shows as a backslash. */
+const strayBackslash = /\\\s*?(\n\s*?\n|\n?$)/;
+
+test("no line break is left without a line below it", () => {
+  let kept = 0;
+  for (let seed = 1; seed <= 10_000; seed += 1) {
+    const random = randomFrom(seed);
+    const paragraphs = Array.from({ length: 1 + random(3) }, () =>
+      Array.from({ length: 1 + random(3) }, () => `Item ${"abcdef"[random(6)]}: ${random(9)} boxes.`),
+    );
+    const changed = (tag: string) => {
+      const next = paragraphs.map((lines) => [...lines]);
+      for (let edit = 0; edit <= random(3); edit += 1) {
+        const lines = next[random(next.length)];
+        const at = random(lines.length + 1);
+        const put = [[], [`${tag}${edit} new.`], [`Item ${tag}: ${random(9)} boxes.`]][random(3)];
+        lines.splice(at, random(2), ...put);
+      }
+      return written(next);
+    };
+    const [base, mine, theirs] = [written(paragraphs), changed("mine"), changed("theirs")];
+    const { text, bothKept } = mergeText({ base, mine, theirs });
+    expect(text, `seed ${seed}`).not.toMatch(strayBackslash);
+    if (bothKept) kept += 1;
+  }
+  expect(kept).toBeGreaterThan(500);
+});
+
+const written = (paragraphs: string[][]) =>
+  paragraphs
+    .filter((lines) => lines.length > 0)
+    .map((lines) => lines.join("\\\n"))
+    .join("\n\n");
 
 test("no number is stored that neither side wrote", () => {
   let merged = 0;

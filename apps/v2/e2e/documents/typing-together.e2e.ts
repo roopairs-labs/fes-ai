@@ -215,6 +215,28 @@ test("two new numbers for one are both kept whole", async ({ page, setReply, sig
   await expect((await reopened(page)).locator("p")).toHaveText(lines);
 });
 
+test("a line kept twice in a paragraph of lines shows no backslash", async ({ page, setReply, signIn }) => {
+  const traffic = await interceptConvex(page);
+  const list = await writeList(page, await signIn(), setReply, LIST.replaceAll("\n\n", "\\\n"));
+  traffic.hold(SAVE);
+  await clickEndOf(page, "Milk: 6 gallons.");
+  /* The click lands on the paragraph, which is on its middle line. */
+  for (let key = 0; key < "6 gallons.".length; key += 1) await page.keyboard.press("Backspace");
+  await page.keyboard.type("7 crates.", { delay: 40 });
+  await expect.poll(() => traffic.isHeld(SAVE)).toBe(true);
+  const done = await list.change([[{ find: "6 gallons", replace: "8 gallons" }]]);
+  await expect(page.getByText(done)).toBeVisible();
+  traffic.release(SAVE);
+
+  const lines = ["Eggs: 10 dozen.", "Milk: 8 gallons.", "Milk: 7 crates.", "Butter: 4 pounds."];
+  await expect(page.getByText(BOTH_KEPT)).toBeVisible();
+  await expect.poll(list.saved).toBe(lines.join("\\\n"));
+  for (const editor of [editorOf(page), await reopened(page)]) {
+    await expect(editor.locator("p")).toHaveCount(1);
+    await expect(editor.locator("p")).toHaveText(lines.join(""));
+  }
+});
+
 test("a dropped connection loses neither side", async ({ page, setReply, signIn }) => {
   const traffic = await interceptConvex(page);
   const list = await writeList(page, await signIn(), setReply);
