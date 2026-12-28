@@ -397,3 +397,37 @@ describe("a card that can't run says why, and what to do", () => {
     });
   });
 });
+
+describe("an app that is gone before its card can go up", () => {
+  /** Runs `act` once Gmail has been asked for its tools, the last thing before the card. */
+  const whileListing = (act: () => Promise<unknown>) => {
+    const gmail = globalThis.fetch;
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(init?.body ?? "").includes('"tools/list"')) await act();
+      return await gmail(input, init);
+    });
+  };
+
+  test.each<[string, (chat: Chat) => Promise<unknown>, string]>([
+    [
+      "removed",
+      (chat) => chat.as.mutation(api.mcpServers.removeServer, { id: chat.serverId }),
+      "Gmail was not found",
+    ],
+    ["paused", (chat) => chat.pause(), "Gmail is paused. Resume it on the Integrations page, then ask again."],
+  ])("the app was %s: the reply hears why, in plain words", async (_, change, reason) => {
+    const chat = await gmailChat();
+    whileListing(() => change(chat));
+    const heard: string[] = [];
+    chat.model = (asked) => {
+      heard.push(...asked.results);
+      return alwaysSends(WARM)(asked);
+    };
+    await chat.say("Email ops that the walk-in is warm.");
+    expect(heard).toHaveLength(1);
+    expect(heard[0]).toContain(`Tell the user this reason: ${reason}`);
+    expect(heard[0]).not.toContain("Uncaught");
+    expect(await chat.cards()).toEqual([]);
+    expect(chat.sent).toEqual([]);
+  });
+});
