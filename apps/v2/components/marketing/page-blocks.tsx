@@ -58,7 +58,7 @@ export function SplitSection({
 function ctaClasses(primary: boolean, extra = ""): string {
   return `inline-flex h-10 w-fit cursor-pointer items-center gap-1.5 rounded-full px-5 text-sm font-medium transition active:scale-[0.97] disabled:pointer-events-none disabled:opacity-60 ${
     primary
-      ? "bg-[#0c82f2] text-white hover:bg-[#0b76dc]"
+      ? "bg-[#0a6fd1] text-white hover:bg-[#095fb4]"
       : "text-neutral-700 ring-1 ring-black/10 hover:bg-black/5 dark:text-neutral-200 dark:ring-white/12 dark:hover:bg-white/7"
   } ${extra}`;
 }

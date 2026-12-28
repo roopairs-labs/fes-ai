@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { IconPlus, IconShoppingCartFilled } from "@tabler/icons-react";
 
-import { ConvexError } from "convex/values";
+import { useClerk } from "@clerk/nextjs";
 import { useQuery } from "convex/react";
 import { usePathname } from "next/navigation";
 import { api } from "@whirl/backend/convex/_generated/api";
@@ -56,14 +56,18 @@ import { RequestForm } from "./request-form";
 import {
   afterConfirmation,
   dismissRequest,
+  dropTyped,
   failedSend,
   forgetSends,
+  keepTyped,
   linkedReview,
   newSession,
   openRequest,
   pickUp,
   retryInterrupted,
+  showingForm,
   trackSend,
+  unfiledRequest,
   type RequestSession,
 } from "./request-session";
 import { ORDERS_PAGE_SIZE, useProcurement, type PurchaseOrder } from "./use-orders";
@@ -84,6 +88,11 @@ const EVENT_TOASTS: Record<OrderEvent, string> = {
 };
 
 const ACTION_FALLBACK = "Couldn't update that order. Try again.";
+/* For someone who closed the form while it was sending. */
+const AWAY_TOASTS = {
+  sent: "Your purchase request was sent for approval.",
+  refused: "Your purchase request wasn't sent. To try again, press New purchase request in Orders.",
+};
 
 type OrderTarget = { workspaceId: Id<"workspaces">; expectedActorUserId: string; id: Id<"purchaseOrders"> };
 
@@ -109,10 +118,11 @@ function OrdersPanel({ keeper }: { keeper: FormKeeper }) {
   const [filter, setFilter] = useState<OrderFilter>("all");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [session, setSession] = useState<RequestSession | null>(null);
-  /* While a request is sending its dialog can't be dismissed, and a late
-     answer only closes the session that sent it, never a newer one. Keyed
-     by request so Start another isn't held by the send it left behind. */
+  /* While a request is sending its dialog can't be dismissed, until the form
+     says that it's taking a while. Keyed by request so Start another isn't
+     held by the send it left behind. */
   const [sendingKey, setSendingKey] = useState<string | null>(null);
+  const clerk = useClerk();
   const [busy, setBusy] = useState<Record<string, BusyAction>>({});
   const inFlight = useRef(new Set<string>());
   /* An order opens with focus on its body, not the first link, so Enter
@@ -218,6 +228,9 @@ function OrdersPanel({ keeper }: { keeper: FormKeeper }) {
   const selected = listed ?? waiting.results.find((order) => order._id === selectedId) ?? linkedOrder;
   const recovery = freshRecovery(selected, linkedOrder);
   const showDetail = ordersOpen && selectedId !== null && overview !== undefined;
+  const showForm = ordersOpen && !showDetail && session !== null && overview !== undefined;
+  const shownKey = showForm ? session.requestKey : null;
+  useEffect(() => (shownKey === null ? undefined : showingForm(shownKey)), [shownKey]);
   const viewer = overview ? { userId: overview.userId, canApprove: overview.canApprove } : null;
   /* Moves each time an order opens or closes, so a save knows whether the
      panel that sent it is still there to show a refusal. */
@@ -229,36 +242,46 @@ function OrdersPanel({ keeper }: { keeper: FormKeeper }) {
   const stopSending = (requestKey: string) =>
     setSendingKey((current) => (current === requestKey ? null : current));
 
+  /* New purchase request brings back what was typed, and a send on its way. */
   const dismissForm = () => {
     if (!session) return;
-    setSession((current) => dismissRequest(current, session.requestKey));
+    const sending = owner !== null && unfiledRequest(owner, session.requestKey)?.pending !== undefined;
+    setSession((current) => (sending ? null : dismissRequest(current, session.requestKey)));
   };
 
-  const closeSession = (requestKey: string) => {
+  const cancelForm = () => {
+    if (owner && session) dropTyped(owner, session.requestKey);
+    dismissForm();
+  };
+
+  const closeSent = (requestKey: string) => {
     stopSending(requestKey);
     setSession((current) => afterConfirmation(current, requestKey));
+    setFilter("all");
+    showToast("Sent for approval.");
   };
 
   const submit = async (input: RequestInput, draft: RequestDraft) => {
     if (!session || !overview || !owner) throw new Error("Orders are still loading. Try again in a moment.");
     const { requestKey } = session;
+    const stillSignedIn = () => clerk.user?.id === overview.userId;
     setSendingKey(requestKey);
     markReceipt(owner, requestKey, true);
     try {
       const sent = request({ workspaceId: overview.workspaceId, expectedActorUserId: overview.userId, requestKey, ...input });
-      trackSend(owner, requestKey, draft, sent);
+      trackSend(owner, requestKey, draft, sent, (outcome) => {
+        if (stillSignedIn()) showToast(AWAY_TOASTS[outcome]);
+      });
       await sent;
     } catch (error) {
-      if (error instanceof ConvexError && !session.retrying) markReceipt(owner, requestKey, false);
+      /* A refusal means nothing was filed, except for a retry: its first send
+         can be the reason. */
+      if (!session.retrying) markReceipt(owner, requestKey, false);
       stopSending(requestKey);
       throw error;
     }
     forgetForm(keeper, owner, requestKey);
-    closeSession(requestKey);
-    if (liveOwner.current !== owner) return;
-    markReceipt(owner, requestKey, false);
-    setFilter("all");
-    showToast("Sent for approval.");
+    if (stillSignedIn()) markReceipt(owner, requestKey, false);
   };
 
   const openNew = () => setSession(openRequest(owner));
@@ -407,7 +430,7 @@ function OrdersPanel({ keeper }: { keeper: FormKeeper }) {
       {/* A prefill that lands before sign-in waits here and opens once the
           team's workspace is known. */}
       <Dialog
-        open={ordersOpen && !showDetail && session !== null && overview !== undefined}
+        open={showForm}
         onOpenChange={(open) => !open && !showDetail && sendingKey !== session?.requestKey && dismissForm()}
       >
         <DialogContent className="top-[6vh] max-h-[88dvh] max-w-lg overflow-y-auto">
@@ -426,7 +449,7 @@ function OrdersPanel({ keeper }: { keeper: FormKeeper }) {
                 userId={overview.userId}
                 requestKey={session.interruptedKey}
                 onClose={() => setSession(null)}
-                onRetry={() => setSession(retryInterrupted(session))}
+                onRetry={() => setSession(retryInterrupted(session, owner))}
                 onView={(id) => {
                   markReceipt(owner, session.interruptedKey!, false);
                   setSession(linkedReview(session));
@@ -441,25 +464,21 @@ function OrdersPanel({ keeper }: { keeper: FormKeeper }) {
           ) : session && (
             <div className="mt-4">
               <RequestForm
-                key={session.requestKey}
+                key={`${session.requestKey}:${session.linkedQuantity}`}
                 initial={session.draft}
                 storeSearch={session.draft.url === ""}
                 droppedUrl={session.droppedUrl}
                 pending={session.pending}
+                refused={session.refused}
                 onSubmit={submit}
-                onCancel={dismissForm}
+                onCancel={cancelForm}
+                onSlow={() => stopSending(session.requestKey)}
                 onPendingFailed={(pending) => setSession((current) => failedSend(current, pending))}
                 onDraftChange={(draft) => {
                   latestDraft.current = { requestKey: session.requestKey, draft };
+                  if (owner) keepTyped(owner, session, draft);
                 }}
-                onSent={() => {
-                  if (owner) {
-                    markReceipt(owner, session.requestKey, false);
-                    forgetForm(keeper, owner, session.requestKey);
-                  }
-                  closeSession(session.requestKey);
-                  showToast("Sent for approval.");
-                }}
+                onSent={() => closeSent(session.requestKey)}
                 onStartAnother={() => setSession(session.another ?? newSession())}
               />
             </div>

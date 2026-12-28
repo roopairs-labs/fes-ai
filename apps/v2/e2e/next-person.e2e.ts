@@ -1,5 +1,7 @@
 import type { Page } from "@playwright/test";
+import { api } from "@whirl/backend/convex/_generated/api";
 
+import { interceptConvex } from "./support/convex-traffic";
 import { expect, test } from "./support/fixtures";
 import type { Person } from "./support/people";
 
@@ -67,6 +69,72 @@ test("after a session runs out, only the same person finds their unsent message"
   await useSignInForm(page, omar);
   await expect(menuOf(page, OMAR)).toBeVisible();
   await expect(messageBox(page)).toHaveValue("");
+});
+
+const requestForm = (page: Page) => page.getByRole("dialog", { name: "New purchase request" });
+const openOrders = (page: Page) => page.getByRole("button", { name: "Orders", exact: true }).click();
+const newRequest = (page: Page) => page.getByRole("button", { name: "New purchase request" }).first().click();
+
+/** Sends a request that gets no answer, closes its form and goes to a chat. */
+async function leaveUnsentRequest(page: Page) {
+  const convex = await interceptConvex(page);
+  const form = requestForm(page);
+  await page.goto("/orders");
+  await newRequest(page);
+  await form.getByLabel("Product link").fill("https://www.homedepot.com/p/Hammer-Drill/317191212");
+  await form.getByLabel("What is it?").fill("Hammer drill");
+  await form.getByLabel("Spend up to").fill("450");
+  await form.getByLabel("Ship to").fill("Harbor Street, 100 Main St");
+  convex.hold(api.procurement.request);
+  await form.getByRole("button", { name: "Send for approval" }).click();
+  await form.getByRole("button", { name: "Close" }).click();
+  await page.getByRole("button", { name: "New", exact: true }).click();
+  await expect(messageBox(page)).toBeVisible();
+  return convex;
+}
+
+test("after a session runs out, the next person sees nothing of an unsent purchase request", async ({
+  page,
+  signIn,
+  addPerson,
+}) => {
+  const { workspaceId } = await signIn(DANA);
+  const omar = await addPerson({ ...OMAR, seat: "admin", workspaceId: workspaceId! });
+  await leaveUnsentRequest(page);
+
+  await endSession(page);
+  await useSignInForm(page, omar);
+  await expect(menuOf(page, OMAR)).toBeVisible();
+  await openOrders(page);
+  await expect(page.getByText("No orders yet")).toBeVisible();
+  await newRequest(page);
+  await expect(requestForm(page).getByRole("button", { name: "Send for approval" })).toBeEnabled();
+  await expect(requestForm(page).getByLabel("What is it?")).toHaveValue("");
+  await expect(requestForm(page).getByLabel("Ship to")).toHaveValue("");
+});
+
+test("a purchase request refused while its sender was signed out is theirs to send again", async ({ page, signIn }) => {
+  const dana = await signIn(DANA);
+  const convex = await leaveUnsentRequest(page);
+
+  await endSession(page);
+  await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
+  convex.release(api.procurement.request);
+  await useSignInForm(page, dana);
+  await openOrders(page);
+  await newRequest(page);
+  const form = requestForm(page);
+  await expect(form.getByLabel("What is it?")).toHaveValue("Hammer drill");
+  await expect(form.getByRole("alert")).toBeVisible();
+  // Not toHaveCount, which would wait for the message to go away.
+  expect(await page.getByText(/Your purchase request/).count()).toBe(0);
+
+  await form.getByRole("button", { name: "Send for approval" }).click();
+  await expect(form).toBeHidden();
+  await expect(page.getByRole("listitem").filter({ hasText: "Hammer drill" })).toHaveCount(1);
+  const [first, second, ...others] = convex.sent(api.procurement.request);
+  expect(second.requestKey).toBe(first.requestKey);
+  expect(others).toEqual([]);
 });
 
 /** Our server hears what the page sends this much later, in the same order. */
