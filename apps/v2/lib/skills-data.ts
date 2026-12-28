@@ -6,6 +6,7 @@ import type { FunctionReturnType } from "convex/server";
 
 import { api } from "@whirl/backend/convex/_generated/api";
 import type { Id } from "@whirl/backend/convex/_generated/dataModel";
+import { useAgentAccess } from "./agent-access";
 import { useCachedList } from "./cached-list";
 import type { MentionTarget, MentionTargets } from "./integrations";
 import { useHasSeat, useMemberQuery } from "./use-member-query";
@@ -113,12 +114,14 @@ function useInstalledRows(
  *  kinds without caring which is which. The composer keeps the two lists
  *  separate, so the send payload can still tell them apart. The cached rows
  *  outlive a sign-out, so without a seat there are none: they'd be someone
- *  else's. */
-export function useMentionableSkills(): MentionTarget[] {
-  return useMentionableSkillsResult().targets;
+ *  else's. With an agent, only the ones it may use. */
+export function useMentionableSkills(agentKey: string | null = null): MentionTarget[] {
+  const { targets } = useMentionableSkillsResult();
+  const { skill: mayUse } = useAgentAccess(agentKey);
+  return useMemo(() => targets.filter(({ name }) => mayUse(name)), [targets, mayUse]);
 }
 
-/** The same list, and whether it's the live one: cached rows may be old. */
+/** The whole list, and whether it's the live one: cached rows may be old. */
 export function useMentionableSkillsResult(): MentionTargets {
   const hasSeat = useHasSeat();
   const live = useMemberQuery(api.skillStore.listInstalled, {}, "mentionable skills");

@@ -93,6 +93,7 @@ import { ArtifactPanel } from "./thread/artifacts/artifact-panel";
 import { SectionErrorBoundary } from "./errors/section-error-boundary";
 import { ThreadToolbar } from "./thread/thread-toolbar";
 import { AgentPicker } from "./agents/agent-picker";
+import { useAgentAccess } from "@/lib/agent-access";
 import { setNextChatAgent, useChatAgent } from "@/lib/agents";
 import {
   messageRows,
@@ -778,6 +779,7 @@ export function ChatView({
                         onMessages={handleMessages}
                         authReady={!isLoading}
                         isAuthenticated={isAuthenticated}
+                        agentKey={chatAgent.agentKey}
                         ephemeral={incognito.enabled}
                         compaction={activeThread ?? undefined}
                       />
@@ -866,6 +868,7 @@ export function ChatView({
                       />
                     ) : undefined
                   }
+                  agentKey={chatAgent.agentKey}
                   textareaRef={composerRef}
                   floating={inThread}
                   isGenerating={inThread && isGenerating}
@@ -976,6 +979,7 @@ const LiveThread = memo(function LiveThread({
   onMessages,
   authReady,
   isAuthenticated,
+  agentKey,
   ephemeral = false,
   compaction,
 }: {
@@ -983,6 +987,7 @@ const LiveThread = memo(function LiveThread({
   onMessages: (threadId: string, messages: ChatMessage[] | undefined) => void;
   authReady: boolean;
   isAuthenticated: boolean;
+  agentKey: string | null;
   /** Incognito: keep the transcript out of the localStorage cache. */
   ephemeral?: boolean;
   compaction?: ThreadSummary;
@@ -996,6 +1001,7 @@ const LiveThread = memo(function LiveThread({
   const { retryAssistant, editUserMessage, branchFromMessage, rollbackToMessage } =
     useMessageActions();
   const { openThread } = useView();
+  const { app: mayUseApp, skill: mayUseSkill } = useAgentAccess(agentKey);
 
   useEffect(() => {
     onMessages(threadId, messages);
@@ -1010,8 +1016,12 @@ const LiveThread = memo(function LiveThread({
   );
   const handleEdit = useCallback(
     async (message: ChatMessage, content: string, _opened?: unknown, tags?: EditedTags) => {
+      const usable = {
+        integrations: tags?.integrations?.filter(({ name }) => mayUseApp(name)),
+        skills: tags?.skills?.filter(({ name }) => mayUseSkill(name)),
+      };
       try {
-        await editUserMessage(threadId, message.id, content, tags);
+        await editUserMessage(threadId, message.id, content, usable);
       } catch (error) {
         // The server's own words for a refusal ("too long to save").
         showToast(sendFailureMessage(error, GENERIC_EDIT_FAILURE));
@@ -1019,7 +1029,7 @@ const LiveThread = memo(function LiveThread({
         throw error;
       }
     },
-    [editUserMessage, threadId],
+    [editUserMessage, threadId, mayUseApp, mayUseSkill],
   );
   const handleBranch = useCallback(
     (message: ChatMessage) =>

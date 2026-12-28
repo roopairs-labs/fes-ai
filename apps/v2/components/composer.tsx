@@ -177,6 +177,7 @@ export function Composer({
   onQuestionAnswered,
   actionsRef,
   accessory,
+  agentKey = null,
 }: {
   value: string;
   onValueChange: (value: string) => void;
@@ -243,6 +244,8 @@ export function Composer({
   /** An extra control for the pill's right corner, ahead of the model chip
    *  (the chat face puts the agent picker here). */
   accessory?: ReactNode;
+  /** The agent that answers. Only its own apps and skills can be tagged. */
+  agentKey?: string | null;
 }) {
   const fallbackRef = useRef<HTMLTextAreaElement>(null);
   const ref = textareaRef ?? fallbackRef;
@@ -693,8 +696,8 @@ export function Composer({
   /* The "/" and "@" command palette: models, gates, and mentions without
      leaving the keyboard. It reads the same state the chips edit. */
   const { openPricing } = useView();
-  const integrations = useMentionableIntegrations(isLocked);
-  const mentionableSkills = useMentionableSkills();
+  const integrations = useMentionableIntegrations(isLocked, agentKey);
+  const mentionableSkills = useMentionableSkills(agentKey);
   /* Declared after the mention hooks dispatch reads. */
   useImperativeHandle(actionsRef, () => ({
     send: (text: string) => {
@@ -1084,6 +1087,7 @@ export function Composer({
                 <div ref={plusRef} className="absolute bottom-2 left-2">
                   <AttachMenu
                     integrations={integrations}
+                    skills={mentionableSkills}
                     onMention={insertMention}
                     onFiles={attachments.addFiles}
                     onVoice={startVoice}
