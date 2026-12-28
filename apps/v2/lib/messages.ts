@@ -172,10 +172,10 @@ export type MessagePhase = {
   account?: string;
   decision?: "approved" | "denied";
   /* What became of it: the approved call ran (executed / failed), the
-     request was voided (cancelled / expired), or it was sent and access
-     ended before its answer came back (unknown). */
+     request was voided (cancelled / expired), or it was sent and nothing
+     shows whether it ran (unknown). */
   outcome?: "executed" | "failed" | "cancelled" | "expired" | "unknown";
-  /* Why a cancelled one didn't run, and what to do about it. */
+  /* Why it didn't run or may not have, and what to do about it. */
   reason?: string;
   /* You already approved this same action in this chat, and it may have run. */
   repeat?: boolean;

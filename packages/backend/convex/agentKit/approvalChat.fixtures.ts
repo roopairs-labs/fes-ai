@@ -221,8 +221,8 @@ export async function gmailChat(options: { agent?: boolean; ownKey?: boolean } =
     /** What the model was told when it had to answer in one piece: to write a
      *  summary, or a reply that came back empty. */
     toldAtOnce: [] as string[],
-    /** What goes wrong with the next call: Gmail answers with an error and does
-     *  nothing, or does it and its answer is lost. */
+    /** What goes wrong with the next call: Gmail turns it down and does nothing,
+     *  or does it and its answer is lost. */
     trouble: undefined as "error" | "no answer" | undefined,
     /** Runs once, while Gmail is busy with the next call. */
     meanwhile: undefined as (() => Promise<unknown>) | undefined,
@@ -301,7 +301,8 @@ export async function gmailChat(options: { agent?: boolean; ownKey?: boolean } =
       chat.meanwhile = undefined;
       await meanwhile?.();
       if (trouble === "error") {
-        return reply({ isError: true, content: [{ type: "text", text: "mailbox full" }] });
+        const refusal = { error: { code: 403, status: "PERMISSION_DENIED", message: "mailbox full" } };
+        return reply({ isError: true, content: [{ type: "text", text: JSON.stringify(refusal) }] });
       }
       if (body.params.name === SEND) chat.sent.push(JSON.stringify(body.params.arguments));
       if (trouble === "no answer") return new Response("bad gateway", { status: 502 });

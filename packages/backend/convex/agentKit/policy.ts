@@ -3,7 +3,7 @@ import type { Tool } from "ai";
 import { ACCESS_ENDED_TOOL_RESULT } from "../inference/accessGuard";
 import { isFesToolName } from "../fes/kinds";
 import { LOCATOR_TOOL_NAME } from "../fes/locatorTypes";
-import type { McpCallAuthorizer, McpDelivery } from "../inference/mcp";
+import type { McpCallAuthorizer, McpCallOutcome } from "../inference/mcp";
 import {
   type AppSays,
   appSays,
@@ -294,12 +294,12 @@ export type ApprovalGateDeps = {
    *  the call's pending tool chip). When none went up, why: `refused` is for a
    *  chat that can't ask right now, in words the user can read. */
   requestApproval: (action: GatedAction) => Promise<void | NoCard | { refused: string }>;
-  /** Record on the approval whether the approved call worked, or, when
-   *  access ended, whether it was never sent or its outcome is unknown. */
+  /** Record on the approval whether the approved call worked, and if it
+   *  didn't, whether it was never sent or nobody can tell, and why. */
   recordOutcome?: (
     approvalId: string,
     ok: boolean,
-    detail?: { delivery: McpDelivery },
+    detail?: Omit<McpCallOutcome, "ok">,
   ) => Promise<void>;
   /** Settle the pending tool chip for a call the gate refused. */
   onBlocked?: (
@@ -428,8 +428,8 @@ export function createApprovalGate(deps: ApprovalGateDeps): McpCallAuthorizer {
       const recheckApproval = deps.recheckApproval;
       return {
         allow: true,
-        settle: async ({ ok, delivery }) => {
-          await deps.recordOutcome?.(approvalId, ok, ...(delivery ? [{ delivery }] : []));
+        settle: async ({ ok, ...detail }) => {
+          await deps.recordOutcome?.(approvalId, ok, ...(detail.delivery || detail.reason ? [detail] : []));
         },
         ...(recheckApproval
           ? {

@@ -700,7 +700,7 @@ const PLAIN_REASONS = new Set(["BAD_ADDRESS", "RESPONSE_TOO_LARGE", MISSING_PERM
 /** JSON-RPC's code for a protocol version the server doesn't speak. */
 const UNSUPPORTED_VERSION = "-32022";
 /** Reasons written here because the server gave none. */
-const NO_REASON_GIVEN = /^The integration |^\S+ was rejected with HTTP \d+\.$/;
+export const NO_REASON_GIVEN = /^The integration |^\S+ was rejected with HTTP \d+\.$/;
 
 /**
  * A failed connection in words for the person whose server it is: what went

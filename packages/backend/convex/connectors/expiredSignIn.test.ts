@@ -166,3 +166,12 @@ test.each([
     vi.unstubAllGlobals();
   }
 });
+
+test("a denied file still leaves the connection working, but does not count as an executed approval", async () => {
+  const chat = await gmailChat();
+  gmailAnswers(NOT_SHARED);
+  await ask(chat, "Open the cooler plan.");
+  expect(await card(chat)).toBe("connected");
+  expect(await offered(chat)).toEqual([]);
+  expect((await chat.cards())[0]).toMatchObject({ decision: "approved", outcome: "failed" });
+});
