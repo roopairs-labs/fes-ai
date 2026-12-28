@@ -2,7 +2,7 @@
 
 Kept by the release owner (FESA-53) and updated with each release. Assignments come from the Captain's roster.
 
-Last change: 2026-12-27 22:26 PT.
+Last change: 2026-12-27 22:38 PT.
 
 67 threads: 44 working, 23 stopped. PRs into `fes/cloud-integration`: 4 open, 525 merged, 4 closed.
 

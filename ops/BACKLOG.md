@@ -151,6 +151,8 @@ Each branch is pushed and has no pull request. All of them are from Dec 27, so c
 - Chat: a parts reply should name the store cards that match the model asked about, instead of describing the options in general. Seen by Aside on release 70 with a True T-49 gasket. No owner. (FESA-1)
 - Documents: when a person's save lands after FES AI's edit, the document says the words were changed twice, but the reply above still says the change was made. Saying so in the chat would be new. From fes-ai#605. No owner. (FESA-73)
 - Documents: with the network fully off, a document shows no sign that it's offline or that a line isn't saved yet. The line itself is kept and saved later. Aside's idea on release 73: "You're offline. Changes save when you're back." No owner. (FESA-1)
+- Approval cards: when a sent action gets no answer, the step says "Couldn't reach <app>" while the card says the request was sent. No owner. (FESA-89)
+- Orders: History says "Waiting by". The fix is pushed on fes/cloud/walk-rest-c24 and builds on fes-ai#225. "@" offers apps the chosen agent can't use: fix on fes/cloud/walk-rest-e29. No pull requests. (FESA-89)
 
 ### Left over from the December 27 branches, on purpose
 
