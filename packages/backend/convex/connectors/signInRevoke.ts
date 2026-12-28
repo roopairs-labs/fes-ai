@@ -5,6 +5,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import { internalAction, internalMutation, internalQuery, type MutationCtx, type QueryCtx } from "../_generated/server";
 import { decryptSecret } from "../inference/crypto";
 import { revokeSignIn } from "../inference/mcpRevoke";
+import { isFlowExpired } from "../mcpOAuthFlow";
 import { CLEANUP_STALE_MS, SEAT_ENDED_RETRY_DELAYS_MS } from "./rows";
 
 /* Sign-ins to apps we connect to directly, kept after their connection ended
@@ -67,11 +68,11 @@ async function signedInAgain(
     .collect();
   for (const server of servers) {
     if (server.oauth?.connected && isSameClient(server.oauth)) return true;
-    const open = await ctx.db
+    const flows = await ctx.db
       .query("mcpOAuthFlows")
       .withIndex("by_server", (q) => q.eq("serverId", server._id))
       .collect();
-    if (open.some((flow) => isSameClient(flow.client ?? server.oauth))) return true;
+    if (flows.some((flow) => !isFlowExpired(flow) && isSameClient(flow.client ?? server.oauth))) return true;
   }
   return false;
 }

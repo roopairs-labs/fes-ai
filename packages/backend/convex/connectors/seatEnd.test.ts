@@ -7,6 +7,7 @@ import { encryptSecret } from "../inference/crypto";
 import { deliver, userDeleted, WEBHOOK_SECRET } from "../membership/clerkWebhook.fixtures";
 import { activateSeat } from "../membership/guard";
 import { as, code, mirror, seedAcme, seedWorkspace, setup, type T } from "../membership/invites.fixtures";
+import { OAUTH_FLOW_TTL_MS } from "../mcpOAuthFlow";
 import { SEAT_ENDED_RETRY_DELAYS_MS } from "./rows";
 
 /* When someone's seat ends, their app connections end with it. Cat has one of
@@ -414,6 +415,15 @@ describe("tokens that can't be saved", () => {
     await t.run((ctx) => ctx.db.insert("mcpOAuthFlows", flow(connected.direct, "state-2")));
     await refused(t, connected.direct);
     expect(revoked).toEqual([]);
+  });
+
+  test("are revoked when the person started signing in again, but too long ago to finish", async () => {
+    const { t, connected } = await start();
+    await as(t, "cat").mutation(api.mcpOAuthFlow.disconnectOAuth, { id: connected.direct });
+    const createdAt = Date.now() - OAUTH_FLOW_TTL_MS - 1;
+    await t.run((ctx) => ctx.db.insert("mcpOAuthFlows", { ...flow(connected.direct, "state-2"), createdAt }));
+    await refused(t, connected.direct);
+    expect(revoked).toEqual(["refresh-2", "access-2"]);
   });
 
   test("aren't sent on a later try once the person has signed in again", async () => {

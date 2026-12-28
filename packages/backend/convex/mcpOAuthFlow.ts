@@ -124,6 +124,9 @@ const clientOf = (flow: Doc<"mcpOAuthFlows">, server: Doc<"mcpServers"> | null) 
 /** How long a Connect's sign-in link stays usable. */
 export const OAUTH_FLOW_TTL_MS = 60 * 60 * 1000;
 
+export const isFlowExpired = ({ createdAt }: Doc<"mcpOAuthFlows">) =>
+  Date.now() - createdAt > OAUTH_FLOW_TTL_MS;
+
 /** Look up an in-flight flow (and its server) by the OAuth `state` param. A
  *  flow older than OAUTH_FLOW_TTL_MS is deleted and treated as missing, so a
  *  leaked `state` doesn't stay usable. A mutation for that delete. */
@@ -141,7 +144,7 @@ export const getFlowAndServer = internalMutation({
       .withIndex("by_state", (q) => q.eq("state", state))
       .unique();
     if (!flow) return null;
-    if (Date.now() - flow.createdAt > OAUTH_FLOW_TTL_MS) {
+    if (isFlowExpired(flow)) {
       await ctx.db.delete(flow._id);
       return null;
     }
