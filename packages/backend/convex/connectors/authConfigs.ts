@@ -49,19 +49,19 @@ const savedConfig = (ctx: QueryCtx | MutationCtx, toolkit: string) =>
     .withIndex("by_toolkit", (q) => q.eq("toolkit", toolkit))
     .unique();
 
-/** Whether an app that should ask for little is asking for more, because it was
- *  taken back, the small auth config was refused, or this person's sign-in,
- *  still under way, went the old way after a try with the small one. */
+/** Whether an app that should ask for little is asking for more. A sign-in this
+ *  person has under way answers for itself: its page is already made, so nothing
+ *  that happens since changes it. Otherwise it's yes when the app was taken back
+ *  or the small auth config was refused. */
 export async function asksForMore(
   ctx: QueryCtx,
   toolkit: string,
   attempt?: ConnectAttempt,
 ): Promise<boolean> {
   if (!appAccess(toolkit)) return false;
+  if (attempt && !attempt.usedAt) return !attempt.authConfigId;
   const scopes = wantedScopes(toolkit);
   if (!scopes) return true;
-  // Its page is already made, so nothing that happens since changes it.
-  if (attempt && !attempt.usedAt && !attempt.authConfigId) return true;
   const row = await savedConfig(ctx, toolkit);
   return row?.scopes === scopes && row.refusedAt !== undefined;
 }

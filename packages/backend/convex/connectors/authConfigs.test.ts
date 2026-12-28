@@ -267,6 +267,23 @@ describe("a refused small sign-in stops nobody", () => {
     expect(await asksForMore(t)).toBe(false);
   });
 
+  test("a page that asks for the small set gets no warning when somebody else is refused it", async () => {
+    const t = setup();
+    const { serverId } = await connect(t);
+    refuse = (call) => (usesSmall(call) ? 400 : undefined);
+    await connect(t, ben);
+    expect(signedInWith().at(-1)).toBeUndefined();
+    expect((await install(t, serverId)).attempt).toMatchObject({ authConfigId: SMALL });
+    expect(await asksForMore(t)).toBe(false);
+    expect(await asksForMore(t, "gmail", ben)).toBe(true);
+    // Whoever has no page open gets the wider one.
+    expect(await asksForMore(t, "gmail", person("cat"))).toBe(true);
+    // And so does her next press.
+    await connect(t);
+    expect(signedInWith().at(-1)).toBeUndefined();
+    expect(await asksForMore(t)).toBe(true);
+  });
+
   test("once it has worked for someone, an unfinished try gets it again", async () => {
     const t = setup();
     const { serverId } = await connect(t);
