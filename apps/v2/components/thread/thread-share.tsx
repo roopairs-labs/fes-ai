@@ -56,6 +56,8 @@ export function ThreadShare({ threadId }: { threadId: string }) {
   const [confirmingStop, setConfirmingStop] = useState(false);
   const [stopping, setStopping] = useState(false);
 
+  /* Kept past this point, it would outlive a link stopped in another tab. */
+  if (thread?.shareId && localShareId !== null) setLocalShareId(null);
   const shareId = thread?.shareId ?? localShareId;
   const shared = shareId !== null && shareId !== undefined;
 
