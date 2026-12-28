@@ -6,13 +6,17 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 import type { ChatMessage } from "@/lib/messages";
 
+/** The status of the reader's own OpenRouter key, when they saved one. */
+let ownKey: "invalid" | "unverified" | null = null;
+
 const realConvexReact = await import("convex/react");
 mock.module("convex/react", () => ({
   ...realConvexReact,
-  useConvexAuth: () => ({ isLoading: false, isAuthenticated: false }),
+  useConvexAuth: () => ({ isLoading: false, isAuthenticated: ownKey !== null }),
   useQuery: () => undefined,
   // Optional reads (lib/use-optional-query.ts) come through here.
-  useQueries: () => ({}),
+  useQueries: (requests: { value?: { args: { provider?: string } } }) =>
+    ownKey && requests.value?.args.provider ? { value: { key: { status: ownKey } } } : {},
 }));
 
 const { AssistantMessage } = await import("./assistant-message");
@@ -28,6 +32,7 @@ beforeEach(() => {
   process.env.TZ = "America/Los_Angeles";
 });
 afterEach(() => {
+  ownKey = null;
   setSystemTime();
   process.env.TZ = testZone;
 });
@@ -60,6 +65,16 @@ test("before the reset it gives the time and the way to keep going", () => {
   expect(banner).toContain("Come back at 4:00 PM, or add your own OpenRouter key");
   expect(banner).toContain("Add my key");
   expect(banner).not.toContain("Try again");
+});
+
+test("with a saved key that isn't working, the way to keep going is to check it", () => {
+  for (const status of ["invalid", "unverified"] as const) {
+    ownKey = status;
+    const banner = bannerAt(REFUSED_AT, { updatedAt: REFUSED_AT });
+    expect(banner).toContain("Come back at 4:00 PM, or check your OpenRouter key");
+    expect(banner).toContain("Check my key");
+    expect(banner).not.toMatch(/add (my|your)/i);
+  }
 });
 
 test("from the reset on it offers the reply again", () => {
