@@ -234,7 +234,7 @@ export function IntegrationCard({
           <StatusText {...line} />
         )}
       </Fade>
-      {item.note && !connection && (
+      {item.note && (!connection || (owed && item.asksForMore)) && (
         <p className="basis-full text-[12px]/4 text-muted-foreground/80">{item.note}</p>
       )}
       {reminders.length > 0 && (

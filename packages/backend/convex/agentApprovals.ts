@@ -419,7 +419,8 @@ export const requestApproval = internalMutation({
     if (!noCard) await closeOtherCards(ctx, args.threadId, call, ON_NEWER_CARD);
     // Read after closeOtherCards, which may have changed a card on this reply.
     const phases = [...((await ctx.db.get(args.assistantId))?.phases ?? [])];
-    const pendingChip = phases.findLastIndex((phase) => phase.kind === "mcp" && phase.pending);
+    // The calls of one reply ask in the order it made them.
+    const pendingChip = phases.findIndex((phase) => phase.kind === "mcp" && phase.pending);
     if (noCard) {
       if (pendingChip >= 0) phases.splice(pendingChip, 1);
       await ctx.db.patch(args.assistantId, { phases, updatedAt: Date.now() });

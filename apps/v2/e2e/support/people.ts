@@ -4,7 +4,7 @@ import { api } from "@whirl/backend/convex/_generated/api";
 import type { Id } from "@whirl/backend/convex/_generated/dataModel";
 import { ConvexHttpClient } from "convex/browser";
 
-import { sessionToken } from "./clerk";
+import { PLATFORM_ADMIN_ID, sessionToken } from "./clerk";
 import { CONVEX_SITE_URL, CONVEX_URL } from "./server";
 
 const SEATS = ["owner", "admin", "member", "none", "platform-admin"] as const;
@@ -31,7 +31,7 @@ export type Person = {
   workspaceId: string | null;
 };
 
-export const PLATFORM_ADMIN_ID = "user_e2e_platform_admin";
+export { PLATFORM_ADMIN_ID };
 export const WEBHOOK_SECRET = `whsec_${randomBytes(24).toString("base64")}`;
 
 /** Makes a new person the way production does: Clerk's webhook announces them,

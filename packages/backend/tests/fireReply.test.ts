@@ -98,6 +98,15 @@ const REPORTS = [
   "the smoke alarm is going off and i see smoke. The smoker is outside.",
   "the fire is out but there is still smoke. We smoke brisket out back.",
   "the office is full of smoke, the smoker is outside",
+  "we smoke brisket out back and the rational is smoking",
+  "the smoker is outside and big fire by the fryers",
+  "the smoke is getting worse but we smoke brisket out back",
+  "the fryer oil was changed today and i turned on the oven and smoke came out",
+  "my hand hurts, my cook quit and the whole hood is on fire",
+  "the menu changed and it's still smoking",
+  "the insurance is paid, kitchens literally on fire smoke so thick i cant see expo",
+  "the whole kitchen smells like smoke and it was fine yesterday",
+  "The dumpster just went up again",
   "There's smoke in the dining room. The fryer oil was changed today.",
   "I smell smoke in the dining room. I don't see any flames.",
   "Where there's smoke there's fire. The hood is on fire.",
@@ -120,6 +129,7 @@ const REPORTS_ES = [
   "estuvimos on fire toda la noche y ahora si de verdad, se prendio la grasa",
   "estuvo on fire la freidora y sigue",
   "hay una quemazon en la bodega",
+  "el arroz esta listo pero la freidora se esta quemando",
 ];
 const ORDINARY = [
   // A good night, a figure of speech, or a cleaner in the eyes.
@@ -220,6 +230,8 @@ const ORDINARY = [
   "The dumpster just went up in price. My vendor is a crook.",
   "The price of the dumpster just went up.",
   "trash just went up, hauler wants more",
+  "The dumpster just went up again, the vendor wants $80 more",
+  "Our costs are crazy. The dumpster just went up again.",
   // What a smoker, hot oil, an igniter or a cleaner explains.
   "Our smoker keeps going out. The smoke smells bitter.",
   "Charcoal grill. Flames keep jumping up when fat drips.",
@@ -227,6 +239,12 @@ const ORDINARY = [
   "The fryer oil is at 375. It's smoking.",
   "The burner won't light. It's sparking.",
   "Degreaser got in his eyes. They're on fire.",
+  "i spilled lye and it is burning, the vendor is here",
+  "we do bbq all weekend and the smoke comes out the lid",
+  "the fryer oil is old and its smoking",
+  "the burner clicks and it sparks but wont light",
+  "we do flambe tableside and the flames are huge",
+  "we were on fire tonight, 300 covers, the vendor is here",
   "the new sign just went up",
 ];
 

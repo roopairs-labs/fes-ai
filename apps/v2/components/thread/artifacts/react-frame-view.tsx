@@ -257,6 +257,7 @@ export function ReactFrameView({
       title={title || "FES AI artifact"}
       sandbox={ARTIFACT_IFRAME_SANDBOX}
       src="/artifact-frame"
+      referrerPolicy="no-referrer"
       onPointerEnter={grabFocus}
       onPointerLeave={releaseFocus}
       className="block h-full w-full max-w-full border-0 bg-transparent"

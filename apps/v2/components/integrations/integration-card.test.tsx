@@ -68,6 +68,18 @@ test("the button that fixes a connection names its app, starting with its own wo
   ]);
 });
 
+test("a sign-in that asks for more says so until it's finished, and other notes only before it starts", () => {
+  const card = (status: "pending" | "needs_reconnect" | "connected", asksForMore: boolean) => {
+    const item = gmail(null);
+    const note = "Read the list.";
+    return lines({ ...item, note, asksForMore, connection: { ...item.connection!, status } });
+  };
+  expect(card("pending", true)).toContain("Read the list.");
+  expect(card("needs_reconnect", true)).toContain("Read the list.");
+  expect(card("connected", true)).not.toContain("Read the list.");
+  expect(card("pending", false)).not.toContain("Read the list.");
+});
+
 test("a connected card says which account signed in, when the app says", () => {
   expect(lines(gmail("sam@example.com"))).toEqual(["Connected", "sam@example.com"]);
   expect(lines(gmail(null))).toEqual(["Connected"]);

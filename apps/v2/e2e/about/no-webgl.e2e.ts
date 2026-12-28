@@ -23,7 +23,7 @@ test("the about page opens in a browser without WebGL", async ({ page }) => {
   // The picture has asked for WebGL and been refused.
   await expect(page.locator("html[data-webgl=refused]")).toBeAttached();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(
-    "Your AI FM for restaurant equipment.",
+    "Your AI for restaurant equipment.",
   );
   const box = page.getByPlaceholder("Ask anything");
   await box.fill("My fryer is cold");

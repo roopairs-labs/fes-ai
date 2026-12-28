@@ -202,7 +202,7 @@ for (const mode of ["public", "invite_only"] as const) {
       await turn(false);
       const alice = as("alice");
       expect(await refusal(alice.action(api.mcpOAuthFlow.finishOAuth, { state: "old", code: "code-1", iss: [] }))).toBe(
-        "This sign-in link has expired. Try connecting again.",
+        "This sign-in link was already used or has expired. Check the connection in Integrations.",
       );
       expect(await refusal(alice.action(api.connectors.flow.completeVerifiedAuth, { sessionUri: "old" }))).not.toBe(OFF);
       expect(await refusal(alice.action(api.connectors.finish.finishConnection, { serverId: "old", attemptId: "old" }))).toBe(
