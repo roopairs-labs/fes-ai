@@ -1286,8 +1286,9 @@ export function createMcpGatewayTools({
         if (!failure || isAuthFailure(failure)) {
           await saveServerResult(server, { failure, toolRan: !failure });
         }
-        // A used-up plan is Composio's answer, so the app never heard.
-        const answeredError = failure ? !isPlanUsedUp(failure) : partly?.worked === 0;
+        // An answer can mention our used-up plan after some of the work was done,
+        // so it doesn't show that the app was never asked.
+        const answeredError = Boolean(failure) || partly?.worked === 0;
         await onToolResult({
           server: server.name,
           tool: toolName,
@@ -1355,7 +1356,9 @@ export function createMcpGatewayTools({
         if (approved) await settle?.(approved.outcome);
         // Without one permission, the connection still works for the rest.
         if (!isExplained(diagnostic)) await saveServerResult(server, { failure: diagnostic });
-        const answeredError = error instanceof McpCallAnsweredError && !isPlanUsedUp(diagnostic);
+        // Only our plan refusing the whole request shows that the app never heard.
+        const planRefused = error instanceof McpCallTurnedDownError && isPlanUsedUp(diagnostic);
+        const answeredError = error instanceof McpCallAnsweredError && !planRefused;
         await fail(server.name, diagnostic, server.id, answeredError);
         return failureForModel(server.name, approved?.forModel ?? diagnostic);
       }

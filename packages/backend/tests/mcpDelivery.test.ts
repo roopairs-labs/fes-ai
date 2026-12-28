@@ -145,10 +145,19 @@ describe("whether the app was reached", () => {
     expect((await runApproved()).steps).toEqual(expected);
   });
 
-  test("FES AI's own plan is used up, so the app never heard", async () => {
-    serve(rpc({ result: { isError: true, content: [{ type: "text", text: "Metering_SpendLimitReached" }] } }));
+  /** Composio's own answer to it, as tests/planLimit.test.ts has it. */
+  const refusal = {
+    error: { message: "Your organization reached an enforced spend limit.", code: 5510, slug: "Metering_SpendLimitReached", status: 402 },
+  };
+
+  test.each([
+    ["the whole request is refused", async () => Response.json(refusal, { status: 402 }), unreached],
+    ["an answer mentions it", rpc({ result: { isError: true, content: [{ type: "text", text: "Metering_SpendLimitReached" }] } }), answered],
+    ["a JSON-RPC error mentions it", rpc({ error: { code: -32000, message: "Metering_SpendLimitReached" } }), answered],
+  ])("FES AI's own plan is used up and %s", async (_name, onCall, expected) => {
+    serve(onCall);
     const composio = { ...server, url: "https://backend.composio.dev/tool_router/trs_1/mcp" };
-    expect((await runApproved(composio)).steps).toEqual(unreached);
+    expect((await runApproved(composio)).steps).toEqual(expected);
   });
 
   test("a call that works says neither", async () => {

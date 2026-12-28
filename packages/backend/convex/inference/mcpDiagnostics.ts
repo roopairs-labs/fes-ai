@@ -706,7 +706,7 @@ export function explainRefusal(
 export const isMissingPermission = (diagnostic: McpFailureDiagnostic): boolean =>
   diagnostic.code === MISSING_PERMISSION;
 
-/** Whether the call stopped at FES AI's own limit, before the app. */
+/** Whether the failure mentions FES AI's own used-up plan. */
 export const isPlanUsedUp = (diagnostic: McpFailureDiagnostic): boolean =>
   diagnostic.code === APP_CALLS_USED_UP;
 

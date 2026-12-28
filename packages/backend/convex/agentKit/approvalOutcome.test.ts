@@ -101,7 +101,7 @@ describe("the whole call was turned down", () => {
     expect({ outcome, reason }).toEqual({ outcome: "failed", reason: why });
     expect(heard).toContain("The approved action did not run.");
     expect(heard).toContain('"safe":false');
-    // The step says the app answered, unless our own used-up plan stopped it.
+    // The step says the app answered, unless our used-up plan refused the request.
     expect(await answeredErrors(chat)).toEqual([!why.startsWith("FES AI has used up")]);
 
     // Later replies hear that too, without the app's words.
@@ -148,7 +148,8 @@ describe("the answer doesn't show whether it ran", () => {
     expect(heard).toContain("nothing shows whether the approved action ran.");
     expect(heard).not.toMatch(/did not run|nothing was (changed|sent)/i);
     expect(heard).toContain('"safe":false');
-    expect(await answeredErrors(chat)).toEqual([!why.startsWith("FES AI has used up")]);
+    // All of these are answers, so none of them shows the app as out of reach.
+    expect(await answeredErrors(chat)).toEqual([true]);
 
     // Asking again warns that it may run twice.
     chat.model = alwaysSends(WARM);
