@@ -27,6 +27,7 @@ import { isFreeTierTurn } from "./freeTier/policy";
 import { isClearedForLockedThread } from "./lockedPolicy";
 import { LOCKED_PAGE_OUT_OF_DATE } from "./lockedThreads";
 import { createFireGuard, fireReply } from "./inference/fireGuard";
+import { withPraiseInPlainWords } from "./inference/fireTalk";
 import { createPlainDashes } from "./inference/plainDashes";
 import {
   endedCutShort,
@@ -172,7 +173,7 @@ type WireMessage = {
  *  messages go as a quote (sharing/sharedHistory.ts). It is a user turn, and
  *  so is what follows it: two in a row are merged, as in any other chat. */
 export function toModelMessages(messages: WireMessage[]): ModelMessage[] {
-  const history: WireMessage[] = quoteCopiedMessages(messages, { answering: true });
+  const history: WireMessage[] = quoteCopiedMessages(withPraiseInPlainWords(messages), { answering: true });
   const turns: ModelMessage[] = [];
   for (const message of history) {
     if (message.role === "assistant") {

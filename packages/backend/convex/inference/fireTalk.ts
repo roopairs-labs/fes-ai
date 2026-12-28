@@ -2,6 +2,8 @@
    fireGuard.ts. Every pattern sees the message through plain(): lower case, no
    accents, no Markdown, a full stop for each line break. */
 
+import { inPlainWords, isGreatNight } from "./greatNight";
+
 export function plain(text: string): string {
   return text
     .normalize("NFC")
@@ -271,7 +273,20 @@ const ON_FIRE =
 export type FireTopic = "now" | "maybe" | "cooking" | "other";
 
 export function fireTopic(text: string): FireTopic | null {
+  if (isGreatNight(plain(text)) && !reportsFire(text)) return null;
   return literalTopic(text) ?? (ON_FIRE.test(plain(text)) && !ON_SOMEONE.test(plain(text)) ? "maybe" : null);
+}
+
+/** The chat as the model reads it. When the latest message only tells of a great
+ *  night, and nobody wrote about smoke or fire, "on fire" becomes "great". After
+ *  any other message all words stay: "it's getting worse back here" may mean that
+ *  the "we were on fire" before it was one. */
+export function withPraiseInPlainWords<Message extends { role: string; content: string }>(messages: Message[]): Message[] {
+  const tellsOne = ({ role, content }: Message) => role === "user" && isGreatNight(plain(content));
+  const said = messages.filter(({ role }) => role === "user");
+  const latest = said.at(-1);
+  if (!latest || !tellsOne(latest) || said.some(({ content }) => fireTopic(content) !== null)) return messages;
+  return messages.map((message) => (tellsOne(message) ? { ...message, content: inPlainWords(message.content) } : message));
 }
 
 function literalTopic(text: string): FireTopic | null {
