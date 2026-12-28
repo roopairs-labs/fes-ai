@@ -102,10 +102,11 @@ test.describe("on a phone", () => {
     await page.getByRole("menuitem", { name: "Members" }).click();
     await expect(title(page, "Members")).toBeVisible();
     await expect(page).toHaveURL("/settings/members");
-    await expect(page.getByRole("tab", { name: "Members" })).toHaveAttribute("aria-selected", "true");
-    await expect(page.getByRole("tab", { name: "Members" })).toBeInViewport({ ratio: 0.99 });
+    const chips = page.getByRole("navigation", { name: "Settings" });
+    await expect(chips.getByRole("button", { name: "Members" })).toHaveAttribute("aria-current", "true");
+    await expect(chips.getByRole("button", { name: "Members" })).toBeInViewport({ ratio: 0.99 });
 
-    await page.getByRole("tab", { name: "Workspace" }).click();
+    await chips.getByRole("button", { name: "Workspace" }).click();
     await expect(title(page, "Workspace")).toBeVisible();
   });
 });

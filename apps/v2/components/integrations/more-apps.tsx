@@ -9,6 +9,8 @@ import {
 } from "@/lib/integration-list";
 import { errorText } from "@/lib/integrations-data";
 import { useTeamAccess } from "@/lib/team-context";
+import { matchCount, SearchStatus } from "@/components/search-status";
+import { plural } from "@/components/thread/fes/fes-format";
 import { Skeleton } from "@/components/ui/skeleton";
 import { CardGroup, GroupHeading } from "./card-group";
 import type { CardActions } from "./integration-card";
@@ -35,6 +37,14 @@ export function MoreApps({
   const tester = useTeamAccess()?.platformAdmin === true;
   const known = tester ? { ...listed, soon: [] } : listed;
   const items = results?.filter((card) => !isListed(card, known)).map((card) => catalogItem(card));
+  const none = query ? `No other app matches “${query}”.` : "No other apps right now.";
+  const found = (count: number) =>
+    query ? matchCount(count, "more app", query) : `${plural(count, "more app")}.`;
+  const status = (
+    <SearchStatus
+      text={searching || !items ? "" : items.length === 0 ? none : found(items.length)}
+    />
+  );
 
   if (items && items.length > 0) {
     return (
@@ -42,6 +52,7 @@ export function MoreApps({
         aria-busy={searching}
         className={`transition-opacity duration-200 ${searching ? "opacity-60" : ""}`}
       >
+        {status}
         <CardGroup
           title={TITLE}
           description={DESCRIPTION}
@@ -54,15 +65,14 @@ export function MoreApps({
   }
   return (
     <section className="mb-7">
+      {status}
       <GroupHeading title={TITLE} description={DESCRIPTION} />
       {error ? (
         <p role="alert" className="px-1 text-[13px] text-destructive">
           {errorText(error, "Couldn't search for more apps. Try again.")}
         </p>
       ) : items && !searching ? (
-        <p className="px-1 text-[13px] text-muted-foreground">
-          {query ? <>No other app matches &ldquo;{query}&rdquo;.</> : "No other apps right now."}
-        </p>
+        <p className="px-1 text-[13px] text-muted-foreground">{none}</p>
       ) : (
         <div className="grid gap-3 sm:grid-cols-2">
           {Array.from({ length: 4 }, (_, index) => (
