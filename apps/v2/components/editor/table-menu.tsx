@@ -33,7 +33,7 @@ export function TableMenu({ editor }: { editor: Editor }) {
       // Portal to the body so the editor's scroll container can't clip the menu.
       appendTo={() => document.body}
       getReferencedVirtualElement={() => stripAnchor(editor)}
-      options={{ placement: "top", offset: 8 }}
+      options={{ placement: "top", offset: STRIP_GAP }}
     >
       <div className="flex items-center gap-0.5 rounded-lg border border-black/[0.08] bg-white p-1 shadow-md dark:border-white/[0.1] dark:bg-[#2a2a2a]">
         <Action
@@ -79,21 +79,38 @@ export function TableMenu({ editor }: { editor: Editor }) {
   );
 }
 
-/** The strip's height and the gap under it. */
-const STRIP_SPACE = 46;
+const STRIP_GAP = 8;
+/** The strip's height and its gap. */
+const STRIP_SPACE = 38 + STRIP_GAP;
 
-/** What the strip stands above, so it never covers what someone types: the
- *  table, or the cell once the table's top has no room for it. With whole
- *  cells selected, it goes by the selection. */
-function stripAnchor({ state: { selection }, view }: Editor): Element | null {
-  if (selection instanceof CellSelection) return null;
+/** What the strip stands on. It stays off the document's toolbar, which is over
+ *  the top of the page, and off what someone types: above the table, else below
+ *  it, else by the cell once a long table runs past both ends of the page. With
+ *  whole cells selected, it goes by the selection where it has the room. */
+function stripAnchor({ state: { selection }, view }: Editor) {
   const { node } = view.domAtPos(selection.from);
   const cell = (node instanceof Element ? node : node.parentElement)?.closest("td, th");
   const table = cell?.closest("table");
   const page = view.dom.closest("[data-panel-scroll]");
   if (!cell || !table || !page) return null;
-  const room = table.getBoundingClientRect().top - page.getBoundingClientRect().top;
-  return room < STRIP_SPACE ? cell : table;
+  const { top, bottom } = page.getBoundingClientRect();
+  const fitsAbove = (element: Element) => element.getBoundingClientRect().top - top >= STRIP_SPACE;
+  const wholeCells = selection instanceof CellSelection;
+  if (fitsAbove(table)) return wholeCells ? null : table;
+  if (bottom - table.getBoundingClientRect().bottom >= STRIP_SPACE) return hungUnder(table);
+  if (wholeCells) return null;
+  return fitsAbove(cell) ? cell : hungUnder(cell);
+}
+
+/** A line far enough under `element` that the strip, standing on it, hangs just
+ *  below the element. */
+function hungUnder(element: Element) {
+  return {
+    getBoundingClientRect: () => {
+      const { left, bottom, width } = element.getBoundingClientRect();
+      return new DOMRect(left, bottom + STRIP_SPACE + STRIP_GAP, width, 0);
+    },
+  };
 }
 
 function Action({
