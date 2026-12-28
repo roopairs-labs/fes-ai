@@ -347,6 +347,62 @@ describe("a provider that can't revoke", () => {
   });
 });
 
+describe("tokens that can't be saved", () => {
+  async function refused(t: T, serverId: Id<"mcpServers">) {
+    const [accessTokenCipher, refreshTokenCipher] = await Promise.all(["access-2", "refresh-2"].map((secret) => encryptSecret(secret)));
+    const flowId = await t.run(async (ctx) => {
+      const id = await ctx.db.insert("mcpOAuthFlows", {
+        userId: "cat",
+        serverId,
+        state: "state-1",
+        codeVerifier: "verifier",
+        redirectUri: "https://example.convex.site/mcp/oauth/callback",
+        createdAt: Date.now(),
+      });
+      await ctx.db.delete(id);
+      return id;
+    });
+    const answer = await t.mutation(internal.mcpOAuthFlow.completeOAuth, {
+      flowId,
+      serverId,
+      accessTokenCipher: accessTokenCipher!,
+      refreshTokenCipher,
+      issued: { userId: "cat", url: APP, clientId: "fes-ai", tokenEndpoint: `${APP}/token` },
+    });
+    expect(answer).toBe("stale");
+    await settle(t);
+    expect(await rowsOf(t, "endedSignIns")).toEqual([]);
+  }
+
+  test("are revoked when the seat has ended", async () => {
+    const { t, seats, connected } = await start();
+    await remove(t, "ann", seats.cat!);
+    await settle(t);
+    revoked = [];
+    await refused(t, connected.direct);
+    expect(revoked).toEqual(["refresh-2", "access-2"]);
+  });
+
+  test("are left alone while the person is signed in to the same app", async () => {
+    const { t, connected } = await start();
+    await refused(t, connected.direct);
+    await t.run(async (ctx) => {
+      const { _id, _creationTime, ...row } = (await ctx.db.get(connected.direct))!;
+      await ctx.db.delete(_id);
+      await ctx.db.insert("mcpServers", row);
+    });
+    await refused(t, connected.direct);
+    expect(revoked).toEqual([]);
+  });
+
+  test("are revoked when the person has removed the server", async () => {
+    const { t, connected } = await start();
+    await t.run((ctx) => ctx.db.delete(connected.direct));
+    await refused(t, connected.direct);
+    expect(revoked).toEqual(["refresh-2", "access-2"]);
+  });
+});
+
 test("a person who disconnects an app themselves keeps the short retries", async () => {
   const { t, connected } = await start();
   answers = { [REVOKE_ACCOUNT]: down };

@@ -16,9 +16,17 @@ const SWEEP_LIMIT = 100;
 const schedule = (ctx: MutationCtx, id: Id<"endedSignIns">, delayMs: number) =>
   ctx.scheduler.runAfter(delayMs, internal.connectors.signInRevoke.run, { id });
 
+type SignIn = Pick<
+  NonNullable<Doc<"mcpServers">["oauth"]>,
+  "clientId" | "clientSecretCipher" | "tokenEndpoint" | "accessTokenCipher" | "refreshTokenCipher"
+>;
+
 /** Queue the revoke of a server's sign-in, in the caller's transaction. A
  *  server with a saved key, or with no tokens, has nothing to revoke. */
-export async function queueSignInRevoke(ctx: MutationCtx, server: Doc<"mcpServers">): Promise<void> {
+export async function queueSignInRevoke(
+  ctx: MutationCtx,
+  server: { url: string; oauth?: SignIn },
+): Promise<void> {
   const { oauth } = server;
   if (!oauth?.accessTokenCipher && !oauth?.refreshTokenCipher) return;
   const now = Date.now();

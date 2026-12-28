@@ -1,5 +1,5 @@
 import { Autumn } from "autumn-js";
-import { ConvexError, v } from "convex/values";
+import { ConvexError, type Infer, v } from "convex/values";
 
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -23,6 +23,7 @@ import {
   UNCONFIRMED_ANSWER,
 } from "./inference/mcpOAuth";
 import { mcpServerRevision } from "./agentKit/binding";
+import { queueSignInRevoke } from "./connectors/signInRevoke";
 import { siteUrl } from "./site";
 import {
   action,
@@ -149,11 +150,46 @@ export const getFlowAndServer = internalMutation({
   },
 });
 
+const issuedValidator = v.object({
+  userId: v.string(),
+  url: v.string(),
+  clientId: v.string(),
+  clientSecretCipher: v.optional(v.string()),
+  tokenEndpoint: v.string(),
+});
+
+/** Has the app revoke tokens that can't be saved because the connection, or its
+ *  owner's access, has ended. Not when they have since signed in again with the
+ *  same client: some apps end all of a client's sign-ins when one is revoked. */
+async function revokeIfEnded(
+  ctx: MutationCtx,
+  server: Doc<"mcpServers"> | null,
+  { userId, url, ...client }: Infer<typeof issuedValidator>,
+  tokens: { accessTokenCipher: string; refreshTokenCipher?: string },
+) {
+  if (await isStillAllowed(ctx, userId)) {
+    if (server) return;
+    const others = await ctx.db
+      .query("mcpServers")
+      .withIndex("by_user", (q) => q.eq("userId", userId))
+      .collect();
+    const signedInAgain = others.some(
+      ({ oauth }) =>
+        oauth?.connected &&
+        oauth.clientId === client.clientId &&
+        oauth.tokenEndpoint === client.tokenEndpoint,
+    );
+    if (signedInAgain) return;
+  }
+  await queueSignInRevoke(ctx, { url, oauth: { ...client, ...tokens } });
+}
+
 /**
  * Store the freshly exchanged tokens on the server and close the flow. Only
  * while the flow is still open for this server (a newer Connect deletes it)
  * and the server's owner is still seated; otherwise nothing is stored, the
- * flow is closed, and the answer says why.
+ * flow is closed, and the answer says why. When the connection has ended, the
+ * app is asked to revoke the tokens.
  */
 export const completeOAuth = internalMutation({
   args: {
@@ -162,15 +198,18 @@ export const completeOAuth = internalMutation({
     accessTokenCipher: v.string(),
     refreshTokenCipher: v.optional(v.string()),
     expiresAt: v.optional(v.number()),
+    /** Whom and what the tokens were issued to, for when the row is gone. */
+    issued: v.optional(issuedValidator),
   },
   returns: v.union(v.literal("stored"), v.literal("stale"), v.literal("access")),
   handler: async (
     ctx,
-    { flowId, serverId, accessTokenCipher, refreshTokenCipher, expiresAt },
+    { flowId, serverId, accessTokenCipher, refreshTokenCipher, expiresAt, issued },
   ) => {
     const server = await ctx.db.get(serverId);
     const flow = await ctx.db.get(flowId);
     const client = flow && clientOf(flow, server);
+    if (issued) await revokeIfEnded(ctx, server, issued, { accessTokenCipher, refreshTokenCipher });
     if (!flow || flow.serverId !== serverId || !server || !client) {
       if (flow) await ctx.db.delete(flowId);
       return "stale" as const;
@@ -443,6 +482,13 @@ export const finishOAuth = action({
         ? await encryptSecret(tokens.refreshToken)
         : undefined,
       expiresAt: tokens.expiresAt,
+      issued: {
+        userId,
+        url: server.url,
+        clientId: client.clientId,
+        clientSecretCipher: client.clientSecretCipher,
+        tokenEndpoint: client.tokenEndpoint,
+      },
     });
     if (stored === "access") throw new ConvexError("Your FES AI access has ended.");
     if (stored === "stale") throw new ConvexError(LINK_EXPIRED);
