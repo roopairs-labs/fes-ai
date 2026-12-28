@@ -20,6 +20,7 @@ import { approvedLine, cleanWords, describeGatedCall } from "./agentKit/plainWor
 import { appSaysValidator, wordingValidator } from "./agentKit/validators";
 import type { ResolvedAgent } from "./agentKit/spec";
 import { isComposioReady } from "./connectors/state";
+import { isUnreached, readMcpFailure } from "./inference/mcpDiagnostics";
 import { assertOpenAttempt, attemptStreamId, isOpenAttempt } from "./inference/replyAttempt";
 import type { MessagePhase } from "./validators";
 import { requireAgentBinding, resolveAgentBinding, resolveAgentForUser } from "./agents";
@@ -728,6 +729,16 @@ export const decideApproval = mutation({
   },
 });
 
+/** Whether the reply tried the approved call and the app didn't answer. FES AI
+ *  asks an app for its tools first, so the approval wasn't used yet. */
+function couldNotReach(reply: Doc<"messages"> | null, row: Doc<"agentApprovals">) {
+  return (reply?.phases ?? []).some((phase) => {
+    if (phase.kind !== "mcp" || phase.server !== row.integration || phase.tool !== row.tool) return false;
+    const failure = readMcpFailure(phase.error ?? "");
+    return failure !== undefined && isUnreached(failure);
+  });
+}
+
 /** Close every approval whose own reply ended without making the call. */
 async function closeUnusedApprovals(ctx: MutationCtx, threadId: Id<"threads">) {
   const approved = await ctx.db
@@ -748,7 +759,10 @@ async function closeUnusedApprovals(ctx: MutationCtx, threadId: Id<"threads">) {
     const server = row.serverId ? await ctx.db.get(row.serverId) : null;
     const expired = server?.authExpiredAt ? signInAgain(row.integration) : null;
     const problem = await approvalBindingProblem(ctx, row);
-    await revoke(ctx, row, "cancelled", problem ?? expired ?? REPLY_ENDED);
+    const unreached = couldNotReach(reply, row)
+      ? `${row.integration} couldn't be reached. ${ASK_AGAIN}`
+      : null;
+    await revoke(ctx, row, "cancelled", problem ?? expired ?? unreached ?? REPLY_ENDED);
   }
 }
 

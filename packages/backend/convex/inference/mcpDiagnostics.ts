@@ -615,6 +615,24 @@ export function formatMcpFailureDiagnostic(
   return JSON.stringify({ ok: false, error: diagnostic });
 }
 
+/** The failure in text that formatMcpFailureDiagnostic wrote. Undefined for
+ *  other words, like a call that was held back. */
+export function readMcpFailure(text: string): McpFailureDiagnostic | undefined {
+  try {
+    const failure = (JSON.parse(text) as { error?: McpFailureDiagnostic }).error;
+    return failure?.reason ? failure : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** What FES AI does before it can make a call: sign in, and ask for the tools. */
+const GETTING_READY = new Set(["INTEGRATION_RESOLUTION_FAILED", "SIGN_IN_NOT_RENEWED"]);
+
+/** Whether the app couldn't be reached, so the call itself was never made. */
+export const isUnreached = ({ operation, code = "" }: McpFailureDiagnostic): boolean =>
+  operation === "tools/list" || GETTING_READY.has(code);
+
 const MISSING_PERMISSION = "MISSING_PERMISSION";
 
 /** How Google, Microsoft and OAuth servers (RFC 6750) say that the sign-in
