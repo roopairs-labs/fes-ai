@@ -1,14 +1,25 @@
 import { createHash } from "node:crypto";
 
 /* An MCP server someone adds by its address. It takes a key or a sign-in,
-   which it handles itself, and has one tool. */
+   which it handles itself, and has one tool. It keeps what was asked with each
+   key and token, for a test to read. */
 
 export const TRACKER_HOST = "tracker.e2e.invalid";
 export const TRACKER_URL = `https://${TRACKER_HOST}`;
+/** Works as it is, and with anything added to it. */
 export const TRACKER_KEY = "a-good-key";
-const TOKEN = "a-good-token";
+/** The token a sign-in ends with, by the code its page handed back. */
+export const trackerToken = (code: string) => `a-good-token-${code}`;
 
 type Message = { id?: number; method: string };
+
+const asked = new Map<string, string[]>();
+const revoked = new Set<string>();
+
+/** Every request made with this key or token, in order. */
+export const askedOfTracker = (secret: string | null): string[] => asked.get(secret ?? "") ?? [];
+
+const note = (secret: string, request: string) => asked.set(secret, [...askedOfTracker(secret), request]);
 
 const RESULTS: Record<string, unknown> = {
   initialize: {
@@ -36,23 +47,30 @@ export async function answerTracker(request: Request): Promise<Response> {
         authorization_endpoint: `${TRACKER_URL}/authorize`,
         token_endpoint: `${TRACKER_URL}/token`,
         registration_endpoint: `${TRACKER_URL}/register`,
+        revocation_endpoint: `${TRACKER_URL}/revoke`,
         code_challenge_methods_supported: ["S256"],
       });
     case "/register":
       return Response.json({ client_id: "fes-ai" }, { status: 201 });
     case "/token":
       return await answerToken(request);
+    case "/revoke": {
+      const token = new URLSearchParams(await request.text()).get("token") ?? "";
+      note(token, "revoke");
+      revoked.add(token);
+      return new Response(null, { status: 200 });
+    }
     default:
       return new Response("Not found", { status: 404 });
   }
 }
 
 async function answerMcp(request: Request): Promise<Response> {
-  const key = request.headers.get("Authorization");
-  if (key !== `Bearer ${TRACKER_KEY}` && key !== `Bearer ${TOKEN}`) {
-    return new Response("Unauthorized", { status: 401 });
-  }
+  const secret = (request.headers.get("Authorization") ?? "").replace("Bearer ", "");
+  const good = secret.startsWith(TRACKER_KEY) || secret.startsWith(trackerToken(""));
   const { id, method }: Message = await request.json();
+  note(secret, method);
+  if (!good || revoked.has(secret)) return new Response("Unauthorized", { status: 401 });
   if (id === undefined) return new Response(null, { status: 202 });
   return Response.json({ jsonrpc: "2.0", id, result: RESULTS[method] });
 }
@@ -71,5 +89,5 @@ async function answerToken(request: Request): Promise<Response> {
   const form = new URLSearchParams(await request.text());
   const proof = createHash("sha256").update(form.get("code_verifier") ?? "").digest("base64url");
   if (proof !== form.get("code")) return Response.json({ error: "invalid_grant" }, { status: 400 });
-  return Response.json({ access_token: TOKEN, token_type: "Bearer", expires_in: 3600 });
+  return Response.json({ access_token: trackerToken(proof), token_type: "Bearer", expires_in: 3600 });
 }

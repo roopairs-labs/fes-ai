@@ -85,6 +85,9 @@ export const connectorTables = {
     lastError: v.optional(v.string()),
     // The user hid a settled revoke status in Settings (record kept).
     dismissedAt: v.optional(v.number()),
+    // The person's seat ended, so nobody is left to try again by hand: this
+    // one is retried for about a day (rows.SEAT_ENDED_RETRY_DELAYS_MS).
+    seatEnded: v.optional(v.boolean()),
     // A confirmed revoke is kept this long so Settings can say so, then purged.
     purgeAfter: v.optional(v.number()),
   })
@@ -94,4 +97,18 @@ export const connectorTables = {
     .index("by_user_revoke_state", ["userId", "dismissedAt", "revokeState"])
     .index("by_nextAttemptAt", ["nextAttemptAt"])
     .index("by_purgeAfter", ["purgeAfter"]),
+  // Sign-ins to apps we connect to directly, whose connection ended with the
+  // person's seat. Kept, still encrypted, only until the app has been asked to
+  // revoke them (connectors/signInRevoke.ts).
+  endedSignIns: defineTable({
+    serverUrl: v.string(),
+    clientId: v.string(),
+    clientSecretCipher: v.optional(v.string()),
+    tokenEndpoint: v.string(),
+    accessTokenCipher: v.optional(v.string()),
+    refreshTokenCipher: v.optional(v.string()),
+    attempts: v.number(),
+    nextAttemptAt: v.number(),
+    createdAt: v.number(),
+  }).index("by_nextAttemptAt", ["nextAttemptAt"]),
 };

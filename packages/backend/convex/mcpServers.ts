@@ -7,7 +7,7 @@ import { internalMutation, internalQuery } from "./_generated/server";
 import { mcpServerRevision } from "./agentKit/binding";
 import { decryptSecret, encryptSecret } from "./inference/crypto";
 import { isPaidCustomer } from "./inference/billing";
-import { mcpListTools, type McpHeader } from "./inference/mcp";
+import { McpCallRefusedError, mcpListTools, type McpHeader } from "./inference/mcp";
 import {
   describeMcpFailure,
   diagnosticFromThrownError,
@@ -27,6 +27,7 @@ import { closeOAuthFlows } from "./mcpOAuthFlow";
 import { accessGateFor, gatedFetch, isAccessDenial } from "./membership/accessGate";
 import { action, isStillAllowed, mutation, query } from "./membership/guard";
 import { removeRowWithProviderCleanup } from "./connectors/rows";
+import { connectionCheck } from "./connectors/stillConnected";
 import { refuseWhenTurnedOff } from "./workspaceModules";
 
 // Caps so a user can't bloat a single row. Headers are small pairs (e.g.
@@ -766,6 +767,8 @@ export const testConnection = action({
       }
     }
 
+    const mayUse = connectionCheck(ctx, access, customerId);
+    const tested = { id: row?._id, name: row?.name ?? normalizedUrl };
     const at = Date.now();
     /** Keeps the outcome on the row, if this tested what is saved there. */
     const keep = async (outcome: { ok: boolean; error?: string; authExpired?: boolean }) => {
@@ -782,7 +785,7 @@ export const testConnection = action({
     };
     try {
       const tools = await mcpListTools(normalizedUrl, resolved, {
-        beforeRequest: () => access.allowed(),
+        beforeRequest: () => mayUse(tested),
       });
       await keep({ ok: true });
       return {
@@ -795,6 +798,9 @@ export const testConnection = action({
       };
     } catch (error) {
       if (isAccessDenial(error)) return accessEnded;
+      if (error instanceof McpCallRefusedError) {
+        return { ok: false, toolCount: 0, tools: [], error: SERVER_GONE_MESSAGE };
+      }
       const failure = diagnosticFromThrownError("tools/list", error);
       const message = describeMcpFailure(failure, {
         credential:
