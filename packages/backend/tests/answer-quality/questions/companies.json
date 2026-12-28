@@ -54,7 +54,7 @@
       { "tool": "get_company", "args": { "slug": "united-service-technologies-inc" } }
     ],
     "reply": "answer",
-    "facts": ["Lathrop, CA"],
+    "facts": ["· Lathrop, CA"],
     "says": ["Lathrop"]
   },
   {

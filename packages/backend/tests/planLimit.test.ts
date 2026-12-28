@@ -24,7 +24,9 @@ const REFUSALS = [
 let restore: (() => void) | undefined;
 afterEach(() => restore?.());
 
-function callWith(answer: { status?: number; body: unknown }) {
+const COMPOSIO = "https://backend.composio.dev/tool_router/trs_1/mcp";
+
+function callWith(answer: { status?: number; body: unknown }, url = COMPOSIO) {
   const mock = spyOn(globalThis, "fetch").mockImplementation((async (_url: unknown, init?: RequestInit) => {
     const { method, id } = JSON.parse(String(init?.body ?? "{}"));
     if (method !== "tools/call") {
@@ -35,7 +37,7 @@ function callWith(answer: { status?: number; body: unknown }) {
       : Response.json({ jsonrpc: "2.0", id, ...(answer.body as object) });
   }) as typeof fetch);
   restore = () => mock.mockRestore();
-  return mcpCallTool("https://backend.composio.dev/tool_router/trs_1/mcp", [], "ACME_LIST_JOBS", {});
+  return mcpCallTool(url, [], "ACME_LIST_JOBS", {});
 }
 
 const text = (value: unknown) => ({ content: [{ type: "text", text: JSON.stringify(value) }] });
@@ -59,6 +61,18 @@ test.each(REFUSALS)("and when the refusal comes back as the tool's result: %j", 
     expect(describeMcpFailure(failure!, { credential: "sign-in", ownUrl: false })).toBe(PLAIN);
     restore?.();
   }
+});
+
+test("a person's own server speaks for itself, even in the same words", async () => {
+  const own = "https://mcp.acme.test/mcp";
+  const words = "You reached the free tool call limit on Acme.";
+  const refused = { error: { code: 402, message: words } };
+  await expect(callWith({ status: 402, body: refused }, own)).rejects.toThrow(words);
+  restore?.();
+  await expect(callWith({ body: { error: { code: -32000, message: words } } }, own)).rejects.toThrow(words);
+  restore?.();
+  const { failure } = await callWith({ body: { result: { isError: true, ...text(refused) } } }, own);
+  expect(failure!.reason).not.toBe(PLAIN);
 });
 
 test("an app that wants to be paid is another matter", async () => {

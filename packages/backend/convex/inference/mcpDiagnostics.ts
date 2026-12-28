@@ -653,9 +653,13 @@ function explainPlanLimit(diagnostic: McpFailureDiagnostic, answer: string): Mcp
 }
 
 /** A refused call, in plain words when it's one of the refusals we know.
- *  `answer` is what came back, in full. */
-export function explainRefusal(diagnostic: McpFailureDiagnostic, answer = ""): McpFailureDiagnostic {
-  const explained = explainPlanLimit(diagnostic, answer);
+ *  `answer` is what came back, in full. Only Composio can say that our plan is
+ *  used up: any other server that mentions a limit means its own. */
+export function explainRefusal(
+  diagnostic: McpFailureDiagnostic,
+  { fromComposio, answer = "" }: { fromComposio: boolean; answer?: string },
+): McpFailureDiagnostic {
+  const explained = fromComposio ? explainPlanLimit(diagnostic, answer) : diagnostic;
   return explained === diagnostic ? explainMissingPermission(diagnostic, answer) : explained;
 }
 

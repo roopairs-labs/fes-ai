@@ -11,6 +11,8 @@ export type Card = {
   phone: string | null;
   /** Its confirmed service area holds the place asked about. */
   isCovered: boolean;
+  /** Its confirmed service area gets there, if only just. */
+  isReached: boolean;
   /** Cards sort by group, then by distance inside it. */
   group: number;
 };
@@ -25,6 +27,7 @@ export function cardsOf(saved: SavedResult | null): Card[] {
       miles,
       phone,
       isCovered: false,
+      isReached: false,
       group: labelKind === "listed_by" ? 0 : 1,
     }));
   }
@@ -39,6 +42,7 @@ export function cardsOf(saved: SavedResult | null): Card[] {
       miles: row.miles,
       phone: row.phone,
       isCovered,
+      isReached: isCovered || row.coverage?.state === "edge",
       group: (isOtherBrand ? 2 : 0) + (saved.tool === "nearby" && !isCovered ? 1 : 0),
     };
   });

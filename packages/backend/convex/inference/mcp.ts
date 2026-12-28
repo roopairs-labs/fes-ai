@@ -2,6 +2,7 @@ import { jsonSchema, tool, type Tool } from "ai";
 
 import { ACCESS_ENDED_TOOL_RESULT } from "./accessGuard";
 import { AccessEndedError, isAccessDenial } from "../membership/accessGate";
+import { isComposioMcpUrl } from "../connectors/composioApi";
 import { checkedSchema } from "./checkedSchema";
 import { frameIntegrationData, frameIntegrationTools } from "./dataFrame";
 import {
@@ -606,6 +607,7 @@ export async function mcpCallTool(
     onCallSent?: () => void;
   } = {},
 ): Promise<McpCallResult> {
+  const fromComposio = isComposioMcpUrl(url);
   const { signal, done } = withTimeout(outer);
   // Set once tools/call is handed to fetch. From then until the server's
   // answer is read, a failure leaves the outcome unknown.
@@ -649,7 +651,7 @@ export async function mcpCallTool(
       // outcome. Only a 4xx is the server's own refusal.
       if (res.status >= 500) throw new McpDeliveryUnknownError(diagnostic);
       answered = true;
-      throw new McpFailureError(explainRefusal(diagnostic));
+      throw new McpFailureError(explainRefusal(diagnostic, { fromComposio }));
     }
     const msg = await readRpcMessage(res, 3);
     if (!msg || (msg.result === undefined && !msg.error)) {
@@ -664,7 +666,7 @@ export async function mcpCallTool(
             msg.error,
             msg.error.message ?? `The integration rejected ${toolName}.`,
           ),
-          JSON.stringify(msg.error),
+          { fromComposio, answer: JSON.stringify(msg.error) },
         ),
       );
     }
@@ -677,7 +679,7 @@ export async function mcpCallTool(
     // isError.
     const refused = isError || saysUnsuccessful(raw);
     const failure = refused
-      ? explainRefusal(diagnosticFromMcpPayload(toolName, result, text), raw)
+      ? explainRefusal(diagnosticFromMcpPayload(toolName, result, text), { fromComposio, answer: raw })
       : undefined;
     if (failure && (isError || isExplained(failure))) {
       return {

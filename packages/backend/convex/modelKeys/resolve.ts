@@ -16,7 +16,12 @@ export type StoredUserKey =
   | { status: "valid"; apiKey: string }
   | { status: Exclude<ModelKeyStatus, "valid"> };
 
-export type ModelKeyProblem = "no_key" | "key_invalid" | "key_unverified";
+export type ModelKeyProblem =
+  | "no_key"
+  /** No key of their own, and the shared one doesn't serve locked chats. */
+  | "locked_no_key"
+  | "key_invalid"
+  | "key_unverified";
 
 export type ResolvedModelKey =
   | { ok: true; apiKey: string; source: "user" | "deployment" }
@@ -44,6 +49,8 @@ export function pickOpenRouterKey({
 
 const PROBLEM_MESSAGES: Record<ModelKeyProblem, string> = {
   no_key: "Add your OpenRouter key in Settings > Models to start chatting.",
+  locked_no_key:
+    "Locked chats need your own OpenRouter key. Add it in Settings > Models.",
   key_invalid:
     "OpenRouter turned down your saved key. Update it in Settings > Models to keep chatting.",
   key_unverified:

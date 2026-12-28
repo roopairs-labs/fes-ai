@@ -19,6 +19,8 @@ type App = { slug: string; name?: string; about?: string; tags?: string[]; schem
 let catalog: App[];
 let composioUp: boolean;
 let listed: URL[];
+/** From this app on, Composio answers with no list at all. */
+let brokenFrom: number | null;
 
 const item = ({ slug, name, about, tags = [], schemes = ["API_KEY"], managed = [] }: App) => ({
   slug,
@@ -36,6 +38,7 @@ async function fakeComposio(input: RequestInfo | URL): Promise<Response> {
   if (url.pathname.endsWith("/toolkits")) {
     listed.push(url);
     const from = Number(url.searchParams.get("cursor") ?? 0);
+    if (brokenFrom !== null && from >= brokenFrom) return Response.json({});
     const more = from + 2 < catalog.length;
     return Response.json({ items: catalog.slice(from, from + 2).map(item), next_cursor: more ? String(from + 2) : null });
   }
@@ -56,6 +59,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", vi.fn(fakeComposio));
   composioUp = true;
   listed = [];
+  brokenFrom = null;
   catalog = [
     { slug: "gmail", name: "Gmail", about: "Email from Google.", tags: ["email"], schemes: ["OAUTH2"], managed: ["OAUTH2"] },
     { slug: "composio", schemes: ["NO_AUTH"] },
@@ -186,6 +190,16 @@ describe("keeping it fresh", () => {
     vi.advanceTimersByTime(DAY);
     composioUp = true;
     catalog = [];
+    expect(await save(t)).toEqual({ synced: 0 });
+    expect(await slugs(t)).toEqual(before);
+  });
+
+  test("an answer with no list in it, halfway through, isn't the end of the catalog", async () => {
+    const t = setup();
+    await save(t);
+    const before = await slugs(t);
+    vi.advanceTimersByTime(DAY);
+    brokenFrom = 2;
     expect(await save(t)).toEqual({ synced: 0 });
     expect(await slugs(t)).toEqual(before);
   });

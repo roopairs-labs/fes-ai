@@ -536,9 +536,10 @@ export function createComposioClient(
       if (params.search) query.set("search", params.search);
       if (params.cursor) query.set("cursor", params.cursor);
       const json = await call(`/toolkits?${query}`);
-      const items = Array.isArray(json.items) ? json.items : [];
+      // Read as an empty page, this would look like the end of the catalog.
+      if (!Array.isArray(json.items)) throw new Error("Composio answered without a list of apps.");
       return {
-        toolkits: items
+        toolkits: json.items
           .map((item) => parseToolkit(obj(item)))
           .filter((t): t is ComposioToolkit => t !== null),
         nextCursor: str(json.next_cursor),
