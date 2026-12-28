@@ -70,13 +70,6 @@ for (const [size, device] of Object.entries({
       await expect(page.getByText(UNSAVED)).toBeVisible();
       await expect(text).toBeVisible();
 
-      /* The panel is drawn anew at another width. */
-      const size = page.viewportSize()!;
-      await page.setViewportSize({ width: size.width > 800 ? 390 : 1280, height: size.height });
-      await expect(text).toBeVisible();
-      await page.setViewportSize(size);
-      await expect(text).toBeVisible();
-
       await closeButton(page).click();
       await expect(page.getByText("Couldn't save your last changes. Open the document again to keep them.")).toBeVisible();
       await documentCard(page).click();
@@ -85,6 +78,16 @@ for (const [size, device] of Object.entries({
       convex.heal(DOCUMENT);
       await tryAgain(page).click();
       await expect(text).toBeVisible();
+      await expect(page.getByText(UNSAVED)).toBeVisible();
+
+      /* Another width draws the panel anew. */
+      const size = page.viewportSize()!;
+      await page.setViewportSize({ width: size.width > 800 ? 390 : 1280, height: size.height });
+      await expect(text).toBeVisible();
+      await page.setViewportSize(size);
+      await expect(text).toBeVisible();
+      /* The new editor tries the save again by itself, shortly after it opens. */
+      await page.waitForTimeout(1500);
       await expect(page.getByText(UNSAVED)).toBeVisible();
 
       convex.heal(SAVE);
