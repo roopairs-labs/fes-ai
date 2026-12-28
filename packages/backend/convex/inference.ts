@@ -47,6 +47,7 @@ import {
   isCurrentAttempt,
   isOpenAttempt,
 } from "./inference/replyAttempt";
+import { withPraiseInPlainWords } from "./inference/fireTalk";
 import { wholeText } from "./inference/wholeText";
 import { drainQueuedMessages } from "./messageQueue";
 import { readCustomModel, readTierOverride } from "./models";
@@ -491,7 +492,7 @@ export const getRequestForStream = internalQuery({
     const open = await openApprovals(ctx, thread._id, (messages[0] ?? assistant).createdAt);
     const cards = { runNow: approvalContinuation ?? null, deadCards: open.dead };
     let pendingEvents = assistantHistoryEvents({ phases: open.leftOut }, cards);
-    for (const message of quoteCopiedMessages(hydratedHistory, { shareLinks, answering: true })) {
+    for (const message of quoteCopiedMessages(withPraiseInPlainWords(hydratedHistory), { shareLinks, answering: true })) {
       if (message.role === "assistant") {
         pendingEvents.push(
           ...assistantHistoryEvents(message, { shareLinks, lookups, ...cards }),
