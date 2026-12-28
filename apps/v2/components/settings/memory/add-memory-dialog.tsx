@@ -48,6 +48,11 @@ export function AddMemoryDialog({
 
   const close = () => setOpen(false);
 
+  /* Escape or a click beside it keeps what was typed. Cancel doesn't. */
+  const dismiss = () => {
+    if (!trimmed) close();
+  };
+
   const save = async () => {
     if (!trimmed || saving) return;
     setSaving(true);
@@ -64,7 +69,7 @@ export function AddMemoryDialog({
   };
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={dismiss}>
       <DialogContent className="max-w-md">
         <DialogHeader>
           <DialogTitle>Add a memory</DialogTitle>
@@ -79,7 +84,7 @@ export function AddMemoryDialog({
             value={draft}
             onChange={setDraft}
             onSubmit={() => void save()}
-            onCancel={close}
+            onCancel={dismiss}
             placeholder="For example: We have two Hoshizaki ice machines."
             disabled={saving}
           />

@@ -12,6 +12,7 @@ import {
 } from "@whirl/backend/convex/agentKit/spec";
 import { ChoiceCapsules } from "@/components/settings/choice-capsules";
 import { Button } from "@/components/ui/button";
+import { DialogStickyFooter } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { offeredGrants, sameAgent, type AgentInput } from "@/lib/agents";
@@ -311,7 +312,7 @@ export function AgentForm({
         />
       </div>
 
-      <div className="mt-1 flex items-center justify-end gap-2">
+      <DialogStickyFooter>
         <Button variant="ghost" size="sm" disabled={saving} onClick={onCancel}>
           Cancel
         </Button>
@@ -323,7 +324,7 @@ export function AgentForm({
         >
           {saving ? <Spinner /> : submitLabel}
         </Button>
-      </div>
+      </DialogStickyFooter>
     </div>
   );
 }
