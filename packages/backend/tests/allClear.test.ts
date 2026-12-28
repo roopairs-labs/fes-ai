@@ -53,6 +53,50 @@ test.each(NOT_THERE)("no all clear before the fire department has been there: %s
   expect(answerAfter(`${away} The kitchen is safe.`)).not.toContain("Go back in");
 });
 
+const CLEARED = [
+  "The fire department cleared us.",
+  "The fire department gave us the all clear over the phone.",
+  "all clear from the FD.",
+  "We were cleared by the fire dept.",
+  "fire dept gave the all clear.",
+  "The fire department cleared us over the radio.",
+  "The fire department said it's safe to go back in.",
+  "los bomberos ya nos dejaron entrar.",
+];
+const THEY_ARENT_HERE = [
+  "They haven't arrived.",
+  "They haven't arrived yet.",
+  "They havent come yet.",
+  "They haven't left the station.",
+  "They aren't here yet.",
+  "They're not here yet.",
+  "They never came.",
+  "They didn't show up.",
+  "They still have not arrived.",
+  "Haven't arrived yet.",
+  "Still not here.",
+  "Nobody has come yet.",
+  "The truck hasn't arrived.",
+  "They're on the way.",
+  "They're 5 minutes out.",
+  "They'll be here in 5.",
+  "They will be here soon.",
+  "We're still waiting for them.",
+  "no han llegado.",
+  "Todavía no llegan.",
+  "ya vienen.",
+];
+
+test.each(CLEARED)("no all clear from a fire department that isn't there: %s", (cleared) => {
+  for (const away of THEY_ARENT_HERE) {
+    const [first, second] = [cleared.slice(0, -1), away[0]!.toLowerCase() + away.slice(1)];
+    for (const message of [`${cleared} ${away}`, `${away} ${cleared}`, `${first}, but ${second}`, `${first}, ${second}`, `${first} but ${second}`, `${cleared} My cook is outside. ${away}`]) {
+      expect({ message, allClear: saysAllClear(message) }).toEqual({ message, allClear: false });
+      expect(answerAfter(message)).not.toContain("Go back in");
+    }
+  }
+});
+
 test.each([
   // Someone else's word, or a word about something else.
   "We told the fire department it's safe.",
@@ -69,6 +113,9 @@ test.each([
   "The fire department is here. The kitchen is safe.",
   "The fire dept said it's ok, they're not here yet",
   "The fire department said it's safe. They're on the way.",
+  "the fire dept'll be here soon. fire dept said it's safe",
+  "The fire guys cleared us. They haven't arrived.",
+  "All clear from the FD. We called earlier, they haven't arrived.",
   // They came, but they aren't done.
   "The fire department arrived. They are inside now. The kitchen is safe.",
   "The fire department came and is putting it out. The kitchen is safe.",
@@ -135,6 +182,18 @@ test.each([
   "Fire dept cleared us. We called a repair guy but he hasn't arrived.",
   "The fire department cleared us. They're coming back tomorrow to inspect.",
   "The fire department cleared us, the fire marshal is coming thursday",
+  "Fire dept cleared us. The electrician was called, they haven't arrived yet.",
+  "Fire dept cleared us. We called Coastline Repair and they're on the way.",
+  "Fire dept cleared us. The hood guys said they'll be here in 20 minutes.",
+  "Fire dept cleared us. Coastline said they'll be here at 4.",
+  "Fire dept cleared us. Nobody is here to fix the hood.",
+  "los bomberos ya nos dejaron entrar. Los clientes no han llegado.",
+  "The fire department cleared us. They haven't come back since.",
+  "The fire department cleared us. They haven't been able to find the cause.",
+  "The fire department cleared us, they're not here anymore",
+  "The fire department cleared us. They'll be back tomorrow to inspect.",
+  "los bomberos ya nos dejaron entrar. llamamos al tecnico y no ha llegado",
+  "los bomberos ya nos dejaron entrar. no han llegado los tecnicos",
   "Los bomberos ya revisaron todo y dicen que es seguro. ¿A quién le tengo que avisar?",
   "los bomberos ya nos dejaron entrar. necesito quien arregle la estufa",
   "los bomberos ya nos dieron permiso de abrir, que papeles guardo",

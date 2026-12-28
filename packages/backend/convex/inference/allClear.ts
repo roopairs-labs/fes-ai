@@ -44,12 +44,30 @@ const FINE_THEMSELVES =
 /** Who "they" are when they were named last. */
 const OTHERS = /\b(?:guests|customers|people|staff|team|cooks|kids|neighbou?rs|servers|clientes|cocineros|vecinos)\b/g;
 
+/** Not there: "hasn't arrived", "is on the way", "will be here soon". Going back
+ *  there, or tomorrow's inspection, is another visit. */
+const LATER = "(?! (?:back|by|on|next|tomorrow|later|again|any ?more|up with|us|me|mon|tues|wednes|thurs|fri|satur|sun))";
+/** A time of day is an appointment. */
+const NO_TIME = "(?! (?:at (?:\\d|noon)|this (?:morning|afternoon|evening)|tonight))";
 const NOT_YET =
-  "(?:(?:\\w+n't|(?:is|are|was|has|have|did)nt|not|never)(?: \\w+){0,2} (?:arriv\\w*|here|there|come|came|show\\w*|ma[dk]e it|been)|never (?:arriv\\w*|came|showed)|(?:on|en) (?:the|their|its|there) way|otw|en route|en camino|heading|headed|(?:min|mins|minutes?) (?:out|away)|coming(?! (?:back|by|on|next|tomorrow|later|mon|tues|wednes|thurs|fri|satur|sun))|(?:should|will|gonna|going to|about to)(?: \\w+)? (?:be|come|arrive|get) ?(?:here|there|soon|in)?|left (?:the station|their)|no (?:han |hemos )?(?:lleg\\w*|ven\\w*|vin\\w*|vien\\w*)|vienen|(?:estan|van) (?:por|a) llegar)";
+  "(?:(?:\\w+n't|(?:is|are|was|has|have|had|did)nt|not|never)(?: (?!able\\b)\\w+){0,2} (?:arriv\\w*|here|there|come|came|show(?:ed|n)?|ma[dk]e it|left)" + LATER +
+  "|(?:on|en) (?:the|their|its|there) way|otw|en route|en camino|heading|headed|(?:min|mins|minutes?) (?:out|away)|coming" + LATER + NO_TIME +
+  "|(?:should|will|gonna|going to|about to)(?: \\w+)? (?:be (?:here|there|soon|in|out)|(?:come|arrive|get)(?! here| there)|(?:come|get) (?:here|there))" + LATER + NO_TIME +
+  "|left (?:the station|their)|(?:no (?:han? |hemos )?(?:lleg\\w*|ven\\w*|vin\\w*|vien\\w*)|vienen)(?! (?:los|las|el|la) (?!bomberos))|(?:estan|van) (?:por|a) llegar)";
 const LET_ALONE = "(?:(?:wait\\w*|\\w+n't call\\w*|(?:did|have|has)nt call\\w*|(?:not|never) (?:\\w+ )?call\\w*|no sign|no word|without|instead of|cancel\\w*|call\\w* off)(?: (?:on|for|of|from|yet|the|any))*|(?:esperando|(?:no|sin) llam\\w*|no hemos llamado)(?: a)?(?: los)?)";
-const notThere = (who: string) => new RegExp(`\\b${who}(?:'re)?(?: (?!(?:i|we|he|she|my|our|the|and|but|y|pero)\\b)[\\w']+){0,3}? ${NOT_YET}\\b|\\b${LET_ALONE} ${who}\\b`);
-const CREW_NOT_THERE = new RegExp(`${notThere(CREW).source}|\\bno (?:han |hemos )?(?:lleg|ven|vin|vien)\\w*(?: \\w+)? los bomberos\\b|\\bvienen(?: \\w+)? los bomberos\\b`);
-const THEY_NOT_THERE = new RegExp(`${notThere("(?:they|them)").source}|\\b(?:no han llegado|no llegan|no vinieron|ya vienen|vienen en camino)\\b`);
+const notThere = (who: string) => `\\b${who}(?: (?!(?:i|we|he|she|my|our|the|and|but|y|pero)\\b)[\\w']+){0,3}? ${NOT_YET}\\b|\\b${LET_ALONE} ${who}\\b`;
+const CREW_NOT_THERE = new RegExp(`${notThere(CREW)}|\\bno (?:han |hemos )?(?:lleg|ven|vin|vien)\\w*(?: \\w+)? los bomberos\\b|\\bvienen(?: \\w+)? los bomberos\\b`);
+/** The same about "they", "the truck" or nobody by name. */
+const THEY_NOT_THERE = new RegExp(
+  `${notThere("(?:they|them|he|she|(?:the|their) (?:trucks?|engines?))")}` +
+    `|(?:^|[.,;:!?] |\\b(?:but|and|pero|y) )(?:(?:but|and|pero|y|still|just|are|is) )*${NOT_YET}\\b` +
+    "|\\b(?:nobody|no one|none of them)(?: (?:is|has|have|even))* (?:come|came|arriv\\w*|show\\w*|here)\\b(?! to\\b)" +
+    "|(?<!\\b(?:los|las|el|la|mis?) (?!bomberos)\\w+ (?:todavia |aun |ya )?)\\b(?:no (?:han )?(?:llegado|llegan|vinieron|vienen)|(?:ya |todavia )?vienen)\\b(?! (?:los|las|el|la) (?!bomberos))",
+  "g",
+);
+/** Someone else who was called: the repair company, by its trade or its name. */
+const REPAIR =
+  /\b(?:(?<!fire )compan(?:y|ies)|(?<!fire )guys?|electricians?|technicians?|techs?|plumbers?|repair\w*|contractors?|vendors?|restoration|cleaners?|insurance|adjusters?|landlord|tecnicos?|electricistas?|plomeros?|compania)\b|\b(?:called|hired|booked|emailed|texted) (?!(?:an?|the|my|our|your|his|her|him|it|us|you|them|this|that|everyone|everybody|someone|again|back|twice|first|earlier|before|already|yesterday|today|last|just|over|around|ahead|in|off|out|and|but|or|when|since|because|for|to|about|911|dispatch|fire|firefighters|fd)\b)\w+/g;
 /** Part of the building is off limits, whatever else they cleared. */
 const KEPT_OUT = /\b(?:stay|keep|kept|get|staying|remain)(?: (?:us|everyone|everybody|people))? (?:out(?:side)?|away)\b|\boff limits\b|\bred tag\w*|\bcondemned\b|\b(?:quedar\w*|quedemos|quedense) (?:afuera|fuera)\b/;
 /** They came, but haven't finished. */
@@ -66,12 +84,10 @@ const EVERY_CREW = new RegExp(FIRE_CREW, "g");
 export function saysAllClear(text: string): boolean {
   // "The fire department has cleared us" is no question.
   const words = plain(text).replace(HAS_DONE, "$1 ");
-  if (!FIRE_CREW.test(words) || CREW_NOT_THERE.test(words) || KEPT_OUT.test(words)) return false;
+  if (!FIRE_CREW.test(words) || isStillAway(words) || KEPT_OUT.test(words)) return false;
   const clauses = words.match(/[^.?!,;]+[.?!,;]*/g) ?? [];
   const holds = clauses.filter((clause) => !NOT_CLEAR.test(clause) && !clause.includes("?"));
   const crewCame = holds.some((clause) => CREW_CAME.test(clause) || (FROM_CREW.test(clause) && ALL_CLEAR.test(clause)));
-  // Once the fire department has been, "they're on the way" is the repair company.
-  if (!crewCame && THEY_NOT_THERE.test(words)) return false;
   const hasBeen = crewCame || holds.some((clause) => THEY_CAME.test(clause));
 
   let before = "";
@@ -88,9 +104,21 @@ export function saysAllClear(text: string): boolean {
   });
 }
 
-/** Whether "they" in the last clause would be the guests or the cooks. */
-function lastNamedOthers(words: string): boolean {
-  const others = [...words.matchAll(OTHERS)].at(-1)?.index ?? -1;
-  const crew = [...words.matchAll(EVERY_CREW)].at(-1)?.index ?? -1;
-  return others > crew;
+const WHO_IS = new RegExp(`\\b(${CREW}|he|she|nobody|no one|trucks?|engines?)'s\\b`, "g");
+const SHORT = { ll: " will", re: " are", ve: " have" };
+
+/** Whether the fire department isn't there yet. "They haven't arrived" is about
+ *  the fire department, unless a repair company was named after it. */
+function isStillAway(words: string): boolean {
+  const spelledOut = words.replace(/'(ll|re|ve)\b/g, (_, short: keyof typeof SHORT) => SHORT[short]).replace(WHO_IS, "$1 is");
+  if (CREW_NOT_THERE.test(spelledOut)) return true;
+  return [...spelledOut.matchAll(THEY_NOT_THERE)].some(({ index }) => {
+    const before = spelledOut.slice(0, index);
+    return lastIndex(before, REPAIR) <= lastIndex(before, EVERY_CREW);
+  });
 }
+
+/** Whether "they" in the last clause would be the guests or the cooks. */
+const lastNamedOthers = (words: string) => lastIndex(words, OTHERS) > lastIndex(words, EVERY_CREW);
+
+const lastIndex = (words: string, named: RegExp) => [...words.matchAll(named)].at(-1)?.index ?? -1;
