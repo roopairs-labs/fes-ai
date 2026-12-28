@@ -21,14 +21,13 @@ import { approvedCallMayBeSent, rollBackApprovals } from "./agentApprovals";
 import { settleIfJobDies } from "./jobWatch";
 import { removeThread } from "./threadCleanup";
 import { clearCompactionSummary, isCompacting } from "./threadCompaction";
-import { isBeingDeleted } from "./threadDeletion";
 import { clampSearchTerms } from "./searchTerms";
 import { modelKeyValidator } from "./validators";
 import { BRANCH_TOO_LARGE_ERROR, copiedRowFits } from "./messageLimits";
 import { appError, mutationGeneric, queryGeneric } from "./membership/guard";
 import { bumpTranscriptRevision, LOCKED_THREAD_TITLE } from "./lockedThreads";
 import { hiddenFiles, sharedWords } from "./sharing/hiddenFiles";
-import { canUseThread, decideThreadAccess } from "./sharing/threadAccess";
+import { canUseThread, decideThreadAccess, isBeingDeleted } from "./sharing/threadAccess";
 import { messageFileRefs, recordFileThreads } from "./uploads/ownership";
 
 const persistentTextStreaming = new PersistentTextStreaming(
@@ -204,6 +203,12 @@ async function getCurrentUserId(ctx: any) {
 /* Every caller renames, deletes, shares, pins, files, branches or rolls back
    the chat: "manage", which sharing/threadAccess.ts keeps owner only. */
 async function getOwnedThread(ctx: any, threadId: string) {
+  const owned = await getOwnedThreadToDelete(ctx, threadId);
+  if (isBeingDeleted(owned.thread)) throw new Error("Thread not found");
+  return owned;
+}
+
+async function getOwnedThreadToDelete(ctx: any, threadId: string) {
   const userId = await getCurrentUserId(ctx);
   const thread = await ctx.db.get(threadId);
 
@@ -215,8 +220,7 @@ async function getOwnedThread(ctx: any, threadId: string) {
 }
 
 /** Incognito chats are never listed, and a deleted one is gone at once, also
- *  while its owner can still undo that. A tab that has it open keeps showing
- *  it until it is removed, so Undo has nothing to repair there. */
+ *  while its owner can still undo that. */
 const isListed = (thread: Doc<"threads">) =>
   !thread.incognito && !isBeingDeleted(thread);
 
@@ -381,7 +385,7 @@ export const getForCurrentUser = queryGeneric({
     const threadId = ctx.db.normalizeId("threads", raw);
     if (!threadId) return null;
     const thread = await ctx.db.get(threadId);
-    if (!thread || thread.userId !== userId || thread.incognito) return null;
+    if (!thread || thread.userId !== userId || !isListed(thread)) return null;
     return await formatThread(ctx, thread);
   },
 });
@@ -392,7 +396,7 @@ export const getForCurrentUser = queryGeneric({
  * getForCurrentUser this counts incognito chats (the caller's own, just
  * never listed), so an owned incognito chat opened by URL stays usable.
  * Takes a string and answers false for a malformed or truncated id, a
- * deleted row or another account's thread, never throwing.
+ * deleted chat or another account's thread, never throwing.
  */
 export const existsForCurrentUser = queryGeneric({
   args: { threadId: v.string() },
@@ -401,7 +405,7 @@ export const existsForCurrentUser = queryGeneric({
     const threadId = ctx.db.normalizeId("threads", raw);
     if (!threadId) return false;
     const thread = await ctx.db.get(threadId);
-    return thread !== null && thread.userId === userId;
+    return thread !== null && thread.userId === userId && !isBeingDeleted(thread);
   },
 });
 
@@ -630,7 +634,7 @@ export const deleteThread = mutationGeneric({
     threadId: v.id("threads"),
   },
   handler: async (ctx, { threadId }) => {
-    await getOwnedThread(ctx, threadId);
+    await getOwnedThreadToDelete(ctx, threadId);
     /* Uploaded files stay: other chats may show the same one by storageId.
        Documents and pages go, since fork and branch copy those into new rows. */
     await removeThread(ctx, { threadId, purge: false });

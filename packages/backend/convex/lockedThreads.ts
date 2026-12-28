@@ -8,6 +8,7 @@ import { releaseThreadFiles, threadFilesOf } from "./uploads/ownership";
 import { deleteDocumentBody, deleteHtmlBody } from "./artifactContent";
 import { deleteApprovalsForThread } from "./agentApprovals";
 import { clearCompactionSummary } from "./threadCompaction";
+import { isBeingDeleted } from "./sharing/threadAccess";
 import { threadLockValidator } from "./validators";
 import {
   editedRowProblem,
@@ -575,6 +576,7 @@ export const sendLockedMessage = mutationGeneric({
     { threadId, content, model, thinking, lockedTitle, attempts, lockId },
   ) => {
     const { thread, userId } = await getOwnedThread(ctx, threadId);
+    if (isBeingDeleted(thread)) throw new Error("Thread not found");
     if (!thread.lock) throw new ConvexError("This chat is not locked.");
     assertOpens(thread.lock, lockId);
     assertSealedFits(content);
@@ -740,6 +742,7 @@ export const editLockedMessage = mutationGeneric({
     },
   ) => {
     const { thread } = await getOwnedThread(ctx, threadId);
+    if (isBeingDeleted(thread)) throw new Error("Thread not found");
     if (!thread.lock) throw new ConvexError("This chat is not locked.");
     assertOpens(thread.lock, lockId);
     const message = await ctx.db.get(messageId);

@@ -42,6 +42,7 @@ import { mutationGeneric, queryGeneric } from "./membership/guard";
 import {
   canUseThread,
   decideThreadAccess,
+  isBeingDeleted,
   type ThreadCapability,
 } from "./sharing/threadAccess";
 import { formatMessageForViewer } from "./sharing/viewer";
@@ -304,7 +305,11 @@ async function getOwnedThread(
   const userId = await getCurrentUserId(ctx);
   const thread = await ctx.db.get(threadId);
 
-  if (!thread || !(await canUseThread(ctx, thread, userId, capability))) {
+  if (
+    !thread ||
+    isBeingDeleted(thread) ||
+    !(await canUseThread(ctx, thread, userId, capability))
+  ) {
     throw new Error("Thread not found");
   }
 

@@ -1,23 +1,21 @@
 import { v } from "convex/values";
 
 import { internal } from "./_generated/api";
-import type { Doc, Id } from "./_generated/dataModel";
+import type { Id } from "./_generated/dataModel";
 import { internalMutation, type MutationCtx } from "./_generated/server";
 import { appError, mutation } from "./membership/guard";
 import { canUseThread } from "./sharing/threadAccess";
 import { removeThread } from "./threadCleanup";
 
 /* Deleting a chat can be undone for a while. The chat leaves every list, search
-   and shared link at once, and the tab that deleted it removes it for good when
-   its Undo runs out (threads:deleteThread). A tab that was closed or reloaded
-   never gets that far, so the server does it here. */
+   and shared link at once, doesn't open at its address and takes no messages.
+   The tab that deleted it removes it for good when its Undo runs out
+   (threads:deleteThread). A tab that was closed or reloaded never gets that
+   far, so the server does it here. A reply that was being written goes on, so
+   Undo brings back all of it. */
 
 /** Longer than Undo stays up, which also waits while someone rests on it. */
 const FINISH_AFTER_MS = 10 * 60 * 1000;
-
-/** Whether its owner deleted this chat and could still take that back. */
-export const isBeingDeleted = (thread: Pick<Doc<"threads">, "deletedAt">) =>
-  thread.deletedAt !== undefined;
 
 async function requireOwnThread(ctx: MutationCtx, threadId: Id<"threads">) {
   const userId = (await ctx.auth.getUserIdentity())?.subject;

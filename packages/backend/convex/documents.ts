@@ -14,7 +14,7 @@ import {
 } from "./artifactContent";
 import { assertStillAllowed, isStillAllowed, mutation, query } from "./membership/guard";
 import { liveParentThread, requireLiveParentThread } from "./artifactParent";
-import { isBeingDeleted } from "./threadDeletion";
+import { isBeingDeleted } from "./sharing/threadAccess";
 import { fileNameLine } from "./listingText";
 
 /** A single targeted edit: replace one exact, unique snippet with another. */

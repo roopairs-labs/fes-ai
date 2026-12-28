@@ -15,7 +15,7 @@ import {
 import { artifactBindingValidator } from "./validators";
 import { assertStillAllowed, isStillAllowed, query } from "./membership/guard";
 import { liveParentThread, requireLiveParentThread } from "./artifactParent";
-import { isBeingDeleted } from "./threadDeletion";
+import { isBeingDeleted } from "./sharing/threadAccess";
 
 const MAX_TITLE_LENGTH = 120;
 

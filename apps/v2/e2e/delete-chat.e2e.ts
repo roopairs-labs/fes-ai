@@ -19,26 +19,41 @@ async function ask(page: Page, title: string) {
   await expect(page.getByRole("button", { name: title, exact: true })).toBeVisible();
 }
 
+let address = "";
+const words = (page: Page) => page.getByText("Check the pilot light.");
+const messageBox = (page: Page) => page.getByPlaceholder("Ask anything");
+
+async function deleteChat(page: Page) {
+  await page.getByRole("button", { name: `Actions for ${NAME}` }).press("Enter");
+  await page.getByRole("menuitem", { name: "Delete" }).press("Enter");
+  await expect(page.getByText(`Deleted "${NAME}"`)).toBeVisible();
+  await expect(chat(page)).toHaveCount(0);
+}
+
 test.beforeEach(async ({ page, setReply, signIn }) => {
   for (const title of [NAME, "Warm oven"]) await setReply({ to: title, title, steps: [{ text: "Check the pilot light." }] });
   await signIn();
   await ask(page, NAME);
   await expect.poll(() => savedCopies(page)).toBeGreaterThan(0);
+  address = page.url();
   await ask(page, "Warm oven");
-  await page.getByRole("button", { name: `Actions for ${NAME}` }).press("Enter");
-  await page.getByRole("menuitem", { name: "Delete" }).press("Enter");
-  await expect(page.getByText(`Deleted "${NAME}"`)).toBeVisible();
-  await expect(chat(page)).toHaveCount(0);
 });
 
 test("a deleted chat doesn't come back when the page is loaded again, and no copy stays here", async ({ page }) => {
+  await deleteChat(page);
   await expect.poll(() => savedCopies(page)).toBe(0);
   await page.reload();
   await listLoaded(page);
   await expect(chat(page)).toHaveCount(0);
+
+  await page.goto(address);
+  await expect(page.getByText("Chat not found")).toBeVisible();
+  await expect(words(page)).toHaveCount(0);
+  await expect(messageBox(page)).toHaveCount(0);
 });
 
 test("a deleted chat is gone from other tabs too, and Undo brings it back to them", async ({ context, page }) => {
+  await deleteChat(page);
   const other = await context.newPage();
   await other.goto("/");
   await listLoaded(other);
@@ -47,4 +62,19 @@ test("a deleted chat is gone from other tabs too, and Undo brings it back to the
   await page.getByRole("button", { name: "Undo" }).click();
   await expect(chat(page)).toBeVisible();
   await expect(chat(other)).toBeVisible();
+});
+
+test("a tab that has the chat open lets go of it, and has it again after Undo", async ({ context, page }) => {
+  const other = await context.newPage();
+  await other.goto(address);
+  await expect(words(other)).toBeVisible();
+  await messageBox(other).fill("And the thermostat?");
+
+  await deleteChat(page);
+  await expect(other.getByText("Chat not found")).toBeVisible();
+  await expect(messageBox(other)).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(words(other)).toBeVisible();
+  await expect(messageBox(other)).toHaveValue("And the thermostat?");
 });

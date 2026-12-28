@@ -72,6 +72,8 @@ async function foundIn(t: T, { threadId, folderId }: Chat) {
     memory: await t.query(internal.memoryIndex.listThreadIdsSince, { userId: "ann", cutoff: 0 }),
     "share link": await t.query(api.threads.getSharedThread, { shareId: "chat-link" }),
     "document link": await t.query(api.documents.getSharedDocument, { shortId: "doc-link" }),
+    "its address": (await ann.query(api.threads.existsForCurrentUser, { threadId })) || null,
+    "the open chat's name": await ann.query(api.threads.getForCurrentUser, { threadId }),
     "page link": await t.query(api.html.getSharedArtifact, { shortId: "page-link" }),
   };
   return Object.keys(places).filter((place) => {
@@ -110,7 +112,7 @@ describe("a deleted chat", () => {
     const t = setup();
     const chat = await seed(t);
     const everywhere = await foundIn(t, chat);
-    expect(everywhere).toHaveLength(13);
+    expect(everywhere).toHaveLength(15);
 
     await start(t, chat.threadId);
     expect(await foundIn(t, chat)).toEqual([]);
@@ -120,6 +122,28 @@ describe("a deleted chat", () => {
     expect(await foundIn(t, chat)).toEqual(everywhere);
     await pass(t, 60);
     expect(await foundIn(t, chat)).toEqual(everywhere);
+  });
+
+  test("takes nothing new, so nothing someone adds goes with it, until Undo", async () => {
+    const t = setup();
+    const { threadId } = await seed(t);
+    const ann = t.withIdentity(as("ann"));
+    const [message] = (await ann.query(api.messages.listPage, { threadId, ...PAGE })).page;
+    const attempts = {
+      send: () => ann.mutation(api.messages.sendUserMessage, { threadId, content: "And now?" }),
+      queue: () => ann.mutation(api.messageQueue.enqueue, { threadId, content: "And now?" }),
+      edit: () => ann.mutation(api.messages.updateUserMessage, { threadId, messageId: message!.id, content: "It rattles" }),
+      rename: () => ann.mutation(api.threads.updateThread, { threadId, title: "Cold cooler" }),
+      branch: () => ann.mutation(api.threads.branchThread, { threadId, messageId: message!.id }),
+    };
+    await start(t, threadId);
+    for (const [name, attempt] of Object.entries(attempts)) await expect(attempt(), name).rejects.toThrow("Thread not found");
+    expect(await rows(t)).toBe(6);
+
+    await undo(t, threadId);
+    await attempts.edit();
+    await attempts.rename();
+    expect(await ann.query(api.threads.getForCurrentUser, { threadId })).toMatchObject({ title: "Cold cooler" });
   });
 
   test("goes for good, with everything in it, when its tab never comes back", async () => {

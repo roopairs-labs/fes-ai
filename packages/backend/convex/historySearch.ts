@@ -5,7 +5,7 @@ import { internalQuery, type QueryCtx } from "./_generated/server";
 import { wholeText } from "./inference/wholeText";
 import { query } from "./membership/guard";
 import { clampSearchTerms } from "./searchTerms";
-import { isBeingDeleted } from "./threadDeletion";
+import { isBeingDeleted } from "./sharing/threadAccess";
 
 // How many raw search hits we consider before thread filtering, and how many
 // survive into the tool result. The search index scores by BM25, so the best

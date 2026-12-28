@@ -19,7 +19,7 @@ import {
 } from "./supermemory";
 import { accessGateFor, isAccessDenial } from "./membership/accessGate";
 import { ACCESS_ENDED_NOTICE, action, query } from "./membership/guard";
-import { isBeingDeleted } from "./threadDeletion";
+import { isBeingDeleted } from "./sharing/threadAccess";
 
 // One index per rolling 24h, per user, on paid plans.
 export const INDEX_COOLDOWN_MS = 24 * 60 * 60 * 1000;
