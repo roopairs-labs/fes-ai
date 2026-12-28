@@ -30,6 +30,9 @@ export function sharedMessages(thread: SharedThreadPayload): ChatMessage[] {
     for (const { chart, contentOffset } of message.charts ?? []) {
       phases.push({ kind: "chart", chart, contentOffset: contentOffset ?? undefined });
     }
+    for (const { name, contentOffset } of message.leftOut ?? []) {
+      phases.push({ kind: "leftOut", name, contentOffset: contentOffset ?? undefined });
+    }
     /* Whirl-painted pictures ride the payload as plain URLs — an image
        phase puts them through the same MorphingImage cards as a live
        thread. (?? guards a payload from a backend that predates the

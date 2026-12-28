@@ -129,8 +129,8 @@ export function ThreadShare({ threadId }: { threadId: string }) {
                     {audience}
                   </div>
                   <div className="mt-0.5 text-[12.5px]/4.5 text-muted-foreground">
-                    A live, read-only copy of this conversation, with documents
-                    and visualizations included.
+                    A live, read-only copy of this conversation, with documents,
+                    charts and visualizations included.
                   </div>
                 </div>
               </div>
@@ -204,9 +204,10 @@ export function ThreadShare({ threadId }: { threadId: string }) {
                 Share this conversation
               </div>
               <p className="mt-1 text-[12.5px]/4.5 text-muted-foreground">
-                {audience} The link shows live, read-only messages, documents and
-                visualizations. Thinking, sources and the photos and files you
-                sent stay private. Readers see that one was there.
+                {audience} The link shows live, read-only messages, documents,
+                charts and visualizations. Thinking and sources stay private. So
+                do company and product lists, weather, and the photos and files
+                you sent, but readers see that one was there.
               </p>
               <Button
                 className="mt-3 w-full"

@@ -2,7 +2,7 @@
 import { expect, test } from "bun:test";
 
 import { buildMessageRenderPlan } from "@/lib/message-render-plan";
-import type { SharedThreadPayload } from "@/lib/thread-transcript";
+import { buildThreadTranscript, type SharedThreadPayload } from "@/lib/thread-transcript";
 import { sharedMessages } from "./shared-messages";
 
 const sentences = ["Store 14 has none left.", " Call before you book.", " Then write it down."];
@@ -42,4 +42,15 @@ test("a reply from a backend that sends no charts still shows", () => {
   const { charts: _none, ...older } = reply;
   const [message] = sharedMessages({ ...thread, messages: [older] });
   expect(message!.phases?.map(({ kind }) => kind)).toEqual(["document", "image"]);
+});
+
+test("a card that isn't shown is named where it was, on the page and in the transcript", () => {
+  const leftOut = [{ name: "Company list", contentOffset: 23 }];
+  const shared = { ...thread, messages: [{ ...reply, artifacts: [], images: [], charts: [], leftOut }] };
+
+  const [message] = sharedMessages(shared);
+  expect(message!.phases).toEqual([{ kind: "leftOut", name: "Company list", contentOffset: 23 }]);
+  expect(buildThreadTranscript(shared, { origin: "" })).toContain(
+    `${sentences[0]}\n\n*Company list. Hidden in shared chats.*\n\nCall before you book.`,
+  );
 });

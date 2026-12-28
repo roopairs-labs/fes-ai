@@ -27,6 +27,7 @@ import { BRANCH_TOO_LARGE_ERROR, copiedRowFits } from "./messageLimits";
 import { appError, mutationGeneric, queryGeneric } from "./membership/guard";
 import { bumpTranscriptRevision, LOCKED_THREAD_TITLE } from "./lockedThreads";
 import { hiddenFiles, sharedWords } from "./sharing/hiddenFiles";
+import { leftOutCards } from "./sharing/leftOutCards";
 import { chartsIn } from "./sharing/sharedCharts";
 import { canUseThread, decideThreadAccess } from "./sharing/threadAccess";
 import { messageFileRefs, recordFileThreads } from "./uploads/ownership";
@@ -1381,8 +1382,9 @@ export const getThreadArtifacts = queryGeneric({
 });
 
 // Phases the public share page is allowed to surface: only the artifact cards
-// (documents + visualizations). Reasoning text, search sources, MCP/tool names
-// and weather are deliberately stripped so a shared link never leaks them.
+// (documents + visualizations). Reasoning text, search sources and MCP/tool names
+// are deliberately stripped so a shared link never leaks them. Charts come from
+// chartsIn, and leftOutCards names what else isn't there.
 function publicArtifactPhases(phases: any[] | undefined) {
   if (!phases?.length) return [];
   const out: Array<{
@@ -1433,7 +1435,8 @@ function sharePageContents(messages: any[]) {
  * live, read-only view of the conversation (it tracks the real thread). Returns
  * a deliberately trimmed payload — message text + the documents/visualizations
  * whirl authored — and never reasoning, sources, or tool details. A photo or file
- * sent with a question is only named (hiddenFiles).
+ * sent with a question is only named (hiddenFiles), and so is a card that isn't
+ * shown, such as a company list (leftOutCards).
  */
 export const getSharedThread = queryGeneric({
   args: {
@@ -1573,6 +1576,7 @@ export const getSharedThread = queryGeneric({
       artifacts: ReturnType<typeof publicArtifactPhases>;
       images: string[];
       charts: Pick<ReturnType<typeof chartsIn>[number], "chart" | "contentOffset">[];
+      leftOut: ReturnType<typeof leftOutCards>;
       attachments: ReturnType<typeof hiddenFiles>;
     }> = [];
     for (const m of shown) {
@@ -1595,8 +1599,9 @@ export const getSharedThread = queryGeneric({
       }
       const images = await generatedImageUrls(m);
       const attachments = hiddenFiles(m);
+      const leftOut = leftOutCards(m.phases);
       const hasText = Boolean(m.content && m.content.trim());
-      if (!hasText && [artifacts, images, charts, attachments].every(({ length }) => length === 0)) continue;
+      if (!hasText && [artifacts, images, charts, leftOut, attachments].every(({ length }) => length === 0)) continue;
       messages.push({
         id: m._id as string,
         role: m.role as "user" | "assistant",
@@ -1605,6 +1610,7 @@ export const getSharedThread = queryGeneric({
         artifacts,
         images,
         charts,
+        leftOut,
         attachments,
       });
     }

@@ -1,7 +1,7 @@
 import { chartMarkdown } from "@/lib/chart-markdown";
 import type { ChartSpec } from "@/lib/chart-spec";
 import type { MessageAttachment } from "@/lib/messages";
-import { documentPath, visualPath } from "@/lib/share";
+import { documentPath, HIDDEN_IN_SHARED_CHATS, visualPath } from "@/lib/share";
 
 /* Serializes a shared thread into one copy-paste-able markdown document —
    the raw transcript behind /share/{shareId}/raw. Prose rides verbatim,
@@ -30,6 +30,9 @@ export type SharedThreadPayload = {
     images: string[];
     /** Missing from a backend older than this field. */
     charts?: { chart: ChartSpec; contentOffset: number | null }[];
+    /** Cards that aren't shown, such as a company list: only what kind each
+     *  was, and where. Missing from a backend older than this field. */
+    leftOut?: { name: string; contentOffset: number | null }[];
     /** The photos and files sent with a question: that each was there, and
      *  nothing else about it. Missing from a backend older than this field. */
     attachments?: MessageAttachment[];
@@ -172,6 +175,10 @@ export function buildThreadTranscript(
       ...(message.charts ?? []).map(({ chart, contentOffset }) => ({
         offset: contentOffset,
         text: chartMarkdown(chart),
+      })),
+      ...(message.leftOut ?? []).map(({ name, contentOffset }) => ({
+        offset: contentOffset,
+        text: `*${name}. ${HIDDEN_IN_SHARED_CHATS}.*`,
       })),
     ].filter((block): block is { offset: number | null; text: string } =>
       Boolean(block.text),
