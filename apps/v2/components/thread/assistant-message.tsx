@@ -168,7 +168,7 @@ export function AssistantMessage({
       ? furthestAssistantText(persisted?.text, message.content)
       : undefined;
   const stopped = message.status === "stopped";
-  const { text, caughtUp } = useTypewriter(sourceText, sawLive, stopped);
+  const { text, caughtUp } = useTypewriter(sourceText, sawLive, stopped, terminal);
 
   /* Stop is handled outside this component. Keep its action layer informed
      of the exact committed typewriter frame so it can freeze here instead

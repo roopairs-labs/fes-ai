@@ -48,11 +48,25 @@ export function AccessRequestCard({
   onLoadMoreWorkspaces?: () => void;
 }) {
   const personId = useId();
-  const [mode, setMode] = useState<"new" | "existing">("new");
+  /* Someone coming back to a workspace that only they were in starts there. A
+     new one would leave their orders and service requests behind. What our
+     staff pick counts for more, and once someone else is in that workspace the
+     card starts on a new company again. */
+  const { leftEmpty } = request;
+  const [picked, setPicked] = useState<{
+    mode?: "new" | "existing";
+    workspaceId?: string;
+    role?: "admin" | "member";
+  }>({});
+  const { mode = leftEmpty ? "existing" : "new", workspaceId = leftEmpty?.workspaceId ?? "" } = picked;
+  const comingBack = Boolean(leftEmpty) && workspaceId === leftEmpty?.workspaceId;
+  const { role = comingBack ? "admin" : "member" } = picked;
   const [name, setName] = useState(request.company ?? "");
   const companies = companyChoices(workspaces);
-  const [workspaceId, setWorkspaceId] = useState("");
-  const [role, setRole] = useState<"admin" | "member">("member");
+  /* It can be on a page of workspaces that isn't loaded. */
+  if (leftEmpty && !companies.some((company) => company.workspaceId === leftEmpty.workspaceId)) {
+    companies.unshift({ workspaceId: leftEmpty.workspaceId, label: `${leftEmpty.name} (Empty)` });
+  }
   const chosen = companies.find((company) => company.workspaceId === workspaceId);
   const canApprove = mode === "new" ? name.trim().length > 0 : Boolean(chosen);
 
@@ -73,9 +87,19 @@ export function AccessRequestCard({
         {[request.company, request.role].filter(Boolean).join(" · ") || "No company given"}
       </p>
       {request.note && <p className="mt-1 text-[13px]">{request.note}</p>}
+      {leftEmpty && (
+        <p className="mt-2 text-[13px]">
+          They left <bdi className="font-medium">{leftEmpty.name}</bdi>, where they were the only person. What was in it,
+          like orders and service requests, is still there.
+          {mode === "new" && " A new company starts without it."}
+          {mode === "existing" &&
+            comingBack &&
+            " Once they’ve joined, make them its owner under Workspaces without an owner."}
+        </p>
+      )}
       <div className="mt-3 flex flex-wrap items-center gap-2 text-[13px]">
         <label className="flex items-center gap-1.5">
-          <input type="radio" name={`place-${request.requestId}`} checked={mode === "new"} onChange={() => setMode("new")} />
+          <input type="radio" name={`place-${request.requestId}`} checked={mode === "new"} onChange={() => setPicked({ ...picked, mode: "new" })} />
           New company
         </label>
         <label className="flex items-center gap-1.5">
@@ -83,7 +107,7 @@ export function AccessRequestCard({
             type="radio"
             name={`place-${request.requestId}`}
             checked={mode === "existing"}
-            onChange={() => setMode("existing")}
+            onChange={() => setPicked({ ...picked, mode: "existing" })}
             disabled={companies.length === 0}
           />
           Existing workspace
@@ -104,7 +128,7 @@ export function AccessRequestCard({
               aria-label="Workspace"
               className={SELECT + " h-9 min-w-48 flex-1"}
               value={workspaceId}
-              onChange={(event) => setWorkspaceId(event.target.value)}
+              onChange={(event) => setPicked({ ...picked, workspaceId: event.target.value })}
             >
               <option value="" disabled>Choose a company</option>
               {companies.map((company) => (
@@ -118,7 +142,7 @@ export function AccessRequestCard({
                 Load more workspaces
               </Button>
             )}
-            <RolePicker label="Role" value={role} roles={INVITE_ROLES} onChange={setRole} className="h-9" />
+            <RolePicker label="Role" value={role} roles={INVITE_ROLES} onChange={(next) => setPicked({ ...picked, role: next })} className="h-9" />
           </>
         )}
         <Button

@@ -8,6 +8,8 @@ import { CLERK_HOST } from "./server";
 export const ISSUER = `https://${CLERK_HOST}`;
 
 const KEY_ID = "e2e";
+/** How Clerk marks a session's token. Its library takes no other from a cookie. */
+const SESSION_TOKEN = "cl_B7d4PD111AAA";
 const HOUR_S = 60 * 60;
 
 /* New on every start, so a session from one run means nothing in the next. */
@@ -19,7 +21,7 @@ const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString("b
  *  or name, so the backend has to look those up. */
 export function sessionToken(userId: string): string {
   const now = Math.floor(Date.now() / 1000);
-  const header = { alg: "RS256", typ: "JWT", kid: KEY_ID };
+  const header = { alg: "RS256", typ: "JWT", kid: KEY_ID, cat: SESSION_TOKEN };
   const claims = {
     iss: ISSUER,
     sub: userId,

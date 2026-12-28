@@ -765,3 +765,13 @@ One line each: when, who, what, why.
 - 2026-12-27 FESA-36 (fes-ai#458): It waits for the whole cleanup, which is one short trip to the server, and only for a message sent right after "Go incognito". If the connection is down, the message couldn't go out either.
 - 2026-12-27 David: how an app connects: Composio if it's publicly there, else the app's own MCP server, else our own plugin; people can always add their own MCP server; no paid middleman in between. Replaces the 07:21 UTC order. Full text in docs/fes/connectors-config.md.
 - 2026-12-27 David: Makini is dropped (E39c closed): "we don't have a contract with Makini... So we don't need Makini."
+- 2026-12-28 FESA-40 (fes-ai#391): Giving up goes by the charge's age, even if it was never sent. At worst we miss a charge. The customer never pays twice.
+- 2026-12-28 FESA-40 (fes-ai#391): If Autumn can't be read for all eight tries (about 4 hours 40 minutes), the charge is given up on and logged. Before, the plan would have been asked for all of it.
+- 2026-12-28 FESA-32 (fes-ai#465): A new field instead of showing everyone `abandoned`. The screen that is live offers the settling form to anyone whose order says so, and the server would refuse them.
+- 2026-12-28 FESA-32 (fes-ai#465): The words don't name the former buyer, because that person can be the one reading.
+- 2026-12-28 crew (fes-ai#470): The document said to skip accounts *changed* in the last minute. This skips accounts that *asked* in the last minute. Clerk doesn't say what moves `updated_at`. If signing in does, everyone who signs in on an invite would have waited a minute.
+- 2026-12-28 crew (fes-ai#470): 3 seconds, because Clerk's own message about a new account takes about one, and noticing an outage takes two.
+- 2026-12-28 crew (fes-ai#487): A clearer warning, instead of keeping these things. Keeping them means encrypting every kind of card in the browser, a new place to store them, and putting them back when the lock comes off. That's a feature of its own, not a small fix.
+- 2026-12-28 crew (fes-ai#493): Company lists are named, not shown. Until now the page left them out, so showing them would open up more than people have shared.
+- 2026-12-28 crew (fes-ai#493): Tools, sources, thinking and requests to take an action aren't named. The words around them don't depend on them.
+- 2026-12-28 crew (fes-ai#493): Links that already exist get this too. Their charts now show. The Share menu has always said visualizations are included. It now names charts too, and lists what stays private. A chart that reads live numbers from a connected app stays hidden, as before.

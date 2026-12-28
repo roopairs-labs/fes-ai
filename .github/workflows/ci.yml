@@ -50,7 +50,9 @@ jobs:
 
       - name: Typecheck backend
         working-directory: packages/backend
-        run: bunx tsc -p convex --noEmit
+        run: |
+          bunx tsc -p convex --noEmit
+          bunx tsc -p tests --noEmit
 
       - name: Typecheck connectors
         working-directory: packages/connectors
