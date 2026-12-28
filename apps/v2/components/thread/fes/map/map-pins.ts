@@ -19,13 +19,17 @@ export function createPinElement(pin: MapPin): HTMLButtonElement {
   const dot = document.createElement("span");
   dot.className = "fes-map-pin-dot";
   element.append(dot);
-  updatePinElement(element, pin);
+  updatePinElement(element, pin, 0);
   return element;
 }
 
-export function updatePinElement(element: HTMLElement, pin: MapPin): void {
-  element.setAttribute("aria-label", `${pin.index}. ${pin.name}`);
-  element.title = pin.name;
+/** `others` is how many more companies this pin stands for, all at its address. */
+export function updatePinElement(element: HTMLElement, pin: MapPin, others: number): void {
+  const name = others > 0 ? `${pin.name}. ${others} more at this address. Select to see them.` : pin.name;
+  element.setAttribute("aria-label", `${pin.index}. ${name}`);
+  element.title = name;
+  if (others > 0) element.dataset.others = String(others);
+  else delete element.dataset.others;
   const dot = element.firstElementChild;
   if (dot) dot.textContent = String(pin.index);
 }

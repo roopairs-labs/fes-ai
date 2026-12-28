@@ -309,6 +309,11 @@ const cleanupItemValidator = v.object({
 
 /** Waits before each retry of a transient provider-cleanup failure. */
 export const CLEANUP_RETRY_DELAYS_MS = [30_000, 2 * 60_000, 10 * 60_000];
+/** The same for what a person's ended seat left behind, a day in all: they
+ *  can't try again themselves. */
+export const SEAT_ENDED_RETRY_DELAYS_MS = [...CLEANUP_RETRY_DELAYS_MS, 60 * 60_000, 4 * 60 * 60_000, 20 * 60 * 60_000];
+const retryDelays = (entry: Doc<"composioCleanup">) =>
+  entry.seatEnded ? SEAT_ENDED_RETRY_DELAYS_MS : CLEANUP_RETRY_DELAYS_MS;
 /** How long a runner holds an entry while its requests are in flight. */
 export const CLEANUP_LEASE_MS = 5 * 60_000;
 /** An entry this far past `nextAttemptAt` with no runner is re-kicked by
@@ -356,6 +361,7 @@ export async function enqueueProviderCleanup(
   userId: string,
   items: CleanupItem[],
   serverId?: Id<"mcpServers">,
+  { seatEnded = false } = {},
 ): Promise<void> {
   const now = Date.now();
   for (const item of items) {
@@ -371,6 +377,7 @@ export async function enqueueProviderCleanup(
         ...(item.committed && !existing.committed ? { committed: true } : {}),
         ...(item.toolkit && !existing.toolkit ? { toolkit: item.toolkit } : {}),
         ...(item.name && !existing.name ? { name: item.name } : {}),
+        ...(seatEnded && !existing.seatEnded ? { seatEnded } : {}),
       };
       if (existing.failedAt !== undefined) {
         await rearmCleanup(ctx, existing, { ...extra, revoke, ...pendingRevoke(existing, revoke) });
@@ -388,6 +395,7 @@ export async function enqueueProviderCleanup(
       ...(item.committed ? { committed: true } : {}),
       ...(item.toolkit ? { toolkit: item.toolkit } : {}),
       ...(item.name ? { name: item.name } : {}),
+      ...(seatEnded ? { seatEnded } : {}),
       attempts: 0,
       createdAt: now,
       nextAttemptAt: now,
@@ -426,16 +434,17 @@ function rowProviderItems(row: Doc<"mcpServers">, revoke: boolean): CleanupItem[
  * Delete a connector row and queue cleanup of everything it holds at
  * Composio, in one transaction. Every later connect, commit or pin write
  * then finds no row and refuses (queueing what it made), so nothing can
- * appear behind this snapshot. Used by flow.disconnect and by store
- * uninstall (mcpServers.removeServer).
+ * appear behind this snapshot. Used by flow.disconnect, by store uninstall
+ * (mcpServers.removeServer) and when the person's seat ends (seatEnd.ts).
  */
 export async function removeRowWithProviderCleanup(
   ctx: MutationCtx,
   row: Doc<"mcpServers">,
   revoke: boolean,
+  options: { seatEnded?: boolean } = {},
 ): Promise<void> {
   if (row.composio) {
-    await enqueueProviderCleanup(ctx, row.userId, rowProviderItems(row, revoke), row._id);
+    await enqueueProviderCleanup(ctx, row.userId, rowProviderItems(row, revoke), row._id, options);
   }
   await ctx.db.delete(row._id);
 }
@@ -521,6 +530,9 @@ export const claimCleanup = internalMutation({
       kind: entry.kind,
       providerId: entry.providerId,
       revokeFirst: entry.kind === "account" && entry.revoke === true && entry.revokeConfirmedAt === undefined,
+      // After this one, an account whose seat ended goes even if it can't be
+      // revoked.
+      deleteAnyway: entry.seatEnded === true && retryDelays(entry)[entry.attempts] === undefined,
       // What the entry asked for at claim time; an in-use settle checks it.
       snapshot: { revoke: entry.revoke === true, committed: entry.committed === true },
       referenced,
@@ -558,7 +570,8 @@ export const recordRevoke = internalMutation({
  *   the account is gone, not that its grant was revoked.
  * - "in-use": the id belongs to a live row again; dropped.
  * - "transient": network, 429 or 5xx; retried after 30s, 2m and 10m.
- * - "permanent": failed now.
+ * - "permanent": failed now, except after an ended seat, which is retried
+ *   like the rest: our own key can be the reason, and nobody else will ask.
  */
 export const settleCleanup = internalMutation({
   args: {
@@ -643,8 +656,9 @@ export const settleCleanup = internalMutation({
       }
       return "settled";
     }
-    const delay = CLEANUP_RETRY_DELAYS_MS[entry.attempts];
-    if (outcome === "permanent" || delay === undefined) {
+    const delay = retryDelays(entry)[entry.attempts];
+    if ((outcome === "permanent" && !entry.seatEnded) || delay === undefined) {
+      if (entry.seatEnded) console.error("ended_connection_left_at_composio", { cleanupId });
       await fail(error ?? "Couldn't delete it.");
       return "settled";
     }

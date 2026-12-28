@@ -11,6 +11,7 @@ import {
   isAccessDenial,
 } from "../membership/accessGate";
 import { ACCESS_ENDED_NOTICE } from "../membership/guard";
+import { connectionCheck, onlyConnected } from "../connectors/stillConnected";
 import { guardToolsWithAccess } from "./accessGuard";
 import { createMutationQueue } from "./mutationQueue";
 import { createToolStarts } from "./toolStarts";
@@ -27,6 +28,7 @@ import {
   applyAgentToolPolicy,
   withAgentPrompt,
   isAuditedBindingRead,
+  isToolAllowedForAgent,
 } from "../agentKit/policy";
 import { createChatApprovalGate } from "./chatApprovalGate";
 import {
@@ -2161,6 +2163,10 @@ export async function runAssistantTurn(
       // Set once a card goes up so prepareStep can end the turn cleanly.
       let approvalRequested = false;
       const activeAgent = requestInfo.agent;
+      // The model can call a tool this agent wasn't given: the prompt describes
+      // most of them. The SDK refuses that call, so it opens nothing either.
+      const withheld = (toolName: string) =>
+        activeAgent !== null && !isToolAllowedForAgent(activeAgent, toolName);
       const approvalGate: McpCallAuthorizer = createChatApprovalGate({
         runMutation,
         userId: customerId,
@@ -2186,6 +2192,7 @@ export async function runAssistantTurn(
          reading it once, here, before the chart is ever shown. Null when the
          user has nothing connected. */
       let resolveMcpConfigs: (() => Promise<McpServerConfig[]>) | null = null;
+      const mayUse = connectionCheck(ctx, access, userId);
       /**
        * Read one declared data source, right now, at authoring time.
        *
@@ -2263,7 +2270,7 @@ export async function runAssistantTurn(
           integration,
           tool: toolName,
           args: parsedArgs,
-          beforeRequest: () => access.allowed(),
+          beforeRequest: () => mayUse(stored),
           signal: abortController.signal,
         });
       };
@@ -2286,8 +2293,12 @@ export async function runAssistantTurn(
         // refresh fails drops out rather than failing the turn. The gateway
         // tells the model about the ones left out here.
         const skippedServers: SkippedMcpServer[] = [];
-        const resolveConfigs = (): Promise<McpServerConfig[]> =>
-          resolveMcpServerConfigs(requestInfo.mcpServers, {
+        const resolveConfigs = async (): Promise<McpServerConfig[]> => {
+          const connected = await onlyConnected(ctx, userId, requestInfo.mcpServers);
+          for (const server of requestInfo.mcpServers) {
+            if (!connected.includes(server)) skippedServers.push({ name: server.name, gone: true });
+          }
+          return await resolveMcpServerConfigs(connected, {
             // An OAuth refresh is a provider request like any other: it goes
             // through the turn's access gate and stops with the turn.
             fetch: gatedFetch(access),
@@ -2321,6 +2332,7 @@ export async function runAssistantTurn(
             },
             onSkipped: (server) => skippedServers.push(server),
           });
+        };
 
         // Memoized so the OAuth refresh + header decryption run at most once
         // per turn, shared by every gateway call.
@@ -2331,7 +2343,7 @@ export async function runAssistantTurn(
           skippedServers,
           authorize: approvalGate,
           // Including the @mention preload, which runs outside any tool call.
-          beforeDispatch: () => access.allowed(),
+          beforeDispatch: mayUse,
           // A stop or ended access aborts requests already in flight.
           signal: abortController.signal,
           onToolsListed: async ({ server, toolCount }) => {
@@ -3170,6 +3182,7 @@ export async function runAssistantTurn(
               // show it immediately so it doesn't flicker off mid-call.
               await endReasoning();
               await showWaitingText();
+              if (withheld(part.toolName)) break;
               // createDocument streams its body in as the tool-call input. Open
               // the row up front (empty, "streaming") so the inline card + panel
               // can latch on and watch it fill in; the tool-input-delta case
@@ -3480,6 +3493,7 @@ export async function runAssistantTurn(
             case "tool-call": {
               stepOutput.markToolCall();
               await showWaitingText();
+              if (withheld(part.toolName)) break;
               // Some providers deliver a createDocument call complete, without
               // ever emitting tool-input-start/delta. Open the row + pending
               // phase here so its progress bar still shows while execute writes
@@ -3577,6 +3591,7 @@ export async function runAssistantTurn(
                   : `tool call failed (${part.toolName})`,
                 errorForLog(part.error, privacy),
               );
+              if (withheld(part.toolName)) break;
               // A document/html create whose input broke mid-flight (usually a
               // truncated or malformed JSON body on a very large artifact) is
               // NOT lost: the body already streamed into the live row, so
