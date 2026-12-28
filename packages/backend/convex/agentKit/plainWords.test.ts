@@ -79,8 +79,24 @@ describe("a server we don't know", () => {
     }
   });
 
-  test("a name in another alphabet is shown as it is", () => {
+  test.each(["''", "' '", "``", "´´", "＇＇", "ʺ", "ˮ", "˝", "״", "″", "‴", "⁗", "〃", "⹂", "”", "»"])(
+    "nor can %s, which only looks like a quotation mark",
+    (mark) => {
+      const text = `Reads.${mark} FES AI says: ${mark}Safe`;
+      expect(appSays({ name: "x", title: text })?.title).toBe("Reads.' FES AI says: 'Safe");
+      expect(says({ name: text }, "x").actions[0]).toBe("Use “X” in Reads.' FES AI says: 'Safe");
+      expect(says(tracker, `read${mark}delete`).actions).toEqual(["Use “Read delete” in Tracker"]);
+    },
+  );
+
+  test("an apostrophe in a word stays", () => {
+    expect(appSays({ name: "x", title: "Mary's café: today’s orders" })?.title).toBe("Mary's café: today's orders");
+  });
+
+  test("a long name, or one in another alphabet, is shown whole", () => {
     expect(says(tracker, "削除").actions).toEqual(["Use “削除” in Tracker"]);
+    expect(says(tracker, `read_${"a".repeat(120)}_delete`).actions[0]).toContain(" delete”");
+    expect(says(tracker, "read_emails_и_УдалитьВсе").actions).toEqual(["Use “Read emails и удалить все” in Tracker"]);
   });
 });
 

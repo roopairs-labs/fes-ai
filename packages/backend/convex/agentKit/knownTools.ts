@@ -18,6 +18,8 @@ export type KnownTool = {
 };
 
 const SEARCH = { query: "Search for" } as const;
+/** Gmail can open a mailbox other than the account's own ("me"). */
+const MAILBOX = { user_id: "Mailbox" } as const;
 
 const isBlank = (value: unknown) => value === undefined || value === null || value === "";
 /** Arguments that don't change which emails are read. */
@@ -33,11 +35,11 @@ function readsEmails(args: Arguments): string {
 
 const KNOWN_TOOLS: Readonly<Record<string, Readonly<Record<string, KnownTool>>>> = {
   gmail: {
-    GMAIL_FETCH_EMAILS: { says: readsEmails, reads: true, shows: SEARCH },
-    GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID: { says: "Read an email in {app}", reads: true },
-    GMAIL_FETCH_MESSAGE_BY_THREAD_ID: { says: "Read an email conversation in {app}", reads: true },
-    GMAIL_LIST_THREADS: { says: "Look through your email conversations in {app}", reads: true, shows: SEARCH },
-    GMAIL_GET_ATTACHMENT: { says: "Open an email attachment in {app}", reads: true },
+    GMAIL_FETCH_EMAILS: { says: readsEmails, reads: true, shows: { ...SEARCH, ...MAILBOX } },
+    GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID: { says: "Read an email in {app}", reads: true, shows: MAILBOX },
+    GMAIL_FETCH_MESSAGE_BY_THREAD_ID: { says: "Read an email conversation in {app}", reads: true, shows: MAILBOX },
+    GMAIL_LIST_THREADS: { says: "Look through your email conversations in {app}", reads: true, shows: { ...SEARCH, ...MAILBOX } },
+    GMAIL_GET_ATTACHMENT: { says: "Open an email attachment in {app}", reads: true, shows: MAILBOX },
     GMAIL_SEARCH_PEOPLE: { says: "Look up people in your {app} contacts", reads: true, shows: SEARCH },
     GMAIL_SEND_EMAIL: { says: "Send an email from {app}" },
     GMAIL_REPLY_TO_THREAD: { says: "Send a reply from {app}" },

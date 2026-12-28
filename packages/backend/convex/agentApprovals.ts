@@ -454,7 +454,7 @@ export const requestApproval = internalMutation({
       // The full arguments: exactly what runs if the user approves.
       arguments: canonical,
       ...(args.actions && args.actions.length > 0
-        ? { actions: args.actions.slice(0, 50).map((line) => line.slice(0, 300)) }
+        ? { actions: args.actions.slice(0, 50).map((line) => (line.length > 300 ? `${line.slice(0, 299)}…` : line)) }
         : {}),
       ...(args.wording ? { wording: args.wording.slice(0, 50) } : {}),
       ...(args.appSays ? { appSays: args.appSays } : {}),

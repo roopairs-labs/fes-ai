@@ -43,6 +43,7 @@ describe("what a card shows without its details", () => {
     const read = { tool: "GMAIL_FETCH_EMAILS", actions: ["Search your emails in Gmail"], wording: ["reads"] as const };
     const args = { query: "from:sysco", max_results: 5, user_id: "me" };
     expect(fieldsOf(phase(args, { ...read, wording: [...read.wording] }))).toEqual([["Search for: from:sysco"]]);
+    expect(fieldsOf(phase({ user_id: "sam@acme.test" }, { ...read, wording: [...read.wording] }))).toEqual([["Mailbox: sam@acme.test"]]);
   });
 
   test("a tool we don't know hides nothing, empty and odd values included", () => {

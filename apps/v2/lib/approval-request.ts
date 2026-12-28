@@ -122,7 +122,7 @@ const isGroup = (value: unknown): value is Record<string, unknown> =>
 function fieldsShownOfRead(tool: string, args: unknown, write: Write): RequestField[] {
   if (!isGroup(args)) return [];
   return Object.entries(fieldsOfRead(tool)).flatMap(([name, label]) =>
-    isEmpty(args[name]) ? [] : [{ label, value: valueOf(args[name], write) }],
+    isEmpty(args[name]) || args[name] === "me" ? [] : [{ label, value: valueOf(args[name], write) }],
   );
 }
 

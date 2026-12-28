@@ -60,6 +60,11 @@ export function composioInnerSlugs(rawArguments: string | undefined): string[] |
   return composioInnerCalls(rawArguments)?.map(({ slug }) => slug) ?? null;
 }
 
+/** Every mark that can pass for a quotation mark: the real ones, primes,
+ *  accents, modifier letters, the Hebrew ones and the ditto mark. */
+const QUOTE_LIKE =
+  /[\p{Quotation_Mark}\p{Pi}\p{Pf}\u0060\u00B4\u02B9\u02BA\u02BC\u02CA\u02CB\u02DD\u02EE\u05F3\u05F4\u2032-\u2037\u2057\u275B-\u2760\u3003\u301D-\u301F\uFF02\uFF07]/gu;
+
 /** Text from outside as one line of plain characters: nothing hidden or turned
  *  around, and no quotation marks, so it can't end the quotes it's shown in. */
 export function cleanWords(text: string, maxChars: number): string {
@@ -67,17 +72,19 @@ export function cleanWords(text: string, maxChars: number): string {
     .replace(/[\p{Cc}\p{Zl}\p{Zp}\s]+/gu, " ")
     .replace(/[\p{Cf}\p{DI}\p{Co}\p{Cs}\uFFFC]/gu, "")
     .replace(/(\p{M}{3})\p{M}+/gu, "$1")
-    .replace(/["\p{Pi}\p{Pf}\u201A\u201E\u2033\u2036\u275D-\u2760\u301D-\u301F\uFF02]/gu, "'")
+    .replace(QUOTE_LIKE, "'")
+    // Two in a row read as one double mark.
+    .replace(/'(?:\s?')+/g, "'")
     .trim();
   const characters = [...line];
   return characters.length > maxChars ? `${characters.slice(0, maxChars).join("").trimEnd()}…` : line;
 }
 
-/** "GMAIL_SEND_EMAIL" and "createWorkOrder" as words. */
+/** "GMAIL_SEND_EMAIL" and "createWorkOrder" as words, in any alphabet. */
 export function nameWords(tool: string): string[] {
   return tool
-    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
-    .split(/[^A-Za-z0-9]+/)
+    .replace(/([\p{Ll}\p{N}])(\p{Lu})/gu, "$1 $2")
+    .split(/[^\p{L}\p{M}\p{N}]+/u)
     .filter(Boolean)
     .map((word) => word.toLowerCase());
 }
@@ -87,11 +94,11 @@ export function nameWords(tool: string): string[] {
  *  know, the name is its own, so it's quoted: "Use “Create work order” in
  *  Work Orders". */
 export function describeToolAction(tool: string, integration: string, preset?: string): string {
-  const words = nameWords(tool);
+  const words = nameWords(cleanWords(tool, Infinity));
   const app = cleanWords(integration, MAX_NAME_CHARS);
   const presetKey = preset?.replace(/[^a-z0-9]/gi, "").toLowerCase();
   if (presetKey && words.length > 1 && words[0] === presetKey) words.shift();
-  const phrase = words.join(" ") || cleanWords(tool, MAX_NAME_CHARS);
+  const phrase = words.join(" ") || cleanWords(tool, Infinity);
   const sentence = `${phrase.charAt(0).toUpperCase()}${phrase.slice(1)}`;
   return presetKey ? `${sentence} with ${app}` : `Use “${sentence}” in ${app}`;
 }
