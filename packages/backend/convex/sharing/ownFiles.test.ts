@@ -46,7 +46,7 @@ const whole = (made: string) => `${shown(made)}\n\nThe cards above have the rest
 
 /** Gus sends a photo and asks about it. The reply, a document and a visual show
  *  it again, next to a picture FES AI made. Another document and visual don't. */
-async function sharedChat(t: T) {
+async function sharedChat(t: T, suffix: string) {
   const { threadId, photo, made } = await t.run(async (ctx) => {
     const store = async (words: string) => {
       const storageId = await ctx.storage.store(new Blob([words]));
@@ -61,13 +61,13 @@ async function sharedChat(t: T) {
       ...file,
       title: "Unit card",
       format: "markdown",
-      contentId: await createDocumentBody(ctx, `# Unit\n\n![Nameplate](${photo.url})\n\n![Sketch](${made.url})`),
+      contentId: await createDocumentBody(ctx, `# Unit\n\n![Nameplate](${photo.url}${suffix})\n\n![Sketch](${made.url})`),
     });
     const htmlId = await ctx.db.insert("htmlArtifacts", {
       ...file,
       kind: "inline",
       title: "Unit board",
-      contentId: await createHtmlBody(ctx, `<img src="${photo.url}"><img src="${made.url}">`),
+      contentId: await createHtmlBody(ctx, `<img src="${photo.url}${suffix}"><img src="${made.url}">`),
     });
     const plainDocumentId = await ctx.db.insert("documents", {
       ...file,
@@ -82,7 +82,7 @@ async function sharedChat(t: T) {
       contentId: await createHtmlBody(ctx, "<p>Timer</p>"),
     });
     const row = { threadId, userId: "gus" };
-    const shows = `It is a Model 5:\n\n![plate-roof.jpg](${photo.url})\n\n![Sketch](${made.url})`;
+    const shows = `It is a Model 5:\n\n![plate-roof.jpg](${photo.url}${suffix})\n\n![Sketch](${made.url})`;
     await ctx.db.insert("messages", {
       ...row,
       role: "user",
@@ -137,10 +137,13 @@ const savedLinks = (t: T, threadId: Id<"threads">) =>
   });
 const words = (messages: Pick<Doc<"messages">, "content">[]) => messages.map(({ content }) => content);
 
-describe("a photo its owner sent", () => {
+describe.each([
+  ["as stored", ""],
+  ["with a trailing colon", ":"],
+])("a photo its owner sent, referenced %s", (_format, suffix) => {
   test("stays out of the share page, and the rest shows", async () => {
     const t = setup();
-    const { shareId, photo, made } = await sharedChat(t);
+    const { shareId, photo, made } = await sharedChat(t, suffix);
     const page = (await t.query(api.threads.getSharedThread, { shareId, sandboxedPreview: true }))!;
 
     expect(words(page.messages)).toEqual([
@@ -154,7 +157,7 @@ describe("a photo its owner sent", () => {
     const [document] = Object.values(page.documents);
     expect(document!.content).toBe(`# Unit\n\n*Photo. Hidden in shared chats.*\n\n![Sketch](${made})`);
     const [visual] = Object.values(page.visualizations);
-    expect(visual!.content).toMatch(/^<img src="data:image\/svg\+xml,[^"]+"><img src="/);
+    expect(visual!.content).toMatch(/^<img src="data:image\/svg\+xml,[^"]+%3E"><img src="/);
     expect(visual!.content).toContain(made);
     expect(JSON.stringify(page)).not.toContain(photo);
     expect(JSON.stringify(page)).not.toContain("plate-roof");
@@ -162,7 +165,7 @@ describe("a photo its owner sent", () => {
 
   test("stays out of a continued chat and its files", async () => {
     const t = setup();
-    const { shareId, photo, made } = await sharedChat(t);
+    const { shareId, photo, made } = await sharedChat(t, suffix);
     const { threadId } = await t.withIdentity(as("ann")).mutation(api.threads.forkSharedThread, { shareId });
     const { shareId: again } = await t.withIdentity(as("ann")).mutation(api.threads.shareThread, { threadId });
 
@@ -178,7 +181,7 @@ describe("a photo its owner sent", () => {
 
   test("leaves a document or visual that shows it without a link of its own", async () => {
     const t = setup();
-    const { threadId, shareId } = await sharedChat(t);
+    const { threadId, shareId } = await sharedChat(t, suffix);
     const { documents, visuals } = await savedLinks(t, threadId as Id<"threads">);
     const links = async (sandboxedPreview?: boolean) => {
       const page = (await t.query(api.threads.getSharedThread, { shareId, sandboxedPreview }))!;
@@ -196,7 +199,7 @@ describe("a photo its owner sent", () => {
 
   test("a continued chat has links to its own copies, which don't show it", async () => {
     const t = setup();
-    const { threadId: from, shareId, photo } = await sharedChat(t);
+    const { threadId: from, shareId, photo } = await sharedChat(t, suffix);
     const { threadId } = await t.withIdentity(as("ann")).mutation(api.threads.forkSharedThread, { shareId });
     const { shareId: again } = await t.withIdentity(as("ann")).mutation(api.threads.shareThread, { threadId });
 
@@ -219,10 +222,10 @@ describe("a photo its owner sent", () => {
 
   test("still shows in the owner's own chat", async () => {
     const t = setup();
-    const { threadId, photo } = await sharedChat(t);
+    const { threadId, photo } = await sharedChat(t, suffix);
     const [question, reply] = words(await rows(t, threadId as Id<"threads">));
     expect(question).toContain("@plate-roof.jpg");
-    expect(reply).toContain(photo);
+    expect(reply).toContain(`](${photo}${suffix})`);
   });
 });
 
@@ -233,11 +236,14 @@ const FILE: OwnFile = { name: "plate", photo: false, links: ["https://files.exam
 test.each([
   ["a picture", `See ![plate](${LINK}) here`, "See *Photo. Hidden in shared chats.* here"],
   ["a picture with a title and brackets", `![plate [roof]](${LINK} "Plate")`, "*Photo. Hidden in shared chats.*"],
+  ["an angle-wrapped picture with a title", `![plate](<${LINK}:> "Plate")`, "*Photo. Hidden in shared chats.*"],
   ["a link", `[Open it](${LINK})`, "*Photo. Hidden in shared chats.*"],
   ["a picture that is a link", `[![plate](${LINK})](${LINK})`, "*Photo. Hidden in shared chats.*"],
   ["the address by itself", `<${LINK}> or ${LINK}`, "Photo. Hidden in shared chats. or Photo. Hidden in shared chats."],
   ["a file", `[Invoice](${FILE.links[0]})`, "*File. Hidden in shared chats.*"],
+  ["a file with a trailing colon", `[Invoice](${FILE.links[0]}:)`, "*File. Hidden in shared chats.*"],
   ["another picture", "![Sketch](https://files.example/api/storage/77)", "![Sketch](https://files.example/api/storage/77)"],
+  ["another picture with a trailing colon", "![Sketch](https://files.example/api/storage/77:)", "![Sketch](https://files.example/api/storage/77:)"],
 ])("writing: %s", (_what, text, shown) => {
   expect(withoutOwnFiles(text, [PHOTO, FILE])).toBe(shown);
 });

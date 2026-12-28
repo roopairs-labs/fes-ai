@@ -47,11 +47,12 @@ export function withoutOwnFiles(text: string, files: OwnFile[]): string {
       links.reduce((words, link) => {
         if (!words.includes(link)) return words;
         const note = `${photo ? "Photo" : "File"}. Hidden in shared chats.`;
-        const target = `\\(\\s*<?${literal(link)}>?(?:\\s[^)]*)?\\)`;
+        const target = `\\(\\s*<?${literal(link)}:?>?(?:\\s[^)]*)?\\)`;
         const label = "\\[(?:[^\\[\\]\\\\]|\\\\.|\\[[^\\[\\]]*\\])*\\]";
         return words
           .replace(new RegExp(`!${label}${target}`, "g"), `*${note}*`)
           .replace(new RegExp(`${label}${target}`, "g"), `*${note}*`)
+          .replaceAll(`<${link}:>`, note)
           .replaceAll(`<${link}>`, note)
           .replaceAll(link, note);
       }, whole),
@@ -63,7 +64,11 @@ export function withoutOwnFiles(text: string, files: OwnFile[]): string {
 export function codeWithoutOwnFiles(code: string, files: OwnFile[]): string {
   return files.reduce(
     (whole, { photo, links }) =>
-      links.reduce((rest, link) => rest.replaceAll(link, photo ? PHOTO_PLACEHOLDER : "#"), whole),
+      links.reduce((rest, link) => {
+        if (!rest.includes(link)) return rest;
+        const target = new RegExp(`${literal(link)}(?::(?=["'\`\\s<>)]|$))?`, "g");
+        return rest.replace(target, photo ? PHOTO_PLACEHOLDER : "#");
+      }, whole),
     code,
   );
 }
