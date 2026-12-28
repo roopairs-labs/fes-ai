@@ -81,6 +81,7 @@ describe("the answer shows that it didn't run", () => {
       "Gmail turned it down.",
     ],
     ["too many requests, which the app calls safe to retry", composio({ successful: false, data: { status_code: 429, retryable: true } }), "Gmail is too busy. Ask again in a moment."],
+    ["FES AI's own calls for the month are used up", composio({ successful: false, data: { status_code: 402, code: 5508, message: "You have reached the free tool call limit." } }), "FES AI has used up its calls to connected apps for this month."],
     ["an MCP error with a status", says(JSON.stringify({ error: { code: 403, message: "Not for you" } }), true), "Gmail says: “Not for you”"],
     ["arguments the server couldn't use", says("MCP error -32602: Input validation error", true), "Gmail turned it down."],
     ["a JSON-RPC refusal", { error: { code: -32602, message: "The site doesn't exist." } }, "Gmail says: “The site doesn't exist.”"],

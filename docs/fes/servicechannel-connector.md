@@ -7,6 +7,9 @@
 > AI". This doc covers only the shape of a FES AI connector and defers to
 > that chat on commercial and terms questions.
 
+> **Model A is out** (David, 27 Dec 2026): FES AI doesn't register with app
+> makers or contact them (level 3 in `connectors-config.md`).
+
 Written 23 Dec 2026. Evidence: ServiceChannel developer docs (links at the
 end), plus earlier read-only sandbox and production checks recorded by the
 owning chat (summarized, not repeated, here).
@@ -18,9 +21,10 @@ official MCP server (checked 23 Dec 2026; see `facility-software-mcp.md`).
 It does have a full REST API (v3 plus OData) with OAuth 2.0 and a public
 sandbox. Until a connector exists, the Facility software card lists
 ServiceChannel as "Coming soon".
-It isn't in Composio either, which makes it level 3 of
+It isn't in Composio either, which makes it level 4 of
 [the rule for how apps connect](connectors-config.md#how-any-app-connects): we
-build our own.
+build nothing until a real customer asks for it, and starting then is David's
+decision.
 
 ## Who uses it
 

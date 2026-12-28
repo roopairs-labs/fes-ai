@@ -2,6 +2,7 @@ import { cleanWords, COMPOSIO_MULTI_EXECUTE_TOOL } from "../agentKit/plainWords"
 import type { McpCallOutcome } from "./mcp";
 import {
   createMcpFailureDiagnostic,
+  isExplained,
   isMissingPermission,
   isSignInExpired,
   type McpFailureDiagnostic,
@@ -23,7 +24,7 @@ const TURNED_DOWN_TEXT = /\bMCP error -(?:32700|3260[0-2])\b|\b4(?!08|99)\d\d Cl
 
 /** Whether this failure shows that the call did nothing. */
 function didNotRun(failure: McpFailureDiagnostic): boolean {
-  if (isMissingPermission(failure) || isSignInExpired(failure)) return true;
+  if (isExplained(failure) || isSignInExpired(failure)) return true;
   const { status, code = "", reason } = failure;
   if (status !== undefined) return turnsDown(status);
   return TURNED_DOWN_CODES.test(code) || TURNED_DOWN_TEXT.test(reason);
@@ -69,6 +70,7 @@ function reasonForCard(app: string, failure: McpFailureDiagnostic): string {
     return `FES AI wasn't given the permission this needs. Choose Sign in again in ${app}'s menu on the Integrations page, then ask again.`;
   }
   const { status, reason } = failure;
+  if (isExplained(failure)) return reason;
   const words = cleanWords(reason, MAX_REASON_CHARS);
   if (words && !NO_REASON_GIVEN.test(reason) && !NOT_PLAIN.test(words)) return `${app} says: “${words}”`;
   if (status === 403) return `${app} says you're not allowed to do this.`;
@@ -92,7 +94,7 @@ export function approvedCallFailure(
   how: "never sent" | "no answer" | "answered" = "answered",
 ): { outcome: McpCallOutcome; forModel: McpFailureDiagnostic } {
   const unclear = how === "no answer" || (how === "answered" && !didNotRun(failure));
-  const explained = isMissingPermission(failure) || isSignInExpired(failure);
+  const explained = isExplained(failure) || isSignInExpired(failure);
   const guidance = unclear ? CANNOT_TELL_GUIDANCE : DID_NOT_RUN_GUIDANCE;
   const reason =
     how === "never sent" && !explained ? `FES AI couldn't reach ${app}.` : reasonForCard(app, failure);

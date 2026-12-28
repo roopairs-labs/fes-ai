@@ -1,4 +1,6 @@
 import { readTextCapped } from "../inference/urlSafety";
+import { tagId } from "./categories";
+import { signInName } from "./offered";
 
 // A small typed client for Composio's REST v3.1 (https://docs.composio.dev/reference.md).
 // Plain fetch instead of @composio/core: it runs in Convex's default runtime,
@@ -108,10 +110,14 @@ export type ComposioToolkit = {
   description: string;
   logoUrl?: string;
   categories: string[];
+  /** All its tags, as Composio's ids (categories.ts). */
+  tags: string[];
   noAuth: boolean;
   managedAuth: boolean;
-  /** People can only sign in through an OAuth app that we'd have to register
-   *  first, so nobody can connect it yet. */
+  /** How people connect it, in plain words (offered.ts). */
+  signIn?: string;
+  /** People can only sign in through an OAuth app registered with the provider,
+   *  and Composio has none. We don't register one, so nobody can connect it. */
   needsOwnApp: boolean;
 };
 
@@ -138,7 +144,12 @@ function authSchemes(item: Json): string[] {
     : Array.isArray(item.auth_config_details)
       ? item.auth_config_details.map((detail) => obj(detail).mode)
       : [];
-  return schemes.map((scheme) => str(scheme)?.toUpperCase()).filter((s) => s !== undefined);
+  return upperCased(schemes);
+}
+
+function upperCased(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.map((entry) => str(entry)?.toUpperCase()).filter((entry) => entry !== undefined);
 }
 
 function parseToolkit(item: Json): ComposioToolkit | null {
@@ -151,24 +162,34 @@ function parseToolkit(item: Json): ComposioToolkit | null {
         .filter((c): c is string => Boolean(c))
         .slice(0, 3)
     : [];
-  const managed = item.composio_managed_auth_schemes;
-  const managedAuth = Array.isArray(managed) && managed.length > 0;
-  const noAuth = item.no_auth === true;
+  const tags = Array.isArray(meta.categories)
+    ? meta.categories
+        .map((c) => (typeof c === "string" ? c : (str(obj(c).id) ?? str(obj(c).name))))
+        .filter((c): c is string => Boolean(c))
+        .map(tagId)
+    : [];
+  const managed = upperCased(item.composio_managed_auth_schemes);
+  const managedAuth = managed.length > 0;
   const schemes = authSchemes(item);
+  const noAuth = item.no_auth === true || schemes.includes("NO_AUTH");
+  // An OAuth app that nobody has registered lets nobody in.
+  const working = schemes.filter((scheme) => !OAUTH_APP_SCHEMES.has(scheme) || managed.includes(scheme));
   return {
     slug,
     name: str(item.name) ?? slug,
     description: str(meta.description) ?? "",
     logoUrl: str(meta.logo),
     categories,
+    tags,
     noAuth,
     managedAuth,
+    signIn: signInName(working, noAuth),
     // Composio not saying how is no reason to refuse.
     needsOwnApp:
       !noAuth &&
       !managedAuth &&
       schemes.length > 0 &&
-      schemes.every((scheme) => OAUTH_APP_SCHEMES.has(scheme)),
+      working.length === 0,
   };
 }
 
@@ -501,20 +522,28 @@ export function createComposioClient(
       return parseToolkit(json);
     },
 
+    /** One page of Composio's own apps, most used first. */
     async listToolkits(params: {
       search?: string;
       limit: number;
-    }): Promise<ComposioToolkit[]> {
+      cursor?: string;
+    }): Promise<{ toolkits: ComposioToolkit[]; nextCursor?: string }> {
       const query = new URLSearchParams({
         sort_by: "usage",
+        type: "native",
         limit: String(params.limit),
       });
       if (params.search) query.set("search", params.search);
+      if (params.cursor) query.set("cursor", params.cursor);
       const json = await call(`/toolkits?${query}`);
-      const items = Array.isArray(json.items) ? json.items : [];
-      return items
-        .map((item) => parseToolkit(obj(item)))
-        .filter((t): t is ComposioToolkit => t !== null);
+      // Read as an empty page, this would look like the end of the catalog.
+      if (!Array.isArray(json.items)) throw new Error("Composio answered without a list of apps.");
+      return {
+        toolkits: json.items
+          .map((item) => parseToolkit(obj(item)))
+          .filter((t): t is ComposioToolkit => t !== null),
+        nextCursor: str(json.next_cursor),
+      };
     },
   };
 }

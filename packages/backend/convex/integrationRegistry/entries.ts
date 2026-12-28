@@ -216,7 +216,7 @@ export const INTEGRATIONS: readonly IntegrationEntry[] = [
     logo: { file: "ecotrak.png" },
     source: {
       from: "vendor",
-      why: "Ecotrak runs its own MCP server, but hasn't approved our sign-in address.",
+      why: "Ecotrak runs its own MCP server, but it only lets in apps that it has approved.",
     },
     status: "coming-soon",
   },
@@ -258,7 +258,7 @@ export const INTEGRATIONS: readonly IntegrationEntry[] = [
     logo: { file: "square.svg" },
     source: {
       from: "composio",
-      why: "Square's own MCP server hasn't approved our sign-in address.",
+      why: "Square's own MCP server only lets in apps that it has approved.",
     },
     status: "coming-soon",
   },
