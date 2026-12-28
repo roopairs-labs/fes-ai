@@ -759,7 +759,7 @@ export const sendUserMessage = mutationGeneric({
       )
       .take(RATE_LIMIT_MAX_MESSAGES + 1);
     if (recentMessages.length >= RATE_LIMIT_MAX_MESSAGES) {
-      throw new Error(
+      throw new ConvexError(
         "You're sending messages too quickly. Please wait a moment and try again.",
       );
     }

@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { CellSelection } from "@tiptap/pm/tables";
 import type { Editor } from "@tiptap/react";
 import { BubbleMenu } from "@tiptap/react/menus";
 import type { TablerIcon } from "@tabler/icons-react";
@@ -31,6 +32,7 @@ export function TableMenu({ editor }: { editor: Editor }) {
       shouldShow={({ editor }) => editor.isEditable && editor.isActive("table")}
       // Portal to the body so the editor's scroll container can't clip the menu.
       appendTo={() => document.body}
+      getReferencedVirtualElement={() => stripAnchor(editor)}
       options={{ placement: "top", offset: 8 }}
     >
       <div className="flex items-center gap-0.5 rounded-lg border border-black/[0.08] bg-white p-1 shadow-md dark:border-white/[0.1] dark:bg-[#2a2a2a]">
@@ -75,6 +77,23 @@ export function TableMenu({ editor }: { editor: Editor }) {
       </div>
     </BubbleMenu>
   );
+}
+
+/** The strip's height and the gap under it. */
+const STRIP_SPACE = 46;
+
+/** What the strip stands above, so it never covers what someone types: the
+ *  table, or the cell once the table's top has no room for it. With whole
+ *  cells selected, it goes by the selection. */
+function stripAnchor({ state: { selection }, view }: Editor): Element | null {
+  if (selection instanceof CellSelection) return null;
+  const { node } = view.domAtPos(selection.from);
+  const cell = (node instanceof Element ? node : node.parentElement)?.closest("td, th");
+  const table = cell?.closest("table");
+  const page = view.dom.closest("[data-panel-scroll]");
+  if (!cell || !table || !page) return null;
+  const room = table.getBoundingClientRect().top - page.getBoundingClientRect().top;
+  return room < STRIP_SPACE ? cell : table;
 }
 
 function Action({

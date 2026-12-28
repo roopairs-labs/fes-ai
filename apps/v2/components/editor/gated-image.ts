@@ -11,6 +11,7 @@ import { firstPartyImageOrigins, imageDecision } from "@/lib/image-safety";
    unchanged, through copy and paste too. */
 
 const IMAGE_ORIGINS = firstPartyImageOrigins();
+const STORAGE_ID_WITH_COLON = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}:$/i;
 
 type ImageAttrs = { src?: string | null; alt?: string | null; title?: string | null };
 type Element = { hasAttribute(name: string): boolean; getAttribute(name: string): string | null };
@@ -44,6 +45,14 @@ export function readImageAttr(element: Element, name: "src" | "alt" | "title"): 
     : element.getAttribute(name);
 }
 
+export function renderedDocumentImageSrc(
+  src: string,
+  allowedOrigins: readonly string[] = IMAGE_ORIGINS,
+): string {
+  const storage = allowedOrigins.find((origin) => origin.endsWith("/api/storage/") && src.startsWith(origin));
+  return storage && STORAGE_ID_WITH_COLON.test(src.slice(storage.length)) ? src.slice(0, -1) : src;
+}
+
 export const GatedImage = Image.extend({
   addAttributes() {
     const parent: Record<string, object> = this.parent?.() ?? {};
@@ -57,10 +66,11 @@ export const GatedImage = Image.extend({
     return [...(this.parent?.() ?? []), { tag: "span[data-blocked-image][data-src]" }];
   },
   renderHTML({ node, HTMLAttributes }) {
+    const src = (node.attrs as ImageAttrs).src;
     return (
       blockedImageSpec(node.attrs as ImageAttrs) ?? [
         "img",
-        mergeAttributes(this.options.HTMLAttributes, HTMLAttributes),
+        mergeAttributes(this.options.HTMLAttributes, HTMLAttributes, src ? { src: renderedDocumentImageSrc(src) } : {}),
       ]
     );
   },

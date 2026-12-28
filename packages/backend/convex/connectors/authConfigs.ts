@@ -10,6 +10,7 @@ import {
 } from "../_generated/server";
 import { appAccess, scopeList } from "./appAccess";
 import { ComposioApiError, type ComposioClient } from "./composioApi";
+import type { ConnectAttempt } from "./validators";
 
 // An auth config is Composio's record of how people sign in to an app and what
 // they are asked for. For the apps in appAccess.ts we make our own small one,
@@ -48,10 +49,17 @@ const savedConfig = (ctx: QueryCtx | MutationCtx, toolkit: string) =>
     .withIndex("by_toolkit", (q) => q.eq("toolkit", toolkit))
     .unique();
 
-/** Whether an app that should ask for little is asking for more, because it was
- *  taken back or the small auth config was refused. */
-export async function asksForMore(ctx: QueryCtx, toolkit: string): Promise<boolean> {
+/** Whether an app that should ask for little is asking for more. A sign-in this
+ *  person has under way answers for itself: its page is already made, so nothing
+ *  that happens since changes it. Otherwise it's yes when the app was taken back
+ *  or the small auth config was refused. */
+export async function asksForMore(
+  ctx: QueryCtx,
+  toolkit: string,
+  attempt?: ConnectAttempt,
+): Promise<boolean> {
   if (!appAccess(toolkit)) return false;
+  if (attempt && !attempt.usedAt) return !attempt.authConfigId;
   const scopes = wantedScopes(toolkit);
   if (!scopes) return true;
   const row = await savedConfig(ctx, toolkit);

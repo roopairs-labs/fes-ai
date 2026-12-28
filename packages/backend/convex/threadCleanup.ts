@@ -8,6 +8,7 @@ import { deleteApprovalsForThread } from "./agentApprovals";
 import { deleteDocumentBody, deleteHtmlBody } from "./artifactContent";
 import { deleteQueuedForThread } from "./messageQueue";
 import { clearCompactionSummary } from "./threadCompaction";
+import { forgetDeletion } from "./threadDeletion";
 import { releaseThreadFiles, threadFilesOf } from "./uploads/ownership";
 
 /* Removes a chat of any size. Its own row goes first, in the mutation the
@@ -86,6 +87,7 @@ async function removeSmallRows(ctx: MutationCtx, threadId: Id<"threads">) {
   await deleteQueuedForThread(ctx, threadId);
   await deleteApprovalsForThread(ctx, threadId);
   await clearCompactionSummary(ctx, threadId);
+  await forgetDeletion(ctx, threadId);
   return true;
 }
 

@@ -45,7 +45,7 @@ describe("where an edit is made", () => {
 
   test("the new text can't run into the number beside it", () => {
     expect(edit("Milk: 6", ["Milk: ", "Milk: 1"])).toMatchObject({ ok: false, applied: 0, content: "Milk: 6" });
-    expect(edit("5 x 6", ["x ", ""])).toMatchObject({ ok: true, content: "5 6" });
+    expect(edit("5 or 6", ["or ", ""])).toMatchObject({ ok: true, content: "5 6" });
     expect(edit("5 6", [" ", ""])).toMatchObject({ ok: false, content: "5 6" });
   });
 
