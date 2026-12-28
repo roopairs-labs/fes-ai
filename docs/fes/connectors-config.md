@@ -6,12 +6,36 @@ Where variables live: every connector secret is a Convex environment variable on
 
 ## How an app gets here: David's four levels
 
-Decided by David on December 27, 2026. Levels 2 and 4 are still open.
+Decided by David on December 27, 2026. Only level 4 is still open.
 
 1. **Every app that is ready in Composio is on the Integrations page.** They sit under Composio's own category names, in Composio's order of use, with nothing customized. Nobody has to sign in to an app first for it to go live. Each app says how people connect it: "OAuth", "API key", "No sign-in", or Composio's own method in plain words. The button is the same everywhere, and Composio's page asks for the key.
-2. **Open.**
+2. **A company's own MCP server that anyone can connect to is added.** The company made it itself, the app isn't in Composio, and nobody has to ask the company first. It gets a prefilled entry in the registry, like FMX and MaintainX: one Connect button, and the person signs in on the company's page. An app with no MCP server, with one somebody else built, or with one that needs approval is set aside. The list is below, and the work waits until after launch (ROO-1408).
 3. **What we can't do ourselves, we don't do.** Nobody registers FES AI with an app maker, and nobody emails, applies to or fills in a form with Composio or any provider. An app that needs that says "Not available yet" and gets no other work. The one exception is a company's own MCP server that accepts us with no registration by hand and no contact. Those are checked after launch (ROO-1407). Jobber's server has no automatic registration, so it is out for now.
 4. **Open.**
+
+### Level 2: the 15 to add after launch
+
+Checked on public pages only, December 27, 2026. Each company has its own page about its server, and the server publishes automatic registration with S256. Nobody has signed in to any of them. An app is added once automatic registration accepts our callback and Connect reaches the company's sign-in page. If it refuses our address, the app is set aside like Ecotrak.
+
+| App | Server | Good to know |
+|---|---|---|
+| ResQ | `https://api.getresq.com/mcp` | |
+| Xenia | `https://mcp.xenia.team/mcp` | |
+| Visitt | `https://mcp.visitt.io/mcp` | |
+| Cryotos | `https://mcp.cryotos.com/mcp` | Check first: it lists only sign-in methods with a client secret, and `mcpOAuth.ts` registers with "none" |
+| MarginEdge | `https://mcp.marginedge.com/mcp` | Read only. Needs a MarginEdge Admin or Franchisee Admin |
+| Apicbase | `https://mcp.apicbase.com/mcp` | Australia: `https://mcp.au1.apicbase.com/mcp` |
+| Deliverect | `https://mcp.deliverect.com/mcp` | Read only |
+| Foodics | `https://mcp.foodics.com/mcp` | Read only. Needs the owner account |
+| Fiest | `https://mcp.fiest.io/mcp` | |
+| Bytes | `https://api.byteseats.com/mcp` | |
+| Fergus | `https://mcp.fergus.com/mcp` | Needs a Full User with Master permissions |
+| JobTread | `https://api.jobtread.com/mcp` | |
+| FieldCamp | `https://mcp.fieldcamp.ai/mcp` | |
+| Trak | `https://mcp.trak.co/mcp` | |
+| Repair-CRM | `https://repaircrm.app/mcp` | Read only. Needs an AI Seat |
+
+Set aside, with no work: Facilio, Onetrace, Coast, MaintMaster, Infraspeak, Fracttal, Ecotrak, Jobber and Housecall Pro. AccuLynx is in Composio already.
 
 ## Environment variables
 
