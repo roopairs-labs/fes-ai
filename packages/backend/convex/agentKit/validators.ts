@@ -38,6 +38,18 @@ export const agentInputFields = {
   trigger: agentTriggerValidator,
 };
 
+export const wordingValidator = v.union(
+  v.literal("reads"),
+  v.literal("ours"),
+  v.literal("named"),
+  v.literal("outside"),
+);
+
+export const appSaysValidator = v.object({
+  title: v.optional(v.string()),
+  description: v.optional(v.string()),
+});
+
 /** The approval card's record on an assistant message. */
 export const approvalPhaseFields = {
   kind: v.literal("approval"),
@@ -49,6 +61,15 @@ export const approvalPhaseFields = {
   // What the call would do, in plain words ("Send email with Gmail"), one
   // line per action; a Composio batch lists each inner action.
   actions: v.optional(v.array(v.string())),
+  // Where each of those lines comes from (plainWords.ts Wording). Absent on
+  // cards from before Dec 27, 2026.
+  wording: v.optional(v.array(wordingValidator)),
+  // The app's own title and description of the tool. Anyone can run a server,
+  // so the card shows them as the app's words, next to the tool's name.
+  appSays: v.optional(appSaysValidator),
+  // Whose account it runs on ("sam@example.com"), or the address of a server
+  // the user added, when it's known.
+  account: v.optional(v.string()),
   decision: v.optional(
     v.union(v.literal("approved"), v.literal("denied")),
   ),

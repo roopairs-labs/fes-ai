@@ -3,8 +3,8 @@ import { describe, expect, test } from "bun:test";
 import { assistantHistoryEvents } from "../convex/inference/attachments";
 
 /* What later turns are told about an approval card. Once the approved call
-   has run (or the approval lapsed or was cancelled), the history must stop
-   asking the model to call it again. */
+   has run (or the approval lapsed or was cancelled), the history says so, and
+   it never asks the model to make the call: FES AI does that itself. */
 
 const card = {
   kind: "approval",
@@ -19,9 +19,10 @@ function events(phase: Record<string, unknown>) {
 }
 
 describe("approval history replay", () => {
-  test("an approved call that has not run yet may be re-issued", () => {
+  test("an approved call that has not run yet is made by FES AI, not by the model", () => {
     const shown = events({ ...card, decision: "approved", expiresAt: Date.now() + 60_000 });
-    expect(shown).toMatch(/call it again with exactly these arguments/);
+    expect(shown).toMatch(/FES AI makes that call itself before this reply\. .* Do not make it again\./);
+    expect(shown).not.toMatch(/call it again/);
   });
 
   test("an executed call is never replayed as 'call it again'", () => {
@@ -63,13 +64,13 @@ describe("approval history replay", () => {
     expect(events({ ...card, decision: "approved", outcome: "expired" })).toMatch(/it did not run/);
   });
 
-  test("only the reply an approval started is told to run it", () => {
+  test("only the reply an approval started is told that its call runs now", () => {
     const approved = { ...card, decision: "approved", expiresAt: Date.now() + 60_000 };
     const told = (runNow: string | null) =>
       assistantHistoryEvents({ phases: [approved as never] }, { runNow }).join("\n");
-    expect(told("a1")).toMatch(/call it again with exactly these arguments/);
+    expect(told("a1")).toMatch(/FES AI makes that call itself before this reply/);
     for (const runNow of ["a2", null]) {
-      expect(told(runNow)).not.toMatch(/call it again/);
+      expect(told(runNow)).not.toMatch(/before this reply/);
       expect(told(runNow)).toMatch(/runs only in the reply that approval started\. Do not run it in this one\./);
     }
   });
