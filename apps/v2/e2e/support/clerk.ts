@@ -7,6 +7,8 @@ import { CLERK_HOST } from "./server";
 
 export const ISSUER = `https://${CLERK_HOST}`;
 
+export const PLATFORM_ADMIN_ID = "user_e2e_platform_admin";
+
 const KEY_ID = "e2e";
 /** How Clerk marks a session's token. Its library takes no other from a cookie. */
 const SESSION_TOKEN = "cl_B7d4PD111AAA";
@@ -30,6 +32,8 @@ export function sessionToken(userId: string): string {
     iat: now,
     nbf: now - 10,
     exp: now + HOUR_S,
+    /* Our own staff's role rides the token, as it does in production. */
+    ...(userId === PLATFORM_ADMIN_ID ? { role: "admin" } : {}),
   };
   const unsigned = `${encode(header)}.${encode(claims)}`;
   return `${unsigned}.${createSign("RSA-SHA256").update(unsigned).sign(privateKey, "base64url")}`;
