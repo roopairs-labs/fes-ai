@@ -18,6 +18,7 @@ export async function generateMetadata({
     title: "Transcript · Shared on FES AI",
     description: "The raw markdown transcript of a conversation shared from FES AI.",
     path: `/share/${shareId}/raw`,
+    unlisted: true,
   });
 }
 

@@ -410,6 +410,17 @@ test("starting a sign-in clears why the last one couldn't start", async () => {
   expect((await readServer(t, serverId)).lastError).toBeUndefined();
 });
 
+test("disconnecting a server closes its open sign-in", async () => {
+  const t = setup();
+  const { serverId } = await bobAtProvider(t);
+  const asked = fakeProvider();
+  await t.withIdentity(BOB).mutation(api.mcpOAuthFlow.disconnectOAuth, { id: serverId });
+  expect(await openSignIns(t)).toEqual([]);
+  expect(await finish(t, BOB, {})).toBe(EXPIRED);
+  expect(asked).toEqual([]);
+  expect((await readServer(t, serverId)).oauth?.connected).not.toBe(true);
+});
+
 test("removing a server closes its open sign-in", async () => {
   const t = setup();
   const { serverId } = await bobAtProvider(t);
