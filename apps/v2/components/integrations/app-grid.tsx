@@ -5,9 +5,8 @@ import { motion } from "motion/react";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { IntegrationItem } from "@/lib/integration-list";
 import { EASE_OUT } from "@/lib/motion";
+import { CARD_GRID } from "./card-group";
 import { IntegrationCard, type CardActions } from "./integration-card";
-
-const GRID = "grid gap-3 sm:grid-cols-2";
 
 /** Cards from the catalog. There can be hundreds, so they only fade in: moving
  *  each one, as CardGroup does, would mean measuring them all on every change. */
@@ -21,7 +20,7 @@ export function AppGrid({
   actions: CardActions;
 }) {
   return (
-    <ul className={GRID}>
+    <ul className={CARD_GRID}>
       {items.map((item) => (
         <motion.li
           key={item.id}
@@ -39,7 +38,7 @@ export function AppGrid({
 
 export function AppGridLoading({ cards = 8 }: { cards?: number }) {
   return (
-    <div className={GRID}>
+    <div className={CARD_GRID}>
       {Array.from({ length: cards }, (_, index) => (
         <Skeleton key={index} className="h-[104px] rounded-xl" />
       ))}

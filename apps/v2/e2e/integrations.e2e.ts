@@ -58,6 +58,22 @@ test("a search is read out, and the keyboard keeps its place", async ({ page, si
   await expect(filters.getByRole("button", { name: "All" })).toBeFocused();
 });
 
+test("on a tablet, next to the sidebar, an app's name stays on one line", async ({ page, signIn }) => {
+  await page.setViewportSize({ width: 768, height: 1024 });
+  await signIn();
+  await page.goto("/integrations");
+  for (const app of ["MaintainX", "ServiceChannel"]) {
+    const name = page.getByRole("article").getByText(app, { exact: true });
+    await expect(name).toBeVisible();
+    const lines = await name.evaluate((element) => {
+      const text = document.createRange();
+      text.selectNodeContents(element);
+      return new Set([...text.getClientRects()].map(({ top }) => Math.round(top))).size;
+    });
+    expect(lines, app).toBe(1);
+  }
+});
+
 /* The search window stays in the page while it is closed. */
 test("Escape closes what is open, then leaves the page", async ({ page, signIn }) => {
   await signIn();
