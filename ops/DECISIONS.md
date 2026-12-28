@@ -765,3 +765,7 @@ One line each: when, who, what, why.
 - 2026-12-27 FESA-36 (fes-ai#458): It waits for the whole cleanup, which is one short trip to the server, and only for a message sent right after "Go incognito". If the connection is down, the message couldn't go out either.
 - 2026-12-27 David: how an app connects: Composio if it's publicly there, else the app's own MCP server, else our own plugin; people can always add their own MCP server; no paid middleman in between. Replaces the 07:21 UTC order. Full text in docs/fes/connectors-config.md.
 - 2026-12-27 David: Makini is dropped (E39c closed): "we don't have a contract with Makini... So we don't need Makini."
+- 2026-12-28 FESA-40 (fes-ai#391): Giving up goes by the charge's age, even if it was never sent. At worst we miss a charge. The customer never pays twice.
+- 2026-12-28 FESA-40 (fes-ai#391): If Autumn can't be read for all eight tries (about 4 hours 40 minutes), the charge is given up on and logged. Before, the plan would have been asked for all of it.
+- 2026-12-28 FESA-32 (fes-ai#465): A new field instead of showing everyone `abandoned`. The screen that is live offers the settling form to anyone whose order says so, and the server would refuse them.
+- 2026-12-28 FESA-32 (fes-ai#465): The words don't name the former buyer, because that person can be the one reading.
