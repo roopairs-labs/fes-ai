@@ -48,6 +48,22 @@ describe("an action that didn't run", () => {
   });
 });
 
+describe("an action the app said no to", () => {
+  const reason = "Gmail says: “The user does not have sufficient permissions for this file.”";
+
+  test("says that it didn't run, and why", () => {
+    const card = shown({ decision: "approved", outcome: "failed", reason });
+    expect(card).toContain(`You approved this, but it didn't run. ${reason}`);
+    expect(card).not.toContain("It ran.");
+  });
+
+  test("says when nobody can tell whether it ran", () => {
+    const card = shown({ decision: "approved", outcome: "unknown", reason });
+    expect(card).toContain(`we couldn't confirm the result. Check the connected app before trying again. ${reason}`);
+    expect(card).not.toContain("didn't run");
+  });
+});
+
 describe("an action that was approved before", () => {
   test("warns next to the buttons that it may run twice", () => {
     const card = shown({ repeat: true });

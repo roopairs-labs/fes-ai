@@ -685,6 +685,9 @@ export function explainRefusal(
   return explained === diagnostic ? explainMissingPermission(diagnostic, answer) : explained;
 }
 
+export const isMissingPermission = (diagnostic: McpFailureDiagnostic): boolean =>
+  diagnostic.code === MISSING_PERMISSION;
+
 /** Whether explainRefusal had words for this failure. */
 export const isExplained = (diagnostic: McpFailureDiagnostic): boolean =>
   diagnostic.code === MISSING_PERMISSION || diagnostic.code === APP_CALLS_USED_UP;
@@ -741,7 +744,7 @@ const PLAIN_REASONS = new Set(["BAD_ADDRESS", "RESPONSE_TOO_LARGE", MISSING_PERM
 /** JSON-RPC's code for a protocol version the server doesn't speak. */
 const UNSUPPORTED_VERSION = "-32022";
 /** Reasons written here because the server gave none. */
-const NO_REASON_GIVEN = /^The integration |^\S+ was rejected with HTTP \d+\.$/;
+export const NO_REASON_GIVEN = /^The integration |^\S+ was rejected with HTTP \d+\.$/;
 
 /**
  * A failed connection in words for the person whose server it is: what went

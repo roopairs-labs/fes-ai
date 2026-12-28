@@ -31,7 +31,8 @@ import { AppsOwnWords, Reaches, RequestedActions } from "./approval-request";
    being written); denying closes the card, nothing is sent, and the next
    reply is told you said no. Once decided, the card shows what became of
    the call: it ran, it failed, or it was cancelled or expired, with why it
-   didn't run and what to do. */
+   didn't run and what to do. When nobody can tell whether it ran, it says
+   that. */
 
 type Status = {
   icon: "check" | "x";
@@ -65,7 +66,11 @@ function statusFor(phase: MessagePhase): Status | null {
     case "executed":
       return { icon: "check", text: "You approved this. It ran." };
     case "failed":
-      return { icon: "x", text: "You approved this, but it failed." };
+      // Cards saved before Dec 28, 2026 have no reason, and that call may have
+      // done something.
+      return phase.reason
+        ? { icon: "x", text: "You approved this, but it didn't run.", next: phase.reason }
+        : { icon: "x", text: "You approved this, but it failed." };
     case "cancelled":
       return { icon: "x", text: "Cancelled. Nothing was sent.", next: phase.reason };
     case "expired":
@@ -76,10 +81,12 @@ function statusFor(phase: MessagePhase): Status | null {
       };
     case "unknown":
       // Unknown has several causes (a timeout, a provider error, a stop, or
-      // access ending), so the copy names none of them.
+      // access ending), so the copy names none of them. What the app itself
+      // said goes below it.
       return {
         icon: "x",
         text: "The request was sent, but we couldn't confirm the result. Check the connected app before trying again.",
+        next: phase.reason,
       };
   }
   if (phase.decision === "approved") {
