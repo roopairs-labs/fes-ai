@@ -795,3 +795,12 @@ One line each: when, who, what, why.
 - 2026-12-28 crew (fes-ai#594): 10 minutes, not 20 seconds, for the server's removal. Undo waits while someone's pointer or focus rests on it, so the server has to wait longer than the tab does. The chat can't be found in the meantime.
 - 2026-12-28 crew (fes-ai#594): A reply that was being written goes on, and a document edit still saves, so Undo brings back a whole chat.
 - 2026-12-28 crew (fes-ai#594): Nothing more is deleted than before, and only when its owner presses Delete.
+- 2026-12-28 crew (fes-ai#608): The step and the card say separate things. The step only says the app answered. Whether the action ran stays with the card, as fes-ai#579 decides it.
+- 2026-12-28 crew (fes-ai#608): The step keeps "Couldn't reach" when there was no answer (a server error, a dropped line, a failed sign-in before the call) and when FES AI's used-up plan refuses the whole request. A mention of the plan inside an answer reads "answered with an error", because some of the work may be done.
+- 2026-12-28 crew (fes-ai#608): A refused key or sign-in that answers the call now reads "answered with an error".
+- 2026-12-28 crew (fes-ai#608): A Composio batch where every action failed reads "answered with an error", and its card stays "couldn't confirm" with the count.
+- 2026-12-28 crew (fes-ai#608): One optional `answeredError` field on the saved "mcp" step. It only adds to stored data, so saved chats read as before.
+- 2026-12-28 crew (fes-ai#608): "Couldn't be reached" on a card is read from the failed step the reply already saved. Nothing new is stored for it.
+- 2026-12-28 crew (fes-ai#608): One existing test, "the reply ended without sending it", cut the app off to set up its case. That is now the case fix 1 changes, so it sets up the same ending with an app that no longer has the tool. What it expects is unchanged.
+- 2026-12-28 crew (fes-ai#608): The step line for fix 2, "Skipped <action>: not allowed right now", is the one every card that can't go up already shows. I didn't change it.
+- 2026-12-28 crew (fes-ai#608): Also here, as its own commit: `e2e/settings/back.e2e.ts` (from fes-ai#572) pressed Escape before Settings was listening, and could fail on a slow machine. It now waits for Settings to be drawn.
