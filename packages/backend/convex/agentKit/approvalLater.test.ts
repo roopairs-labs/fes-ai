@@ -264,6 +264,16 @@ describe("a card that can't run says why, and what to do", () => {
       throw new TypeError("fetch failed");
     });
 
+  /** Gmail answers, but has no tools any more, so the call is never made. */
+  const noSuchTool = () => {
+    const gmail = globalThis.fetch;
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      const { id, method } = JSON.parse(String(init?.body ?? "{}"));
+      if (method !== "tools/list") return await gmail(input, init);
+      return Response.json({ jsonrpc: "2.0", id, result: { tools: [] } });
+    });
+  };
+
   test.each<[string, (chat: Chat, card: Card) => Promise<unknown>]>([
     [
       "while the approval waits for another reply",
@@ -339,10 +349,34 @@ describe("a card that can't run says why, and what to do", () => {
     });
   });
 
+  test.each<[string, () => void]>([
+    ["didn't answer", () => cutOff()],
+    [
+      "said it was down",
+      () => {
+        const gmail = globalThis.fetch;
+        vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) =>
+          String(init?.body ?? "").includes('"jsonrpc"') ? new Response("Down", { status: 503 }) : gmail(input, init),
+        );
+      },
+    ],
+  ])("the app %s, so the approval was never used", async (_, goDown) => {
+    const chat = await gmailChat();
+    const card = await askedToSend(chat);
+    goDown();
+    await chat.approve(card);
+    expect(chat.sent).toEqual([]);
+    expect((await chat.cards())[0]).toMatchObject({
+      decision: "approved",
+      outcome: "cancelled",
+      reason: "Gmail couldn't be reached. Ask again if you still want it.",
+    });
+  });
+
   test("the reply ended without sending it", async () => {
     const chat = await gmailChat();
     const card = await askedToSend(chat);
-    cutOff();
+    noSuchTool();
     await chat.approve(card);
     expect(chat.sent).toEqual([]);
     expect((await chat.cards())[0]).toMatchObject({
@@ -361,5 +395,39 @@ describe("a card that can't run says why, and what to do", () => {
       outcome: "cancelled",
       reason: "Gmail needs you to sign in again. Reconnect it on the Integrations page, then ask again.",
     });
+  });
+});
+
+describe("an app that is gone before its card can go up", () => {
+  /** Runs `act` once Gmail has been asked for its tools, the last thing before the card. */
+  const whileListing = (act: () => Promise<unknown>) => {
+    const gmail = globalThis.fetch;
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(init?.body ?? "").includes('"tools/list"')) await act();
+      return await gmail(input, init);
+    });
+  };
+
+  test.each<[string, (chat: Chat) => Promise<unknown>, string]>([
+    [
+      "removed",
+      (chat) => chat.as.mutation(api.mcpServers.removeServer, { id: chat.serverId }),
+      "Gmail was not found",
+    ],
+    ["paused", (chat) => chat.pause(), "Gmail is paused. Resume it on the Integrations page, then ask again."],
+  ])("the app was %s: the reply hears why, in plain words", async (_, change, reason) => {
+    const chat = await gmailChat();
+    whileListing(() => change(chat));
+    const heard: string[] = [];
+    chat.model = (asked) => {
+      heard.push(...asked.results);
+      return alwaysSends(WARM)(asked);
+    };
+    await chat.say("Email ops that the walk-in is warm.");
+    expect(heard).toHaveLength(1);
+    expect(heard[0]).toContain(`Tell the user this reason: ${reason}`);
+    expect(heard[0]).not.toContain("Uncaught");
+    expect(await chat.cards()).toEqual([]);
+    expect(chat.sent).toEqual([]);
   });
 });

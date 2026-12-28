@@ -20,6 +20,8 @@ test("leaving Settings goes back to the chat it was opened from", async ({ brows
     await expect(page).toHaveURL("/settings");
     /* While the menu is still closing, Escape is the menu's. */
     await expect(page.getByRole("menu")).toHaveCount(0);
+    /* Settings listens for Escape once it has been drawn, which its sidebar shows. */
+    await expect(page.getByRole("button", { name: "Back", exact: true })).toBeVisible();
   };
 
   await openSettings();

@@ -1168,6 +1168,7 @@ export async function runAssistantTurn(
         tool: string;
         ok: boolean;
         error?: string;
+        answeredError?: boolean;
         reconnectServerId?: string;
       }) => {
         const lifecycle = resolveMcpLifecycleMetadata(
@@ -1183,6 +1184,7 @@ export async function runAssistantTurn(
           ...lifecycle,
           ok: info.ok,
           ...(info.error ? { error: info.error } : {}),
+          ...(info.answeredError ? { answeredError: true } : {}),
           ...(info.reconnectServerId
             ? { reconnectServerId: info.reconnectServerId as Id<"mcpServers"> }
             : {}),

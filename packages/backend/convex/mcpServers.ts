@@ -13,6 +13,7 @@ import {
   diagnosticFromThrownError,
   isAuthFailure,
   type McpFailureDiagnostic,
+  readMcpFailure,
 } from "./inference/mcpDiagnostics";
 import {
   GrantChangedError,
@@ -95,17 +96,6 @@ type ServerView = {
 /** Whether a row came from the store or Connectors, not typed in by hand. */
 const isFromStore = (row: Doc<"mcpServers">) =>
   row.integrationId !== undefined || row.composio !== undefined;
-
-/** The failure a chat reports, as the JSON it also shows the model. Everything
- *  else reports a sentence. */
-function chatFailure(error: string): McpFailureDiagnostic | undefined {
-  try {
-    const failure = (JSON.parse(error) as { error?: McpFailureDiagnostic }).error;
-    return failure?.reason ? failure : undefined;
-  } catch {
-    return undefined;
-  }
-}
 
 /** Whether a server only said no to one tool call. The connection works then:
  *  a chat lists the tools before it calls one. */
@@ -527,7 +517,7 @@ export const recordConnectionResult = internalMutation({
     // Composio lists an app's tools with FES AI's own key. Only a call shows
     // that the person's sign-in works again.
     if (ok && row.composio && row.authExpiredAt !== undefined && !toolRan) return null;
-    const failure = ok ? undefined : chatFailure(error ?? "");
+    const failure = ok ? undefined : readMcpFailure(error ?? "");
     // The chat itself shows a call that didn't work.
     if (failure && refusedOneCall(failure)) return null;
     await ctx.db.patch(id, {
