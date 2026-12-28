@@ -14,7 +14,7 @@ import { ChoiceCapsules } from "@/components/settings/choice-capsules";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
-import { offeredGrants, type AgentInput } from "@/lib/agents";
+import { offeredGrants, sameAgent, type AgentInput } from "@/lib/agents";
 import { useCustomSkills } from "@/lib/custom-skills";
 import { useDeploymentFeatures } from "@/lib/deployment-features";
 import { errorText } from "@/lib/integrations-data";
@@ -148,7 +148,7 @@ export function AgentForm({
   };
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-4" data-unsaved={!sameAgent(draft, initial) || undefined}>
       <label className="flex flex-col gap-1.5">
         <FieldLabel>Name</FieldLabel>
         <Input
