@@ -293,11 +293,11 @@ describe("pin clustering", () => {
   test("rendered features split into standalone pins and count bubbles, deduplicated", () => {
     const cluster = {
       geometry: { type: "Point", coordinates: [-122.405, 37.705] },
-      properties: { cluster: true, cluster_id: 7, point_count: 2 },
+      properties: { cluster: true, cluster_id: 7, point_count: 2, numbers: "12 1 " },
     };
     const lone = { geometry: { type: "Point", coordinates: [-121.9, 37.3] }, properties: { slug: "c", index: 3 } };
     const { slugs, clusters } = readRendered([cluster, lone, cluster, lone], "b");
     expect([...slugs].sort()).toEqual(["b", "c"]);
-    expect(clusters).toEqual([{ id: 7, count: 2, point: { lng: -122.405, lat: 37.705 } }]);
+    expect(clusters).toEqual([{ id: 7, count: 2, point: { lng: -122.405, lat: 37.705 }, numbers: [1, 12] }]);
   });
 });

@@ -81,7 +81,7 @@ export const agents = defineArea({
     }),
     on.mutation(api.agents.createAgent, () => ({ ...RECIPE, description: DESCRIPTION })),
     on.mutation(api.agents.createAgent, () => RECIPE, { when: "without a description" }),
-    on.mutation(api.agents.updateAgent, (side) => ({ ...RECIPE, id: side.agent, description: DESCRIPTION })),
+    on.mutation(api.agents.updateAgent, (side) => ({ ...RECIPE, id: side.agent, description: DESCRIPTION, expectedUpdatedAt: NOW })),
     on.mutation(api.agents.updateAgent, (side) => ({ ...RECIPE, id: side.agent }), { when: "without a description" }),
     on.mutation(api.agents.removeAgent, (side) => ({ id: side.agent })),
     on.query(api.agents.threadAgent, (side) => ({ threadId: side.chat })),
@@ -105,7 +105,8 @@ export const agents = defineArea({
       (side) => ({
         ...ACTION, userId: side.me.userId, threadId: side.plainChat, assistantId: side.plainReply, streamId: side.plainStream,
         agentKey: PLAIN_CHAT_APPROVAL_KEY, serverId: side.server, serverRevision: side.serverRevision, idempotencyKey: side.askedAs,
-        approvalContinuation: side.sending, actions: ["Create order"], contentOffset: 4, onlyReads: true, ranBefore: true,
+        approvalContinuation: side.sending, actions: ["Create order"], wording: ["named"], appSays: { title: "New order" },
+        contentOffset: 4, onlyReads: true, ranBefore: true,
       }),
       { ownOnly: ["userId", "streamId", "approvalContinuation"], when: "a second time, in a chat with no agent" },
     ),

@@ -11,6 +11,7 @@ import {
   isAccessDenial,
 } from "../membership/accessGate";
 import { ACCESS_ENDED_NOTICE } from "../membership/guard";
+import { connectionCheck, onlyConnected } from "../connectors/stillConnected";
 import { guardToolsWithAccess } from "./accessGuard";
 import { createMutationQueue } from "./mutationQueue";
 import { createToolStarts } from "./toolStarts";
@@ -27,6 +28,7 @@ import {
   applyAgentToolPolicy,
   withAgentPrompt,
   isAuditedBindingRead,
+  isToolAllowedForAgent,
 } from "../agentKit/policy";
 import { createChatApprovalGate } from "./chatApprovalGate";
 import {
@@ -132,6 +134,7 @@ import {
   type McpCallAuthorizer,
   type McpServerConfig,
 } from "./mcp";
+import { runApprovedCall, withApprovedResult } from "./approvedCall";
 import { resolveMcpLifecycleMetadata } from "./mcpMetadata";
 import { findMcpServer, resolveMcpServerConfigs, type SkippedMcpServer } from "./mcpResolve";
 import { createExaAnswerTool } from "./search";
@@ -1157,6 +1160,7 @@ export async function runAssistantTurn(
         tool: string;
         ok: boolean;
         error?: string;
+        reconnectServerId?: string;
       }) => {
         const lifecycle = resolveMcpLifecycleMetadata(
           requestInfo.mcpServers,
@@ -1171,6 +1175,9 @@ export async function runAssistantTurn(
           ...lifecycle,
           ok: info.ok,
           ...(info.error ? { error: info.error } : {}),
+          ...(info.reconnectServerId
+            ? { reconnectServerId: info.reconnectServerId as Id<"mcpServers"> }
+            : {}),
         });
         await captureServerEvent({
           event: "mcp_tool_called",
@@ -2160,6 +2167,10 @@ export async function runAssistantTurn(
       // Set once a card goes up so prepareStep can end the turn cleanly.
       let approvalRequested = false;
       const activeAgent = requestInfo.agent;
+      // The model can call a tool this agent wasn't given: the prompt describes
+      // most of them. The SDK refuses that call, so it opens nothing either.
+      const withheld = (toolName: string) =>
+        activeAgent !== null && !isToolAllowedForAgent(activeAgent, toolName);
       const approvalGate: McpCallAuthorizer = createChatApprovalGate({
         runMutation,
         userId: customerId,
@@ -2185,6 +2196,7 @@ export async function runAssistantTurn(
          reading it once, here, before the chart is ever shown. Null when the
          user has nothing connected. */
       let resolveMcpConfigs: (() => Promise<McpServerConfig[]>) | null = null;
+      const mayUse = connectionCheck(ctx, access, userId);
       /**
        * Read one declared data source, right now, at authoring time.
        *
@@ -2262,7 +2274,7 @@ export async function runAssistantTurn(
           integration,
           tool: toolName,
           args: parsedArgs,
-          beforeRequest: () => access.allowed(),
+          beforeRequest: () => mayUse(stored),
           signal: abortController.signal,
         });
       };
@@ -2273,20 +2285,36 @@ export async function runAssistantTurn(
       let mentionedToolsPromise:
         | Promise<{ server: string; toolLines: string[] }[]>
         | undefined;
-      if (isPaid && requestInfo.mcpServers.length > 0) {
-        mcpIntegrations = requestInfo.mcpServers.map((server) => ({
-          name: server.name,
-          ...(server.description ? { description: server.description } : {}),
-        }));
+      const { signedOutServers } = requestInfo;
+      if (isPaid && requestInfo.mcpServers.length + signedOutServers.length > 0) {
+        mcpIntegrations = [
+          ...requestInfo.mcpServers.map((server) => ({
+            name: server.name,
+            ...(server.description ? { description: server.description } : {}),
+          })),
+          ...signedOutServers.map(({ name }) => ({
+            name,
+            description:
+              "Its sign-in has expired. Call it as usual, so the user gets a button to reconnect it.",
+          })),
+        ];
 
         // Shared with artifact data bindings (convex/artifactData.ts), so the
         // model and a running dashboard can never disagree about which
         // integrations are reachable. A server whose grant is missing or whose
         // refresh fails drops out rather than failing the turn. The gateway
         // tells the model about the ones left out here.
-        const skippedServers: SkippedMcpServer[] = [];
-        const resolveConfigs = (): Promise<McpServerConfig[]> =>
-          resolveMcpServerConfigs(requestInfo.mcpServers, {
+        const skippedServers: SkippedMcpServer[] = signedOutServers.map((server) => ({
+          ...server,
+          signIn: "expired",
+        }));
+        const resolveConfigs = async (): Promise<McpServerConfig[]> => {
+          const connected = await onlyConnected(ctx, userId, requestInfo.mcpServers);
+          for (const server of requestInfo.mcpServers) {
+            if (connected.includes(server)) continue;
+            skippedServers.push({ id: server.id, name: server.name, gone: true });
+          }
+          return await resolveMcpServerConfigs(connected, {
             // An OAuth refresh is a provider request like any other: it goes
             // through the turn's access gate and stops with the turn.
             fetch: gatedFetch(access),
@@ -2320,6 +2348,7 @@ export async function runAssistantTurn(
             },
             onSkipped: (server) => skippedServers.push(server),
           });
+        };
 
         // Memoized so the OAuth refresh + header decryption run at most once
         // per turn, shared by every gateway call.
@@ -2330,7 +2359,7 @@ export async function runAssistantTurn(
           skippedServers,
           authorize: approvalGate,
           // Including the @mention preload, which runs outside any tool call.
-          beforeDispatch: () => access.allowed(),
+          beforeDispatch: mayUse,
           // A stop or ended access aborts requests already in flight.
           signal: abortController.signal,
           onToolsListed: async ({ server, toolCount }) => {
@@ -2344,15 +2373,9 @@ export async function runAssistantTurn(
               },
             });
           },
-          onToolsListResult: ({ server, ok, error }) =>
-            persistMcp({
-              server,
-              tool: MCP_LIST_TOOLS_NAME,
-              ok,
-              ...(error ? { error } : {}),
-            }),
+          onToolsListResult: (result) => persistMcp({ ...result, tool: MCP_LIST_TOOLS_NAME }),
           onToolResult: persistMcp,
-          onServerResult: async ({ id, revision, ok, error, authExpired }) => {
+          onServerResult: async ({ id, revision, ok, error, authExpired, toolRan }) => {
             if (!id) return;
             await runMutation(
               internal.mcpServers.recordConnectionResult,
@@ -2361,6 +2384,7 @@ export async function runAssistantTurn(
                 ok,
                 ...(error ? { error } : {}),
                 ...(authExpired ? { authExpired } : {}),
+                ...(toolRan ? { toolRan } : {}),
                 at: Date.now(),
                 expectedServerRevision: revision,
               },
@@ -2668,6 +2692,30 @@ export async function runAssistantTurn(
       turn.enter();
 
       try {
+        scheduleStopPoll();
+        let modelMessages = requestInfo.messages as ModelMessage[];
+        const { approvedCall } = requestInfo;
+        if (approvedCall) {
+          const { approvalId, integration, tool } = approvedCall;
+          const callTool = applyAgentToolPolicy(activeAgent, mcpTools)[MCP_CALL_TOOL_NAME]?.execute;
+          if (callTool) {
+            await runMutation(internal.inference.addAssistantPhase, {
+              ...attempt,
+              phase: {
+                kind: "mcp",
+                contentOffset: text.length,
+                pending: true,
+                server: integration,
+                tool,
+                ...resolveMcpLifecycleMetadata(requestInfo.mcpServers, integration, tool),
+              },
+              idempotencyKey: `approved:${approvalId}`,
+            });
+          }
+          const result = await runApprovedCall(approvedCall, callTool);
+          modelMessages = withApprovedResult(modelMessages, approvedCall, result);
+        }
+
         const result = streamText({
           model,
           abortSignal: abortController.signal,
@@ -2677,7 +2725,7 @@ export async function runAssistantTurn(
           // shorter deadlines, so a slow lookup never trips this.
           timeout: { chunkMs: MODEL_STALL_MS },
           system: systemPrompt,
-          messages: requestInfo.messages as ModelMessage[],
+          messages: modelMessages,
           // Without an agent this is the full set; with one, only its
           // grants survive (integration calls pass the gate in the gateway).
           // Every tool re-checks access right before it runs; on a removed
@@ -3102,7 +3150,6 @@ export async function runAssistantTurn(
 
         // Whether the model quit before saying its answer was done.
         let cutShort = false;
-        scheduleStopPoll();
         for await (const part of result.fullStream) {
           if (stopped) break;
 
@@ -3146,6 +3193,7 @@ export async function runAssistantTurn(
               // show it immediately so it doesn't flicker off mid-call.
               await endReasoning();
               await showWaitingText();
+              if (withheld(part.toolName)) break;
               // createDocument streams its body in as the tool-call input. Open
               // the row up front (empty, "streaming") so the inline card + panel
               // can latch on and watch it fill in; the tool-input-delta case
@@ -3456,6 +3504,7 @@ export async function runAssistantTurn(
             case "tool-call": {
               stepOutput.markToolCall();
               await showWaitingText();
+              if (withheld(part.toolName)) break;
               // Some providers deliver a createDocument call complete, without
               // ever emitting tool-input-start/delta. Open the row + pending
               // phase here so its progress bar still shows while execute writes
@@ -3553,6 +3602,7 @@ export async function runAssistantTurn(
                   : `tool call failed (${part.toolName})`,
                 errorForLog(part.error, privacy),
               );
+              if (withheld(part.toolName)) break;
               // A document/html create whose input broke mid-flight (usually a
               // truncated or malformed JSON body on a very large artifact) is
               // NOT lost: the body already streamed into the live row, so
@@ -3720,7 +3770,7 @@ export async function runAssistantTurn(
             model,
             systemPrompt,
             messages: [
-              ...(requestInfo.messages as ModelMessage[]),
+              ...modelMessages,
               ...toolMessages,
             ],
             toolNames: completedSteps.flatMap((step) =>

@@ -15,6 +15,8 @@ export const CLUSTER_RADIUS = 44;
  *  apart into a stack where only the top pin can be clicked. */
 export const MAP_MAX_ZOOM = 18;
 export const CLUSTER_MAX_ZOOM = MAP_MAX_ZOOM;
+/** What the engine keeps on a bubble: the list numbers of its companies. */
+export const CLUSTER_PROPERTIES = { numbers: ["concat", ["concat", ["get", "index"], " "]] };
 
 export type PinFeatureCollection = {
   type: "FeatureCollection";
@@ -26,13 +28,28 @@ export type PinFeatureCollection = {
   }[];
 };
 
+/** Everyone at one company's address, itself included: the pins that stay one
+ *  bubble even at the deepest zoom. */
+export function pinsAtAddress(pins: MapPin[], slug: string | null): MapPin[] {
+  const here = pins.find((pin) => pin.slug === slug)?.point;
+  if (!here) return [];
+  const pixelsPerDegree = (512 * 2 ** MAP_MAX_ZOOM) / 360;
+  const northward = pixelsPerDegree / Math.cos((here.lat * Math.PI) / 180);
+  return pins.filter(
+    ({ point }) =>
+      Math.hypot((point.lng - here.lng) * pixelsPerDegree, (point.lat - here.lat) * northward) <= CLUSTER_RADIUS,
+  );
+}
+
 /** Every pin except the selected one, which always stands alone so a pick
- *  from the list is never hidden inside a bubble. */
+ *  from the list is never hidden inside a bubble. It also stands for everyone
+ *  else at its address, who would only be hidden under it. */
 export function pinFeatures(pins: MapPin[], selected: string | null): PinFeatureCollection {
+  const alone = new Set(pinsAtAddress(pins, selected));
   return {
     type: "FeatureCollection",
     features: pins
-      .filter((pin) => pin.slug !== selected)
+      .filter((pin) => !alone.has(pin))
       .map((pin) => ({
         type: "Feature" as const,
         id: pin.index,
@@ -42,7 +59,13 @@ export function pinFeatures(pins: MapPin[], selected: string | null): PinFeature
   };
 }
 
-export type RenderedCluster = { id: number; count: number; point: LngLat };
+export type RenderedCluster = {
+  id: number;
+  count: number;
+  point: LngLat;
+  /** Its companies' numbers in the list, lowest first. */
+  numbers: number[];
+};
 
 type SourceFeature = {
   geometry: { type: string; coordinates?: unknown };
@@ -68,6 +91,7 @@ export function readRendered(
         id,
         count: Number(props.point_count) || 0,
         point: { lng: Number(coords[0]), lat: Number(coords[1]) },
+        numbers: (String(props.numbers ?? "").match(/\d+/g) ?? []).map(Number).sort((a, b) => a - b),
       });
     } else if (typeof props.slug === "string") {
       slugs.add(props.slug);
@@ -110,30 +134,4 @@ export function clusterClickAction({
   if (expansionZoom > maxZoom) return "list";
   if (currentZoom >= maxZoom) return "list";
   return "zoom";
-}
-
-/** The list a bubble opens: numbered buttons that select a company. */
-export function createClusterList(
-  leaves: { slug: string; index: number; name: string }[],
-  onPick: (slug: string) => void,
-): HTMLElement {
-  const list = document.createElement("div");
-  list.className = "fes-map-stack";
-  list.setAttribute("role", "list");
-  list.setAttribute("aria-label", `${leaves.length} Service Companies at this spot`);
-  for (const leaf of [...leaves].sort((a, b) => a.index - b.index)) {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "fes-map-stack-item";
-    button.setAttribute("role", "listitem");
-    const number = document.createElement("span");
-    number.className = "fes-map-stack-index";
-    number.textContent = String(leaf.index);
-    const name = document.createElement("span");
-    name.textContent = leaf.name;
-    button.append(number, name);
-    button.addEventListener("click", () => onPick(leaf.slug));
-    list.append(button);
-  }
-  return list;
 }
