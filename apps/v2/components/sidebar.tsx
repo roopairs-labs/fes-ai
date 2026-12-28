@@ -49,6 +49,13 @@ const GLIDE =
    that is, also takes the gap below it. */
 const NAV_ROW = "before:-top-px before:-bottom-px last:before:-bottom-1";
 
+/** An incognito chat is on screen, not just waiting behind another page. */
+function useIncognitoOnScreen() {
+  const { enabled } = useIncognitoState();
+  const { chatsOpen } = useView();
+  return enabled && chatsOpen;
+}
+
 /* Owns the palette's open state so toggling it re-renders this row alone —
    not the whole sidebar, whose thread list is a heavy commit to drop right
    as the entrance animation starts. The row is a real DialogTrigger, so
@@ -56,9 +63,9 @@ const NAV_ROW = "before:-top-px before:-bottom-px last:before:-bottom-1";
    open toggles closed instead of racing a close-then-reopen. */
 function SearchRow() {
   const [open, setOpen] = useState(false);
-  /* ⌘K stays dead while incognito — history is exactly what this mode
-     isn't, and a palette hop would torch the ephemeral chat. */
-  const { enabled: incognito } = useIncognitoState();
+  /* ⌘K stays dead over an incognito chat — history is exactly what this
+     mode isn't. */
+  const incognito = useIncognitoOnScreen();
   return (
     <SearchModal
       open={open && !incognito}
@@ -123,10 +130,10 @@ export function Sidebar() {
     requests: { icon: IconClipboardList, active: requestsOpen, onClick: openRequests },
   };
   /* Incognito tucks the whole rail away: width glides to a slim gutter
-     (so the main pane keeps its 8px inset) while the contents fade, and
-     `invisible` lands at the curve's end to drop it from the tab order.
-     Nothing here unmounts — leaving glides it right back. */
-  const { enabled: incognito } = useIncognitoState();
+     (so the main pane keeps its 8px inset) while the contents fade.
+     Nothing here unmounts — leaving glides it right back. Other pages keep
+     the rail: it's the way back to the chat. */
+  const incognito = useIncognitoOnScreen();
 
   return (
     /* An even 8px beat between blocks; New and the nav rows tighten onto
@@ -136,6 +143,9 @@ export function Sidebar() {
        item it would otherwise resolve against the viewport. */
     <aside
       id="app-sidebar"
+      /* A part of the rail that sets its own visibility outlives `invisible`
+         below, and a press there would open another chat. */
+      inert={incognito}
       className={`group/sidebar relative hidden shrink-0 flex-col gap-2 pt-3 pb-2 md:flex ${
         /* Incognito tucks the rail away: width glides to a slim gutter (so
            the pane keeps its 8px inset) while the contents fade, and

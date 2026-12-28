@@ -2,13 +2,12 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { EditorContent, useEditor, type Editor } from "@tiptap/react";
-import StarterKit from "@tiptap/starter-kit";
 import { Markdown } from "tiptap-markdown";
 import { AnimatePresence, motion } from "motion/react";
 import { IconMessagePlus } from "@tabler/icons-react";
 
 import { DocumentTables } from "@/components/editor/document-table";
-import { DocumentText } from "@/components/editor/document-text";
+import { DocumentKit } from "@/components/editor/document-text";
 import {
   EditHighlight,
   clearEditHighlight,
@@ -119,8 +118,7 @@ export function MarkdownEditor({
     editable,
     extensions: [
       /* LinkGuard below opens links, in both views. */
-      StarterKit.configure({ link: { openOnClick: false }, text: false }),
-      DocumentText,
+      DocumentKit.configure({ link: { openOnClick: false } }),
       /* Markdown `![alt](url)` images round-trip through tiptap-markdown
          once the node is registered. */
       GatedImage,

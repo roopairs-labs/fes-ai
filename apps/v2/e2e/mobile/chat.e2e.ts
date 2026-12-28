@@ -9,7 +9,7 @@ test("an old chat with a page in it opens on its messages, not on the page", asy
   await setReply({
     to: question,
     steps: [
-      { tool: "createHtmlPage", input: { title: "Dish room training", html: "<h1>Scrape, rack, run</h1>" } },
+      { takes: 3_000, tool: "createHtmlPage", input: { title: "Dish room training", html: "<h1>Scrape, rack, run</h1>" } },
       { text: answer },
     ],
   });
