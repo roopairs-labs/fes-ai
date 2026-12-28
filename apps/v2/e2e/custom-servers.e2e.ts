@@ -45,10 +45,10 @@ test("someone adds their own server with a key, and a chat uses it", async ({ pa
   const list = { tool: "mcp_list_tools", input: { integration: "Tracker" } };
   const call = { tool: "mcp_call_tool", input: { integration: "Tracker", tool: "find_assets", arguments: "{}" } };
   await setReply({ to: question, steps: [list, call, { text: "Approve the search and I'll look." }] });
-  /* What the model reads once the person approves. */
+  /* What the model reads once the person approves. The search has run by then. */
   await setReply({
-    to: 'Approved. Go ahead and run "find_assets" on Tracker.',
-    steps: [call, { text: "Boiler 4, on Friday." }],
+    to: 'Approved. FES AI runs "find_assets" on Tracker itself.',
+    steps: [{ text: "Boiler 4, on Friday." }],
   });
   await page.goto("/");
   await page.getByPlaceholder("Ask anything").fill(question);

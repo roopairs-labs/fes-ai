@@ -324,7 +324,7 @@ export function readOnlyRefusal(action: { integration: string; tool: string }): 
 }
 
 export function approvalPendingMessage(action: GatedAction): string {
-  return `Not run yet: "${action.tool}" on ${action.integration} may change something (it is not on FES AI's audited list of read-only tools), so it needs the user's approval first. An approval card is on their screen now. End your turn with one short sentence pointing at the card. Do not claim the action happened. If they approve, call ${MCP_CALL_TOOL} again with exactly the same integration, tool and arguments.`;
+  return `Not run yet: "${action.tool}" on ${action.integration} may change something (it is not on FES AI's audited list of read-only tools), so it needs the user's approval first. An approval card is on their screen now. End your turn with one short sentence pointing at the card. Do not claim the action happened. If they approve, FES AI runs exactly this call itself, in a new reply.`;
 }
 
 export function noCardMessage(

@@ -173,12 +173,12 @@ export function approvedLine(actions: readonly string[], integration: string): s
     : `Approved: ${actions.length} actions in ${cleanWords(integration, MAX_NAME_CHARS)}.`;
 }
 
-/** What the model reads in its place: which call to make. */
+/** What the model reads in its place: which call was approved, and who makes it. */
 export function approvedInstruction(card: { tool?: string; server?: string }): string {
-  return `Approved. Go ahead and run "${card.tool}" on ${card.server}.`;
+  return `Approved. FES AI runs "${card.tool}" on ${card.server} itself.`;
 }
 
-/** That instruction was what the chat showed until Dec 27, 2026. */
+/** What the chat showed, and the model read, until Dec 27, 2026. */
 const OLD_APPROVED_LINE = /^Approved\. Go ahead and run "([\w./:-]{1,128})" on ((?:(?!\. ).)+)\.$/;
 
 const APPROVED_LINE = /^Approved: .+\.$/;

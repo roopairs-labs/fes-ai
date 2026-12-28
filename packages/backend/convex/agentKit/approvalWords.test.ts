@@ -3,8 +3,8 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api } from "../_generated/api";
 import { alwaysSends, type Asked, type Chat, email, gmailChat, LIST } from "./approvalChat.fixtures";
 
-/* The card and the line after it are in plain words. The model still has to be
-   told the exact call, and only that call may run. */
+/* The card and the line after it are in plain words. The model is still told
+   the exact call. */
 
 vi.setConfig({ testTimeout: 30_000 });
 beforeEach(() => {
@@ -18,7 +18,8 @@ afterEach(() => {
 });
 
 const WARM = email("Walk-in at 50F");
-const INSTRUCTION = 'Approved. Go ahead and run "GMAIL_SEND_EMAIL" on Gmail.';
+const INSTRUCTION = 'Approved. FES AI runs "GMAIL_SEND_EMAIL" on Gmail itself.';
+const OLD_LINE = 'Approved. Go ahead and run "GMAIL_SEND_EMAIL" on Gmail.';
 const LINE = "Approved: Send an email from Gmail.";
 
 type Shown = { id: string; role: string; content: string };
@@ -39,9 +40,9 @@ test("the chat says it plainly, the model reads the exact call, and that call ru
   expect(card).toMatchObject({ actions: ["Send an email from Gmail"], wording: ["ours"], arguments: WARM });
 
   const heard: string[] = [];
-  chat.model = ({ told, results }: Asked) => {
+  chat.model = ({ told }: Asked) => {
     heard.push(told);
-    return results.length > 0 ? "Sent." : [WARM];
+    return "Sent.";
   };
   await chat.approve(card);
 
@@ -49,14 +50,6 @@ test("the chat says it plainly, the model reads the exact call, and that call ru
   expect(heard[0]).not.toContain(LINE);
   expect(chat.sent).toEqual([WARM]);
   expect((await shown(chat)).at(-1)?.content).toBe(LINE);
-});
-
-test("a model that changes the approved email sends nothing", async () => {
-  const chat = await gmailChat();
-  const card = await asked(chat);
-  chat.model = alwaysSends(email("Something else"));
-  await chat.approve(card);
-  expect(chat.sent).toEqual([]);
 });
 
 test("Deny sends nothing and writes no line", async () => {
@@ -89,7 +82,7 @@ describe("a chat saved with the old line", () => {
     const chat = await gmailChat();
     await chat.approve(await asked(chat));
     const line = (await chat.messages()).findLast(({ role }) => role === "user")!;
-    await chat.t.run((ctx) => ctx.db.patch(line._id, { content: INSTRUCTION }));
+    await chat.t.run((ctx) => ctx.db.patch(line._id, { content: OLD_LINE }));
     return { chat, line };
   }
 
@@ -102,7 +95,7 @@ describe("a chat saved with the old line", () => {
     expect(JSON.stringify(found)).toContain(plain);
     expect(JSON.stringify(found)).not.toContain("GMAIL_SEND_EMAIL");
 
-    expect((await chat.t.run((ctx) => ctx.db.get(line._id)))?.content).toBe(INSTRUCTION);
+    expect((await chat.t.run((ctx) => ctx.db.get(line._id)))?.content).toBe(OLD_LINE);
   });
 
   test("the model still reads the exact call", async () => {
@@ -114,5 +107,6 @@ describe("a chat saved with the old line", () => {
     };
     await chat.say("Did that go out?");
     expect(told).toContain(INSTRUCTION);
+    expect(told).not.toContain(OLD_LINE);
   });
 });

@@ -70,6 +70,7 @@ import {
   PLAIN_CHAT_APPROVAL_KEY,
 } from "./agentKit/policy";
 import { approvedInstruction } from "./agentKit/plainWords";
+import type { ApprovedCall } from "./inference/approvedCall";
 import {
   attachmentValidator,
   calcItemValidator,
@@ -246,6 +247,7 @@ export const getRequestForStream = internalQuery({
     );
     let integrationsAllowed = true;
     let approvalContinuation: Id<"agentApprovals"> | undefined;
+    let approvedCall: ApprovedCall | undefined;
     if (latestUserMessage?.approvalContinuation) {
       const approvalId = latestUserMessage.approvalContinuation;
       const approval = await ctx.db.get(approvalId);
@@ -260,6 +262,14 @@ export const getRequestForStream = internalQuery({
         (await approvalBindingProblem(ctx, approval)) === null
       ) {
         approvalContinuation = approvalId;
+        // Its name now: a plain chat's app may be renamed after the card went up.
+        const server = approval.serverId ? await ctx.db.get(approval.serverId) : null;
+        approvedCall = {
+          approvalId,
+          integration: server?.name ?? approval.integration,
+          tool: approval.tool,
+          arguments: approval.arguments,
+        };
       }
       // Rows are deleted after a day; the card still says how it ended.
       const closedUnused = approval
@@ -642,6 +652,7 @@ export const getRequestForStream = internalQuery({
       incognito: thread.incognito ?? false,
       // The approval this turn continues, when it may still run (above).
       approvalContinuation,
+      approvedCall,
       ranActions: ranActions(messages),
       hasOversizedAttachment,
       hasOversizedHistory,

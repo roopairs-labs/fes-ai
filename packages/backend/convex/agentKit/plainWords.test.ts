@@ -3,7 +3,6 @@ import { describe, expect, test } from "vitest";
 import { knownTool } from "./knownTools";
 import {
   appSays,
-  approvedInstruction,
   approvedLine,
   COMPOSIO_MULTI_EXECUTE_TOOL,
   describeGatedCall,
@@ -107,6 +106,8 @@ test("what an app says is left out when it only repeats the tool's name, and is 
 });
 
 describe("the line after an approval", () => {
+  const oldLine = (tool: string, server: string) => `Approved. Go ahead and run "${tool}" on ${server}.`;
+
   test("says what was approved, and counts a batch", () => {
     expect(approvedLine(["Send an email from Gmail"], "Gmail")).toBe("Approved: Send an email from Gmail.");
     expect(approvedLine(["One", "Two"], "Gmail")).toBe("Approved: 2 actions in Gmail.");
@@ -117,11 +118,11 @@ describe("the line after an approval", () => {
     ["GOOGLECALENDAR_CREATE_EVENT", "Google Calendar", "Approved: Create event with Google Calendar."],
     ["create_task", "Limble", "Approved: Use “Create task” in Limble."],
   ])("an old one about %s reads like a new one", (tool, server, line) => {
-    expect(readableMessage(approvedInstruction({ tool, server }))).toBe(line);
+    expect(readableMessage(oldLine(tool, server))).toBe(line);
   });
 
   test("anything else someone wrote stays as it is", () => {
-    const old = approvedInstruction({ tool: "GMAIL_SEND_EMAIL", server: "Gmail" });
+    const old = oldLine("GMAIL_SEND_EMAIL", "Gmail");
     for (const text of ["Approved.", `${old} And call them.`, `> ${old}`, "Approved. Go ahead and run it."]) {
       expect(readableMessage(text)).toBe(text);
     }
