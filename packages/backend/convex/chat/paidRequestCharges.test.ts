@@ -476,11 +476,14 @@ describe("a reply in a locked chat", () => {
       expect({ paid, sent }).toEqual({ paid: 0, sent: [] });
     });
 
-    test("and runs on the plan while customer reads fail", async () => {
+    test("and runs while customer reads fail, to be charged once they work again", async () => {
       const t = await setup();
       autumn.reads = false;
       expect((await write(t, await send(t))).status).toBe(200);
-      expect(paid).toBe(1);
+      expect({ paid, sent }).toEqual({ paid: 1, sent: [] });
+
+      autumn.reads = true;
+      await sweep(t);
       expectEachCharged(REPLY_COST);
     });
 
