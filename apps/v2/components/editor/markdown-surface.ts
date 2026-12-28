@@ -36,6 +36,7 @@ export function markdownSurface(editor: Editor, flash: (changed: Range[]) => voi
     normalize: (markdown) => write(parse(markdown)),
     replace(markdown, { flash: canFlash = false } = {}) {
       const { state } = editor;
+      if (write(state.doc) === markdown) return markdown;
       const written = reopened(state.doc);
       const wanted = parse(markdown);
       if (written.eq(wanted)) return write(state.doc);

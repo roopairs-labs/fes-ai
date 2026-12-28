@@ -201,6 +201,26 @@ test("a dropped connection loses neither side", async ({ page, setReply, signIn 
   await expect((await reopened(page)).locator("p")).toHaveText(lines);
 });
 
+test("a slow connection loses neither side", async ({ page, setReply, signIn }) => {
+  const traffic = await interceptConvex(page);
+  const list = await writeList(page, await signIn(), setReply);
+  traffic.hold(SAVE);
+  await clickEndOf(page, "Butter: 4 pounds.");
+  await page.keyboard.type(" Salted.", { delay: 45 });
+  await expect.poll(() => traffic.isHeld(SAVE)).toBe(true);
+  const done = await list.change([[{ find: "6 gallons", replace: "8 gallons" }]]);
+  await clickEndOf(page, "Butter: 4 pounds.");
+  let typed = ` Salted.${await typeUntil(page, done)}`;
+  traffic.release(SAVE);
+  await page.keyboard.type(" And unsalted.", { delay: 45 });
+  typed += " And unsalted.";
+
+  const lines = ["Eggs: 10 dozen.", "Milk: 8 gallons.", `Butter: 4 pounds.${typed}`];
+  await expect(editorOf(page).locator("p")).toHaveText(lines);
+  await expect.poll(list.saved).toBe(lines.join("\n\n"));
+  await expect((await reopened(page)).locator("p")).toHaveText(lines);
+});
+
 test("leaving before FES AI's change arrives loses neither side", async ({ page, setReply, signIn }) => {
   const traffic = await interceptConvex(page);
   const list = await writeList(page, await signIn(), setReply);
