@@ -11,6 +11,17 @@ async function connectLimble(page: Page) {
   await expect(page.getByRole("article").getByText("Connected just now")).toBeVisible();
 }
 
+for (const app of ["MaintainX", "FMX"]) {
+  test(`someone who can't reach ${app} is told its name, not an address`, async ({ page, signIn }) => {
+    await signIn();
+    await page.goto("/integrations");
+
+    await page.getByRole("button", { name: `Connect ${app}` }).click();
+
+    await expect(page.getByText(`Couldn't reach ${app}. Try again in a moment.`)).toBeVisible();
+  });
+}
+
 async function lockChat(page: Page) {
   await page.getByRole("button", { name: "Set a password" }).click();
   await page.getByLabel("Password", { exact: true }).fill("walk-in cooler");
