@@ -111,15 +111,6 @@ jobs:
           - { engine: webkit, part: 3/3 }
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-
-      # These install while the steps after this one run.
-      - name: Install WebKit's libraries
-        id: libraries
-        if: matrix.engine == 'webkit'
-        background: true
-        continue-on-error: true
-        run: sudo sh -c "apt-get update && apt-get install -y --no-install-recommends $WEBKIT_LIBRARIES"
-
       - uses: ./.github/actions/setup
 
       - name: Install Chromium
@@ -130,15 +121,9 @@ jobs:
       - name: Install WebKit
         if: matrix.engine == 'webkit'
         working-directory: apps/v2
-        run: bunx playwright install --no-progress webkit
-
-      - name: Wait for WebKit's libraries
-        wait: libraries
-
-      - name: Check that WebKit starts
-        if: matrix.engine == 'webkit'
-        working-directory: apps/v2
         run: |
+          sudo sh -c "apt-get update && apt-get install -y --no-install-recommends $WEBKIT_LIBRARIES" || true
+          bunx playwright install --no-progress webkit
           bunx playwright screenshot --browser=webkit about:blank "$RUNNER_TEMP/blank.png" ||
             bunx playwright install-deps webkit
 
@@ -161,8 +146,8 @@ jobs:
 
   # The WebKit above is newer than most people's Safari, so it can miss bugs they
   # still have. This one is 26.5, from Playwright 1.61.1. No older one is built
-  # for this runner image. It only runs on a release's pull request: often enough
-  # to stop a bug before it is live, without more jobs for every other one.
+  # for this runner image. It only runs on a release's pull request: that stops a
+  # bug before it is live, without four more jobs for every other pull request.
   older-webkit:
     name: browser (webkit 26.5, ${{ matrix.part }})
     if: github.event_name == 'pull_request'
@@ -174,33 +159,21 @@ jobs:
         part: [1/4, 2/4, 3/4, 4/4]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-
-      - name: Install WebKit's libraries
-        id: libraries
-        background: true
-        continue-on-error: true
-        run: sudo sh -c "apt-get update && apt-get install -y --no-install-recommends $WEBKIT_LIBRARIES"
-
       - uses: ./.github/actions/setup
 
       - name: Install WebKit 26.5
         working-directory: apps/v2
         run: |
+          sudo sh -c "apt-get update && apt-get install -y --no-install-recommends $WEBKIT_LIBRARIES" || true
           bun add --dev --no-save @playwright/test@1.61.1
           bunx playwright install --no-progress webkit
-
-      - name: Wait for WebKit's libraries
-        wait: libraries
-
-      - name: Check that WebKit starts
-        working-directory: apps/v2
-        run: |
           bunx playwright screenshot --browser=webkit about:blank "$RUNNER_TEMP/blank.png" ||
             bunx playwright install-deps webkit
 
       - name: Build and test in the browser
         working-directory: apps/v2
         env:
+          # `check` typechecks the same commit.
           E2E_SKIP_TYPECHECK: 1
         run: bun run test:e2e --project=webkit --shard=${{ matrix.part }}
 

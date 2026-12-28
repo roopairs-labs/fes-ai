@@ -14,7 +14,7 @@ test("a page opened for the first time is there at once, without a spinner", asy
   const orders = page.getByRole("button", { name: "Orders", exact: true });
   await expect(orders).toBeVisible();
   // Idle work runs in the order it was asked for, so the pages' comes first.
-  // Safari before 27 has no idle callback, and the app waits two seconds instead.
+  // WebKit 26.5 has no idle callback, and there the app waits two seconds instead.
   await page.evaluate(
     () => new Promise((resolve) => (typeof requestIdleCallback === "function" ? requestIdleCallback(resolve) : setTimeout(resolve, 2500))),
   );

@@ -42,6 +42,12 @@ bun run test:e2e
 ```
 
 `bun run test:e2e` builds the app and opens it in Chromium and WebKit. It needs
-no keys and no backend. Tests live in `e2e/` and end in `.e2e.ts`.
+no keys: it starts its own local backend, with stand-ins for Clerk, the model and
+FES Directory. Tests live in `e2e/` and end in `.e2e.ts`.
+
+A release's pull request also runs them in WebKit 26.5, which is closer to the
+Safari most people have. To do that here, first run
+`bun add --dev --no-save @playwright/test@1.61.1` and
+`bunx playwright install webkit`. `bun install` brings the usual version back.
 
 See [CONTRIBUTING.md](../../CONTRIBUTING.md) for conventions.
