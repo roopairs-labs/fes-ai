@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 import { expect, test } from "../support/fixtures";
 import type { Reply } from "../support/model";
@@ -87,8 +87,39 @@ test("a dialog covers a table's buttons", async ({ browserName, page, setReply, 
   expect(await inFront()).not.toBe("Delete table");
 });
 
+/** Types in a cell until its words need more lines, and checks after each word
+ *  that the table's buttons are clear of the cell. */
+async function typeBesideButtons(page: Page, cell: Locator) {
+  await cell.click();
+  await page.keyboard.press("End");
+  const buttons = page.getByRole("button", { name: "Delete table" }).locator("..");
+  const { height } = (await cell.boundingBox())!;
+  for (const word of " by the back door, checked at noon and again before we close".split(/(?= )/)) {
+    await page.keyboard.type(word);
+    const covered = async () => {
+      const [strip, box] = [(await buttons.boundingBox())!, (await cell.boundingBox())!];
+      return strip.y < box.y + box.height && box.y < strip.y + strip.height;
+    };
+    await expect.poll(covered, { message: `the buttons cover the cell at "${word}"` }).toBe(false);
+  }
+  expect((await cell.boundingBox())!.height).toBeGreaterThan(height);
+}
+
+test("a table's buttons stay clear of the cell someone types in", async ({ browserName, page, setReply, signIn }) => {
+  await signIn();
+  const editor = await openLog(page, setReply, `Start a freezer temperature sheet for ${browserName}.`);
+  await typeBesideButtons(page, editor.locator("th").last());
+  await typeBesideButtons(page, editor.locator("td").first());
+});
+
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 } });
+
+  test("a table's buttons stay clear of the cell too", async ({ browserName, page, setReply, signIn }) => {
+    await signIn();
+    const editor = await openLog(page, setReply, `Start a pocket freezer sheet for ${browserName}.`);
+    await typeBesideButtons(page, editor.locator("td").first());
+  });
 
   test("a table's buttons are in front of the document", async ({ browserName, page, setReply, signIn }) => {
     await signIn();
