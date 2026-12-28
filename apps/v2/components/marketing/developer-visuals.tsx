@@ -14,7 +14,7 @@ function ServerCard({ name, tools }: { name: string; tools: string[] }) {
         {name}
       </div>
       <div className="mt-4 rounded-2xl bg-neutral-950 p-4 font-mono text-[12px] text-neutral-300">
-        <p className="text-neutral-500">tools/list</p>
+        <p className="text-neutral-400">tools/list</p>
         {tools.map((tool) => (
           <div key={tool} className="mt-2 flex items-center gap-2">
             <IconCode size={13} className="text-sky-400" />

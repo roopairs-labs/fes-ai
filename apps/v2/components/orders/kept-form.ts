@@ -1,6 +1,6 @@
 import type { WorkspaceModules } from "@/lib/workspace-modules";
 import type { RequestDraft } from "./order-model";
-import { afterConfirmation, resumeSend, type RequestSession } from "./request-session";
+import { afterConfirmation, unfiledRequest, type RequestSession } from "./request-session";
 
 /* The open request form (or its recovery check) when the Orders panel falls
    over. A failed overview read throws into the Orders error screen, which
@@ -59,14 +59,15 @@ export function keepOnUnmount(
 
 /** The kept form for a freshly verified owner, exactly as it was. A send of
  *  its own key still waiting comes back as that send, locked, so the form
- *  can't file it twice. Another send settling never touches it. Reads only:
- *  the panel empties the keeper once the restore has committed. */
+ *  can't file it twice, and a refused one with the reason. Another send
+ *  settling never touches it. Reads only: the panel empties the keeper once
+ *  the restore has committed. */
 export function keptForm(keeper: FormKeeper, owner: string): RequestSession | null {
   const kept = keeper.kept;
   if (!kept || kept.owner !== owner) return null;
   const { session, draft } = kept;
-  const waiting = session.pending ? null : resumeSend(owner, session.requestKey);
-  if (waiting) return { ...session, ...waiting };
+  const sent = session.pending ? undefined : unfiledRequest(owner, session.requestKey);
+  if (sent?.pending || sent?.refused) return { ...session, ...sent, another: session.another };
   const edited = draft !== session.draft;
   return { ...session, draft, droppedUrl: session.droppedUrl && !edited };
 }

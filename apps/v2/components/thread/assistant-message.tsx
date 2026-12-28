@@ -52,6 +52,7 @@ import { MessageActionButton } from "./message-action-button";
 import { MessageStats } from "./message-stats";
 import { PhaseActivity } from "./phase-activity";
 import { PhaseCards } from "./phase-cards";
+import { ReconnectCards, serversToReconnect } from "./reconnect-card";
 
 /* One assistant turn. Text arrives two ways — the reactive getStreamBody
    query while the (server-driven) turn is in flight, or the finished row
@@ -271,6 +272,7 @@ export function AssistantMessage({
       item.type === "group" ||
       (item.type === "phase" && isCompactPhase(item.phase)),
   );
+  const toReconnect = serversToReconnect(message.phases);
   /* The live indicator is ONE persistent element (the slot after the plan
      below) so phase-to-phase changes morph in place. Keyed plan items
      remount as the plan restructures (phase-0 + phase-1 collapse into
@@ -403,6 +405,9 @@ export function AssistantMessage({
       <ArtifactActivityScope report={reportWorking}>
         {planChildren}
       </ArtifactActivityScope>
+      {terminal && toReconnect.length > 0 && (
+        <ReconnectCards serverIds={toReconnect} animate={sawLive} />
+      )}
       {imageTurn && <GeneratedImageSlot message={message} />}
       {error && (
         <ErrorBanner
