@@ -29,20 +29,25 @@ function didNotRun(failure: McpFailureDiagnostic): boolean {
   return TURNED_DOWN_CODES.test(code) || TURNED_DOWN_TEXT.test(reason);
 }
 
+/** A Composio batch's answer (docs.composio.dev, meta tool multi_execute_tool).
+ *  An action that failed has an `error`, or a `response` that says so. */
+type Batch = { results?: unknown; error_count?: unknown };
 type Item = { successful?: unknown; error?: unknown; response?: { successful?: unknown } };
 
 export type BatchResults = { worked: number; failed: number };
 
 /** How many actions in a Composio batch worked and how many didn't, or null
- *  for any other call. Each one has its own answer in `data.results`. */
+ *  for any other call. */
 export function batchResults(tool: string, answer: string): BatchResults | null {
   if (tool !== COMPOSIO_MULTI_EXECUTE_TOOL) return null;
   try {
-    const { results } = (JSON.parse(answer) as { data?: { results?: unknown } }).data ?? {};
+    const { results, error_count } = (JSON.parse(answer) as { data?: Batch }).data ?? {};
     if (!Array.isArray(results) || results.length === 0) return null;
-    const failed = (results as (Item | null)[]).filter(
+    const said = typeof error_count === "number" ? Math.min(error_count, results.length) : 0;
+    const seen = (results as (Item | null)[]).filter(
       (item) => item?.successful === false || item?.response?.successful === false || Boolean(item?.error),
     ).length;
+    const failed = Math.max(said, seen);
     return { worked: results.length - failed, failed };
   } catch {
     return null;

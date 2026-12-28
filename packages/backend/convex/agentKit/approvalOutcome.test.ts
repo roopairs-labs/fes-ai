@@ -29,10 +29,16 @@ const says = (text: string, isError?: boolean): Reply => ({
 const composio = (answer: object) => says(JSON.stringify(answer));
 const composioRefusal = (status_code: number, message: string) =>
   composio({ successful: false, data: { status_code, message }, error: message });
+/** A batch's answer as Composio documents it (meta tool multi_execute_tool). */
 const batch = (...worked: boolean[]) =>
   composio({
     successful: true,
-    data: { results: worked.map((successful) => ({ response: { successful, data: {}, error: successful ? null : NOT_SHARED } })) },
+    data: {
+      results: worked.map((ok, index) => ({ index, tool_slug: "GMAIL_SEND_EMAIL", ...(ok ? { response: { successful: true, data: {} } } : { error: NOT_SHARED }) })),
+      total_count: worked.length,
+      success_count: worked.filter(Boolean).length,
+      error_count: worked.filter((ok) => !ok).length,
+    },
   });
 
 /** The app has this tool and answers every call to it like this. */
@@ -148,6 +154,17 @@ describe("a Composio batch", () => {
     expect(result.heard).toContain('"results"');
     if (reason) expect(result.heard).toContain("which did and which didn't");
   });
+});
+
+test.each([
+  ["only the action's own response says so", { results: [{ response: { successful: true } }, { response: { successful: false } }] }],
+  ["only the count says so", { results: [{ response: {} }, { response: {} }], error_count: 1 }],
+])("a batch with a failed action is noticed when %s", async (_, data) => {
+  const chat = await gmailChat();
+  appAnswers(composio({ successful: true, data }), COMPOSIO_MULTI_EXECUTE_TOOL);
+  const args = JSON.stringify({ tools: data.results.map(() => ({ tool_slug: "GMAIL_SEND_EMAIL", arguments: {} })) });
+  const { outcome, reason } = await approved(chat, { tool: COMPOSIO_MULTI_EXECUTE_TOOL, args });
+  expect({ outcome, reason }).toEqual({ outcome: "unknown", reason: "1 of the 2 actions didn't work." });
 });
 
 test("an app that can't be reached was never asked", async () => {
