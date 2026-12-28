@@ -184,7 +184,7 @@ export type SessionConfig = {
   userId: string;
   toolkit: string;
   authConfigId?: string;
-  tools?: string[];
+  tools?: readonly string[];
   /**
    * Pin the session to exactly this connected account. Without it, Composio
    * picks the user's newest ACTIVE account for the toolkit at execution time.
@@ -295,6 +295,31 @@ export function createComposioClient(
   }
 
   return {
+    /**
+     * Make an auth config that signs people in through Composio's own app and
+     * asks for these permissions only
+     * (https://docs.composio.dev/docs/authentication/controlling-scopes#set-scopes-with-composio-managed-auth).
+     * Sessions only find the accounts of one that has the Tool Router flag
+     * (https://docs.composio.dev/docs/authentication/session-cant-find-account).
+     */
+    async createAuthConfig(toolkit: string, scopes: string): Promise<string> {
+      const json = await call("/auth_configs", {
+        method: "POST",
+        body: {
+          toolkit: { slug: toolkit },
+          auth_config: {
+            type: "use_composio_managed_auth",
+            name: `FES AI ${toolkit}`,
+            credentials: { scopes },
+            is_enabled_for_tool_router: true,
+          },
+        },
+      });
+      const id = str(obj(json.auth_config).id);
+      if (!id) throw new ComposioApiError("Composio didn't return an auth config.", 502);
+      return id;
+    },
+
     async createSession(config: SessionConfig): Promise<ComposioSession> {
       const json = await call("/tool_router/session", {
         method: "POST",

@@ -64,7 +64,8 @@ type IntegrationDetails = {
 export type LiveIntegration = IntegrationDetails & {
   status: "live";
   connect: IntegrationConnect;
-  /** What the person needs from the vendor first. */
+  /** What the person should know before connecting: what they need from the
+   *  vendor, or what its sign-in will ask for (connectors/appAccess.ts). */
   note?: string;
 };
 
