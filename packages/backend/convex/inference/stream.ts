@@ -1019,8 +1019,8 @@ export async function runAssistantTurn(
 
       // Shared by the weather tool. When visible, write the finished snapshot
       // onto the message's weather phase (filling the pending one) so the widget
-      // renders. In invisible mode the model just wanted the data, so drop the
-      // pending phase instead — no widget is ever shown.
+      // renders. When the chat already has this place's widget, drop the pending
+      // phase instead, so there is no second one.
       const persistWeather = async (
         weather: WeatherPhasePayload,
         visible: boolean,
@@ -2732,6 +2732,7 @@ export async function runAssistantTurn(
               },
               units: resolveWeatherUnits(ctxUnitsSystem, ctxLocale),
               locale: ctxLocale,
+              shown: requestInfo.shownWeather,
               onResult: persistWeather,
               onNoResult: async () => {
                 await runMutation(internal.inference.dropLastPendingWeather, attempt);

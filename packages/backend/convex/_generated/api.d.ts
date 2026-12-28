@@ -141,6 +141,7 @@ import type * as inference_replyRepair from "../inference/replyRepair.js";
 import type * as inference_retiredStream from "../inference/retiredStream.js";
 import type * as inference_search from "../inference/search.js";
 import type * as inference_settleFailedTurn from "../inference/settleFailedTurn.js";
+import type * as inference_shownWeather from "../inference/shownWeather.js";
 import type * as inference_skills from "../inference/skills.js";
 import type * as inference_stepOutput from "../inference/stepOutput.js";
 import type * as inference_stream from "../inference/stream.js";
@@ -436,6 +437,7 @@ declare const fullApi: ApiFromModules<{
   "inference/retiredStream": typeof inference_retiredStream;
   "inference/search": typeof inference_search;
   "inference/settleFailedTurn": typeof inference_settleFailedTurn;
+  "inference/shownWeather": typeof inference_shownWeather;
   "inference/skills": typeof inference_skills;
   "inference/stepOutput": typeof inference_stepOutput;
   "inference/stream": typeof inference_stream;
