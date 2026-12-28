@@ -75,7 +75,7 @@ test("each skill loads through the load_skill gateway", async () => {
   for (const skill of BUILTIN_SKILLS) {
     const out = await tool.execute!(
       { skill: skill.name.toUpperCase() },
-      { toolCallId: "t", messages: [] },
+      { toolCallId: "t", messages: [], context: {} },
     );
     expect(String(out)).toContain(`Loaded the "${skill.name}" skill`);
     expect(String(out)).toContain(skill.instructions);

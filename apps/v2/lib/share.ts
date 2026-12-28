@@ -1,3 +1,6 @@
+/** Said of anything a shared chat only names. */
+export const HIDDEN_IN_SHARED_CHATS = "Hidden in shared chats";
+
 /** The path for a shared conversation's public read-only page
  * (app/share/[shareId] — the token is the only gate). */
 export function threadSharePath(shareId: string): string {

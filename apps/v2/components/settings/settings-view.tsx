@@ -4,9 +4,9 @@ import { useEffect, useRef } from "react";
 import { AnimatePresence, motion } from "motion/react";
 
 import { paneFlip } from "@/lib/motion";
-import { overlayOpen } from "@/lib/open-overlay";
 import { sectionToOpen, useSettingsMenu } from "@/lib/settings-menu";
 import { settingsPath } from "@/lib/settings-sections";
+import { useEscapeToLeave } from "@/lib/use-escape-to-leave";
 import { useView } from "@/lib/view";
 import { AccountSection } from "./account-section";
 import { BillingSection } from "./billing-section";
@@ -36,18 +36,6 @@ const SECTION_VIEWS = {
   "access-requests": AccessRequestsSection,
 } as const;
 
-/** Moves the cursor out of a box in `pane`, if it's in one. */
-function leaveTextBox(pane: HTMLElement | null): boolean {
-  const active = document.activeElement;
-  if (
-    !pane?.contains(active) ||
-    !(active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement)
-  )
-    return false;
-  active.blur();
-  return true;
-}
-
 /* The settings face of the content pane. Section swaps ride the shared
    pane flip, so hopping between sidebar rows feels like the rest of the app
    rather than a hard cut. */
@@ -63,20 +51,7 @@ export function SettingsView() {
       window.history.replaceState(null, "", settingsPath(shown));
   }, [settingsOpen, shown, section]);
 
-  /* Escape leaves the box you're typing in, and from anywhere else backs out
-     to chats — unless a dialog or menu is up, which owns the key, or a form
-     with its own Save button would lose what's in it. */
-  useEffect(() => {
-    if (!settingsOpen) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.isComposing) return;
-      if (event.defaultPrevented || overlayOpen()) return;
-      if (leaveTextBox(pane.current)) return;
-      if (!pane.current?.querySelector("[data-unsaved]")) closeSettings();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [settingsOpen, closeSettings]);
+  useEscapeToLeave(settingsOpen, pane, closeSettings);
 
   const Section = SECTION_VIEWS[shown];
 
