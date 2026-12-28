@@ -88,6 +88,13 @@ export function McpServerForm({
       (key) => ({ key, value: "" }),
     ),
   );
+  const filledIn = JSON.stringify([
+    name,
+    url,
+    authMode,
+    headers.filter((header) => header.key || header.value),
+  ]);
+  const [untouched] = useState(filledIn);
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
   // How the last test went, or why the last save didn't.
@@ -177,7 +184,7 @@ export function McpServerForm({
   };
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-3" data-unsaved={filledIn !== untouched || undefined}>
       {notice && (
         <FormBanner tone="warning" role="alert">
           {notice}
