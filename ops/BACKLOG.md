@@ -171,7 +171,7 @@ Nothing in these is broken for people today, or the fix is too big for launch. (
 - Orders: on a phone, opening the purchase form again right after a refused send shows the "wasn't sent" message over part of it for a few seconds. No owner. (FESA-91)
 - Chat: tagging an app and asking a general question can still be answered from the model's own knowledge, without using the app (3 of 3 tries on the Free model). From fes-ai#547. No owner.
 - Chat: in a local test with a made-up app connected, "My walk-in cooler is warm, what should I check?" was answered without its playbook, both before and after fes-ai#547. On the live site, at release 50, the playbook loaded 3 of 3 times. Whether an app was connected there isn't written down. No owner.
-- Safety checks: detection of a report, and of the all clear after one, needs broader regression coverage. Notes are in the Captain's artifacts. No owner. (FESA-74)
+- Safety checks: detection of a report, and reading of an all clear, need broader regression coverage. A fix must keep real all clears working. Notes are in the Captain's artifacts. No owner. (FESA-74)
 
 ### From the walk through the whole app (FESA-89, Dec 28)
 

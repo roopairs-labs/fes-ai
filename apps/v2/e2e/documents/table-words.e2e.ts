@@ -42,6 +42,29 @@ test.describe("on a phone", () => {
     await last.scrollIntoViewIfNeeded();
     await expect(last).toBeInViewport({ ratio: 0.99 });
   });
+
+  test("a long word in a table heading, which is bold, stays whole too", async ({ page, setReply, signIn }) => {
+    await signIn();
+    const table = await openTable(page, setReply, "Write our Monday temperature log as a document with a table.", [
+      "| Station | Temperature reading | Temperature limit | Who |",
+      "| --- | --- | --- | --- |",
+      "| Walk-in cooler | 38 F | 41 F | Opening manager |",
+    ]);
+    expect(await brokenWords(table)).toEqual([]);
+    const indent = await table.getByText("Temperature reading").evaluate((heading) => {
+      const range = document.createRange();
+      const text = heading.firstChild!;
+      const left = (word: string) => {
+        const at = text.textContent!.indexOf(word);
+        range.setStart(text, at);
+        range.setEnd(text, at + word.length);
+        return range.getBoundingClientRect().left;
+      };
+      return left("reading") - left("Temperature");
+    });
+    /* A space that no longer fits beside the word moves to the next line and indents it. */
+    expect(indent).toBeCloseTo(0, 0);
+  });
 });
 
 /** Moves the right edge of this cell's column sideways, and returns where the mouse let go. */
