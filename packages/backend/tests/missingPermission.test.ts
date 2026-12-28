@@ -85,6 +85,21 @@ test.each([
   expect(explainMissingPermission(failure)).toBe(failure);
 });
 
+test("one item the app refused doesn't hide the answer about the others", async () => {
+  const answer = {
+    successful: true,
+    data: {
+      results: [
+        { id: "a", successful: true, moved: true },
+        { id: "b", successful: false, error: "ErrorAccessDenied" },
+      ],
+    },
+  };
+  const result = await callWith({ body: { result: text(answer) } });
+  expect(result.isError).toBe(false);
+  expect(JSON.parse(result.text)).toEqual(answer);
+});
+
 test("mail that talks about permissions is just mail", async () => {
   const result = await callWith({
     body: { result: text({ successful: true, data: { body: "insufficient authentication scopes" } }) },

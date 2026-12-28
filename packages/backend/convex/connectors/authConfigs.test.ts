@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import schema from "../schema";
+import { currentInstall } from "./rows";
 
 // Which permissions people are asked for, and that a refused small set never
 // stops anyone. `fetch` is a fake Composio; no test here reaches the real one.
@@ -65,16 +66,22 @@ const connect = (t: T, who = alice, toolkit = "gmail") =>
   t.withIdentity(who).action(api.connectors.flow.connect, { toolkit });
 
 const install = async (t: T, serverId: Id<"mcpServers">) =>
-  (await t.run((ctx) => ctx.db.get(serverId)))!.composio!;
+  currentInstall(await t.run((ctx) => ctx.db.get(serverId)))!;
 
 async function finish(t: T, serverId: Id<"mcpServers">) {
   const row = await install(t, serverId);
-  if (!("attempt" in row) || !row.attempt) throw new Error("No sign-in is under way.");
+  if (!row.attempt) throw new Error("No sign-in is under way.");
   return t.mutation(internal.connectors.rows.markConnected, {
     serverId,
     attemptId: row.attempt.id,
     connectedAccountId: row.attempt.connectedAccountId,
   });
+}
+
+/** Sign in and let the connection get its session. */
+async function finishAndPin(t: T, serverId: Id<"mcpServers">) {
+  await finish(t, serverId);
+  await t.finishAllScheduledFunctions(vi.runAllTimers);
 }
 
 const sent = (path: string) => calls.filter((call) => call.path === path);
@@ -242,13 +249,57 @@ describe("a refused small sign-in stops nobody", () => {
     expect(await t.run((ctx) => ctx.db.query("composioAuthConfigs").first())).not.toHaveProperty("provenAt");
   });
 
-  test("once someone finished with it, an unfinished try gets it again", async () => {
+  test("once it has worked for someone, an unfinished try gets it again", async () => {
     const t = setup();
     const { serverId } = await connect(t);
-    await finish(t, serverId);
+    await finishAndPin(t, serverId);
     await connect(t, ben);
     await connect(t, ben);
     expect(new Set(signedInWith())).toEqual(new Set([SMALL]));
+  });
+
+  test("Composio refuses the finished connection its session: signing in again goes the old way and works", async () => {
+    const t = setup();
+    const { serverId } = await connect(t);
+    const account = (await install(t, serverId)).attempt!.connectedAccountId;
+    refuse = ({ path, body }) =>
+      path === "/tool_router/session" && JSON.stringify(body.connected_accounts ?? "").includes(account)
+        ? 400
+        : undefined;
+    await finishAndPin(t, serverId);
+    expect((await install(t, serverId)).status).toBe("needs_reconnect");
+
+    await t.withIdentity(alice).action(api.connectors.flow.reconnect, { serverId });
+    expect(signedInWith()).toEqual([SMALL, undefined]);
+    await finishAndPin(t, serverId);
+    const { status, connectedAccountId, pinnedAccountId } = await install(t, serverId);
+    expect(status).toBe("connected");
+    expect(pinnedAccountId).toBe(connectedAccountId);
+  });
+
+  test("Composio doesn't answer when we make the auth config: the same click connects the old way", async () => {
+    const t = setup();
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) =>
+      String(input).endsWith("/auth_configs") ? Promise.reject(new TypeError("fetch failed")) : fakeComposio(input, init),
+    );
+    const { serverId } = await connect(t);
+    expect(signedInWith()).toEqual([undefined]);
+    expect(await finish(t, serverId)).toMatchObject({ status: "connected" });
+  });
+
+  test("finishing an older sign-in proves nothing about the small one tried after it", async () => {
+    const t = setup();
+    await connect(t);
+    const { serverId } = await connect(t);
+    // The third click asks for the small set again, and its link gets no answer.
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) =>
+      String(input).endsWith("/link") ? Promise.reject(new TypeError("fetch failed")) : fakeComposio(input, init),
+    );
+    await expect(connect(t)).rejects.toThrow("didn't answer");
+    expect(signedInWith()).toEqual([SMALL, undefined, SMALL]);
+    await finishAndPin(t, serverId);
+    expect((await install(t, serverId)).status).toBe("connected");
+    expect(await t.run((ctx) => ctx.db.query("composioAuthConfigs").first())).not.toHaveProperty("provenAt");
   });
 });
 
@@ -260,6 +311,8 @@ describe("COMPOSIO_DEFAULT_PERMISSIONS goes back", () => {
     expect(sent("/auth_configs")).toEqual([]);
     expect(signedInWith()).toEqual([undefined]);
     expect(await asksForMore(t)).toBe(true);
+    // All its tools come back too.
+    expect(sent("/tool_router/session")[0]!.body).not.toHaveProperty("tools");
   });
 
   test("another app isn't touched", async () => {

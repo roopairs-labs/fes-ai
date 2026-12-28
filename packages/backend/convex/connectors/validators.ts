@@ -41,6 +41,9 @@ export const connectAttemptValidator = v.object({
    *  rows.setAttempt). A refusal only fails the row closed while the row is
    *  still on that account, so a stale callback can't close a newer one. */
   baselineAccountId: v.optional(v.string()),
+  /** The auth config it signs in with, when it is one of ours
+   *  (authConfigs.ts). */
+  authConfigId: v.optional(v.string()),
   /** Set once, when cleanup of this attempt's provider account is queued. */
   cleanupQueuedAt: v.optional(v.number()),
 });
@@ -55,6 +58,8 @@ export const composioInstallValidator = v.object({
   // never stored (flow.beginConnect).
   sessionId: v.optional(v.string()),
   connectedAccountId: v.optional(v.string()),
+  /** The auth config of ours that account signed in with. */
+  accountAuthConfigId: v.optional(v.string()),
   /** The account `sessionId` is pinned to (`connected_accounts`), set by
    *  rows.setPinnedSession. A row with a committed account is usable only
    *  while this equals `connectedAccountId` (state.isComposioReady). */

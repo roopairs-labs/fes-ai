@@ -554,6 +554,17 @@ function flattenContent(result: unknown): string {
   return "";
 }
 
+/** Composio's answer to a call the app refused: `successful: false` at the top.
+ *  Further in it is about one item of an answer that worked. */
+function saysUnsuccessful(text: string): boolean {
+  if (!text.trimStart().startsWith("{")) return false;
+  try {
+    return (JSON.parse(text) as { successful?: unknown }).successful === false;
+  } catch {
+    return false;
+  }
+}
+
 export type McpCallResult = {
   text: string;
   isError: boolean;
@@ -664,7 +675,7 @@ export async function mcpCallTool(
     const isError = Boolean((result as { isError?: boolean })?.isError);
     // Composio can answer a refused call with `successful: false` and no
     // isError.
-    const refused = isError || /^\s*\{[^]*"successful"\s*:\s*false/.test(raw);
+    const refused = isError || saysUnsuccessful(raw);
     const failure = refused
       ? explainMissingPermission(diagnosticFromMcpPayload(toolName, result, text), raw)
       : undefined;
