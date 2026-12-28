@@ -25,4 +25,5 @@ export const MESSAGE_PHASE_KINDS = [
   ...FES_PHASE_KINDS,
 ] as const;
 
-export type MessagePhaseKind = (typeof MESSAGE_PHASE_KINDS)[number];
+/** `leftOut` is never stored: a shared chat puts it where a card isn't shown. */
+export type MessagePhaseKind = (typeof MESSAGE_PHASE_KINDS)[number] | "leftOut";

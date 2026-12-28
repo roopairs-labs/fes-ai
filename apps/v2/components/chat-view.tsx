@@ -699,10 +699,11 @@ export function ChatView({
   const hasPills = inThread && !isLocked;
 
   /* Hopping threads (or heading home) drops the artifact panel — it
-     belongs to the conversation that opened it. */
+     belongs to the conversation that opened it. So does locking the chat,
+     by hand or on its own: the panel would keep showing what the lock hides. */
   useEffect(() => {
     closeArtifactPanel();
-  }, [threadId]);
+  }, [threadId, isLocked, lockIsOpen]);
 
   /* The document panel's "Add to chat" lands its quoted selection here —
      appended to whatever's drafted, with the composer focused to reply. */

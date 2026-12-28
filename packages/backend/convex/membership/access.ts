@@ -8,7 +8,7 @@ import {
   type QueryCtx,
 } from "../_generated/server";
 import { plainLine } from "../listingText";
-import { canStillJoin, reopen, workspaceFor } from "./approvals";
+import { askerIsGone, canStillJoin, reopen, workspaceFor } from "./approvals";
 import { confirmedEmailFor, confirmedEmailOrNull } from "./emailVerification";
 import {
   accessMode,
@@ -25,6 +25,7 @@ import {
   signedInIdentity,
 } from "./guard";
 import { cleanEmail, createInviteRow, openInvitesFor } from "./invites";
+import { isOpen } from "./requestInvites";
 import {
   accessRequestStatusValidator,
   decisionValidator,
@@ -56,9 +57,6 @@ export function cleanText(
   }
   return trimmed;
 }
-
-/** Waiting for our staff to answer, or for the person to use their invite. */
-const isOpen = ({ status }: Doc<"accessRequests">) => status === "pending" || status === "invited";
 
 /**
  * The person's newest request. An open one follows them to a new address; a
@@ -332,8 +330,11 @@ export const listRequests = query({
           .order("desc")
           .take(200)
       : await ctx.db.query("accessRequests").order("desc").take(200);
+    // One can still be open from before a deleted account closed its requests.
+    const stuck = await Promise.all(rows.map(async (row) => isOpen(row) && (await askerIsGone(ctx, row))));
+    const shown = rows.filter((_, i) => !stuck[i]);
     return await Promise.all(
-      rows.map(async (row) => ({
+      shown.map(async (row) => ({
         requestId: row._id,
         email: row.status === "pending" ? await requesterEmail(ctx, row) : row.email,
         name: plainLine(row.name),
@@ -392,8 +393,16 @@ export const decideRequest = mutation({
     // Approval can happen days after submission, so the invite goes to the
     // verified primary address the account has now.
     const email = request.userId
-      ? await confirmedEmailFor(ctx, request.userId)
+      ? await confirmedEmailOrNull(ctx, request.userId)
       : cleanEmail(request.email);
+    if (!email) {
+      throw appError(
+        "EMAIL_NOT_CONFIRMED",
+        (await askerIsGone(ctx, request))
+          ? "They deleted their account, so there is nobody to let in."
+          : "They haven't confirmed their email address yet, so they can't be invited.",
+      );
+    }
 
     const target = placement ?? {
       kind: "new_workspace" as const,

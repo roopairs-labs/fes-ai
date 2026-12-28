@@ -2,7 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 
 import { expect, test } from "./support/fixtures";
 import type { Person } from "./support/people";
-import { baseURL } from "./support/server";
+import { baseURL, OUTSIDE_URL } from "./support/server";
 
 const REQUESTS = "/settings/access-requests";
 
@@ -68,6 +68,18 @@ test("someone waiting is offered their invite once our staff approve, and joins 
   await expect(page.getByPlaceholder("Ask anything").first()).toBeVisible();
   await expect(row).toBeHidden();
   await office.close();
+});
+
+test("a request goes away when the person who asked deletes their account", async ({ page, request, signIn }) => {
+  const gus = await signIn({ seat: "none", firstName: "Gus", lastName: "Gone" });
+  await ask(page, { Company: "Gone Grill" });
+  await signIn({ seat: "platform-admin" });
+  await page.goto(REQUESTS);
+  const card = page.locator(`[data-request="${gus.email}"]`);
+  await expect(card).toBeVisible();
+
+  expect(await request.delete(`${OUTSIDE_URL}/people?id=${gus.id}`)).toBeOK();
+  await expect(card).toHaveCount(0);
 });
 
 test("an address reads as it's written, next to a name in any alphabet", async ({ page, signIn }) => {
