@@ -198,7 +198,12 @@ export const MCP_SYSTEM_INSTRUCTION =
   "Use connected integrations only when external data or action is required. Call `mcp_list_tools` once. If the tool you need isn't in the list and the list says there are more, call it again with `search`. Then make the minimum targeted `mcp_call_tool` calls. Do not explore broadly or mention MCP or wiring. When the answer is something to look at rather than read (a dashboard, a view, a chart), bind it live (`createReactArtifact` bindings, or `createChart`'s binding), because a number on its own is stale the next time the user opens it. A live chart still gets the numbers you fetched, so it draws even when the integration can't be read.";
 
 export const MCP_MENTIONED_SYSTEM_INSTRUCTION =
-  "The user asked for the integrations below by name or tag, so use them for this. They are already connected, so don't suggest them. They are integrations, not skills: never pass their names to `load_skill`, and load no skill unless the question is also about its subject. Their tools are preloaded. `mcp_list_tools` only finds tools: to look something up in an integration, run its own tool with `mcp_call_tool`. When a tool is shown with its schema, call `mcp_call_tool` directly. When it is only named, call `mcp_list_tools` with its name in `tools` first. When it isn't there and the list says there are more, call `mcp_list_tools` with `search`. Don't list everything or explore broadly.";
+  "The integrations below are preloaded. `mcp_list_tools` only finds tools: to look something up in an integration, run its own tool with `mcp_call_tool`. When a tool is shown with its schema, call `mcp_call_tool` directly. When it is only named, call `mcp_list_tools` with its name in `tools` first. When it isn't there and the list says there are more, call `mcp_list_tools` with `search`. Don't list everything or explore broadly.";
+
+/** For the integrations the latest message tags or names. A tag from earlier in
+ *  the chat keeps the tools preloaded, and doesn't count as asking again. */
+export const askedIntegrationsInstruction = (names: string[]) =>
+  `The latest message tags or names these integrations: ${names.join(", ")}. Use them for what it asks, unless it only uses a name as an ordinary word. They are already connected, so don't suggest them. They are not skills: never pass their names to \`load_skill\`, and load a skill only if the question is also about that skill's subject.`;
 
 export const SKILL_MENTIONED_SYSTEM_INSTRUCTION =
   "The tagged skills below are already loaded. Follow relevant instructions directly; do not call `load_skill` or mention skill wiring.";
@@ -484,6 +489,7 @@ export function buildSystemPrompt({
   integrationsOff,
   mcpIntegrations,
   mcpMentionedIntegrations,
+  askedIntegrations,
   skills,
   mentionedSkills,
   threadDocuments,
@@ -515,10 +521,12 @@ export function buildSystemPrompt({
   // model discovers an integration's actual tools on demand via the
   // mcp_list_tools / mcp_call_tool gateway, keeping schemas out of the prompt.
   mcpIntegrations?: { name: string; description?: string }[];
-  // Integrations the user @mentioned this turn, with their tool listings
+  // Integrations the user tagged or named, with their tool listings
   // already fetched (compact JSON lines from the same formatter mcp_list_tools
   // uses) — the model can call mcp_call_tool on these without listing first.
   mcpMentionedIntegrations?: { server: string; toolLines: string[] }[];
+  // Names of the integrations the latest message tags or names.
+  askedIntegrations?: string[];
   // Installed skills (paid-only): name + store description only. The model
   // pulls a skill's actual instruction text on demand via the load_skill
   // tool, keeping unloaded skills out of the prompt.
@@ -650,6 +658,9 @@ export function buildSystemPrompt({
       .map(({ server, toolLines }) => `${server}:\n${frameIntegrationTools(server, toolLines.join("\n"))}`)
       .join("\n\n");
     sections.push(`${MCP_MENTIONED_SYSTEM_INSTRUCTION}\n\n${blocks}`);
+  }
+  if (askedIntegrations && askedIntegrations.length > 0) {
+    sections.push(askedIntegrationsInstruction(askedIntegrations));
   }
   sections.push(buildUserContextSection({ userName, timeZone, locale, now }));
   if (userPreferences?.trim()) {

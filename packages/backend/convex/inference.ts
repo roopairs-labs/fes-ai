@@ -308,8 +308,11 @@ export const getRequestForStream = internalQuery({
     const signedOutServers = enabledServers
       .filter(({ composio }) => composio && composioStatus(composio) === "needs_reconnect")
       .map(({ _id, name }) => ({ id: _id, name }));
-    // Typed by name counts too, for that one message.
-    const asked =
+    // The latest message asks for an integration by tagging it or typing its name.
+    const taggedNow = new Set(
+      (latestUserMessage?.integrations ?? []).map((m) => m.serverId),
+    );
+    const latestWords =
       latestUserMessage && !isOurApprovalLine(latestUserMessage) ? latestUserMessage.content : "";
     const mcpServers = await Promise.all(
       enabledServers
@@ -319,6 +322,7 @@ export const getRequestForStream = internalQuery({
         .filter(isComposioReady)
         .map(async (row) => {
           const listing = await reviewedListing(ctx, row.integrationId);
+          const askedNow = taggedNow.has(row._id) || namesIntegration(latestWords, row.name);
           return {
             id: row._id,
             revision: await mcpServerRevision(row),
@@ -327,7 +331,8 @@ export const getRequestForStream = internalQuery({
               : {}),
             name: row.name,
             url: row.url,
-            mentioned: mentionedServerIds.has(row._id) || namesIntegration(asked, row.name),
+            mentioned: mentionedServerIds.has(row._id) || askedNow,
+            askedNow,
             description: listing?.description,
             // Store-configured lifecycle copy travels with the runtime config
             // and is snapshotted onto phases. Hand-added MCP servers simply

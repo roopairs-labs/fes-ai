@@ -4,8 +4,9 @@ import { convexTest } from "convex-test";
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { api } from "../_generated/api";
+import type { Id } from "../_generated/dataModel";
 import { namesIntegration } from "../inference/namedIntegration";
-import { MCP_MENTIONED_SYSTEM_INSTRUCTION } from "../prompts";
+import { askedIntegrationsInstruction } from "../prompts";
 import schema from "../schema";
 
 /* Someone who types a connected app's name gets that app, as if they had tagged
@@ -29,9 +30,11 @@ function modelReply() {
   return new Response(`${events.join("")}data: [DONE]\n\n`, { headers: { "content-type": "text/event-stream" } });
 }
 
+type Sent = string | { content: string; tag: string };
+
 /** Bob, with both servers connected, writes these messages in one chat. Returns
  *  what the model was told for the last one, and the servers asked for tools. */
-async function send(...contents: string[]) {
+async function send(...chat: Sent[]) {
   let system = "";
   let listed: string[] = [];
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -49,13 +52,18 @@ async function send(...contents: string[]) {
   const t = convexTest(schema, modules);
   streaming.register(t);
   const bob = t.withIdentity(BOB);
-  for (const { name, url } of SERVERS) await bob.mutation(api.mcpServers.addServer, { name, url, headers: [] });
+  const ids = new Map<string, Id<"mcpServers">>();
+  for (const { name, url } of SERVERS) {
+    ids.set(name, await bob.mutation(api.mcpServers.addServer, { name, url, headers: [] }));
+  }
   let threadId;
-  for (const content of contents) {
+  for (const message of chat) {
+    const { content, tag } = typeof message === "string" ? { content: message, tag: undefined } : message;
     system = "";
     listed = [];
     const sent: { assistantId: string } = await bob.mutation(api.messages.sendUserMessage, {
       content,
+      ...(tag ? { integrations: [{ serverId: ids.get(tag)!, name: tag }] } : {}),
       ...(threadId ? { threadId } : {}),
     });
     await t.finishAllScheduledFunctions(() => vi.advanceTimersByTime(20));
@@ -63,7 +71,12 @@ async function send(...contents: string[]) {
     expect(reply).toMatchObject({ status: "complete", content: "Done." });
     threadId = reply!.threadId;
   }
-  return { listed, told: SERVERS.filter(({ tool }) => system.includes(tool)).map(({ name }) => name), system };
+  const told = SERVERS.filter(({ tool }) => system.includes(tool)).map(({ name }) => name);
+  /** Whether the model was told the last message asks for exactly these. */
+  const askedFor = (...names: string[]) =>
+    system.includes(JSON.stringify(askedIntegrationsInstruction(names)).slice(1, -1));
+  const askedForAny = system.includes("The latest message tags or names");
+  return { listed, told, askedFor, askedForAny };
 }
 
 // Load the turn's module graph once, before the fake clock starts.
@@ -83,16 +96,43 @@ afterEach(() => {
 });
 
 test("the app someone names is ready for the model, and no other one", async () => {
-  const { listed, told, system } = await send("Use aside learn to search the docs for the Excel XLOOKUP function");
+  const { listed, told, askedFor } = await send("Use aside learn to search the docs for the Excel XLOOKUP function");
   expect(listed).toEqual(["Aside Learn"]);
   expect(told).toEqual(["Aside Learn"]);
-  expect(system).toContain(JSON.stringify(MCP_MENTIONED_SYSTEM_INSTRUCTION).slice(1, -1));
+  expect(askedFor("Aside Learn")).toBe(true);
+});
+
+test("tagging an app asks for it", async () => {
+  const { askedFor } = await send({ content: "How does XLOOKUP work?", tag: "Aside Learn" });
+  expect(askedFor("Aside Learn")).toBe(true);
+});
+
+test("a tag from earlier keeps the tools ready, and isn't asking again", async () => {
+  const { told, askedForAny } = await send(
+    { content: "How does XLOOKUP work?", tag: "Aside Learn" },
+    "My walk-in cooler is warm, what should I check?",
+  );
+  expect(told).toEqual(["Aside Learn"]);
+  expect(askedForAny).toBe(false);
+});
+
+test("naming one app doesn't ask again for another tagged earlier", async () => {
+  const { told, askedFor } = await send(
+    { content: "Any open jobs?", tag: "Work Orders" },
+    "Now ask Aside Learn how XLOOKUP works",
+  );
+  expect(told).toEqual(["Aside Learn", "Work Orders"]);
+  expect(askedFor("Aside Learn")).toBe(true);
 });
 
 test("a message that names no app asks none for its tools", async () => {
-  const { listed, told } = await send("Ask Aside Learn about XLOOKUP", "My walk-in cooler is warm, what should I check?");
+  const { listed, told, askedForAny } = await send(
+    "Ask Aside Learn about XLOOKUP",
+    "My walk-in cooler is warm, what should I check?",
+  );
   expect(listed).toEqual([]);
   expect(told).toEqual([]);
+  expect(askedForAny).toBe(false);
 });
 
 describe("which words name an app", () => {
