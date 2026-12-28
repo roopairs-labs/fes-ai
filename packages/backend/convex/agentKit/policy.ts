@@ -4,6 +4,14 @@ import { ACCESS_ENDED_TOOL_RESULT } from "../inference/accessGuard";
 import { isFesToolName } from "../fes/kinds";
 import { LOCATOR_TOOL_NAME } from "../fes/locatorTypes";
 import type { McpCallAuthorizer, McpDelivery } from "../inference/mcp";
+import {
+  type AppSays,
+  appSays,
+  COMPOSIO_MULTI_EXECUTE_TOOL,
+  composioInnerSlugs,
+  describeGatedCall,
+  type Wording,
+} from "./plainWords";
 import type { BuiltinToolGrant, ResolvedAgent } from "./spec";
 
 /* What an agent may do at runtime. Two rules live here, both enforced on the
@@ -185,69 +193,6 @@ export const PLAIN_CHAT_APPROVAL_KEY = "chat:plain";
 /** Who is asking, on a plain chat's approval card. */
 export const PLAIN_CHAT_APPROVER_NAME = "FES AI";
 
-/** Composio's dispatcher: one call runs every toolkit action named in
- *  `tools[].tool_slug`, reads and writes alike (docs.composio.dev, meta tool
- *  multi_execute_tool: `tools` is 1 to 50 `{ tool_slug, arguments }`). */
-export const COMPOSIO_MULTI_EXECUTE_TOOL = "COMPOSIO_MULTI_EXECUTE_TOOL";
-const MAX_COMPOSIO_INNER_CALLS = 50;
-
-/** The inner action slugs of a COMPOSIO_MULTI_EXECUTE_TOOL call, or null when
- *  the arguments are not that shape (then nothing inside counts as audited). */
-export function composioInnerSlugs(rawArguments: string | undefined): string[] | null {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(rawArguments?.trim() || "{}");
-  } catch {
-    return null;
-  }
-  const tools = (parsed as { tools?: unknown } | null)?.tools;
-  if (!Array.isArray(tools) || tools.length === 0 || tools.length > MAX_COMPOSIO_INNER_CALLS) {
-    return null;
-  }
-  const slugs: string[] = [];
-  for (const item of tools) {
-    const slug = (item as { tool_slug?: unknown } | null)?.tool_slug;
-    if (typeof slug !== "string" || !slug.trim()) return null;
-    slugs.push(slug.trim());
-  }
-  return slugs;
-}
-
-/** A tool name in plain words: "GMAIL_SEND_EMAIL" on Gmail reads "Send email
- *  with Gmail", "createWorkOrder" on Work Orders reads "Create work order
- *  with Work Orders". A leading toolkit prefix that repeats the preset is
- *  dropped. */
-export function describeToolAction(
-  tool: string,
-  integration: string,
-  preset?: string,
-): string {
-  const words = tool
-    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
-    .split(/[^A-Za-z0-9]+/)
-    .filter(Boolean)
-    .map((word) => word.toLowerCase());
-  const presetKey = preset?.replace(/[^a-z0-9]/gi, "").toLowerCase();
-  if (presetKey && words.length > 1 && words[0] === presetKey) words.shift();
-  const phrase = words.join(" ") || tool;
-  return `${phrase.charAt(0).toUpperCase()}${phrase.slice(1)} with ${integration}`;
-}
-
-/** What a gated call would do, as plain-word lines for the approval card.
- *  A Composio dispatcher lists each inner action. */
-export function describeGatedCall(
-  server: { name: string; preset?: string },
-  tool: string,
-  rawArguments: string | undefined,
-): string[] {
-  if (tool === COMPOSIO_MULTI_EXECUTE_TOOL) {
-    const inner = composioInnerSlugs(rawArguments);
-    if (inner) return inner.map((slug) => describeToolAction(slug, server.name, server.preset));
-    return [`Run a batch of actions with ${server.name}`];
-  }
-  return [describeToolAction(tool, server.name, server.preset)];
-}
-
 /** Whether a call may run with no approval card: the tool itself is audited,
  *  or it is Composio's dispatcher and every action inside it is audited for
  *  this preset. Never the server's readOnlyHint. */
@@ -283,6 +228,10 @@ export type GatedAction = {
   arguments: string;
   /** What it would do, in plain words, for the card (describeGatedCall). */
   actions: string[];
+  /** Where each of those lines comes from. */
+  wording: Wording[];
+  /** What the app says about the tool, for the card only. */
+  appSays?: AppSays;
   toolCallId?: string;
   /** The app marks this tool readOnlyHint. It still needs approval; it only
    *  decides whether an approved reply may ask for the same call again. */
@@ -375,7 +324,7 @@ export function readOnlyRefusal(action: { integration: string; tool: string }): 
 }
 
 export function approvalPendingMessage(action: GatedAction): string {
-  return `Not run yet: "${action.tool}" on ${action.integration} may change something (it is not on FES AI's audited list of read-only tools), so it needs the user's approval first. An approval card is on their screen now. End your turn with one short sentence pointing at the card. Do not claim the action happened. If they approve, call ${MCP_CALL_TOOL} again with exactly the same integration, tool and arguments.`;
+  return `Not run yet: "${action.tool}" on ${action.integration} may change something (it is not on FES AI's audited list of read-only tools), so it needs the user's approval first. An approval card is on their screen now. End your turn with one short sentence pointing at the card. Do not claim the action happened. If they approve, FES AI runs exactly this call itself, in a new reply.`;
 }
 
 export function noCardMessage(
@@ -455,12 +404,18 @@ export function createApprovalGate(deps: ApprovalGateDeps): McpCallAuthorizer {
     if (deps.incognito) {
       return block("Blocked: no actions in incognito chats", incognitoRefusal(named));
     }
+    const described = describeGatedCall(server, tool.name, rawArguments);
+    // Our own words need nothing next to them, and the dispatcher's description
+    // is about batches, not about what this one does.
+    const ownWords = described.wording.every((wording) => wording === "reads" || wording === "ours");
+    const says = ownWords || (server.preset && tool.name === COMPOSIO_MULTI_EXECUTE_TOOL) ? undefined : appSays(tool);
     const action: GatedAction = {
       ...named,
       serverId: server.id,
       serverRevision: server.revision,
       arguments: args,
-      actions: describeGatedCall(server, tool.name, rawArguments),
+      ...described,
+      ...(says ? { appSays: says } : {}),
       ...(toolCallId ? { toolCallId } : {}),
       ...(tool.readOnlyHint ? { onlyReads: true } : {}),
     };
