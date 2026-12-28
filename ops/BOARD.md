@@ -2,9 +2,9 @@
 
 Kept by the release owner (FESA-53) and updated with each release. Assignments come from the Captain's roster.
 
-Last change: 2026-12-27 18:51 PT.
+Last change: 2026-12-27 19:03 PT.
 
-67 threads: 44 working, 23 stopped. PRs into `fes/cloud-integration`: 27 open, 451 merged, 1 closed.
+67 threads: 44 working, 23 stopped. PRs into `fes/cloud-integration`: 34 open, 455 merged, 1 closed.
 
 ## Releases to production
 
@@ -76,6 +76,7 @@ Last change: 2026-12-27 18:51 PT.
 | 60 | Dec 27, 18:04 | fes-ai#510 "kitchen fire 300 covers" is treated as a fire, and "No problem, do these" isn't read as a list of don'ts; fes-ai#480 a saved OpenRouter key that isn't working is named, and no screen asks for another one; fes-ai#491 Escape closes the menu in front, not the panel behind it; fes-ai#495 sums keep the same settings, and a saved locator answer spells the brand your way; fes-ai#497 the apps and skills tagged in a locked chat are cleared with the lock; fes-ai#503 weather finds a place with its ZIP, and the card names the state; fes-ai#507 square brackets in a document stay after an edit and a reload; fes-ai#509 the QuickBooks card says you need to be a QuickBooks admin; fes-ai#514 Connected on Integrations counts and lists only what is connected | `07abd06` | Live. All 42 smoke checks pass with nothing new against release 59, and the live styles match a clean build. What it changes for signed-in people was not checked in production. |
 | 61 | Dec 27, 18:16 | fes-ai#476 approval cards say what will happen in plain words, and one Approve runs exactly the call on the card, once; fes-ai#499 shared chats: photos and files you sent stay private in replies and documents too; fes-ai#23 one more browser test passes in WebKit 26.5, and the README says how to run them there | `0650a8d` | Live. All 42 smoke checks pass with nothing new against release 60, and the live styles match a clean build. What it changes for signed-in people was not checked in production. Going back: keep the optional fields wording, appSays and account in agentKit/validators.ts. |
 | 62 | Dec 27, 18:36 | fes-ai#520 a tool an agent wasn't given leaves nothing in the chat; fes-ai#518 a link typed into a form is read from the form's saved answers | `0fe4e0e` | Live. All 42 smoke checks pass with nothing new against release 61, and the live styles match a clean build. What it changes for signed-in people was not checked in production. |
+| 63 | Dec 27, 18:50 | fes-ai#508 when someone leaves a company, is removed or deletes their account, the apps they connected are disconnected too, for seats that end from this release on; fes-ai#521 the manufacturer locator reads a robots.txt quickly, whatever is in it; fes-ai#524 the backlog says what stays for after launch | `32b0b24` | Live. All 42 smoke checks pass with nothing new against release 62, and the live styles match a clean build. What it changes for signed-in people was not checked in production. Going back: keep the table endedSignIns and the optional field seatEnded on composioCleanup. |
 
 ## Threads
 
