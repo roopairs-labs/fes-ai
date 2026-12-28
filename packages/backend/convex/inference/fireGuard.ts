@@ -161,7 +161,8 @@ export function createFireGuard(said: readonly string[], { silent = false }: { s
     }
     const level = wary && topic === "maybe" ? "now" : topic;
     if (!inList) intro = "";
-    const isForbidden = intro !== "" && NOT_THIS.test(plain(intro));
+    // "Safe checks (no opening panels):" introduces what to do.
+    const isForbidden = intro !== "" && NOT_THIS.test(plain(intro).replace(/\([^()]*\)/g, " "));
     const alone = isForbidden ? `${intro.replace(/[:\uff1a]/g, " ")} ${item}` : item;
     // "No te detengas" starts over, whatever the line before it says.
     const startsOver = isForbidden || /^\W*(?:do not|don'?t|never|nobody|no|nunca|nadie)\b/.test(plain(item));
