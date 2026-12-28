@@ -129,10 +129,9 @@ Prefilled custom MCP servers for maintenance and work-order systems (the registr
 | MaintainX | OAuth, one click | The customer's MaintainX plan includes its MCP assistant |
 | FMX | OAuth, one click | FMX MCP access on the customer's account |
 | Limble | API key headers | A Limble API key pair from the customer's administrator |
-| Ecotrak | Coming soon | Nothing from us. Its server only takes sign-in addresses it has approved, and we don't ask (level 3) |
-| Square | Coming soon | Nothing from us. It moves to Composio, which has its own sign-in for it |
+| Ecotrak | Not available yet | Nothing from us. Its server only takes sign-in addresses it has approved, and we don't ask (level 3) |
 | Roopairs | Coming soon | Someone with an account signs in to its own server once and asks a question |
-| ServiceChannel, Corrigo, UpKeep, Toast | Coming soon | In neither Composio nor an official MCP server. We build nothing until a real customer asks ([level 4](#how-any-app-connects)) |
+| ServiceChannel, Corrigo, UpKeep, Toast | Not available yet | In neither Composio nor an official MCP server. We build nothing until a real customer asks ([level 4](#how-any-app-connects)) |
 
 - **Needs:** `MCP_ENCRYPTION_KEY`.
 - **Vendor setup:** none. A vendor that only takes callbacks it has approved is out (level 3).

@@ -19,8 +19,8 @@ owning chat (summarized, not repeated, here).
 ServiceChannel is the biggest restaurant and retail FM network, and it has no
 official MCP server (checked 23 Dec 2026; see `facility-software-mcp.md`).
 It does have a full REST API (v3 plus OData) with OAuth 2.0 and a public
-sandbox. Until a connector exists, the Facility software card lists
-ServiceChannel as "Coming soon".
+sandbox. Until a connector exists, the Integrations page lists
+ServiceChannel as "Not available yet".
 It isn't in Composio either, which makes it level 4 of
 [the rule for how apps connect](connectors-config.md#how-any-app-connects): we
 build nothing until a real customer asks for it, and starting then is David's

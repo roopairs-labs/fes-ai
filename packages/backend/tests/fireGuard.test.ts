@@ -451,6 +451,21 @@ test("only the fire department's all clear ends it, and never for the power", ()
   }
 });
 
+test("the fire department on its way, and people who are fine, are no all clear", () => {
+  for (const message of ["The fire department is coming. The guests are ok.", "called the fire department, the smoke cleared", "fire dept is on the way and we're all ok", "Fire dept is inside. We're done with service."]) {
+    expect(through([...SAID.en, message], ["Go back in and check the walk-in first."])).not.toContain("Go back in");
+  }
+  for (const message of ["The fire department came. It's safe now.", "We called the fire department. They cleared us.", "Fire department came and went. All clear."]) {
+    expect(through([...SAID.en, message], ["Go back in and check the walk-in first."])).toContain("Go back in");
+  }
+});
+
+test("sparks count beside burners that are off, and leave the answer alone when someone got a shock", () => {
+  expect(fireTopic("The mixer is sparking. The burners are off.")).toBe("now");
+  expect(fireTopic("The outlet is sparking. Nobody got shocked.")).toBe("now");
+  expect(fireTopic("My cook got shocked. The outlet is sparking.")).toBeNull();
+});
+
 test("new smoke after an old all clear is a new report", () => {
   for (const message of ["fire dept cleared us an hour ago, now theres smoke coming out of the hood", "fire inspector said we're ok last week. smoke coming from the walk-in", "los bomberos se fueron, ahora sale humo de la pared"]) {
     for (const said of [[message, "ok what now"], [...SAID.en, message, "ok what now"]]) {

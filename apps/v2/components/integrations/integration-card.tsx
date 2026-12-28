@@ -165,10 +165,17 @@ export function IntegrationCard({
     <article className="flex h-full flex-wrap content-start items-start gap-x-3 gap-y-2.5 rounded-xl border border-border bg-surface p-3.5">
       <IntegrationLogo name={name} logoUrl={logo.url} iconSvg={logo.svg} tile={logo.tile} size={40} />
       <div className="flex min-w-0 flex-1 flex-col gap-0.5 self-center">
-        <h3 className="flex min-w-0 items-center gap-1.5">
-          <span className="min-w-0 text-[13.5px]/5 font-medium [overflow-wrap:anywhere]">{name}</span>
-          {item.verified && <VerifiedBadge size={13} />}
-        </h3>
+        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+          <h3 className="flex min-w-0 items-center gap-1.5">
+            <span className="min-w-0 text-[13.5px]/5 font-medium [overflow-wrap:anywhere]">{name}</span>
+            {item.verified && <VerifiedBadge size={13} />}
+          </h3>
+          {item.signIn && (
+            <span className="rounded-full bg-muted px-1.5 py-px text-[11px]/4 font-medium text-muted-foreground">
+              {item.signIn}
+            </span>
+          )}
+        </div>
         <Fade show={!idle} text={line.text} className={wide ? "hidden sm:block" : undefined}>
           <StatusText {...line} />
         </Fade>

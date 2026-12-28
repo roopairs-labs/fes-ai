@@ -48,6 +48,7 @@ type Upload = {
 
 /** Why a send was called off when its files changed under it. */
 const TAKEN_OUT = new Error("An attachment was taken out.");
+const DISCARDED = new Error("The message was thrown away.");
 
 export function useAttachments({
   /* Locked chats have nowhere to upload to: their files go from this tab
@@ -185,6 +186,16 @@ export function useAttachments({
     [drop],
   );
 
+  /** Empties the tray for a message that was thrown away: a send waiting on
+   *  these files stops without saying anything. */
+  const discard = useCallback(() => {
+    for (const upload of uploadsRef.current.values()) {
+      upload.holdSend?.(DISCARDED);
+      upload.holdSend = undefined;
+    }
+    drop(() => true);
+  }, [drop]);
+
   /* The composer, or what the files were for, is going away. Uploads a send
      is waiting on belong to that message now and carry on. */
   const leave = useCallback(() => {
@@ -208,11 +219,13 @@ export function useAttachments({
         Promise.all(uploads.map(({ result }) => result)).then(send, holdSend);
       });
     } catch (reason) {
-      showToast(
-        reason === TAKEN_OUT
-          ? "That didn't send. A file was taken out."
-          : "That didn't send. A file didn't upload.",
-      );
+      if (reason !== DISCARDED) {
+        showToast(
+          reason === TAKEN_OUT
+            ? "That didn't send. A file was taken out."
+            : "That didn't send. A file didn't upload.",
+        );
+      }
       /* The files that stayed in the tray are still for the next try. Once
          the composer is gone, there is none. */
       const inTray = new Set(uploadsRef.current.values());
@@ -225,5 +238,5 @@ export function useAttachments({
     }
   }, []);
 
-  return { drafts, addFiles, remove, clear, resolve };
+  return { drafts, addFiles, remove, clear, discard, resolve };
 }

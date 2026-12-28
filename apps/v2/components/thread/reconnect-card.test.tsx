@@ -22,7 +22,7 @@ function card(status: Connection["status"], signIn: Connection["signIn"] = "comp
     id: "gmail",
     name: "Gmail",
     description: "",
-    category: "Email",
+    categories: [],
     logo: { url: null },
     verified: false,
     connect: { via: "composio", toolkit: "gmail" },

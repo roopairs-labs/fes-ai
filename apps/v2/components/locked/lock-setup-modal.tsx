@@ -31,6 +31,7 @@ import { useModelAccess } from "@/lib/model-access";
 import { showToast } from "@/lib/toasts";
 import { useFreeTier } from "@/lib/use-free-tier";
 import { useView } from "@/lib/view";
+import { ConfirmPasswordField } from "./confirm-password-field";
 import {
   LockPoint,
   PasswordField,
@@ -245,16 +246,15 @@ export function LockSetupModal({
               autoFocus
             />
             <StrengthMeter password={password} />
-            <PasswordField
+            <ConfirmPasswordField
               label="Confirm password"
-              placeholder="Enter the password again"
+              password={password}
               value={confirmation}
               onChange={(next) => {
                 setConfirmation(next);
                 setError(null);
               }}
               onEnter={() => canSubmit && void mintLock()}
-              invalid={confirmation.length > 0 && !matches}
             />
           </div>
 

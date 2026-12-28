@@ -2,8 +2,10 @@
 
 import { memo } from "react";
 
+import { SectionErrorBoundary } from "@/components/errors/section-error-boundary";
 import type { MessagePhase } from "@/lib/messages";
 import { samePhases } from "@/lib/phase-activity";
+import type { MessagePhaseKind } from "@/lib/phase-kinds";
 import { IntegrationSuggestionCard } from "@/components/integrations/integration-suggestion-card";
 import { DocumentCard } from "./artifacts/document-card";
 import { ChartCard } from "./chart/chart-card";
@@ -21,7 +23,8 @@ import type { PhaseRendererRegistry } from "./phase-renderer";
    activity chips and the prose. Chip-sized phase kinds stay in
    phase-chips.tsx; this file owns everything that takes up real estate.
    Each kind's renderer sits in one registry keyed by phase kind; FES cards
-   register from components/thread/fes/renderers.tsx. */
+   register from components/thread/fes/renderers.tsx. A card that fails says
+   so in its own place, and the conversation around it stays. */
 
 /** An image phase earns a card while painting or once pictures landed;
  * failed and legacy paints stay a quiet chip (phase-chips.tsx defers to
@@ -91,6 +94,12 @@ const PHASE_RENDERERS: PhaseRendererRegistry = {
   ...FES_RENDERERS,
 };
 
+/** What a card is called when it can't load. */
+const CARD_LABELS: Partial<Record<MessagePhaseKind, string>> = {
+  document: "This document",
+  html: "This visualization",
+};
+
 export const PhaseCards = memo(function PhaseCards({
   phases,
   animate,
@@ -114,8 +123,8 @@ export const PhaseCards = memo(function PhaseCards({
   messageTerminal?: boolean;
 }) {
   const cards = phases
-    .map((phase, index) =>
-      PHASE_RENDERERS[phase.kind]?.({
+    .map((phase, index) => {
+      const card = PHASE_RENDERERS[phase.kind]?.({
         phase,
         key: index,
         animate,
@@ -123,8 +132,18 @@ export const PhaseCards = memo(function PhaseCards({
         messageTerminal,
         messageId,
         phaseIndex: phaseIndex === undefined ? undefined : phaseIndex + index,
-      }) ?? null,
-    )
+      });
+      return card ? (
+        <SectionErrorBoundary
+          key={index}
+          label={CARD_LABELS[phase.kind] ?? "This card"}
+          variant="inline"
+          resetKey={phase.documentId ?? phase.htmlId}
+        >
+          {card}
+        </SectionErrorBoundary>
+      ) : null;
+    })
     .filter(Boolean);
 
   if (cards.length === 0) return null;

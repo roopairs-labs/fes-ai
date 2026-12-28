@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQueries, type RequestForQueries } from "convex/react";
 import {
   getFunctionName,
@@ -21,21 +21,7 @@ export function useOptionalQuery<Query extends FunctionReference<"query">>(
   args: FunctionArgs<Query> | "skip",
   region: string,
 ): FunctionReturnType<Query> | undefined {
-  const key = optionalQueryKey(query, args);
-  const queries = useMemo<RequestForQueries>(
-    () => {
-      const request: RequestForQueries = {};
-      if (args !== "skip") request.value = { query, args };
-      return request;
-    },
-    // `key` stands in for `query` and `args`. Both are fresh objects every
-    // render (`api.x.y` is a proxy that builds a new reference on each read),
-    // and a new request object each render makes useQueries reset its state
-    // during render: "Too many re-renders".
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [key],
-  );
-  return settleOptional(useQueries(queries).value, region) as FunctionReturnType<Query> | undefined;
+  return useQueryResult(query, args, region).data;
 }
 
 /** Stable across renders for the same query name and args. */
@@ -68,21 +54,46 @@ export function useQueryResult<Query extends FunctionReference<"query">>(
   args: FunctionArgs<Query> | "skip",
   region: string,
 ): { data: FunctionReturnType<Query> | undefined; failed: boolean } {
-  const key = optionalQueryKey(query, args);
+  const [lettingGo, setLettingGo] = useState(false);
+  const key = lettingGo ? "" : optionalQueryKey(query, args);
   const queries = useMemo<RequestForQueries>(
     () => {
       const request: RequestForQueries = {};
-      if (args !== "skip") request.value = { query, args };
+      if (args !== "skip" && key) request.value = { query, args };
       return request;
     },
-    // Keyed on `key` for the same reason as useOptionalQuery above.
+    // `key` stands in for `query` and `args`. Both are fresh objects every
+    // render (`api.x.y` is a proxy that builds a new reference on each read),
+    // and a new request object each render makes useQueries reset its state
+    // during render: "Too many re-renders".
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [key],
   );
   const result = useQueries(queries).value;
-  if (result instanceof Error) {
-    settleOptional(result, region);
-    return { data: undefined, failed: true };
-  }
-  return { data: result as FunctionReturnType<Query> | undefined, failed: false };
+  const failed = result instanceof Error;
+
+  useEffect(() => {
+    if (!failed) return;
+    const letGo = () => {
+      setLettingGo(true);
+      setTimeout(() => setLettingGo(false));
+    };
+    failedReads.add(letGo);
+    return () => {
+      failedReads.delete(letGo);
+    };
+  }, [failed]);
+
+  return { data: settleOptional(result, region) as FunctionReturnType<Query> | undefined, failed };
+}
+
+const failedReads = new Set<() => void>();
+
+/**
+ * Asks again for everything that failed. Whoever reads the same query shares
+ * one subscription, and Convex only asks the server again once all of them
+ * have let go of it. So each one skips a render first, and then asks afresh.
+ */
+export function retryFailedReads() {
+  for (const letGo of failedReads) letGo();
 }

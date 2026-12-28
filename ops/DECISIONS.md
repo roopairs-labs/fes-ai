@@ -785,3 +785,10 @@ One line each: when, who, what, why.
 - 2026-12-28 crew (fes-ai#501): Schema: the field is additive, and old rows and the live version work without it. Only a chat deleted in the last 10 minutes has it.
 - 2026-12-28 crew (fes-ai#501): Nothing more is deleted than before, and only when its owner presses Delete.
 - 2026-12-28 crew (fes-ai#500): Our own daily copy, not a request to Composio for each page or keystroke. Their categories filter takes their tags, not the 19 names.
+- 2026-12-28 crew (fes-ai#578): A custom server whose address is exactly a card's address gets the card's message too. It is that app, and there is no typo to check.
+- 2026-12-28 crew (fes-ai#578): Other sign-in errors (no OAuth, not approved, redirects) are unchanged.
+- 2026-12-28 crew (fes-ai#511): Apps that aren't in Composio have no place in its order, so they come right after the first 24. Loading more doesn't move them. In a category they follow the same rule.
+- 2026-12-28 crew (fes-ai#511): An app in both places shows once. MaintainX keeps its own one-click sign-in.
+- 2026-12-28 crew (fes-ai#511): Connected apps stay under "Connected", and show their state in the list too.
+- 2026-12-28 crew (fes-ai#511): Someone signed out, and everyone until the first copy of the catalog is saved, gets the apps we wrote up ourselves.
+- 2026-12-28 crew (fes-ai#511): The page stays mounted behind the chat, so the extra cards someone loaded go again a second after they leave.

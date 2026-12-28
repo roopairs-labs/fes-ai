@@ -11,7 +11,7 @@ import {
   useIncognitoSweep,
 } from "@/lib/incognito";
 import { pinRasterPath } from "@/lib/motion";
-import { ConfirmDialog } from "./confirm-dialog";
+import { LeaveIncognitoQuestion } from "./leave-incognito";
 
 /* The ghost button floating in the home face's top-right corner — the
    same perch the thread toolbar uses once a thread opens, so the corner
@@ -27,14 +27,14 @@ const IDLE_CLASS = `${BUTTON_BASE} bg-(--well-translucent) text-muted-foreground
 const ACTIVE_CLASS = `${BUTTON_BASE} bg-primary text-primary-foreground hover:bg-primary-hover`;
 
 export function IncognitoToggle() {
-  const { enabled, threadId } = useIncognitoState();
+  const { enabled, threadId, firstSend } = useIncognitoState();
   const { enter, leave } = useIncognitoActions();
   const [confirming, setConfirming] = useState(false);
 
   /* Leaving mid-chat deletes it — that deserves a beat of hesitation.
      With nothing sent yet there's nothing to lose, so just slip out. */
   const requestExit = () => {
-    if (threadId) setConfirming(true);
+    if (threadId || firstSend) setConfirming(true);
     else leave();
   };
 
@@ -71,15 +71,7 @@ export function IncognitoToggle() {
           </AnimatePresence>
         </span>
       </motion.button>
-      <ConfirmDialog
-        open={confirming}
-        onOpenChange={setConfirming}
-        title="Leave incognito?"
-        message="Leaving deletes this chat, and you can't get it back."
-        confirmLabel="Leave and delete"
-        destructive
-        onConfirm={leave}
-      />
+      <LeaveIncognitoQuestion open={confirming} onOpenChange={setConfirming} onConfirm={leave} />
     </>
   );
 }
