@@ -82,6 +82,7 @@ import type * as fes_placeCheck from "../fes/placeCheck.js";
 import type * as fes_plainNotes from "../fes/plainNotes.js";
 import type * as fes_provenance from "../fes/provenance.js";
 import type * as fes_schemas from "../fes/schemas.js";
+import type * as fes_serviceSearch from "../fes/serviceSearch.js";
 import type * as fes_summary from "../fes/summary.js";
 import type * as fes_tools from "../fes/tools.js";
 import type * as folders from "../folders.js";
@@ -381,6 +382,7 @@ declare const fullApi: ApiFromModules<{
   "fes/plainNotes": typeof fes_plainNotes;
   "fes/provenance": typeof fes_provenance;
   "fes/schemas": typeof fes_schemas;
+  "fes/serviceSearch": typeof fes_serviceSearch;
   "fes/summary": typeof fes_summary;
   "fes/tools": typeof fes_tools;
   folders: typeof folders;

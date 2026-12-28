@@ -62,17 +62,22 @@ const LINKED =
 const NO_EQUIPMENT =
   "Nothing here says which equipment a company works on, so never write that one can repair what the user has. Have them ask when they call.";
 const UNKNOWN_BRAND = "If the brand's name was a guess, find it with list_brands and search once more.";
+const SERVICE_FALLBACK =
+  "No local brand-service matches in this lookup. Use search_companies with type service-companies, the same ZIP or city, and just the general equipment type in the query field (for example, query: refrigeration). The equipment field isn't a filter. Omit the brand, model and part. Say that any results are local service options, not confirmed for the brand.";
 
-export function summarizeForModel(result: FesResult): string {
-  return wrap(result.tool, digest(result), instructionsFor(result));
+export function summarizeForModel(result: FesResult, { serviceFallback = true } = {}): string {
+  return wrap(result.tool, digest(result), instructionsFor(result, serviceFallback));
 }
 
-function instructionsFor(result: FesResult): string[] {
+function instructionsFor(result: FesResult, serviceFallback: boolean): string[] {
   const onScreen = ON_SCREEN[result.tool];
   switch (result.tool) {
     case "nearby":
       return [onScreen, BY_DISTANCE, NO_EQUIPMENT, ...sparse(result.output.results)];
     case "find_by_brand":
+      if (!result.output.results.length && result.input.relation === "services" && (result.input.zip || result.input.place)) {
+        return serviceFallback ? [SERVICE_FALLBACK] : [];
+      }
       return [onScreen, BY_LABEL, NO_EQUIPMENT, ...sparse(result.output.results)];
     case "search_companies":
       return [
@@ -154,6 +159,10 @@ function digest(result: FesResult): string {
     case "find_by_brand":
       return [
         `Brand ${result.output.brand.name} (${result.output.brand.slug}):`,
+        ...(typeof result.input.relation === "string" ? [`Relation searched: ${result.input.relation.replaceAll("_", " ")}.`] : []),
+        ...([result.input.zip, result.input.place].some(Boolean)
+          ? [`Location searched: ${[result.input.zip, result.input.place].filter(Boolean).join(", ")}.`]
+          : []),
         companyRows(result.output.results, askedBrand(result)),
         result.output.hasMore ? MORE_COMPANIES : "",
         notes(result.output),
