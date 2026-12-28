@@ -1,4 +1,4 @@
-import { afterEach, beforeAll, beforeEach, describe, expect, jest, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, jest, spyOn, test } from "bun:test";
 
 import { encryptSecret } from "../convex/inference/crypto";
 import { exchangeCode } from "../convex/inference/mcpOAuth";
@@ -14,6 +14,17 @@ const HEALTHY_URL = "https://auth.healthy.example.com/token";
 const TOO_LONG = "The sign-in server took too long to answer. Try connecting again.";
 
 const originalFetch = globalThis.fetch;
+/** Encryption that hasn't finished. It takes real time, more on a busy machine. */
+let encrypting = 0;
+const spies = (["importKey", "encrypt", "decrypt"] as const).map((name) => {
+  const real = crypto.subtle[name].bind(crypto.subtle) as (...args: unknown[]) => Promise<never>;
+  return spyOn(crypto.subtle, name).mockImplementation((...args: unknown[]) => {
+    encrypting += 1;
+    return real(...args).finally(() => {
+      encrypting -= 1;
+    });
+  });
+});
 let tracker: StoredMcpServer;
 let healthy: StoredMcpServer;
 
@@ -42,6 +53,9 @@ beforeEach(() => {
 afterEach(() => {
   jest.useRealTimers();
   globalThis.fetch = originalFetch;
+});
+afterAll(() => {
+  for (const spy of spies) spy.mockRestore();
 });
 
 type Reply = (signal: AbortSignal | null | undefined) => Response | Promise<Response>;
@@ -74,8 +88,8 @@ function signInServer(reply: Reply) {
   return sent;
 }
 
-/** One real turn of the event loop. Encryption finishes there, and the fake
- *  clock stops every timer that could wait for it. */
+/** One real turn of the event loop. The fake clock stops every timer that could
+ *  wait for one. */
 function turn() {
   const { port1, port2 } = new MessageChannel();
   return new Promise<void>((resolve) => {
@@ -93,7 +107,9 @@ async function requestsSent(sent: string[], count = 1) {
   while (sent.length < count) await turn();
 }
 
-/** Runs a call to its end on the fake clock, and reports when and how it ended. */
+/** Runs a call to its end on the fake clock, and reports when and how it ended.
+ *  The clock stands still while something is being encrypted, so a busy machine
+ *  can't make a call look late. */
 async function finish<T>(call: Promise<T>) {
   const started = Date.now();
   let end: { value?: T; error?: unknown; at: number } | undefined;
@@ -102,7 +118,9 @@ async function finish<T>(call: Promise<T>) {
     (error: unknown) => (end = { error, at: Date.now() - started }),
   );
   while (!end && Date.now() - started < LIMIT * 4) {
-    for (let i = 0; i < 5; i += 1) await turn();
+    do {
+      for (let i = 0; i < 5; i += 1) await turn();
+    } while (encrypting > 0);
     if (!end) jest.advanceTimersByTime(100);
   }
   if (!end) throw new Error("Still waiting after a minute.");
