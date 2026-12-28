@@ -127,11 +127,22 @@ export type MermaidLike = {
   render(id: string, code: string): Promise<{ svg: string }>;
 };
 
+/** The parsed diagram, which only mermaid-runtime/frame.ts reads. */
+export type MermaidWithDiagrams = MermaidLike & {
+  mermaidAPI: { getDiagramFromText(code: string): Promise<{ type: string; db: unknown }> };
+};
+
 /** Draws one request at a time (Mermaid keeps global state while it renders)
- *  and answers null for anything that doesn't parse or throws. */
+ *  and answers null for anything that doesn't parse or throws. `describe`
+ *  parses the code again, so it takes its turn too. */
 export function createFrameRenderer(
   mermaid: MermaidLike,
-  config: { sanitize: Record<string, unknown>; secure: readonly string[]; cleanup?: (id: string) => void },
+  config: {
+    sanitize: Record<string, unknown>;
+    secure: readonly string[];
+    cleanup?: (id: string) => void;
+    describe?: (svg: string, code: string) => Promise<string>;
+  },
 ): (request: MermaidRenderRequest) => Promise<string | null> {
   let queue: Promise<unknown> = Promise.resolve();
   return (request) => {
@@ -148,7 +159,8 @@ export function createFrameRenderer(
       if (!valid) return null;
       const id = mermaidSvgId(request.id);
       try {
-        return (await mermaid.render(id, request.code)).svg;
+        const { svg } = await mermaid.render(id, request.code);
+        return config.describe ? await config.describe(svg, request.code) : svg;
       } catch {
         config.cleanup?.(id);
         return null;
