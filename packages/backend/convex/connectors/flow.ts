@@ -424,6 +424,7 @@ async function beginConnect(
         id: attemptId,
         connectedAccountId: link.connectedAccountId,
         startedAt: Date.now(),
+        ...(linkAuthConfigId ? { authConfigId: linkAuthConfigId } : {}),
       },
       userId,
       linkSessionId,
