@@ -15,7 +15,7 @@ export type WeatherUnits = {
 export type GeocodeResult = {
   latitude: number;
   longitude: number;
-  /** Best human label, e.g. "Perth, Australia". */
+  /** Best human label, e.g. "Perth, Western Australia, Australia". */
   label: string;
   /** IANA timezone Open-Meteo associates with the place. */
   timezone?: string;
@@ -219,16 +219,23 @@ export function cityFromTimeZone(timeZone?: string): string | undefined {
   return city.length > 0 ? city : undefined;
 }
 
-type GeocodeApiResponse = {
-  results?: Array<{
-    latitude: number;
-    longitude: number;
-    name?: string;
-    country?: string;
-    admin1?: string;
-    timezone?: string;
-  }>;
+/** One place the geocoder found. */
+export type GeoRow = {
+  latitude: number;
+  longitude: number;
+  name?: string;
+  country?: string;
+  /** The state, or whatever a country has instead. */
+  admin1?: string;
+  timezone?: string;
+  postcodes?: string[];
 };
+
+async function searchPlaces(query: string, stop?: AbortSignal): Promise<GeoRow[]> {
+  const url = openMeteoUrl("geocode", query);
+  const data = await readOpenMeteo<{ results?: GeoRow[] }>(url, stop);
+  return data.results ?? [];
+}
 
 /** Resolve a place name to coordinates. Returns null when nothing matches. */
 export async function geocode(
@@ -238,21 +245,28 @@ export async function geocode(
   const query = name.trim();
   if (!query) return null;
 
-  const url = openMeteoUrl(
-    "geocode",
+  const [top] = await searchPlaces(
     `name=${encodeURIComponent(query)}&count=1&language=en&format=json`,
+    stop,
   );
-  const data = await readOpenMeteo<GeocodeApiResponse>(url, stop);
-  const top = data.results?.[0];
-  if (!top) return null;
+  return top ? toGeocodeResult(top, query) : null;
+}
 
-  const label = [top.name, top.country].filter(Boolean).join(", ") || query;
-  return {
-    latitude: top.latitude,
-    longitude: top.longitude,
-    label,
-    timezone: top.timezone,
-  };
+/** Every place in the US with this name or ZIP, biggest first, up to ten. */
+export async function searchUsPlaces(name: string, stop?: AbortSignal): Promise<GeoRow[]> {
+  return await searchPlaces(usPlacesQuery(name), stop);
+}
+
+export const usPlacesQuery = (name: string) =>
+  `name=${encodeURIComponent(name)}&count=10&language=en&format=json&countryCode=US`;
+
+/** Many cities share a name, so the label has the state: "Fremont, California,
+ *  United States". "Tokyo, Tokyo, Japan" adds nothing, but New York is in New York. */
+export function toGeocodeResult(row: GeoRow, asked: string): GeocodeResult {
+  const { name, admin1, country, latitude, longitude, timezone } = row;
+  const region = admin1 === name && country !== "United States" ? undefined : admin1;
+  const label = [name, region, country].filter(Boolean).join(", ") || asked;
+  return { latitude, longitude, label, timezone };
 }
 
 type ForecastApiResponse = {

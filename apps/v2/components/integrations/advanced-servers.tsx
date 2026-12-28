@@ -4,11 +4,32 @@ import { useState } from "react";
 
 import { ServersCard } from "@/components/settings/integrations/servers-card";
 import { Disclosure } from "@/components/ui/disclosure";
-import type { McpServer } from "@/lib/mcp-servers";
+import { isConnected, ownServerItem } from "@/lib/integration-list";
+import { useMcpServers, type McpServer } from "@/lib/mcp-servers";
+
+/** The "Connected" view of a person's own servers. It leaves out the ones that
+ *  nobody had signed in to when it opened. One that's added or disconnected
+ *  here keeps its row, so it can be connected without looking for it. */
+function ConnectedServers({ hide }: { hide: (server: McpServer) => boolean }) {
+  const { servers } = useMcpServers();
+  const [unfinished, setUnfinished] = useState<ReadonlySet<McpServer["id"]> | null>(null);
+  if (servers && !unfinished) {
+    const waiting = servers.filter((server) => !isConnected(ownServerItem(server)));
+    setUnfinished(new Set(waiting.map((server) => server.id)));
+  }
+  return (
+    <ServersCard
+      hide={(server) =>
+        hide(server) || (!isConnected(ownServerItem(server)) && unfinished?.has(server.id) !== false)
+      }
+      hideWhenEmpty
+    />
+  );
+}
 
 /** A person's own MCP servers, folded under Advanced. The "Connected" view
- *  lists them outright, when there are any. A server that has a card above
- *  isn't repeated here. */
+ *  lists the connected ones outright, when there are any. A server that has a
+ *  card above isn't repeated here. */
 export function AdvancedServers({
   own,
   filter,
@@ -30,7 +51,7 @@ export function AdvancedServers({
     if (broken) setOpen(true);
   }
 
-  if (filter === "connected") return <ServersCard hide={hide} hideWhenEmpty />;
+  if (filter === "connected") return <ConnectedServers hide={hide} />;
   return (
     <Disclosure
       title="Advanced"

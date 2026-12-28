@@ -650,6 +650,16 @@ describe("review findings", () => {
     expect(out.origin.label).toBe("94122");
   });
 
+  test("a cached answer's notes spell the brand the way this ask does", async () => {
+    const store = memoryStore();
+    const first = await runLocator({ brand: "VULCAN!", zip: "94122" }, harness({ store }).deps);
+    const out = await runLocator({ brand: "Vulcan", zip: "94122" }, harness({ store }).deps);
+    expect(out.cached).toBe(true);
+    expect(out.notes[0]).toBe("No Vulcan locator is connected yet.");
+    expect(out.notes.slice(1)).toEqual(first.notes.slice(1));
+    expect(summarizeLocatorForModel(out)).not.toContain("VULCAN!");
+  });
+
   test("brands that differ only in non-ASCII letters never share a cache entry", async () => {
     const store = memoryStore();
     await runLocator({ brand: "Ölto", zip: "94122" }, harness({ store }).deps);

@@ -1,14 +1,14 @@
 /* Open-Meteo: finding a place, and its forecast. Every place asked for is
    found, in Los Angeles, and has the same weather. */
 
-const COUNTRY = "United States";
+const WHERE = { admin1: "California", country: "United States" };
 
 export async function answerWeather(request: Request): Promise<Response> {
   const { hostname, searchParams } = new URL(request.url);
   if (hostname === "geocoding-api.open-meteo.com") {
     const name = searchParams.get("name");
     return Response.json({
-      results: [{ name, country: COUNTRY, latitude: 34.05, longitude: -118.24, timezone: "America/Los_Angeles" }],
+      results: [{ name, ...WHERE, latitude: 34.05, longitude: -118.24, timezone: "America/Los_Angeles" }],
     });
   }
   return Response.json(forecast());
