@@ -2,6 +2,7 @@ import { v } from "convex/values";
 
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalQuery, type QueryCtx } from "./_generated/server";
+import { readableMessage } from "./agentKit/plainWords";
 import { wholeText } from "./inference/wholeText";
 import { query } from "./membership/guard";
 import { clampSearchTerms } from "./searchTerms";
@@ -212,7 +213,7 @@ export const deepSearch = query({
       results.push({
         threadId: thread._id,
         // One-line rows: collapse whatever whitespace the message had.
-        excerpt: buildExcerpt(message.content, searchQuery, DEEP_EXCERPT_LENGTH)
+        excerpt: buildExcerpt(readableMessage(message.content), searchQuery, DEEP_EXCERPT_LENGTH)
           .replace(/\s+/g, " ")
           .trim(),
       });

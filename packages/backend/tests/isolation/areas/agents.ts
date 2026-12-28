@@ -105,7 +105,8 @@ export const agents = defineArea({
       (side) => ({
         ...ACTION, userId: side.me.userId, threadId: side.plainChat, assistantId: side.plainReply, streamId: side.plainStream,
         agentKey: PLAIN_CHAT_APPROVAL_KEY, serverId: side.server, serverRevision: side.serverRevision, idempotencyKey: side.askedAs,
-        approvalContinuation: side.sending, actions: ["Create order"], contentOffset: 4, onlyReads: true, ranBefore: true,
+        approvalContinuation: side.sending, actions: ["Create order"], wording: ["named"], appSays: { title: "New order" },
+        contentOffset: 4, onlyReads: true, ranBefore: true,
       }),
       { ownOnly: ["userId", "streamId", "approvalContinuation"], when: "a second time, in a chat with no agent" },
     ),

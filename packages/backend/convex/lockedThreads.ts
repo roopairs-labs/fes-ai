@@ -375,6 +375,8 @@ export const lockThread = mutationGeneric({
         content: sealed,
         sealed: true,
         attachments: undefined,
+        integrations: undefined,
+        skills: undefined,
         phases: message.role === "assistant" ? [] : undefined,
         streamId: undefined,
         updatedAt: now,

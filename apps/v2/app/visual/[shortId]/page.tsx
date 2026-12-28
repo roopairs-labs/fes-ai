@@ -14,6 +14,7 @@ export async function generateMetadata({
     title: "Made with FES AI",
     description: "An interactive visualization made with FES AI.",
     path: `/visual/${shortId}`,
+    unlisted: true,
   });
 }
 

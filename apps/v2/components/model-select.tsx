@@ -33,6 +33,7 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { clampThinking } from "@/lib/composer-gates";
 import { useModelAccess } from "@/lib/model-access";
+import { useKeyTrouble } from "@/lib/key-trouble";
 import { useFreeTier } from "@/lib/use-free-tier";
 import type { LockedModelPolicy } from "@whirl/backend/convex/lockedPolicy";
 import { filterLockedModels } from "@/lib/locked/locked-models";
@@ -236,6 +237,7 @@ export function ModelSelect({
      whatever is picked, so the picker shows that model and nothing else.
      The pick itself stays put for when the user adds their own key. */
   const freeTier = useFreeTier(isPaid);
+  const keyTrouble = useKeyTrouble(freeTier !== null);
 
   /* Static tiers + admin overrides + admin catalog models, cached for
      instant paint (lib/model-catalog.ts). models[0] is Auto — the fallback
@@ -282,7 +284,7 @@ export function ModelSelect({
     openPricing();
   };
 
-  const goAddKey = () => {
+  const goToKey = () => {
     setOpen(false);
     openModelKey();
   };
@@ -516,8 +518,9 @@ export function ModelSelect({
                       <FreeTierNote
                         freeTier={freeTier}
                         modelName={freeModel?.fullName}
+                        keyTrouble={keyTrouble}
                         rowClassName={ROW}
-                        onAddKey={goAddKey}
+                        onGoToKey={goToKey}
                       />
                     )}
                     {isPaid === false && (
