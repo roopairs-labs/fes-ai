@@ -27,14 +27,14 @@ const IDLE_CLASS = `${BUTTON_BASE} bg-(--well-translucent) text-muted-foreground
 const ACTIVE_CLASS = `${BUTTON_BASE} bg-primary text-primary-foreground hover:bg-primary-hover`;
 
 export function IncognitoToggle() {
-  const { enabled, threadId } = useIncognitoState();
+  const { enabled, threadId, firstSend } = useIncognitoState();
   const { enter, leave } = useIncognitoActions();
   const [confirming, setConfirming] = useState(false);
 
   /* Leaving mid-chat deletes it — that deserves a beat of hesitation.
      With nothing sent yet there's nothing to lose, so just slip out. */
   const requestExit = () => {
-    if (threadId) setConfirming(true);
+    if (threadId || firstSend) setConfirming(true);
     else leave();
   };
 

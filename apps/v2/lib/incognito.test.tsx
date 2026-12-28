@@ -105,3 +105,34 @@ test("a new chat can wait for a sweep that is still asking which chats are open"
   await waited;
   expect(order).toEqual(["after 1 sweep"]);
 });
+
+test("a chat left while its first message is on its way is deleted once it exists", async () => {
+  giveLocks(browserLocks());
+  const { enter, leave, start } = tab();
+  enter();
+  let arrive = (_threadId: string) => {};
+  const sent = start(() => new Promise<string>((resolve) => (arrive = resolve)));
+  await settle();
+
+  leave();
+  enter();
+  arrive("left_behind");
+  await sent;
+  await settle();
+
+  expect(purges).toContainEqual({ threadId: "left_behind" });
+  /* The next incognito chat isn't mixed up with it. */
+  expect(await openIncognitoChats()).toEqual([]);
+});
+
+test("a first message that didn't go leaves nothing to ask about", async () => {
+  giveLocks(browserLocks());
+  const { enter, start } = tab();
+  enter();
+
+  await expect(start(() => Promise.reject(new Error("offline")))).rejects.toThrow("offline");
+
+  latchIncognitoThread("next_try");
+  await settle();
+  expect(await openIncognitoChats()).toEqual(["next_try"]);
+});

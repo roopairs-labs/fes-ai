@@ -21,9 +21,13 @@ export type IncognitoState = {
   /** The ephemeral thread backing this session — latched on first send,
    *  never surfaced in the URL. */
   threadId: string | null;
+  /** The first message while it's on its way: there is a chat to lose, but
+   *  no thread for it yet. */
+  firstSend: object | null;
 };
 
-const OFF: IncognitoState = { enabled: false, threadId: null };
+const OFF: IncognitoState = { enabled: false, threadId: null, firstSend: null };
+const EMPTY: IncognitoState = { ...OFF, enabled: true };
 
 let state: IncognitoState = OFF;
 const listeners = new Set<() => void>();
@@ -49,7 +53,7 @@ export function useIncognitoState(): IncognitoState {
 /** First send latches the freshly created thread; later sends reuse it. */
 export function latchIncognitoThread(threadId: string) {
   if (state.enabled && state.threadId === null) {
-    set({ enabled: true, threadId });
+    set({ ...EMPTY, threadId });
     holdOpen(threadId);
   }
 }
@@ -110,21 +114,46 @@ export function useIncognitoActions() {
   const sweep = useIncognitoSweep();
 
   const enter = useCallback(() => {
-    set({ enabled: true, threadId: null });
+    set(EMPTY);
     /* Clean slate: sweep anything a crashed session left behind. Best
        effort — the load-time janitor catches whatever this misses. */
     void sweep().catch(() => {});
   }, [sweep]);
 
+  const deleteChat = useCallback(
+    (threadId: string) => {
+      clearPendingSend(threadId);
+      void purge({ threadId: threadId as Id<"threads"> }).catch(() =>
+        showToast("Couldn't delete the incognito chat. FES AI will delete it on your next visit."),
+      );
+    },
+    [purge],
+  );
+
   const leave = useCallback(() => {
     const { threadId } = state;
     set(OFF);
-    if (!threadId) return;
-    clearPendingSend(threadId);
-    void purge({ threadId: threadId as Id<"threads"> }).catch(() =>
-      showToast("Couldn't delete the incognito chat. FES AI will delete it on your next visit."),
-    );
-  }, [purge]);
+    if (threadId) deleteChat(threadId);
+  }, [deleteChat]);
 
-  return { enter, leave };
+  /** Sends the first message. A chat left while it was on its way is deleted
+   *  as soon as it exists. */
+  const start = useCallback(
+    async (send: () => Promise<string>) => {
+      const firstSend = {};
+      set({ ...EMPTY, firstSend });
+      try {
+        await sweepsDone();
+        const threadId = await send();
+        if (state.firstSend === firstSend) latchIncognitoThread(threadId);
+        else deleteChat(threadId);
+      } catch (error) {
+        if (state.firstSend === firstSend) set(EMPTY);
+        throw error;
+      }
+    },
+    [deleteChat],
+  );
+
+  return { enter, leave, start };
 }

@@ -35,8 +35,7 @@ import { registerQuoteInsert } from "@/lib/composer-ingest";
 import { isStarter } from "@/lib/fes-starters";
 import { claimSharedText } from "@/lib/share-target";
 import {
-  latchIncognitoThread,
-  sweepsDone,
+  useIncognitoActions,
   useIncognitoState,
 } from "@/lib/incognito";
 import { errorText } from "@/lib/integrations-data";
@@ -193,8 +192,9 @@ export function ChatView({
   const incognito = useIncognitoState();
   /* An incognito chat stays on screen until its question is answered
      (leave-incognito.tsx), so an address that leads away doesn't count yet. */
-  const routeThreadId = incognito.threadId ? null : addressThreadId;
-  const activeThread = incognito.threadId ? undefined : addressThread;
+  const routeThreadId = incognito.enabled ? null : addressThreadId;
+  const activeThread = incognito.enabled ? undefined : addressThread;
+  const { start: startIncognito } = useIncognitoActions();
   const threadId = incognito.enabled ? incognito.threadId : routeThreadId;
   /* A routed id can be a typo, a truncated link, a deleted chat or another
      account's: "missing" shows a not-found pane. Thread-scoped queries that
@@ -570,8 +570,7 @@ export function ChatView({
        a slow send must not wipe what the user typed since, or a locked
        chat's draft they moved to. */
     try {
-      if (incognito.enabled && !threadId) await sweepsDone();
-      const targetThreadId = await actions.send({
+      const send = () => actions.send({
         threadId: threadId ?? undefined,
         text,
         /* An answer to a form comes through here too, and isn't the draft. */
@@ -587,13 +586,15 @@ export function ChatView({
           ? { agentId: chatAgent.agentKey }
           : {}),
       });
+      /* Incognito never navigates — the thread id latches into the store
+         and the URL keeps pretending nothing happened. */
+      let targetThreadId: string | null = null;
+      if (incognito.enabled && !threadId) await startIncognito(send);
+      else targetThreadId = await send();
       clearSentDraft(capture);
       /* The pick belonged to this new chat; the next one starts plain. */
       if (!threadId) setNextChatAgent(null);
-      /* Incognito never navigates — the thread id latches into the store
-         and the URL keeps pretending nothing happened. */
-      if (incognito.enabled) latchIncognitoThread(targetThreadId);
-      else if (!threadId && mayOpenSentThread(capture.path, currentPath())) {
+      if (targetThreadId && !threadId && mayOpenSentThread(capture.path, currentPath())) {
         openThread(targetThreadId);
       }
     } catch (error) {

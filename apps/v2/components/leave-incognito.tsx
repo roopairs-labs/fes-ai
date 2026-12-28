@@ -33,7 +33,8 @@ export function LeaveIncognitoQuestion({
  *  Back, or from History, Search or the menu. The address goes back to the
  *  incognito chat's until there is an answer. */
 export function LeaveIncognito({ to }: { to: string | null }) {
-  const { enabled, threadId } = useIncognitoState();
+  const { enabled, threadId, firstSend } = useIncognitoState();
+  const isEmpty = threadId === null && firstSend === null;
   const { leave } = useIncognitoActions();
   const { openHome, openThread } = useView();
   const [asking, setAsking] = useState(false);
@@ -41,14 +42,14 @@ export function LeaveIncognito({ to }: { to: string | null }) {
 
   useEffect(() => {
     if (!enabled || to === null) return;
-    if (threadId === null) {
+    if (isEmpty) {
       leave();
       return;
     }
     setDestination(to);
     setAsking(true);
     openHome();
-  }, [enabled, threadId, to, leave, openHome]);
+  }, [enabled, isEmpty, to, leave, openHome]);
 
   return (
     <LeaveIncognitoQuestion
