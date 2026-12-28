@@ -204,5 +204,9 @@ describe("parseMessageError free cap", () => {
       kind: "model_key",
       problem: "no_key",
     });
+    expect(parseMessageError("__MODEL_KEY__:locked_no_key")).toEqual({
+      kind: "model_key",
+      problem: "locked_no_key",
+    });
   });
 });

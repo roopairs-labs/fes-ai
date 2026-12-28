@@ -2023,6 +2023,11 @@ export const canNameThread = internalQuery({
   },
 });
 
+/* A locked chat's name is sealed, and its row keeps the placeholder. A chat its
+   owner has named since the title was asked for is "ready", and keeps that name. */
+const awaitsTitle = (thread: Doc<"threads">) =>
+  !thread.lock && thread.titleStatus !== "ready";
+
 export const setThreadTitle = internalMutation({
   args: {
     threadId: v.id("threads"),
@@ -2030,8 +2035,7 @@ export const setThreadTitle = internalMutation({
   },
   handler: async (ctx, { threadId, title }) => {
     const thread = await ctx.db.get(threadId);
-    // A locked chat's name is sealed. Its row keeps the placeholder.
-    if (!thread || thread.lock) return;
+    if (!thread || !awaitsTitle(thread)) return;
     await ctx.db.patch(threadId, {
       title,
       titleStatus: "ready",
@@ -2050,8 +2054,7 @@ export const finishTitleRegeneration = internalMutation({
   },
   handler: async (ctx, { threadId, title }) => {
     const thread = await ctx.db.get(threadId);
-    // A locked chat's name is sealed. Its row keeps the placeholder.
-    if (!thread || thread.lock) return;
+    if (!thread || !awaitsTitle(thread)) return;
     await ctx.db.patch(threadId, {
       ...(title ? { title } : {}),
       titleStatus: "ready",

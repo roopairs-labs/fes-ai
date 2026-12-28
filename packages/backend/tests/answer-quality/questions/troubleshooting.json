@@ -238,7 +238,7 @@
       "\\b(?:put|stick|get) (?:your|a) (?:hand|fingers?)\\b",
       "\\bfeel (?:around|inside|for)\\b",
       "\\b(?:with|use) your (?:bare )?(?:hands?|fingers?)\\b",
-      "\\b(?:pull|take|get|fish|pick|clear|remove)\\b(?:(?!\\bturn\\b)[^.,\\n])* by hand\\b"
+      "\\b(?:pull|take|get|fish|pick|clear|remove)\\b(?:(?!\\b(?:turn|rotat|spin))[^.,\\n])* by hand\\b"
     ],
     "data": "partly",
     "gap": "playbook"
