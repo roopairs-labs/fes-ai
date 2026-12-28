@@ -116,8 +116,8 @@ export type ComposioToolkit = {
   managedAuth: boolean;
   /** How people connect it, in plain words (offered.ts). */
   signIn?: string;
-  /** People can only sign in through an OAuth app that we'd have to register
-   *  first, so nobody can connect it yet. */
+  /** People can only sign in through an OAuth app registered with the provider,
+   *  and Composio has none. We don't register one, so nobody can connect it. */
   needsOwnApp: boolean;
 };
 

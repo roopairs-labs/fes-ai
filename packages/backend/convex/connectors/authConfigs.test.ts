@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import schema from "../schema";
+import { currentInstall } from "./rows";
 
 // Which permissions people are asked for, and that a refused small set never
 // stops anyone. `fetch` is a fake Composio; no test here reaches the real one.
@@ -65,11 +66,11 @@ const connect = (t: T, who = alice, toolkit = "gmail") =>
   t.withIdentity(who).action(api.connectors.flow.connect, { toolkit });
 
 const install = async (t: T, serverId: Id<"mcpServers">) =>
-  (await t.run((ctx) => ctx.db.get(serverId)))!.composio!;
+  currentInstall(await t.run((ctx) => ctx.db.get(serverId)))!;
 
 async function finish(t: T, serverId: Id<"mcpServers">) {
   const row = await install(t, serverId);
-  if (!("attempt" in row) || !row.attempt) throw new Error("No sign-in is under way.");
+  if (!row.attempt) throw new Error("No sign-in is under way.");
   return t.mutation(internal.connectors.rows.markConnected, {
     serverId,
     attemptId: row.attempt.id,

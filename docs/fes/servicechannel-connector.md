@@ -7,6 +7,9 @@
 > AI". This doc covers only the shape of a FES AI connector and defers to
 > that chat on commercial and terms questions.
 
+> **Model A is out** (David, 27 Dec 2026): FES AI doesn't register with app
+> makers or contact them (level 3 in `connectors-config.md`).
+
 Written 23 Dec 2026. Evidence: ServiceChannel developer docs (links at the
 end), plus earlier read-only sandbox and production checks recorded by the
 owning chat (summarized, not repeated, here).
