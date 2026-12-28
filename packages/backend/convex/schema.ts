@@ -173,6 +173,9 @@ export default defineSchema({
     threadId: v.id("threads"),
     attempt: v.optional(v.string()),
     undoneAt: v.optional(v.number()),
+    // `undoneAt` as the clock of the browser it was pressed in had it. Nothing
+    // writes it yet: #594 will, and a rollback from that needs a schema that has it.
+    undoneOn: v.optional(v.object({ clock: v.string(), at: v.number() })),
     updatedAt: v.number(),
   }).index("by_threadId", ["threadId"]),
 
