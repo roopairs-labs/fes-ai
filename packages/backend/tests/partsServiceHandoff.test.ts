@@ -89,7 +89,8 @@ describe("parts and service routing", () => {
     expect(summarizeForModel({ ...result, input: { ...input, relation: "parts" } })).not.toContain("equipment type");
   });
 
-  test.each([false, true])("a stale parts call uses the service relation; brand match present: %p", async (hasMatch) => {
+  test.each(["brand match", "equipment match", "no matches"] as const)("a stale parts call uses the service relation: %s", async (outcome) => {
+    const hasMatch = outcome === "brand match";
     const brand = { slug: "true", name: "True" };
     const company = { slug: "fixture-cooling", name: "Fixture Cooling", types: ["service-companies"], miles: 4 };
     const calls: unknown[] = [];
@@ -105,7 +106,7 @@ describe("parts and service routing", () => {
           result = {
             structuredContent: params.name === "find_by_brand"
               ? { brand, results: hasMatch ? [company] : [] }
-              : { results: [company] },
+              : { results: outcome === "equipment match" ? [company] : [] },
           };
         }
         return Response.json({ jsonrpc: "2.0", id, result });
@@ -129,5 +130,13 @@ describe("parts and service routing", () => {
       hasMatch ? ["find_by_brand"] : ["find_by_brand", "search_companies"],
     );
     if (!hasMatch) expect(answer).toContain("not confirmed for the brand");
+    if (outcome === "equipment match") {
+      expect(answer).toContain("Lead with these local service cards");
+      expect(answer).not.toContain("The directory is sparse here");
+    }
+    if (outcome === "no matches") {
+      expect(answer).toContain("manufacturer's official service contact path");
+      expect(answer).not.toContain("Lead with these local service cards");
+    }
   });
 });

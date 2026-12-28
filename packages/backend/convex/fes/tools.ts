@@ -258,7 +258,11 @@ export function createFesTools({
       const output = oneLine(await client.call(name, serverArgs(name, input), stop));
       result = brandFirst(nearestFirst({ tool: name, input, output } as FesResult));
       await onPhase({ kind, toolCallId: callId, result });
-      text = summarizeForModel(result, { serviceFallback: !localService });
+      text = summarizeForModel(result, {
+        serviceFallback: !localService,
+        equipmentFallback: !!localService && name === "search_companies" && input.type === "service-companies"
+          && input.query === localService.trade && input.zip === localService.zip,
+      });
     } catch (error) {
       const failure =
         error instanceof FesDirectoryError

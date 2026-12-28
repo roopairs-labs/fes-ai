@@ -65,11 +65,11 @@ const UNKNOWN_BRAND = "If the brand's name was a guess, find it with list_brands
 const SERVICE_FALLBACK =
   "No local brand-service matches in this lookup. Use search_companies with type service-companies, the same ZIP or city, and just the general equipment type in the query field (for example, query: refrigeration). The equipment field isn't a filter. Omit the brand, model and part. Say that any results are local service options, not confirmed for the brand.";
 
-export function summarizeForModel(result: FesResult, { serviceFallback = true } = {}): string {
-  return wrap(result.tool, digest(result), instructionsFor(result, serviceFallback));
+export function summarizeForModel(result: FesResult, { serviceFallback = true, equipmentFallback = false } = {}): string {
+  return wrap(result.tool, digest(result), instructionsFor(result, serviceFallback, equipmentFallback));
 }
 
-function instructionsFor(result: FesResult, serviceFallback: boolean): string[] {
+function instructionsFor(result: FesResult, serviceFallback: boolean, equipmentFallback: boolean): string[] {
   const onScreen = ON_SCREEN[result.tool];
   switch (result.tool) {
     case "nearby":
@@ -84,7 +84,9 @@ function instructionsFor(result: FesResult, serviceFallback: boolean): string[] 
         onScreen,
         ...(askedBrand(result) ? [LINKED] : []),
         NO_EQUIPMENT,
-        ...sparse(result.output.results),
+        ...(equipmentFallback && result.output.results.length
+          ? ["Lead with these local service cards, even if a manufacturer locator finds no match or is unavailable. They're not verified for the requested brand. Use the location already supplied without asking again."]
+          : sparse(result.output.results)),
         ...(result.output.notes.some(isUnknownBrand) ? [UNKNOWN_BRAND] : []),
       ];
     default:
