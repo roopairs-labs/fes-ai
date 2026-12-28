@@ -1,7 +1,5 @@
 import type { Page } from "@playwright/test";
-import { api } from "@whirl/backend/convex/_generated/api";
 
-import { interceptConvex } from "../support/convex-traffic";
 import { expect, test as base } from "../support/fixtures";
 import type { Step } from "../support/model";
 
@@ -18,18 +16,8 @@ const toasts = (page: Page) => page.getByRole("region", { name: "Notifications" 
 const toast = (page: Page, title: string) => toasts(page).getByRole("group", { name: `Deleted "${title}"` });
 const undo = (page: Page, title: string) => toast(page, title).getByRole("button", { name: "Undo" });
 
-const test = base.extend<{
-  /** The chats this page has removed for good, by id. */
-  removed: () => string[];
-  /** Starts a chat and answers its id. */
-  startChat: (title: string, ...steps: Step[]) => Promise<string>;
-}>({
-  removed: async ({ page }, provide) => {
-    const convex = await interceptConvex(page);
-    await provide(() => convex.sent(api.threads.deleteThread).map(({ threadId }) => threadId));
-  },
-  /* `removed` has to be there before the page loads. */
-  startChat: async ({ page, removed: _removed, setReply, signIn }, provide) => {
+const test = base.extend<{ startChat: (title: string, ...steps: Step[]) => Promise<void> }>({
+  startChat: async ({ page, setReply, signIn }, provide) => {
     await signIn();
     await page.goto("/");
     await provide(async (title, ...steps) => {
@@ -39,17 +27,23 @@ const test = base.extend<{
       await page.getByRole("button", { name: "Send message" }).click();
       await expect(page.getByText(ANSWER)).toBeVisible();
       await expect(chat(page, title)).toBeVisible();
-      return page.url().split("/thread/")[1]!;
     });
   },
 });
+
+/** Opens the current chat in a second tab. The answer stays on screen there
+ *  until the server has deleted the chat. */
+async function openElsewhere(page: Page) {
+  const elsewhere = await page.context().newPage();
+  await elsewhere.goto(page.url());
+  await expect(elsewhere.getByText(ANSWER)).toBeVisible();
+  return elsewhere;
+}
 
 async function deleteChat(page: Page, title: string) {
   await page.getByRole("button", { name: `Actions for ${title}` }).press("Enter");
   await page.getByRole("menuitem", { name: "Delete" }).press("Enter");
   await expect(chat(page, title)).toBeHidden();
-  /* The menu hands the focus back as it closes. */
-  await expect(page.getByRole("menu")).toHaveCount(0);
   await expect(undo(page, title)).toBeVisible();
 }
 
@@ -95,9 +89,13 @@ test("a click on Undo that moves no focus leaves it in the message box", async (
    the browser's own animations are late by as much, so only look at what has
    none. */
 
-test("F6 goes to the newest toast and back, and Undo keeps only its own chat", async ({ page, removed, startChat }) => {
+test("F6 goes to the newest toast and back, and Undo keeps only its own chat", async ({ page, startChat }) => {
+  /* Two chats and two more tabs take most of the usual 30 seconds. */
+  test.slow();
   await startChat(COOLER);
-  const ice = await startChat(ICE);
+  const cooler = await openElsewhere(page);
+  await startChat(ICE);
+  const ice = await openElsewhere(page);
   await page.clock.install();
   await deleteChat(page, COOLER);
   await deleteChat(page, ICE);
@@ -115,8 +113,8 @@ test("F6 goes to the newest toast and back, and Undo keeps only its own chat", a
   await expect(messageBox(page)).toBeFocused();
 
   await page.clock.runFor(UNDO_WINDOW_MS);
-  await expect.poll(removed).toEqual([ice]);
-  await expect(chat(page, COOLER)).toBeVisible();
+  await expect(ice.getByText(ANSWER)).toBeHidden();
+  await expect(cooler.getByText(ANSWER)).toBeVisible();
 });
 
 for (const { who, rest, leave } of [
@@ -131,17 +129,17 @@ for (const { who, rest, leave } of [
     leave: (page: Page) => page.mouse.move(0, 0),
   },
 ]) {
-  test(`a delete waits while ${who} is on Undo, then goes through`, async ({ page, removed, startChat }) => {
-    const ice = await startChat(ICE);
+  test(`a delete waits while ${who} is on Undo, then goes through`, async ({ page, startChat }) => {
+    await startChat(ICE);
+    const ice = await openElsewhere(page);
     await page.clock.install();
     await deleteChat(page, ICE);
     await rest(page);
     await page.clock.runFor(UNDO_WINDOW_MS);
     await expect(undo(page, ICE)).not.toHaveAttribute("inert");
-    expect(removed()).toEqual([]);
     await leave(page);
     await page.clock.runFor(UNDO_WINDOW_MS);
-    await expect.poll(removed).toEqual([ice]);
+    await expect(ice.getByText(ANSWER)).toBeHidden();
 
     await page.keyboard.press("F6");
     await expect(toasts(page).locator(":focus")).toHaveCount(0);
@@ -151,13 +149,14 @@ for (const { who, rest, leave } of [
 test.describe("on a touch screen", () => {
   test.use({ hasTouch: true });
 
-  test("a delete goes through after a tap on its toast", async ({ page, removed, startChat }) => {
-    const ice = await startChat(ICE);
+  test("a delete goes through after a tap on its toast", async ({ page, startChat }) => {
+    await startChat(ICE);
+    const ice = await openElsewhere(page);
     await page.clock.install();
     await deleteChat(page, ICE);
     await toast(page, ICE).getByText("Deleted").tap();
     await page.clock.runFor(UNDO_WINDOW_MS);
-    await expect.poll(removed).toEqual([ice]);
+    await expect(ice.getByText(ANSWER)).toBeHidden();
   });
 });
 

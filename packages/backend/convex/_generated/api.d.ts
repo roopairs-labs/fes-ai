@@ -281,7 +281,6 @@ import type * as supermemorySearch from "../supermemorySearch.js";
 import type * as svix from "../svix.js";
 import type * as threadCleanup from "../threadCleanup.js";
 import type * as threadCompaction from "../threadCompaction.js";
-import type * as threadDeletion from "../threadDeletion.js";
 import type * as threads from "../threads.js";
 import type * as transcription from "../transcription.js";
 import type * as turns from "../turns.js";
@@ -582,7 +581,6 @@ declare const fullApi: ApiFromModules<{
   svix: typeof svix;
   threadCleanup: typeof threadCleanup;
   threadCompaction: typeof threadCompaction;
-  threadDeletion: typeof threadDeletion;
   threads: typeof threads;
   transcription: typeof transcription;
   turns: typeof turns;

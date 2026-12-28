@@ -93,9 +93,6 @@ export default defineSchema({
     // exit and on the next app load (see threads:purgeIncognito). The user is
     // still billed normally for inference and search; only the record is dropped.
     incognito: v.optional(v.boolean()),
-    // Set while the owner can still undo a delete (convex/threadDeletion.ts).
-    // Lists, search, memory and shared links leave the chat out from then on.
-    deletedAt: v.optional(v.number()),
     // Sidebar folder this thread lives in. Absent => the thread shows in the
     // regular date groups. Cleared when its folder is deleted (the thread
     // itself survives — see folders:deleteFolder).

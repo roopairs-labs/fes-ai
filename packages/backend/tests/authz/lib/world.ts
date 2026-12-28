@@ -270,8 +270,6 @@ export async function seedWorld(t: Backend, { full = false } = {}): Promise<Worl
 
     // Both modules are on, so the orders and requests behind them can be reached.
     await ctx.db.patch(rows.workspaceModules as Id<"workspaceModules">, { orders: true, requests: true });
-    // The victim's chat isn't one they deleted, which no list would show.
-    await ctx.db.patch(rows.threads as Id<"threads">, { deletedAt: undefined });
     // The file the victim uploaded.
     rows._storage = (await ctx.db.get(rows.uploads as Id<"uploads">))!.storageId;
     return { acme, beta, roopairs, seats, request, invite, rows };

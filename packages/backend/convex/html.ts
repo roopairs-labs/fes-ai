@@ -15,7 +15,6 @@ import {
 import { artifactBindingValidator } from "./validators";
 import { assertStillAllowed, isStillAllowed, query } from "./membership/guard";
 import { liveParentThread, requireLiveParentThread } from "./artifactParent";
-import { isBeingDeleted } from "./sharing/threadAccess";
 
 const MAX_TITLE_LENGTH = 120;
 
@@ -108,7 +107,7 @@ export const getSharedArtifact = query({
     if (!row || row.status !== "complete") return null;
     // Only while its chat exists and isn't incognito (artifactParent.ts).
     const parent = await liveParentThread(ctx, row.threadId, row.userId);
-    if (!parent || parent.incognito || isBeingDeleted(parent)) return null;
+    if (!parent || parent.incognito) return null;
     if ((row.bindings?.length ?? 0) > 0) {
       return { dataLocked: true as const };
     }

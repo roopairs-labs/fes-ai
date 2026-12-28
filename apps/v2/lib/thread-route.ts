@@ -17,17 +17,12 @@ export type ThreadRouteState = "none" | "loading" | "found" | "missing";
 
 /** `exists` is useThreadExists's answer: undefined while unknown, false
  *  only on an explicit "no such chat for you" (or an id that isn't one).
- *  Never decided from the sidebar summary, which leaves out incognito.
- *
- *  The address moves on a moment before the page does (lib/view.tsx). A chat
- *  deleted from its own page is gone by then, and isn't missed on the way out. */
+ *  Never decided from the sidebar summary, which leaves out incognito. */
 export function threadRouteState(
   routeThreadId: string | null,
   exists: boolean | undefined,
-  address?: string,
 ): ThreadRouteState {
   if (routeThreadId === null) return "none";
-  if (exists === false && address && !address.startsWith("/thread/")) return "loading";
   if (exists === undefined) return "loading";
   return exists ? "found" : "missing";
 }

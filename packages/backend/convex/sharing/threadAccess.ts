@@ -48,12 +48,6 @@ export const ADMIN_READ_SHIPPED = false;
 
 export type ThreadAudience = "private" | "selected" | "team" | "workspace";
 
-/** Whether its owner deleted this chat and could still take that back
- *  (threadDeletion.ts). decideThreadAccess still allows its owner, whose reply
- *  may be running, so whatever opens the chat or adds to it asks this too. */
-export const isBeingDeleted = (thread: Pick<Doc<"threads">, "deletedAt">) =>
-  thread.deletedAt !== undefined;
-
 /** An absent audience is private: every chat written before the field existed. */
 export function audienceOf(thread: Doc<"threads">): ThreadAudience {
   return thread.audience ?? "private";
@@ -73,9 +67,7 @@ export async function decideThreadAccess(
   // Personal chats (every chat from before workspaces) are never shared
   // through an audience.
   if (!thread.workspaceId) return { allowed: false, reason: "personal" };
-  if (thread.lock || thread.incognito || isBeingDeleted(thread)) {
-    return { allowed: false, reason: "not_shareable" };
-  }
+  if (thread.lock || thread.incognito) return { allowed: false, reason: "not_shareable" };
 
   // No silent cross-workspace access, platform admins included: the caller's
   // active seat must be in the chat's workspace.
