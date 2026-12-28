@@ -523,6 +523,7 @@ export async function mcpListTools(
     return defs;
   } catch (error) {
     if (error instanceof AccessEndedError) throw error;
+    if (error instanceof McpCallRefusedError) throw error;
     if (outer?.aborted) throw new McpAbortedError();
     throw new McpFailureError(
       withMcpOperation(

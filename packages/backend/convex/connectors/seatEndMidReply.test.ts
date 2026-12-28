@@ -70,9 +70,15 @@ test("a reply already talking to the app stops before its next request", async (
   const { chat, requests, after, moveOn } = await start();
   after.method = "initialize";
   after.run = moveOn;
-  chat.model = alwaysSends(email("one"));
+  let told = "";
+  chat.model = async ({ results }) => {
+    if (results.length === 0) return [email("one")];
+    told = results[0]!;
+    return "Gmail is gone.";
+  };
   await chat.say("Email ops about the walk-in.");
   expect(requests).toEqual(["initialize"]);
+  expect(told).toMatch(/^Not run: Gmail was disconnected, paused or changed .* Don't tell them to approve anything\.$/);
   expect(await chat.cards()).toEqual([]);
 });
 
