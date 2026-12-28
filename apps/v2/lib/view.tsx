@@ -12,6 +12,19 @@ import {
 
 export type { SettingsSection };
 
+/* The page Settings was opened from, which its Back and Escape return to.
+   Home when it was opened by its address. */
+let beforeSettings = "/";
+
+const isSettingsPath = (pathname: string) =>
+  pathname === "/settings" || pathname.startsWith("/settings/");
+
+function goToSettings(path: string) {
+  const { pathname } = window.location;
+  if (!isSettingsPath(pathname)) beforeSettings = pathname;
+  window.history.pushState(null, "", path);
+}
+
 /* Which face the shell is showing (chats vs settings vs the integrations
    store), which thread the chat face is on, and the active settings
    section — all derived from the URL. /settings, /settings/<section>,
@@ -27,8 +40,7 @@ export function useView() {
   const pathname = usePathname();
   const router = useRouter();
 
-  const settingsOpen =
-    pathname === "/settings" || pathname.startsWith("/settings/");
+  const settingsOpen = isSettingsPath(pathname);
   const segment = settingsOpen ? (pathname.split("/")[2] ?? "") : "";
   const section: SettingsSection = isSettingsSection(segment)
     ? segment
@@ -60,16 +72,16 @@ export function useView() {
     threadSegment && !threadSegment.includes("/") ? threadSegment : null;
 
   const openSettings = useCallback((target: SettingsSection = "preferences") => {
-    window.history.pushState(null, "", settingsPath(target));
+    goToSettings(settingsPath(target));
   }, []);
 
   /* Where every "add your key" prompt lands: the key card, already open. */
   const openModelKey = useCallback(() => {
-    window.history.pushState(null, "", settingsPath("models") + MODEL_KEY_HASH);
+    goToSettings(settingsPath("models") + MODEL_KEY_HASH);
   }, []);
 
   const closeSettings = useCallback(() => {
-    window.history.pushState(null, "", "/");
+    window.history.pushState(null, "", beforeSettings);
   }, []);
 
   const openIntegrations = useCallback(() => {
