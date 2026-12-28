@@ -153,7 +153,7 @@ describe("the permissions a sign-in asks for", () => {
   });
 
   test("are the same when FES AI registers", async () => {
-    const pages = documents(["mcp"], ["mcp", "admin", "offline_access"]);
+    const pages: Record<string, unknown> = documents(["mcp"], ["mcp", "admin", "offline_access"]);
     let sent: { scope?: string } = {};
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       if (String(input) !== REGISTER) {

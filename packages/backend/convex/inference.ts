@@ -47,6 +47,7 @@ import {
   isCurrentAttempt,
   isOpenAttempt,
 } from "./inference/replyAttempt";
+import { withPraiseInPlainWords } from "./inference/fireTalk";
 import { wholeText } from "./inference/wholeText";
 import { drainQueuedMessages } from "./messageQueue";
 import { readCustomModel, readTierOverride } from "./models";
@@ -508,7 +509,7 @@ export const getRequestForStream = internalQuery({
       const card = isOurApprovalLine(message) && approvalCards.get(message.approvalContinuation!);
       return card ? { ...message, content: approvedInstruction(card) } : message;
     });
-    for (const message of quoteCopiedMessages(modelHistory, { shareLinks, answering: true })) {
+    for (const message of quoteCopiedMessages(withPraiseInPlainWords(modelHistory), { shareLinks, answering: true })) {
       if (message.role === "assistant") {
         pendingEvents.push(
           ...assistantHistoryEvents(message, { shareLinks, lookups, ...cards }),

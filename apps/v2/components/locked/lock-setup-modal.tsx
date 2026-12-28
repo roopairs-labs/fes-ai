@@ -212,7 +212,9 @@ export function LockSetupModal({
 
           {converting && (
             <StepHint tone="warn">
-              FES AI deletes the files, documents and results in this chat, like company lists and charts.
+              FES AI keeps only the written messages. It deletes everything
+              else in this chat for good, like files, pictures, documents,
+              company lists, products and charts.
             </StepHint>
           )}
 

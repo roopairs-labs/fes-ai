@@ -32,6 +32,7 @@ import { useMcpServers } from "@/lib/mcp-servers";
 import { useModelAccess } from "@/lib/model-access";
 import { paneFlip } from "@/lib/motion";
 import { showToast } from "@/lib/toasts";
+import { useEscapeToLeave } from "@/lib/use-escape-to-leave";
 import { useView } from "@/lib/view";
 import { WorkspaceModulePage } from "../workspace-module-page";
 import { AdvancedServers } from "./advanced-servers";
@@ -85,6 +86,7 @@ function IntegrationsPage() {
   const [more, setMore] = useState(false);
   const [dialog, setDialog] = useState<PageDialog | null>(null);
   const [authOpen, setAuthOpen] = useState(false);
+  const pane = useRef<HTMLDivElement>(null);
   const chips = useRef<HTMLDivElement>(null);
   const moreApps = useRef<HTMLDivElement>(null);
 
@@ -137,22 +139,7 @@ function IntegrationsPage() {
     showToast("That integration isn't offered any more.");
   }, [gone]);
 
-  /* Escape backs out to chats, unless a dialog or menu owns the key. */
-  useEffect(() => {
-    if (!integrationsOpen) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented) return;
-      if (
-        document.querySelector(
-          "[data-popup-open], [role='dialog']:not([hidden]), [role='menu']:not([hidden])",
-        )
-      )
-        return;
-      openHome();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [integrationsOpen, openHome]);
+  useEscapeToLeave(integrationsOpen, pane, openHome);
 
   /* The sign-in window reports back here, and the card changes on its own. A
      listing's dialog says so itself, and this page stays mounted behind the
@@ -182,7 +169,10 @@ function IntegrationsPage() {
   const nothing = !onlyOwn && matches === 0;
 
   return (
-    <div className="flex min-h-0 flex-1 overflow-y-auto px-4 [scrollbar-gutter:stable_both-edges] md:px-6">
+    <div
+      ref={pane}
+      className="flex min-h-0 flex-1 overflow-y-auto px-4 [scrollbar-gutter:stable_both-edges] md:px-6"
+    >
       {/* h-fit, or the flex stretch pins this box at pane height and the
           pb-16 lands mid-content, clipping the last group's bottom edge. */}
       <div className="mx-auto h-fit w-full max-w-3xl pt-[max(1rem,env(safe-area-inset-top))] pb-10 md:pt-10 md:pb-16">

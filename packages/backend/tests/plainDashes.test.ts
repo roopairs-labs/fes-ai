@@ -150,7 +150,7 @@ test("chat titles, charts and question forms show none either", async () => {
     },
     { question: `What does the plate say ${EM} model and serial?`, placeholder: `Model ${EM} serial` },
   ];
-  await execute!({ questions }, { toolCallId: "form-1", messages: [] });
+  await execute!({ questions }, { toolCallId: "form-1", messages: [], context: {} });
   expect(JSON.stringify(form)).not.toContain(EM);
   expect(form).toMatchObject({
     questions: [
