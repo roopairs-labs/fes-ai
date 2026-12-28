@@ -45,10 +45,10 @@ const KNOWN: Readonly<Record<string, Counts & { tag: "ACCESS" | "MIGRATE" | "OWN
   "compaction.ts": { tag: "MIGRATE", compare: 3, threadUserId: 4 },
   "documents.ts": { tag: "MIGRATE", compare: 4 },
   "html.ts": { tag: "MIGRATE", compare: 2 },
-  // Live bindings run on the owner's connectors. compare 3: artifactBindings
+  // Live bindings run on the owner's connectors. compare 2: artifactBindings
   // (the artifact is the caller's), chartBinding (the message is the
-  // caller's), connectorStillCurrent (the connector is still the caller's).
-  "artifactData.ts": { tag: "OWNER", compare: 3 },
+  // caller's).
+  "artifactData.ts": { tag: "OWNER", compare: 2 },
   "turns.ts": { tag: "RESOURCE", compare: 2 }, // the poster's own MCP servers and skill installs
   "agents.ts": { tag: "RESOURCE", compare: 3 }, // the caller's own agents
 
@@ -93,6 +93,9 @@ const KNOWN: Readonly<Record<string, Counts & { tag: "ACCESS" | "MIGRATE" | "OWN
   "connectors/rows.ts": { tag: "RESOURCE", compare: 3 },
   // compare 1: dismissRevocation (the cleanup entry is the caller's).
   "connectors/overview.ts": { tag: "RESOURCE", compare: 1 },
+  // compare 2: connectorStillCurrent and usableNow (the connection is still
+  // this person's).
+  "connectors/stillConnected.ts": { tag: "RESOURCE", compare: 2 },
   // compare 1: finishConnection (the caller started this sign-in).
   "connectors/finish.ts": { tag: "RESOURCE", compare: 1 },
   "membership/access.ts": { tag: "RESOURCE", compare: 1 },

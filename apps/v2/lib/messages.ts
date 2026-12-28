@@ -112,6 +112,8 @@ export type MessagePhase = {
   /** Store-configured MCP lifecycle copy, snapshotted by the backend. */
   action?: string;
   completed?: string;
+  /** The app's sign-in had expired, so the reply offers to reconnect it. */
+  reconnectServerId?: string;
   name?: string;
   matches?: number;
   expression?: string;

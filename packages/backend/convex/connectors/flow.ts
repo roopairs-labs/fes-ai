@@ -231,10 +231,11 @@ export const runProviderCleanup = internalAction({
           }
         } catch (error) {
           const status = error instanceof ComposioApiError ? error.status : undefined;
-          if (status !== 400 && status !== 409) throw error;
-          // The toolkit can't be revoked programmatically, or the account
-          // isn't in a revokable state: still delete it, and keep the entry
-          // as failed so Settings says the revoke wasn't confirmed.
+          if (status !== 400 && status !== 409 && !claim.deleteAnyway) throw error;
+          // The toolkit can't be revoked programmatically, the account isn't
+          // in a revokable state, or this is the last try after an ended
+          // seat: still delete it, and keep the entry as failed so Settings
+          // says the revoke wasn't confirmed.
           revokeError = "Composio couldn't revoke this app's access at the provider.";
         }
       }
