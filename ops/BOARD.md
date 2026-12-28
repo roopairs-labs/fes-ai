@@ -2,9 +2,9 @@
 
 Kept by the release owner (FESA-53) and updated with each release. Assignments come from the Captain's roster.
 
-Last change: 2026-12-27 17:20 PT.
+Last change: 2026-12-27 17:32 PT.
 
-67 threads: 44 working, 23 stopped. PRs into `fes/cloud-integration`: 22 open, 424 merged, 1 closed.
+67 threads: 44 working, 23 stopped. PRs into `fes/cloud-integration`: 22 open, 426 merged, 1 closed.
 
 ## Releases to production
 
@@ -69,6 +69,7 @@ Last change: 2026-12-27 17:20 PT.
 | 53 | Dec 27, 16:46 | fes-ai#448 "@" and "+" in a chat offer every app you connected; fes-ai#465 the whole team is told when nobody is buying an order anymore | `8c89975` | Live. All 41 smoke checks pass with nothing new against release 52, and the live styles match a clean build. What it changes shows only to a signed-in person, so it was not checked in production. |
 | 54 | Dec 27, 16:55 | fes-ai#470 someone gets in when Clerk's message about their new account never reached us; fes-ai#481 for someone coming back, our staff are offered the workspace they left | `db8dc08` | Live. All 42 smoke checks pass with nothing new against release 53, and the live styles match a clean build. What it changes shows only to a signed-in person or to our own staff, so it was not checked in production. |
 | 55 | Dec 27, 17:06 | fes-ai#387 a finished answer shows its last words sooner; fes-ai#487 the warning before locking a chat names products and pictures too; fes-ai#471 GitHub's checks cover the types of the backend's tests | `c004dfb` | Live. All 42 smoke checks pass with nothing new against release 54, and the live styles match a clean build. What it changes shows only to a signed-in person, so it was not checked in production. |
+| 56 | Dec 27, 17:20 | fes-ai#472 "we were on fire tonight, 300 covers" is a great night, not a fire; fes-ai#493 shared chats show their charts, keep their cards in place and name a card that is hidden; fes-ai#492 a tab stops saying "Shared" once the link is stopped in another; fes-ai#485 locking a chat closes what was open beside it; fes-ai#474 Escape or a click beside the window keeps a half-written agent; fes-ai#473 the agent form says which skills and servers are paused; fes-ai#475 a server that passed its test says Connected once it's saved; fes-ai#490 Escape keeps a half-filled server on Integrations; fes-ai#484 History shows one name box on a computer; fes-ai#482 an access request from a deleted account closes | `bb7a598` | Live. All 42 smoke checks pass with nothing new against release 55, and the live styles match a clean build. What it changes shows only to a signed-in person, on a shared chat, or to our own staff, so it was not checked in production, and no model was asked anything. |
 
 ## Threads
 

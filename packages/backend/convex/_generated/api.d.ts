@@ -142,6 +142,7 @@ import type * as inference_skills from "../inference/skills.js";
 import type * as inference_stepOutput from "../inference/stepOutput.js";
 import type * as inference_stream from "../inference/stream.js";
 import type * as inference_textMatch from "../inference/textMatch.js";
+import type * as inference_textMerge from "../inference/textMerge.js";
 import type * as inference_titleRegen from "../inference/titleRegen.js";
 import type * as inference_titles from "../inference/titles.js";
 import type * as inference_toolDeadline from "../inference/toolDeadline.js";
@@ -433,6 +434,7 @@ declare const fullApi: ApiFromModules<{
   "inference/stepOutput": typeof inference_stepOutput;
   "inference/stream": typeof inference_stream;
   "inference/textMatch": typeof inference_textMatch;
+  "inference/textMerge": typeof inference_textMerge;
   "inference/titleRegen": typeof inference_titleRegen;
   "inference/titles": typeof inference_titles;
   "inference/toolDeadline": typeof inference_toolDeadline;
