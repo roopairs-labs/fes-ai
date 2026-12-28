@@ -2,7 +2,14 @@
 // intentionally does not include Bun's ambient types in its client tsconfig.
 import { describe, expect, test } from "bun:test";
 
-import { CLUSTER_MAX_ZOOM, CLUSTER_RADIUS, MAP_MAX_ZOOM, clusterClickAction, pinFeatures } from "./map-clusters";
+import {
+  CLUSTER_MAX_ZOOM,
+  CLUSTER_RADIUS,
+  MAP_MAX_ZOOM,
+  clusterClickAction,
+  pinFeatures,
+  pinsAtAddress,
+} from "./map-clusters";
 import type { MapPin } from "./map-pins";
 
 /* Checked against MapLibre's own clustering engine, not a made-up zoom: the
@@ -51,5 +58,16 @@ describe("companies at one address", () => {
     const nearby = [pin(1, -122.4194, 37.7749), pin(2, -122.4094, 37.7799)];
     expect(bubblesAt(9, nearby)).toEqual([{ count: 2, click: "zoom" }]);
     expect(bubblesAt(MAP_MAX_ZOOM, nearby)).toEqual([]);
+  });
+
+  test("a picked one stands for the others there, and for nobody else", () => {
+    const streetsAway = pin(4, -122.4094, 37.7799);
+    const pins = [...sameAddress, streetsAway];
+    const slugs = (from: MapPin[]) => from.map(({ slug }) => slug);
+
+    expect(slugs(pinsAtAddress(pins, "company-2"))).toEqual(["company-1", "company-2", "company-3"]);
+    expect(pinFeatures(pins, "company-2").features.map(({ properties }) => properties.slug)).toEqual(["company-4"]);
+    expect(slugs(pinsAtAddress(pins, "company-4"))).toEqual(["company-4"]);
+    expect(pinsAtAddress(pins, null)).toEqual([]);
   });
 });

@@ -2,10 +2,8 @@
 
 import { useState } from "react";
 
+import { useConnectedItems } from "@/lib/connected-items";
 import { useConnectorsOverview } from "@/lib/connectors-data";
-import { listIntegrations, ownServerItem, ownServers } from "@/lib/integration-list";
-import { useInstalledIntegrations } from "@/lib/integrations-data";
-import { useMcpServers } from "@/lib/mcp-servers";
 import { CardGroup } from "./card-group";
 import { HiddenReminders } from "./hidden-reminders";
 import type { CardActions } from "./integration-card";
@@ -17,16 +15,11 @@ import { useCardActions, type PageDialog } from "./use-card-actions";
  *  disconnect it. */
 export function KeptConnections() {
   const overview = useConnectorsOverview();
-  const installed = useInstalledIntegrations();
-  const { servers } = useMcpServers();
+  const all = useConnectedItems();
   const [dialog, setDialog] = useState<PageDialog | null>(null);
   const { disconnect, dismiss } = useCardActions({ blocked: null, openDialog: setDialog }).actions;
   const actions: CardActions = { disconnect, dismiss };
 
-  // The store itself isn't shown. Null would mean it's still loading, and
-  // apps from it wait for that.
-  const { apps } = listIntegrations({ overview, store: [], installed, servers });
-  const all = [...apps, ...ownServers(servers, apps).map(ownServerItem)];
   const connected = all.filter((item) => item.connection);
   const leaving = all.filter((item) => !item.connection && item.reminders.length > 0);
 

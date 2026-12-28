@@ -38,8 +38,12 @@ type Editing =
   | { kind: "new"; initial: AgentInput; title: string }
   | { kind: "edit"; agent: Agent };
 
+/* Two columns once each card gets 18rem. Not by the window's width, because
+   the sidebar takes a share of it. */
 function AgentGrid({ children }: { children: React.ReactNode }) {
-  return <div className="grid gap-3 sm:grid-cols-2">{children}</div>;
+  return (
+    <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,18rem),1fr))] gap-3">{children}</div>
+  );
 }
 
 function Shelf({
@@ -86,7 +90,11 @@ function AgentsPage() {
 
   const save = async (input: AgentInput) => {
     if (editing?.kind === "edit") {
-      await updateAgent({ id: editing.agent.key as Id<"agents">, ...input });
+      await updateAgent({
+        id: editing.agent.key as Id<"agents">,
+        expectedUpdatedAt: editing.agent.updatedAt,
+        ...input,
+      });
       showToast("Agent saved.");
     } else {
       await createAgent(input);
