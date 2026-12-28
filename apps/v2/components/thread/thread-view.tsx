@@ -12,6 +12,7 @@ import {
 import { IconAlertTriangleFilled, IconLoader2 } from "@tabler/icons-react";
 import { AnimatePresence, motion } from "motion/react";
 
+import type { EditedTags } from "@/lib/edited-tags";
 import {
   computeIsGenerating,
   type ChatMessage,
@@ -70,6 +71,7 @@ export type EditHandler = (
   message: ChatMessage,
   content: string,
   opened?: unknown,
+  tags?: EditedTags,
 ) => void | Promise<unknown>;
 
 export function ThreadView({

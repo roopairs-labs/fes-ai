@@ -10,6 +10,7 @@ import {
 } from "@tabler/icons-react";
 
 import { SquishButton } from "@/components/squish-button";
+import { useEditedTags, type EditedTags } from "@/lib/edited-tags";
 import type { ChatMessage } from "@/lib/messages";
 import { MessageActionButton } from "./message-action-button";
 import { MessageAttachments } from "./message-attachments";
@@ -33,7 +34,7 @@ export function UserMessage({
   /** Save an edited prompt (and regenerate the reply that follows).
    *  Absent (debug fixtures, signed-out views) hides the affordance.
    *  `opened` is what onEditStart returned when the editor opened. */
-  onEdit?: (content: string, opened?: unknown) => void | Promise<unknown>;
+  onEdit?: (content: string, opened?: unknown, tags?: EditedTags) => void | Promise<unknown>;
   /** Snapshot what is being edited as the editor opens (a locked chat
    *  names it on save, so a change from another tab can't slip under). */
   onEditStart?: () => unknown;
@@ -60,16 +61,16 @@ export function UserMessage({
       )}
       {editing && onEdit ? (
         <EditCard
-          initial={message.content}
+          message={message}
           startValue={keptText ?? message.content}
           onCancel={() => {
             setEditing(false);
             setKeptText(null);
           }}
-          onSave={(content) => {
+          onSave={(content, tags) => {
             setEditing(false);
             setKeptText(null);
-            const saved = onEdit(content, openedRef.current);
+            const saved = onEdit(content, openedRef.current, tags);
             /* Refused (too long to save, chat changed elsewhere, offline):
                the editor comes back with what was typed, in every chat.
                The caller has already said why. */
@@ -119,20 +120,21 @@ export function UserMessage({
    off. Saving is a resend: the reply after this message runs again on the
    new words. */
 function EditCard({
-  initial,
-  startValue = initial,
+  message,
+  startValue,
   onCancel,
   onSave,
 }: {
   /** The prompt as saved: what counts as "unchanged". */
-  initial: string;
+  message: ChatMessage;
   /** What the editor opens with (text kept from a refused save). */
-  startValue?: string;
+  startValue: string;
   onCancel: () => void;
-  onSave: (content: string) => void;
+  onSave: (content: string, tags: EditedTags) => void;
 }) {
   const [value, setValue] = useState(startValue);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const tagsIn = useEditedTags(message);
 
   useEffect(() => {
     const el = textareaRef.current;
@@ -142,7 +144,8 @@ function EditCard({
   }, []);
 
   const trimmed = value.trim();
-  const canSave = trimmed.length > 0 && trimmed !== initial.trim();
+  const canSave = trimmed.length > 0 && trimmed !== message.content.trim();
+  const save = () => onSave(trimmed, tagsIn(trimmed));
 
   return (
     <div className="w-fit min-w-0 max-w-[85%] rounded-[20px] rounded-br-md bg-well p-2 shadow-[inset_0_0_0_1px_var(--well-outline),inset_0_1px_0_0_var(--well-highlight)]">
@@ -166,7 +169,7 @@ function EditCard({
               onCancel();
             } else if (event.key === "Enter" && !event.shiftKey) {
               event.preventDefault();
-              if (canSave) onSave(trimmed);
+              if (canSave) save();
               else onCancel();
             }
           }}
@@ -186,7 +189,7 @@ function EditCard({
         <SquishButton
           aria-label="Save and resend"
           disabled={!canSave}
-          onClick={() => onSave(trimmed)}
+          onClick={save}
           className="size-8 shrink-0 justify-center rounded-full p-0 transition-[background-color,scale,opacity] disabled:pointer-events-none disabled:opacity-40"
         >
           <IconArrowUp size={16} stroke={2.5} />

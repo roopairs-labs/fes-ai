@@ -882,21 +882,28 @@ export const updateUserMessage = mutationGeneric({
     threadId: v.id("threads"),
     messageId: v.id("messages"),
     content: v.string(),
+    /** What the new words tag, checked as a send's are. Left out by older
+     *  tabs, and by a tab that hasn't loaded them: the saved tags stay. */
+    integrations: v.optional(v.array(integrationMentionValidator)),
+    skills: v.optional(v.array(skillMentionValidator)),
   },
-  handler: async (ctx, { threadId, messageId, content }) => {
+  handler: async (ctx, { threadId, messageId, content, integrations, skills }) => {
     const now = Date.now();
-    const { thread } = await getOwnedThread(ctx, threadId);
+    const { thread, userId } = await getOwnedThread(ctx, threadId);
     refuseIfLocked(thread);
     const edited = await getOwnedMessage(ctx, threadId, messageId, "user");
+    const { mentions, skillMentions } = await verifyMentions(ctx, userId, integrations, skills);
+    const changes = {
+      content,
+      ...(integrations ? { integrations: mentions } : {}),
+      ...(skills ? { skills: skillMentions } : {}),
+      updatedAt: now,
+    };
     // The whole row as it will be saved, held to the send limit if it grows.
-    const tooBig = editedRowProblem(edited, { ...edited, content, updatedAt: now });
+    const tooBig = editedRowProblem(edited, { ...edited, ...changes });
     if (tooBig) throw new ConvexError(tooBig);
 
-    await ctx.db.patch(messageId, {
-      content,
-      fromSharedChat: undefined,
-      updatedAt: now,
-    });
+    await ctx.db.patch(messageId, { ...changes, fromSharedChat: undefined });
     // Editing an approval's continuation message voids that approval if it
     // hasn't run yet: the redone reply asks again (agentApprovals.ts).
     if (edited.approvalContinuation) {
