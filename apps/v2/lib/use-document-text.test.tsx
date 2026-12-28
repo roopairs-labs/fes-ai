@@ -24,7 +24,7 @@ const save: SaveDocument = (edit) => {
   );
 };
 const sent = () => edits.map(({ content }) => content);
-const onLost = () => {
+const onUnsaved = () => {
   lost += 1;
 };
 const onBothKept = () => {
@@ -33,10 +33,11 @@ const onBothKept = () => {
 
 let seen: ReturnType<typeof useDocumentText>;
 let version: number;
+let documentId = "document 0";
 type Props = { content?: string; streaming: boolean };
 function Panel({ content, streaming }: Props) {
   const copy = content === undefined ? undefined : { text: content, version };
-  const body = useDocumentText({ copy, streaming, save, onLost, onBothKept });
+  const body = useDocumentText({ documentId, copy, streaming, save, onUnsaved, onBothKept });
   useEffect(() => {
     seen = body;
   });
@@ -82,6 +83,10 @@ const saved = (index: number, answer: Partial<Answer> = {}) => {
 const refused = (index: number) => act(async () => answers[index].fail());
 const leave = (how: string) => act(() => browser.dispatchEvent(new Event(how)));
 const close = () => act(() => root.unmount());
+const openAgain = (content: string) => {
+  root = createRoot(container);
+  open(content);
+};
 
 beforeAll(() => {
   jest.useFakeTimers();
@@ -89,6 +94,7 @@ beforeAll(() => {
 });
 beforeEach(() => {
   [edits, answers, lost, keptAfterClosing, version, shown, isComposing] = [[], [], 0, 0, 0, "", false];
+  documentId = `document ${Number(documentId.split(" ")[1]) + 1}`;
   root = createRoot(container);
 });
 afterEach(close);
@@ -340,7 +346,7 @@ test("a letter taken back on a slow connection is saved too", async () => {
   expect(sent()).toEqual(["a", ""]);
 });
 
-test("closing with a failed save tries once more, then says it was lost", async () => {
+test("closing with a failed save tries once more, then says it isn't saved", async () => {
   open("");
   type("a");
   pause();
@@ -351,3 +357,94 @@ test("closing with a failed save tries once more, then says it was lost", async 
   await refused(1);
   expect(lost).toBe(1);
 });
+
+test("what couldn't be saved is there when the document opens again, and is saved then", async () => {
+  open("Freezer");
+  type("Freezer, belt ordered");
+  close();
+  await refused(0);
+  openAgain("Freezer");
+  expect(shown).toBe("Freezer, belt ordered");
+  pause();
+  expect(edits[1]).toEqual({ content: "Freezer, belt ordered", base: "Freezer" });
+  await saved(1);
+  expect(seen.failed).toBe(false);
+});
+
+test("it goes in around what changed while the document was closed", async () => {
+  open("Milk: 6. Tea: 2.");
+  type("Milk: 6. Tea: 2. Green");
+  close();
+  await refused(0);
+  openAgain("Milk: 8. Tea: 2.");
+  expect(shown).toBe("Milk: 8. Tea: 2. Green");
+});
+
+test("it stays through any number of failures, and then says so again", async () => {
+  open("");
+  type("a");
+  for (let time = 0; time < 3; time += 1) {
+    close();
+    await refused(time);
+    openAgain("");
+    expect(shown).toBe("a");
+  }
+  pause();
+  await refused(3);
+  expect(seen.failed).toBe(true);
+  expect(lost).toBe(3);
+});
+
+test("a save still on its way when the document opens again is not sent twice", async () => {
+  open("");
+  type("a");
+  close();
+  openAgain("");
+  expect(shown).toBe("a");
+  pause();
+  expect(sent()).toEqual(["a"]);
+  await saved(0);
+  pause();
+  expect(sent()).toEqual(["a"]);
+});
+
+test("a document that was saved opens with the server's copy", async () => {
+  open("");
+  type("a");
+  close();
+  await saved(0);
+  openAgain("Newer");
+  expect(shown).toBe("Newer");
+  pause();
+  expect(sent()).toEqual(["a"]);
+});
+
+/** The window narrows: the panel is drawn anew, before the old one is gone. */
+const drawnAgain = (content: string) => {
+  act(() => root.render(<Panel key="narrow" content={content} streaming={false} />));
+  act(() => seen.connect(surface));
+};
+
+test("a panel that is drawn again still has the text", () => {
+  open("Freezer");
+  drawnAgain("Freezer");
+  expect(seen.text).toBe("Freezer");
+  expect(shown).toBe("Freezer");
+  expect(edits).toEqual([]);
+});
+
+test("what couldn't be saved stays when the panel is drawn again", async () => {
+  open("Freezer");
+  type("Freezer, belt ordered");
+  pause();
+  await refused(0);
+  drawnAgain("Freezer");
+  expect(shown).toBe("Freezer, belt ordered");
+  await refused(1);
+  expect(seen.failed).toBe(true);
+  expect(lost).toBe(0);
+  act(() => seen.retry());
+  await saved(2);
+  expect(seen.failed).toBe(false);
+});
+
