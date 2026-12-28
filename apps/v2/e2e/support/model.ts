@@ -25,6 +25,9 @@ export type Reply = {
 
 const replies = new Map<string, Reply>();
 
+/** The models that keep nothing they are sent, so a locked chat may use them. */
+const KEEP_NOTHING = ["openai/gpt-5.4-nano", "moonshotai/kimi-k2.6", "x-ai/grok-4.5"];
+
 export function setReply(reply: Reply) {
   replies.set(reply.to, reply);
 }
@@ -38,6 +41,7 @@ type ChatRequest = {
 export async function answerModel(request: Request): Promise<Response> {
   const { pathname } = new URL(request.url);
   if (pathname === "/api/v1/key") return checkKey(request.headers.get("authorization") ?? "");
+  if (pathname === "/api/v1/models") return Response.json({ data: KEEP_NOTHING.map((id) => ({ id })) });
   if (pathname === "/api/v1/images") return answerPictures(request);
   if (pathname !== "/api/v1/chat/completions") return refusal(404, "No stand-in for this.");
 
