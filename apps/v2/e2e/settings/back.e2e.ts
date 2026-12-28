@@ -18,6 +18,8 @@ test("leaving Settings goes back to the chat it was opened from", async ({ brows
     await page.getByRole("button", { name: /Sam Rivera/ }).click();
     await page.getByRole("menuitem", { name: "Settings" }).click();
     await expect(page).toHaveURL("/settings");
+    /* While the menu is still closing, Escape is the menu's. */
+    await expect(page.getByRole("menu")).toHaveCount(0);
   };
 
   await openSettings();
