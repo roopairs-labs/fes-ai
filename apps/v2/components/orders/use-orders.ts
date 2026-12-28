@@ -17,8 +17,8 @@ import { waitingRanOut } from "./order-model";
 
 export type PurchaseOrder = Doc<"purchaseOrders">;
 
-/** One row of the team list. `abandoned` is true only for owners, on an
- *  approved order whose buyer can no longer check out. */
+/** One row of the team list. `buyerGone` is true on an approved order whose
+ *  buyer can no longer check out. `abandoned` is the same, for owners only. */
 export type ListedOrder = FunctionReturnType<typeof api.procurement.listOrders>["page"][number];
 
 /** One order read fresh by id, with what an owner may reconcile on it. */

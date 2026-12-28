@@ -482,6 +482,7 @@ function OrdersPanel({ keeper }: { keeper: FormKeeper }) {
                 viewer={viewer}
                 busy={busy[selected._id] ?? null}
                 onEvent={(event, extras) => send(selected, event, extras)}
+                buyerGone={selected.buyerGone}
                 recovery={recovery}
                 onReconcile={async (resolution) => {
                   const done = resolution.kind === "paid" ? "Order recorded." : "Request closed.";

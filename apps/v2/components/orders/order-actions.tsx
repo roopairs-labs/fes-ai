@@ -73,12 +73,14 @@ export function InlineError({ message }: { message: string | null }) {
 export function OrderActions({
   order,
   viewer,
+  buyerGone = false,
   canReconcile = false,
   busy,
   onEvent,
 }: {
   order: PurchaseOrder;
   viewer: Viewer;
+  buyerGone?: boolean;
   canReconcile?: boolean;
   busy: BusyAction | null;
   onEvent: SendEvent;
@@ -143,6 +145,14 @@ export function OrderActions({
             canCancel={can("cancel")}
             canReconcile={canReconcile}
           />
+        );
+      }
+      if (buyerGone) {
+        return (
+          <Waiting>
+            <span className="font-medium text-foreground">Nobody is buying this anymore.</span> It may
+            already be ordered, so an owner needs to check what happened before anyone buys it.
+          </Waiting>
         );
       }
       const buyer = approverName(order.history) ?? "The approver";
