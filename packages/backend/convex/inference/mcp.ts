@@ -2,6 +2,7 @@ import { jsonSchema, tool, type Tool } from "ai";
 
 import { ACCESS_ENDED_TOOL_RESULT } from "./accessGuard";
 import { AccessEndedError, isAccessDenial } from "../membership/accessGate";
+import { isComposioMcpUrl } from "../connectors/composioApi";
 import { checkedSchema } from "./checkedSchema";
 import { frameIntegrationData, frameIntegrationTools } from "./dataFrame";
 import {
@@ -9,10 +10,12 @@ import {
   diagnosticFromHttpResponse,
   diagnosticFromMcpPayload,
   diagnosticFromThrownError,
+  explainExpiredSignIn,
   explainMissingPermission,
   formatMcpFailureDiagnostic,
   isAuthFailure,
   isMissingPermission,
+  isSignInExpired,
   McpFailureError,
   type McpFailureDiagnostic,
   unusableIntegration,
@@ -384,8 +387,10 @@ export function sentUnconfirmedMessage(integration: string, tool: string): strin
 }
 
 /** The call's last check (McpCallDecision.recheck) refused a tools/call
- *  hop before it was handed to fetch. Nothing was sent unless an earlier
- *  hop (before a redirect) already left; the gateway tells them apart. */
+ *  hop before it was handed to fetch, or the server can't be used anymore
+ *  (connectors/stillConnected.ts), which stops any request to it. Nothing was
+ *  sent unless an earlier hop (before a redirect) already left; the gateway
+ *  tells them apart. */
 export class McpCallRefusedError extends Error {
   constructor(readonly refusal: RecheckRefusal) {
     super(refusal.reason);
@@ -521,6 +526,7 @@ export async function mcpListTools(
     return defs;
   } catch (error) {
     if (error instanceof AccessEndedError) throw error;
+    if (error instanceof McpCallRefusedError) throw error;
     if (outer?.aborted) throw new McpAbortedError();
     throw new McpFailureError(
       withMcpOperation(
@@ -574,6 +580,8 @@ function saysUnsuccessful(text: string): boolean {
 export type McpCallResult = {
   text: string;
   isError: boolean;
+  /** Composio said the call didn't work, in an answer that isn't an error. */
+  refused?: boolean;
   /** The answer was longer than the caller's cap and has been clipped. */
   truncated: boolean;
   failure?: McpFailureDiagnostic;
@@ -664,13 +672,15 @@ export async function mcpCallTool(
     answered = true;
     if (msg?.error) {
       throw new McpFailureError(
-        explainMissingPermission(
-          diagnosticFromMcpPayload(
-            toolName,
-            msg.error,
-            msg.error.message ?? `The integration rejected ${toolName}.`,
+        explainExpiredSignIn(
+          explainMissingPermission(
+            diagnosticFromMcpPayload(
+              toolName,
+              msg.error,
+              msg.error.message ?? `The integration rejected ${toolName}.`,
+            ),
+            JSON.stringify(msg.error),
           ),
-          JSON.stringify(msg.error),
         ),
       );
     }
@@ -683,9 +693,11 @@ export async function mcpCallTool(
     // isError.
     const refused = isError || saysUnsuccessful(raw);
     const failure = refused
-      ? explainMissingPermission(diagnosticFromMcpPayload(toolName, result, text), raw)
+      ? explainExpiredSignIn(
+          explainMissingPermission(diagnosticFromMcpPayload(toolName, result, text), raw),
+        )
       : undefined;
-    if (failure && (isError || isMissingPermission(failure))) {
+    if (failure && (isError || isMissingPermission(failure) || isSignInExpired(failure))) {
       return {
         text: formatMcpFailureDiagnostic(failure),
         isError: true,
@@ -696,6 +708,7 @@ export async function mcpCallTool(
     return {
       text: text || "(the tool returned no content)",
       isError: false,
+      ...(refused ? { refused } : {}),
       truncated,
     };
   } catch (error) {
@@ -747,7 +760,9 @@ function callNotSent(failure: McpFailureDiagnostic): McpFailureDiagnostic {
   return createMcpFailureDiagnostic({
     ...failure,
     retrySafe: !isAuthFailure(failure),
-    retryGuidance: isAuthFailure(failure)
+    retryGuidance: isSignInExpired(failure)
+      ? `${failure.retry.guidance} The call was never made; no provider action was sent.`
+      : isAuthFailure(failure)
       ? "Reconnect the integration or fix its permissions before retrying; no provider action was sent."
       : "Retry once the integration is reachable; no provider action was sent.",
     retryAfterSeconds: failure.retry.afterSeconds,
@@ -789,7 +804,7 @@ export function createMcpGatewayTools({
    * memoize; both gateway tools await it on every call.
    */
   resolveServers: () => Promise<McpServerConfig[]>;
-  /** The connected servers `resolveServers` leaves out, filled in as it runs. */
+  /** The servers `resolveServers` leaves out, filled in as it runs. */
   skippedServers?: readonly SkippedMcpServer[];
   onToolsListed: (info: {
     server: string;
@@ -799,12 +814,15 @@ export function createMcpGatewayTools({
     server: string;
     ok: boolean;
     error?: string;
+    /** The person has to sign in to this server again. */
+    reconnectServerId?: string;
   }) => Promise<void>;
   onToolResult: (info: {
     server: string;
     tool: string;
     ok: boolean;
     error?: string;
+    reconnectServerId?: string;
   }) => Promise<void>;
   /** Persist a connection outcome for the settings UI ("Connected" / lastError). */
   onServerResult?: (info: {
@@ -815,14 +833,19 @@ export function createMcpGatewayTools({
     error?: string;
     /** The server rejected our credential — the row needs a reconnect. */
     authExpired?: boolean;
+    /** A tool ran, so the sign-in works. A list of tools doesn't show that
+     *  for an app through Composio, which answers it with FES AI's own key. */
+    toolRan?: boolean;
   }) => Promise<void>;
   /** The agent approval gate (agentKit/policy.ts). Runs after the tool is
    *  confirmed in the server's own listing and before anything is sent. */
   authorize?: McpCallAuthorizer;
-  /** The user's access, re-read right before each request leaves for a
-   *  server (tools/list, tools/call, the @mention preload). False sends
-   *  nothing and touches no server row. */
-  beforeDispatch?: () => Promise<boolean>;
+  /** The user's access, and whether they still have this server, re-read
+   *  right before each request leaves for it (tools/list, tools/call, the
+   *  @mention preload). False sends nothing and touches no server row. A
+   *  server that was disconnected throws McpCallRefusedError. Asked without a
+   *  server, it is about the user's access alone. */
+  beforeDispatch?: (server?: McpServerConfig) => Promise<boolean>;
   /** The turn's abort signal (a stop, or access ending). Cancels every
    *  request this gateway has in flight, tools/call included. */
   signal?: AbortSignal;
@@ -832,19 +855,33 @@ export function createMcpGatewayTools({
     integration: string,
   ) => Promise<{ server: string; toolLines: string[] } | null>;
 } {
-  const dispatchAllowed = async () => (beforeDispatch ? await beforeDispatch() : true);
+  const dispatchTo = (server?: McpServerConfig) => async () =>
+    beforeDispatch ? await beforeDispatch(server) : true;
+  const accessAllowed = dispatchTo();
   const keyOf = (server: McpServerConfig) => server.id ?? server.name;
 
   // The servers this turn already saved as working.
   const working = new Set<string>();
 
+  /** A failure that a new sign-in fixes, in plain words. Composio itself turns
+   *  FES AI's key down with the same 401, which no person can fix. */
+  const explained = (server: McpServerConfig, failure: McpFailureDiagnostic) =>
+    isComposioMcpUrl(server.url) ? failure : explainExpiredSignIn(failure);
+
+  /** Offers the Reconnect button with a failure that a new sign-in fixes. */
+  const reconnecting = (failure: McpFailureDiagnostic, id: string | undefined) =>
+    id && isSignInExpired(failure) ? { reconnectServerId: id } : {};
+
   /** Saves that a server works, or why it doesn't. */
   const saveServerResult = async (
     server: McpServerConfig,
-    failure?: McpFailureDiagnostic,
+    { failure, toolRan = false }: { failure?: McpFailureDiagnostic; toolRan?: boolean } = {},
   ) => {
-    const key = keyOf(server);
-    if (failure) working.delete(key);
+    // An app through Composio can list its tools and still turn a call down.
+    const listed = keyOf(server);
+    const ran = isComposioMcpUrl(server.url) ? `${listed}:ran` : listed;
+    const key = toolRan ? ran : listed;
+    if (failure) [listed, ran].forEach((saved) => working.delete(saved));
     else if (working.has(key)) return;
     else working.add(key);
     await onServerResult?.({
@@ -854,9 +891,11 @@ export function createMcpGatewayTools({
       ...(failure
         ? {
             error: formatMcpFailureDiagnostic(failure),
-            authExpired: isAuthFailure(failure),
+            authExpired: isComposioMcpUrl(server.url)
+              ? isSignInExpired(failure)
+              : isAuthFailure(failure),
           }
-        : {}),
+        : { toolRan }),
     });
   };
 
@@ -869,17 +908,24 @@ export function createMcpGatewayTools({
     const existing = listings.get(key);
     if (existing) return existing;
     const listing = mcpListTools(server.url, server.headers, {
-      beforeRequest: dispatchAllowed,
+      beforeRequest: dispatchTo(server),
       ...(signal ? { signal } : {}),
     }).catch(async (error: unknown) => {
       listings.delete(key);
-      // Access that ended and a stopped turn aren't the server's fault.
-      if (isAccessDenial(error) || error instanceof McpAbortedError) throw error;
+      // Access that ended, a server that was disconnected and a stopped turn
+      // aren't the server's fault.
+      if (
+        isAccessDenial(error) ||
+        error instanceof McpCallRefusedError ||
+        error instanceof McpAbortedError
+      ) {
+        throw error;
+      }
       const failure = withMcpIntegration(
         diagnosticFromThrownError("tools/list", error),
         server.name,
       );
-      await saveServerResult(server, failure);
+      await saveServerResult(server, { failure });
       throw new McpFailureError(failure);
     });
     listings.set(key, listing);
@@ -899,7 +945,9 @@ export function createMcpGatewayTools({
     unusableIntegration({
       operation,
       integration,
-      connected: [...servers, ...skippedServers].map((server) => server.name),
+      connected: [...servers, ...skippedServers.filter((server) => !("gone" in server))].map(
+        (server) => server.name,
+      ),
       skipped: findServer(skippedServers, integration),
     });
 
@@ -963,18 +1011,18 @@ export function createMcpGatewayTools({
       }
       const server = findServer(servers, integration);
       if (!server) {
-        const error = formatMcpFailureDiagnostic(
-          withMcpIntegration(whyUnusable("tools/list", integration, servers), integration),
-        );
+        const unusable = whyUnusable("tools/list", integration, servers);
+        const error = formatMcpFailureDiagnostic(withMcpIntegration(unusable, integration));
         await onToolsListResult({
           server: integration,
           ok: false,
           error,
+          ...reconnecting(unusable, findServer(skippedServers, integration)?.id),
         });
         return error;
       }
-      if (!(await dispatchAllowed())) return ACCESS_ENDED_TOOL_RESULT;
       try {
+        if (!(await dispatchTo(server)())) return ACCESS_ENDED_TOOL_RESULT;
         const defs = await listServerTools(server);
         await saveServerResult(server);
         await onToolsListed({ server: server.name, toolCount: defs.length });
@@ -991,14 +1039,19 @@ export function createMcpGatewayTools({
         if (isAccessDenial(error)) return ACCESS_ENDED_TOOL_RESULT;
         // The turn was stopped: not a server fault either.
         if (error instanceof McpAbortedError) return MCP_CANCELLED_TOOL_RESULT;
-        const diagnostic = withMcpIntegration(
-          diagnosticFromThrownError("tools/list", error),
-          server.name,
+        if (error instanceof McpCallRefusedError) {
+          await onToolsListResult({ server: server.name, ok: false, error: error.refusal.reason });
+          return error.refusal.message;
+        }
+        const diagnostic = explained(
+          server,
+          withMcpIntegration(diagnosticFromThrownError("tools/list", error), server.name),
         );
         await onToolsListResult({
           server: server.name,
           ok: false,
           error: formatMcpFailureDiagnostic(diagnostic),
+          ...reconnecting(diagnostic, server.id),
         });
         return `Couldn't reach ${server.name}:\n${failureForModel(server.name, diagnostic)}`;
       }
@@ -1037,10 +1090,17 @@ export function createMcpGatewayTools({
       const fail = async (
         server: string,
         diagnostic: McpFailureDiagnostic,
+        serverId?: string,
       ) => {
         const enriched = withMcpIntegration(diagnostic, server);
         const error = formatMcpFailureDiagnostic(enriched);
-        await onToolResult({ server, tool: toolName, ok: false, error });
+        await onToolResult({
+          server,
+          tool: toolName,
+          ok: false,
+          error,
+          ...reconnecting(diagnostic, serverId),
+        });
         return error;
       };
       let servers: McpServerConfig[];
@@ -1063,7 +1123,11 @@ export function createMcpGatewayTools({
       }
       const server = findServer(servers, input.integration);
       if (!server) {
-        return fail(input.integration, whyUnusable(toolName, input.integration, servers));
+        return fail(
+          input.integration,
+          whyUnusable(toolName, input.integration, servers),
+          findServer(skippedServers, input.integration)?.id,
+        );
       }
       let args: unknown = {};
       const rawArgs = input.arguments?.trim();
@@ -1094,19 +1158,24 @@ export function createMcpGatewayTools({
       // per-turn cache for this resolved server, so the gate below reads the
       // server's own annotations, never anything the model supplied.
       let def: McpToolDef | undefined;
-      if (!(await dispatchAllowed())) return ACCESS_ENDED_TOOL_RESULT;
       try {
+        if (!(await dispatchTo(server)())) return ACCESS_ENDED_TOOL_RESULT;
         def = (await listServerTools(server)).find((d) => d.name === toolName);
       } catch (error) {
         if (isAccessDenial(error)) return ACCESS_ENDED_TOOL_RESULT;
         if (error instanceof McpAbortedError) return MCP_CANCELLED_TOOL_RESULT;
+        if (error instanceof McpCallRefusedError) {
+          const { reason, message } = error.refusal;
+          await onToolResult({ server: server.name, tool: toolName, ok: false, error: reason });
+          return message;
+        }
         const failure = callNotSent(
-          withMcpIntegration(
-            diagnosticFromThrownError("tools/list", error),
-            server.name,
+          explained(
+            server,
+            withMcpIntegration(diagnosticFromThrownError("tools/list", error), server.name),
           ),
         );
-        await fail(server.name, failure);
+        await fail(server.name, failure, server.id);
         return `Couldn't read the list of tools from ${server.name}, so the call was not made:\n${failureForModel(server.name, failure)}`;
       }
       if (!def) {
@@ -1156,15 +1225,15 @@ export function createMcpGatewayTools({
         await settle?.({ ok: false, delivery: callSent ? "unknown" : "not_sent" });
         return MCP_CANCELLED_TOOL_RESULT;
       };
-      if (!(await dispatchAllowed())) return endedForAccess();
       try {
+        if (!(await dispatchTo(server)())) return endedForAccess();
         const result = await mcpCallTool(
           server.url,
           server.headers,
           toolName,
           args,
           {
-            beforeRequest: dispatchAllowed,
+            beforeRequest: dispatchTo(server),
             ...(recheck ? { beforeCall: recheck } : {}),
             onCallSent: () => {
               callSent = true;
@@ -1175,13 +1244,14 @@ export function createMcpGatewayTools({
         await settle?.({ ok: !result.isError });
         // A tool that only turned this call down says nothing about the server.
         if (!result.failure || isAuthFailure(result.failure)) {
-          await saveServerResult(server, result.failure);
+          await saveServerResult(server, { failure: result.failure, toolRan: !result.refused });
         }
         await onToolResult({
           server: server.name,
           tool: toolName,
           ok: !result.isError,
           ...(result.isError ? { error: result.text } : {}),
+          ...(result.failure ? reconnecting(result.failure, server.id) : {}),
         });
         return result.failure
           ? failureForModel(server.name, result.failure)
@@ -1192,7 +1262,7 @@ export function createMcpGatewayTools({
         if (error instanceof McpRedirectNotFollowedError) {
           // Sent, then redirected: never re-POSTed, outcome unknown. Access
           // that ended meanwhile still ends the turn (same unknown outcome).
-          if (!(await dispatchAllowed())) return endedForAccess();
+          if (!(await accessAllowed())) return endedForAccess();
           await settle?.({ ok: false, delivery: "unknown" });
           return fail(server.name, error.diagnostic);
         }
@@ -1221,9 +1291,9 @@ export function createMcpGatewayTools({
           });
           return error.refusal.message;
         }
-        const diagnostic = withMcpIntegration(
-          diagnosticFromThrownError(toolName, error),
-          server.name,
+        const diagnostic = explained(
+          server,
+          withMcpIntegration(diagnosticFromThrownError(toolName, error), server.name),
         );
         // Sent with no answer: the server may have acted.
         await settle?.(
@@ -1232,8 +1302,8 @@ export function createMcpGatewayTools({
             : { ok: false },
         );
         // Without one permission, the connection still works for the rest.
-        if (!isMissingPermission(diagnostic)) await saveServerResult(server, diagnostic);
-        await fail(server.name, diagnostic);
+        if (!isMissingPermission(diagnostic)) await saveServerResult(server, { failure: diagnostic });
+        await fail(server.name, diagnostic, server.id);
         return failureForModel(server.name, diagnostic);
       }
     },
@@ -1251,7 +1321,7 @@ export function createMcpGatewayTools({
     integration: string,
   ): Promise<{ server: string; toolLines: string[] } | null> => {
     // Resolving can refresh OAuth tokens with the provider, so ask first.
-    if (!(await dispatchAllowed())) return null;
+    if (!(await accessAllowed())) return null;
     let servers: McpServerConfig[];
     try {
       servers = await resolveServers();
@@ -1260,8 +1330,8 @@ export function createMcpGatewayTools({
     }
     const server = findServer(servers, integration);
     if (!server) return null;
-    if (!(await dispatchAllowed())) return null;
     try {
+      if (!(await dispatchTo(server)())) return null;
       const defs = await listServerTools(server);
       await saveServerResult(server);
       await onToolsListed({ server: server.name, toolCount: defs.length });

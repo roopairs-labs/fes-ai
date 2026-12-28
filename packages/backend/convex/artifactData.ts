@@ -6,7 +6,6 @@ import {
   internalMutation,
   internalQuery,
   type ActionCtx,
-  type QueryCtx,
 } from "./_generated/server";
 import {
   argsCacheKey,
@@ -20,6 +19,7 @@ import {
   bindingNotReadOnlyError,
 } from "./inference/bindingRead";
 import { isComposioReady } from "./connectors/state";
+import { connectionCheck, connectorStillCurrent } from "./connectors/stillConnected";
 import { applyChartBinding } from "./inference/chartBinding";
 import { mcpServerRevision } from "./agentKit/binding";
 import { isAuditedBindingRead } from "./agentKit/policy";
@@ -142,26 +142,6 @@ export const chartBinding = internalQuery({
     return phase.chart?.binding ?? null;
   },
 });
-
-/** The connector row a binding read went to is still that row: same owner,
- *  same config revision, still enabled and ready to use, and Integrations
- *  still on for its owner. */
-async function connectorStillCurrent(
-  ctx: QueryCtx,
-  userId: string,
-  serverId: Id<"mcpServers">,
-  revision: string,
-): Promise<boolean> {
-  const server = await ctx.db.get(serverId);
-  return (
-    !!server &&
-    server.userId === userId &&
-    server.enabled &&
-    isComposioReady(server) &&
-    (await mcpServerRevision(server)) === revision &&
-    !(await isTurnedOff(ctx, userId, "integrations"))
-  );
-}
 
 /** A cached result, only while its connector row is still current (read in
  *  the same query, so a disable or reconnect since the action's server
@@ -453,6 +433,7 @@ async function runDeclaredBinding(
 ): Promise<RawBindingResult> {
   const accessEnded = { ok: false as const, error: BINDING_ACCESS_ENDED_ERROR };
   const access = accessGateFor(ctx, userId);
+  const mayUse = connectionCheck(ctx, access, userId);
   if (!(await access.allowed())) return accessEnded;
   if (await isTurnedOff(ctx, userId, "integrations")) {
     return { ok: false, error: turnedOffText("integrations") };
@@ -574,7 +555,7 @@ async function runDeclaredBinding(
     tool: binding.tool,
     args,
     maxChars: BINDING_MAX_RESULT_CHARS,
-    beforeRequest: () => access.allowed(),
+    beforeRequest: () => mayUse(row),
   });
 
   const cacheTarget = {

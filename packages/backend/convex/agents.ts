@@ -197,10 +197,20 @@ export const createAgent = mutation({
 
 /** Replace an agent's recipe. Starters can't be edited; copy one instead. */
 export const updateAgent = mutation({
-  args: { id: v.id("agents"), ...agentInputFields },
-  handler: async (ctx, { id, ...input }) => {
+  args: {
+    id: v.id("agents"),
+    // The version the form opened. Tabs loaded before this existed don't send it.
+    expectedUpdatedAt: v.optional(v.number()),
+    ...agentInputFields,
+  },
+  handler: async (ctx, { id, expectedUpdatedAt, ...input }) => {
     const userId = await requireAgentsUser(ctx);
     const row = await requireOwnedAgent(ctx, userId, id);
+    if (expectedUpdatedAt !== undefined && expectedUpdatedAt !== row.updatedAt) {
+      throw new ConvexError(
+        "This agent changed since you opened it. Open it again to see the latest.",
+      );
+    }
     const spec = normalizeOrThrow(input);
     await ctx.db.replace(id, {
       userId,

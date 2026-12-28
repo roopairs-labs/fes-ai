@@ -4,21 +4,29 @@
    it: the table, the document's ID, the path and the validator. */
 import { createInterface } from "node:readline";
 
-const REFUSED = " does not match the schema";
-const SAFE = /^(\u001b\[\d+m)*(Path|Validator): /;
+/* Convex says that it failed, then names the document. The first line comes from
+   the version we pin, the second from their server, which can change without us.
+   Either one starts the hiding, wherever it is in its line. */
+const FAILED = "Schema validation failed";
+const DOCUMENT = /(?:Document with ID "\w+"|New document) in table "\w+" does not match the schema/;
+/* What comes after these words can already be the document. */
+const CUT = /^.*?(?:Schema validation failed\.?|does not match the schema)/;
+const SAFE = /^(?:\u001b\[\d+m)*(?:Path|Validator): /;
 
-let refused = false;
+let hiding = false;
+let named = false;
 for await (const line of createInterface({ input: process.stdin, crlfDelay: Infinity })) {
-  // From here on a line can hold stored text, whatever words are in it.
-  if (refused) {
-    if (SAFE.test(line)) console.log(line);
-    continue;
+  // Only once: after that, the same words can come from the document itself.
+  const document = named ? undefined : DOCUMENT.exec(line)?.[0];
+  const start = CUT.exec(line)?.[0] ?? line;
+  if (document) {
+    named = true;
+    console.log(`${document}. What it holds isn't shown, because this log is public.`);
+  } else if (!hiding) {
+    console.log(start);
+  } else if (SAFE.test(line)) {
+    console.log(line);
   }
-  const end = line.indexOf(REFUSED);
-  refused = end !== -1;
-  console.log(
-    refused
-      ? `${line.slice(0, end)}${REFUSED}. What it holds isn't shown, because this log is public.`
-      : line,
-  );
+  // From here on a line can hold stored text, whatever words are in it.
+  hiding ||= named || start !== line || line.includes(FAILED);
 }
