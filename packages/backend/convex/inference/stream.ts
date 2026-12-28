@@ -145,6 +145,7 @@ import { createWeatherTool, type WeatherPhasePayload } from "./weather";
 import { resolveWeatherUnits } from "./openMeteo";
 import { createFesClient, fesConfigFromEnv } from "../fes/client";
 import { FES_TOOLS, isFesToolName } from "../fes/schemas";
+import { localServiceRoute } from "../fes/serviceSearch";
 import { createFesTools } from "../fes/tools";
 import { withToolDeadline, withToolDeadlines } from "./toolDeadline";
 import { retryTransient } from "./transient";
@@ -1069,9 +1070,16 @@ export async function runAssistantTurn(
       // FES_DIRECTORY_MCP_URL; each result fills its pending phase so the
       // listing / company / coverage / brand / compare card renders.
       const fesConfig = fesConfigFromEnv();
+      const useFirstPartyRouting = !requestInfo.agent && !requestInfo.approvedCall &&
+        !requestInfo.latestMessageHasRuntimeMentions &&
+        !requestInfo.mcpServers.some((server) => server.mentioned) &&
+        !requestInfo.installedSkills.some((skill) => skill.mentioned);
+      const serviceRoute = fesConfig && useFirstPartyRouting ? localServiceRoute(requestInfo.said) : null;
+      const localService = serviceRoute === "safety-first" ? null : serviceRoute;
       const fesTools = fesConfig
         ? withToolDeadlines(createFesTools({
             client: createFesClient(fesConfig),
+            localService,
             onPhase: async (write) => {
               // A reply that has ended clears its own pending cards. A lookup
               // that was cut short with it is not the directory's failure.
@@ -2479,7 +2487,7 @@ export async function runAssistantTurn(
 
       // A chat running as an agent appends the agent's instructions after
       // the base prompt (agentKit/policy.ts), leaving prompts.ts alone.
-      const systemPrompt = withAgentPrompt(buildSystemPrompt({
+      const baseSystemPrompt = buildSystemPrompt({
         search: searchEnabled,
         webEnabled: exaApiKey !== undefined,
         compactionSummary: requestInfo.compactionSummary,
@@ -2509,7 +2517,17 @@ export async function runAssistantTurn(
         imageToolEnabled: imageToolAllowed,
         threadHtmlArtifacts: requestInfo.threadHtmlArtifacts,
         now: Date.now(),
-      }), requestInfo.agent);
+      });
+      const systemPrompt = withAgentPrompt(
+        localService
+          ? `${baseSystemPrompt}\n\nZIP ${localService.zip} is already known for this service request. Do not ask for a ZIP, city, or location confirmation, even as an optional follow-up, unless a tool reports a conflict with another location the user gave. When there are service cards, finish with what to ask the Service Company when calling.`
+          : baseSystemPrompt,
+        requestInfo.agent,
+      );
+      const product = activeAgent ? null : productAskedFor(requestInfo.imageRequest.prompt);
+      const canForceFirstTool = useFirstPartyRouting && !requestInfo.thinking && modelSlug === "openai/gpt-5.4-nano";
+      const firstTool = localService ? "find_by_brand"
+        : product && storeSearchTool[STORE_SEARCH_TOOL_NAME] ? STORE_SEARCH_TOOL_NAME : null;
       // Providers report the prompt side as one lump that also carries the
       // system prompt and tool schemas. Estimate the conversation content
       // actually sent so the usage tab can charge the user just for that.
@@ -3086,6 +3104,15 @@ export async function runAssistantTurn(
               maxSteps: TOOL_MAX_STEPS,
             });
             toolCallCount = decision.totalToolCalls;
+            if (steps.length === 0 && serviceRoute === "safety-first") {
+              return { ...replay, toolChoice: "none" };
+            }
+            if (steps.length === 0 && canForceFirstTool && firstTool) {
+              return {
+                ...replay,
+                toolChoice: { type: "tool", toolName: firstTool },
+              };
+            }
             // Once a question form is up, the turn must end so the user can
             // answer it — cut tools and have the model sign off in a line.
             // Same for an approval card: the user has to answer it first.
@@ -3864,7 +3891,6 @@ export async function runAssistantTurn(
 
         // Someone who asked for a product gets the stores, even from a model
         // that only asked something back. Agents don't have the store search.
-        const product = activeAgent ? null : productAskedFor(requestInfo.imageRequest.prompt);
         if (product) {
           await bestEffort(
             "store search offer",
