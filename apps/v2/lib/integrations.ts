@@ -41,6 +41,7 @@ export function useMentionableIntegrationsResult(isLocked: boolean): MentionTarg
       isLocked || off ? [] : mentionTargets({ overview, installed: installed ?? null, servers }),
     [isLocked, off, overview, installed, servers],
   );
-  const loaded = isLocked || off || Boolean(overview && installed && servers);
+  /* Turned off, the apps aren't known, so an edit leaves the saved ones. */
+  const loaded = isLocked || (!off && Boolean(overview && installed && servers));
   return { targets, loaded };
 }

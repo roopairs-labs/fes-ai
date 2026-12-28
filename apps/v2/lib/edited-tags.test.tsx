@@ -5,6 +5,8 @@ import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { getFunctionName } from "convex/server";
 
+import { WorkspaceModulesContext, type WorkspaceModules } from "./workspace-modules";
+
 import type { ChatMessage } from "./messages";
 
 /* The tags an edited message is saved with. The hook runs for real against a
@@ -78,13 +80,17 @@ const PLAIN: ChatMessage = { id: "m1", role: "user", content: "What is due", cre
 const TAGGED = { ...PLAIN, integrations: [integration("Tracker")], skills: [skillTag("Tables")] } as ChatMessage;
 
 /** What an edit of `message` to `text` sends along. */
-function tagsOf(message: ChatMessage, text: string) {
+function tagsOf(message: ChatMessage, text: string, modules: WorkspaceModules = { kind: "ineligible" }) {
   let tags: ReturnType<ReturnType<typeof useEditedTags>> = {};
   const Probe = (): ReactNode => {
     tags = useEditedTags(message)(text);
     return null;
   };
-  renderToStaticMarkup(<Probe />);
+  renderToStaticMarkup(
+    <WorkspaceModulesContext.Provider value={modules}>
+      <Probe />
+    </WorkspaceModulesContext.Provider>,
+  );
   return tags;
 }
 
@@ -116,4 +122,18 @@ test("a list that hasn't loaded leaves its tags alone", () => {
   expect(tagsOf(TAGGED, text)).toEqual(apps);
   rows = {};
   expect(tagsOf(TAGGED, text)).toEqual({});
+});
+
+test("while Integrations is turned off, the saved apps stay", () => {
+  const off: WorkspaceModules = {
+    kind: "ready",
+    userId: "casey",
+    workspaceId: "w1",
+    role: "member",
+    orders: true,
+    requests: true,
+    agents: true,
+    integrations: false,
+  };
+  expect(tagsOf(TAGGED, "@Tracker what is due", off)).toEqual({ skills: [] });
 });
