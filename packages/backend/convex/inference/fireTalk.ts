@@ -67,7 +67,7 @@ const HARMLESS = [
   /\b(?:liquid|hickory|mesquite|apple ?wood|oak|cherry|pecan|wood|cold|cigar\w*|tobacco|blue) smok(?:e|ed|ing)\b|\b(?:no|non|quit|quitting)[- ]smoking\b/g,
   /\bsmoking (?:areas?|sections?|lounge|patio|permit|ban|policy|signs?|hot|cabinet|wood|chips|process|meats?|brisket|ribs?|pork|chicken|fish|salmon|turkey|cheese|sausages?|cig\w*|weed|pot|(?:a|his|her|their) (?:cig\w*|joint|pipe|blunt|vape))\b/g,
   /\bsmoked (?:salmon|brisket|meats?|ribs?|turkey|pork|fish|cheese|sausages?|chicken|paprika|gouda|trout|ham|bacon|wings?|beef|duck|butter|salt|tofu|items?|foods?|products?)\b/g,
-  /\b(?:cook|chef|guy|server|staff|employee|busser|someone|people|he|she|they|guest|customer)s? (?:\w+ ){0,2}(?:smoking|smokes?) (?:in|on|at|by|outside|near|weed|cigarettes?)\b|\bcaught (?:\w+ ){1,3}smoking\b/g,
+  /\b(?:cook|chef|guy|server|staff|employee|busser|someone|people|he|she|they|guest|customer)s? (?:\w+ ){0,2}(?:smoking|smokes?) (?:in|on|at|by|outside|near|weed|cigarettes?)\b|\bcaught (?!(?:on )?fire\b)(?:\w+ ){1,3}smoking\b/g,
   /\b(?:legal|allowed|ok|okay|want|wants|like|likes|going|able|how|where|place|places|need|trying|plan\w*|time) to smoke\b|\b(?:can|do|does|may|should|could) (?:i|we|you|they|people|guests|customers|staff|employees) smoke\b/g,
   /\b(?:campanas?|extractor(?:es)?)(?: extractoras?)? (?:de|del|para) humos?\b|\bhumo liquido\b|\bsabor (?:a|de) humo\b|\bmal humo\b/g,
   // The flame of a burner or a pilot.
@@ -144,9 +144,21 @@ const WENT_UP =
 const COSTS =
   /[$%\u20ac]|\b(?:pric\w*|costs?|bills?|billing|rates?|fees?|charg\w*|rent|invoices?|contracts?|quotes?|cheap\w*|expensive|percent|dollars|bucks|month\w*|year\w*|haul\w*|vendors?|suppliers?|compan(?:y|ies)|provider|pickups?|pick ?ups?|budget|margins?|inflation|degrees|temp\w*)\b/;
 
+const FIRE_AS_ORDER = new RegExp("\\b(" + A_FIRE + ") fire (?=\\d|(?:the|my|his|her|their|him|them)\\b)", "g");
+
+/** Every way to read the message. "Kitchen fire 300 covers" may be a fire or an
+ *  order, and what "just went up" may burn. The most serious one counts, so a
+ *  reading can't hide what another one shows. */
+function readings(text: string): string[] {
+  const words = plain(text);
+  const asOrder = words.replace(FIRE_AS_ORDER, "$1 - ");
+  const asFire = COSTS.test(words) ? words : words.replace(WENT_UP, "$1 caught fire");
+  return [text, ...[asOrder, asFire].filter((other) => other !== words)];
+}
+
 /** The message with everything harmless set aside, one sentence at a time. */
 function threats(text: string): string {
-  const said = (COSTS.test(plain(text)) ? plain(text) : plain(text).replace(WENT_UP, "$1 caught fire")).replace(/\bon (?:\w+in(?:g|')?|damn|goddamn|actual|real|literal) fire\b/g, "on fire").replace(/^were on fire\b/, "we're on fire").replace(/\bpizza box(es)?\b/g, "carton$1");
+  const said = plain(text).replace(/\bon (?:\w+in(?:g|')?|damn|goddamn|actual|real|literal) fire\b/g, "on fire").replace(/^were on fire\b/, "we're on fire").replace(/\bpizza box(es)?\b/g, "carton$1");
   return setAside(said, [...HARMLESS, NOT_THERE, NOT_THERE_ES])
     .split(/(?<=[.?!])\s/)
     .map((sentence) => {
@@ -287,10 +299,12 @@ const ON_FIRE =
  *  is over, planned or only a topic. It leans to "now": a careful sentence too
  *  many hurts nobody. */
 export type FireTopic = "now" | "maybe" | "cooking" | "other";
+const MOST_SERIOUS_FIRST: FireTopic[] = ["now", "maybe", "cooking", "other"];
 
 export function fireTopic(text: string): FireTopic | null {
   if (isGreatNight(plain(text)) && !reportsFire(text)) return null;
-  return literalTopic(text) ?? (ON_FIRE.test(plain(text)) && !ON_SOMEONE.test(plain(text)) ? "maybe" : null);
+  const topics = readings(text).map((said) => literalTopic(said) ?? (ON_FIRE.test(plain(said)) && !ON_SOMEONE.test(plain(said)) ? "maybe" : null));
+  return MOST_SERIOUS_FIRST.find((topic) => topics.includes(topic)) ?? null;
 }
 
 /** The chat as the model reads it. When the latest message only tells of a great
@@ -338,7 +352,7 @@ export const saysAllClear = (text: string) =>
 /** Whether someone clearly reports smoke or fire in front of them. */
 export const reportsFire = (text: string): boolean =>
   // A line break can end a sentence or fall in the middle of one.
-  !isSmokingOil(text) && [text, text.replace(/\n+/g, " ")].some(reports);
+  readings(text).some((said) => !isSmokingOil(said) && [said, said.replace(/\n+/g, " ")].some(reports));
 
 function reports(text: string): boolean {
   const onlyBlaze = COOKS_WITH_SMOKE.test(plain(text)) && !WIRED.test(plain(text));

@@ -79,6 +79,11 @@ const REPORTS = [
   "the dumpster just went up, its by the back door",
   "trash can just went up help",
   "a towel just went up by the pilot",
+  "the dumpster just went up and its smoking",
+  "the dumpster just went up its smoking",
+  "the dumpster just went up something is smoking behind the line",
+  "the fryer just went up its smoking",
+  "the fryer caught fire its smoking",
 ];
 const REPORTS_ES = [
   "SE PRENDIO LA FREIDORA AYUDA",

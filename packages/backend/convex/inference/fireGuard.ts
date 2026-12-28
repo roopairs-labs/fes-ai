@@ -99,7 +99,7 @@ const FORBIDS = new RegExp(
   "(?:^[^\\p{L}]*(?:(?:here'?s|here is|this is|important|some) )*(?:(?:things?|what) (?:not to do|to avoid)|(?:(?:lo|cosas) )?que no (?:deben? |hay que )?hacer)|" +
     "(?:^|[.,;:!?]|\\b(?:and|y)\\b)[^\\p{L}.,;:!?]*(?:(?:please|also|important|you|everyone|staff|people|por favor|tambien) )*(?:" +
     "(?:do not|don'?t|(?:should|must) not|never|avoid)(?: (?:do|doing|touch\\w*|us(?:e|ing)|go(?:ing)?|(?:re-?)?enter\\w*|return\\w*|open\\w*|unplug\\w*|try\\w*|attempt\\w*|turn\\w*|switch\\w*|flip\\w*|reset\\w*|mov(?:e|ing)|pour\\w*|put\\w*|throw\\w*|operat\\w*|restart\\w*|handl\\w*))?|" +
-    "(?:no|nunca|eviten?)(?: (?:se |l[oa]s? |le )?(?:hag|hacer|deb|toc|toqu|us[ea]|apag|vuelv|entr|regres|abr|muev|mov|ech|intent|acerqu|desconect|desenchuf|prend|enciend|revis)\\w*)?))" +
+    "eviten?|(?:no|nunca)(?:(?=[^\\p{L}]*$)| (?:se |l[oa]s? |le )?(?:us(?:en|es|ar)|(?:hag|hac|deb|to(?:c|qu)|apagu?|vuelv|volv|entr|regres|abr|mue?v|ech|intent|acer(?:c|qu)|desconect|desenchuf|prend|enci?end|revis)(?:[ae][ns]?|[aei]r))(?:l[oa]s?|se|te|le)?)))" +
     "(?: (?:do|any|anything|of|these|this|those|the|following|things?|it|them|back|in|inside|into|to|for|on|near|yourself|yourselves|now|yet|ever|again|building|kitchen|equipment|unit|fire|area|while you wait|hacer|nada|de|esto|estas?|lo|siguiente|cosas|a|al|la|el|entrar|cocina|equipo|para|ahora|mientras|esperan?))*[^\\p{L}]*$",
   "u",
 );
