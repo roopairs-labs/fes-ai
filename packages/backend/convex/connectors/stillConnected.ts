@@ -5,6 +5,7 @@ import type { Id } from "../_generated/dataModel";
 import { internalQuery, type ActionCtx, type QueryCtx } from "../_generated/server";
 import { mcpServerRevision } from "../agentKit/binding";
 import { McpCallRefusedError } from "../inference/mcp";
+import { connectionGone } from "../inference/mcpDiagnostics";
 import { retryTransient } from "../inference/transient";
 import type { AccessGate } from "../membership/accessGate";
 import { isTurnedOff } from "../workspaceModules";
@@ -82,9 +83,10 @@ export function connectionCheck(ctx: Ctx, access: AccessGate, userId: string) {
     ]);
     if (!allowed) return false;
     if (connected.length === 0) {
+      const { reason, guidance } = connectionGone(name);
       throw new McpCallRefusedError({
         reason: `${name} was disconnected, paused or changed.`,
-        message: `${name} was disconnected, paused or changed while this reply was running, so nothing more was sent to it. Tell the user. They can check it on the Integrations page, then ask again.`,
+        message: `${reason} ${guidance}`,
       });
     }
     return true;

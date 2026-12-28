@@ -2287,8 +2287,12 @@ export async function runAssistantTurn(
         // refresh fails drops out rather than failing the turn. The gateway
         // tells the model about the ones left out here.
         const skippedServers: SkippedMcpServer[] = [];
-        const resolveConfigs = async (): Promise<McpServerConfig[]> =>
-          resolveMcpServerConfigs(await onlyConnected(ctx, userId, requestInfo.mcpServers), {
+        const resolveConfigs = async (): Promise<McpServerConfig[]> => {
+          const connected = await onlyConnected(ctx, userId, requestInfo.mcpServers);
+          for (const server of requestInfo.mcpServers) {
+            if (!connected.includes(server)) skippedServers.push({ name: server.name, gone: true });
+          }
+          return await resolveMcpServerConfigs(connected, {
             // An OAuth refresh is a provider request like any other: it goes
             // through the turn's access gate and stops with the turn.
             fetch: gatedFetch(access),
@@ -2322,6 +2326,7 @@ export async function runAssistantTurn(
             },
             onSkipped: (server) => skippedServers.push(server),
           });
+        };
 
         // Memoized so the OAuth refresh + header decryption run at most once
         // per turn, shared by every gateway call.

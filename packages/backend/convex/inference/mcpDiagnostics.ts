@@ -207,10 +207,16 @@ export function createMcpFailureDiagnostic(
   };
 }
 
+/** What the model reads when an app stopped being usable during the reply. */
+export const connectionGone = (name: string) => ({
+  reason: `Not run: ${name} was disconnected, paused or changed while this reply was running.`,
+  guidance: `Nothing more was sent to it, and it can't be used again in this reply. Tell the user they can check it on the Integrations page, then ask again. Don't tell them to approve anything.`,
+});
+
 /**
- * Why an integration the model named can't be used in this reply. One that was
- * left out is still connected. The model is told so, with what the user can do
- * about it, and never that it isn't connected.
+ * Why an integration the model named can't be used in this reply. One whose
+ * sign-in failed is still connected. The model is told so, with what the user
+ * can do about it, and never that it isn't connected.
  */
 export function unusableIntegration({
   operation,
@@ -238,7 +244,19 @@ export function unusableIntegration({
       requestWasSent: false,
     });
   }
-  const { name, signIn } = skipped;
+  const { name } = skipped;
+  if ("gone" in skipped) {
+    const { reason, guidance } = connectionGone(name);
+    return createMcpFailureDiagnostic({
+      operation,
+      code: "INTEGRATION_GONE",
+      reason,
+      retryGuidance: guidance,
+      retrySafe: false,
+      requestWasSent: false,
+    });
+  }
+  const { signIn } = skipped;
   return createMcpFailureDiagnostic({
     operation,
     ...(signIn === "expired"

@@ -764,7 +764,7 @@ export function createMcpGatewayTools({
    * memoize; both gateway tools await it on every call.
    */
   resolveServers: () => Promise<McpServerConfig[]>;
-  /** The connected servers `resolveServers` leaves out, filled in as it runs. */
+  /** The servers `resolveServers` leaves out, filled in as it runs. */
   skippedServers?: readonly SkippedMcpServer[];
   onToolsListed: (info: {
     server: string;
@@ -885,7 +885,9 @@ export function createMcpGatewayTools({
     unusableIntegration({
       operation,
       integration,
-      connected: [...servers, ...skippedServers].map((server) => server.name),
+      connected: [...servers, ...skippedServers.filter((server) => !("gone" in server))].map(
+        (server) => server.name,
+      ),
       skipped: findServer(skippedServers, integration),
     });
 

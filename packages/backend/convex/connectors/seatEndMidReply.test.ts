@@ -56,7 +56,7 @@ async function start() {
 test("a running reply sends the app nothing more, and goes on without it", async () => {
   const { chat, requests, moveOn } = await start();
   chat.model = async ({ results }) => {
-    if (results.length > 0) return results[0]!.includes("INTEGRATION_NOT_CONNECTED") ? "Gmail is gone." : "Sent.";
+    if (results.length > 0) return results[0]!.includes("Gmail was disconnected, paused or changed") ? "Gmail is gone." : "Sent.";
     await moveOn();
     return [email("one")];
   };
