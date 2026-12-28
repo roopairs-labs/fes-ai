@@ -11,7 +11,7 @@ import {
   useIncognitoSweep,
 } from "@/lib/incognito";
 import { pinRasterPath } from "@/lib/motion";
-import { ConfirmDialog } from "./confirm-dialog";
+import { LeaveIncognitoQuestion } from "./leave-incognito";
 
 /* The ghost button floating in the home face's top-right corner — the
    same perch the thread toolbar uses once a thread opens, so the corner
@@ -71,15 +71,7 @@ export function IncognitoToggle() {
           </AnimatePresence>
         </span>
       </motion.button>
-      <ConfirmDialog
-        open={confirming}
-        onOpenChange={setConfirming}
-        title="Leave incognito?"
-        message="Leaving deletes this chat, and you can't get it back."
-        confirmLabel="Leave and delete"
-        destructive
-        onConfirm={leave}
-      />
+      <LeaveIncognitoQuestion open={confirming} onOpenChange={setConfirming} onConfirm={leave} />
     </>
   );
 }

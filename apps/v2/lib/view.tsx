@@ -51,6 +51,10 @@ export function useView() {
   /* Service requests the team recorded. */
   const requestsOpen = pathname === "/requests";
 
+  /* None of the faces above: home, or a chat. */
+  const chatsOpen =
+    !settingsOpen && !integrationsOpen && !historyOpen && !ordersOpen && !agentsOpen && !requestsOpen;
+
   /* The chat face's current thread; null on home. Junk like
      /thread/a/b just reads as no thread — the route page canonicalizes. */
   const threadSegment = pathname.startsWith("/thread/")
@@ -114,6 +118,7 @@ export function useView() {
     ordersOpen,
     agentsOpen,
     requestsOpen,
+    chatsOpen,
     section,
     threadId,
     openSettings,

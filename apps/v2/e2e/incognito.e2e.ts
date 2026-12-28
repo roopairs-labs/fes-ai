@@ -51,3 +51,44 @@ test("a chat started right after going incognito stays", async ({ browserName, p
   await messageBox.press("Enter");
   await expect(page.getByText("Press it into the groove, corners first.")).toBeVisible();
 });
+
+test("leaving an incognito chat for a saved one asks first", async ({ browserName, page, setReply, signIn }) => {
+  const saved = `Which filter fits my fryer? Asked in ${browserName}.`;
+  const secret = `Who should I let go? Asked in ${browserName}.`;
+  await setReply({ to: saved, title: "Fryer filter", steps: [{ text: "The 14 inch one fits." }] });
+  await setReply({ to: secret, steps: [{ text: "Talk to them first." }] });
+  await signIn();
+  await page.goto("/");
+  await page.getByPlaceholder("Ask anything").fill(saved);
+  await page.getByPlaceholder("Ask anything").press("Enter");
+  await expect(page.getByText("The 14 inch one fits.")).toBeVisible();
+  const menu = page.locator("#app-sidebar");
+  const row = await menu.getByText("Fryer filter").boundingBox();
+
+  await menu.getByRole("button", { name: "New", exact: true }).click();
+  await page.getByRole("button", { name: "Go incognito" }).click();
+  await page.getByPlaceholder("Ask incognito").fill(secret);
+  await page.getByPlaceholder("Ask incognito").press("Enter");
+  const answer = page.getByText("Talk to them first.");
+  await expect(answer).toBeVisible();
+
+  /* The menu is hidden, but a little of it is left at the edge. */
+  await expect(menu).toHaveCSS("opacity", "0");
+  await page.mouse.click(4, row!.y + row!.height / 2);
+  const question = page.getByRole("dialog", { name: "Leave incognito?" });
+  await expect(answer).toBeVisible();
+  await expect(question).toBeHidden();
+
+  await page.goBack();
+  await expect(question).toBeVisible();
+  await question.getByRole("button", { name: "Cancel" }).click();
+  await expect(question).toBeHidden();
+  await expect(answer).toBeVisible();
+  await expect(page).toHaveURL("/");
+
+  await page.goBack();
+  await question.getByRole("button", { name: "Leave and delete" }).click();
+  await expect(page.getByText("The 14 inch one fits.")).toBeVisible();
+  await expect(answer).toBeHidden();
+  await expect(page).toHaveURL(/\/thread\//);
+});
