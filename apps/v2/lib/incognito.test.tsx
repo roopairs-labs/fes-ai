@@ -16,7 +16,7 @@ mock.module("convex/react", () => ({
       : before.useMutation(ref as never),
 }));
 
-const { latchIncognitoThread, openIncognitoChats, sweepsDone, useIncognitoActions } =
+const { holdFirstSend, latchIncognitoThread, openIncognitoChats, sweepsDone, useIncognitoActions } =
   await import("./incognito");
 
 /** The browser's lock list, shared by every tab. */
@@ -135,4 +135,34 @@ test("a first message that didn't go leaves nothing to ask about", async () => {
   latchIncognitoThread("next_try");
   await settle();
   expect(await openIncognitoChats()).toEqual(["next_try"]);
+});
+
+test("a message still waiting to be sent is thrown away with its chat", () => {
+  const { enter, leave } = tab();
+  enter();
+  let thrownAway = 0;
+  const release = holdFirstSend(() => (thrownAway += 1));
+
+  leave();
+  release?.();
+
+  expect(thrownAway).toBe(1);
+});
+
+test("a message that never left takes its mark with it", () => {
+  const { enter, leave } = tab();
+  enter();
+  let thrownAway = 0;
+  holdFirstSend(() => (thrownAway += 1))?.();
+
+  leave();
+
+  expect(thrownAway).toBe(0);
+});
+
+test("only an empty incognito chat has a first message to hold", () => {
+  expect(holdFirstSend(() => {})).toBeNull();
+  tab().enter();
+  latchIncognitoThread("mine");
+  expect(holdFirstSend(() => {})).toBeNull();
 });

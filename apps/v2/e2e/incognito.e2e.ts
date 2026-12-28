@@ -136,3 +136,53 @@ test("leaving asks while the first message is still on its way", async ({ browse
   await expect(page.getByPlaceholder("Ask anything")).toHaveValue("");
   await expect(page.getByText("Look at last month first.")).toBeHidden();
 });
+
+test("leaving asks while the first message waits for a photo", async ({ browserName, page, setReply, signIn }) => {
+  const saved = `Which hose fits my sink? Asked in ${browserName}.`;
+  const secret = `Who can lend me money? Asked in ${browserName}.`;
+  await setReply({ to: saved, title: "Sink hose", steps: [{ text: "The braided one fits." }] });
+  await setReply({ to: secret, steps: [{ text: "Start with your own bank." }] });
+  let finishUpload = () => {};
+  const uploaded = new Promise<void>((resolve) => (finishUpload = resolve));
+  let held = true;
+  await page.route("**/uploads/file**", async (route) => {
+    if (held) await uploaded;
+    /* The browser gives up on an upload that was thrown away. */
+    await route.continue().catch(() => {});
+  });
+  await signIn();
+  await page.goto("/");
+  await page.getByPlaceholder("Ask anything").fill(saved);
+  await page.getByPlaceholder("Ask anything").press("Enter");
+  await expect(page.getByText("The braided one fits.")).toBeVisible();
+  const question = page.getByRole("dialog", { name: "Leave incognito?" });
+
+  const sendWithPhotoAndGoBack = async () => {
+    await page.locator("#app-sidebar").getByRole("button", { name: "New", exact: true }).click();
+    await page.getByRole("button", { name: "Go incognito" }).click();
+    await page.locator("input[type=file]").first().setInputFiles("app/apple-icon.png");
+    await page.getByPlaceholder("Ask incognito").fill(secret);
+    await page.getByPlaceholder("Ask incognito").press("Enter");
+    await page.goBack();
+    await expect(question).toBeVisible();
+  };
+
+  await sendWithPhotoAndGoBack();
+  await question.getByRole("button", { name: "Leave and delete" }).click();
+  await expect(page.getByText("The braided one fits.")).toBeVisible();
+  const messageBox = page.getByPlaceholder("Ask anything");
+  await expect(messageBox).toHaveValue("");
+  await expect(page.getByText("apple-icon.png")).toBeHidden();
+  await expect(page.getByText(/That didn't send/)).toBeHidden();
+  /* The box is ready for the next message. */
+  await messageBox.fill("And a new washer?");
+  await expect(page.getByRole("button", { name: "Send message" })).toBeEnabled();
+  await messageBox.fill("");
+
+  held = true;
+  await sendWithPhotoAndGoBack();
+  await question.getByRole("button", { name: "Cancel" }).click();
+  held = false;
+  finishUpload();
+  await expect(page.getByText("Start with your own bank.")).toBeVisible();
+});

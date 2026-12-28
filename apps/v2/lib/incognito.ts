@@ -21,9 +21,9 @@ export type IncognitoState = {
   /** The ephemeral thread backing this session — latched on first send,
    *  never surfaced in the URL. */
   threadId: string | null;
-  /** The first message while it's on its way: there is a chat to lose, but
-   *  no thread for it yet. */
-  firstSend: object | null;
+  /** The first message from the press of Send until its thread exists: there
+   *  is a chat to lose, but nothing to show for it yet. */
+  firstSend: { onLeft?: () => void } | null;
 };
 
 const OFF: IncognitoState = { enabled: false, threadId: null, firstSend: null };
@@ -48,6 +48,20 @@ export function useIncognitoState(): IncognitoState {
     () => state,
     () => OFF,
   );
+}
+
+/** First send latches the freshly created thread; later sends reuse it. */
+/** Marks an empty chat's first message as on its way while it's still waiting
+ *  to be sent, say for an upload. `onLeft` runs if the chat is left before
+ *  its thread exists. Returns how to take the mark back should the message
+ *  never go, or null when there's nothing to mark. */
+export function holdFirstSend(onLeft: () => void) {
+  if (!state.enabled || state.threadId !== null || state.firstSend) return null;
+  const firstSend = { onLeft };
+  set({ ...EMPTY, firstSend });
+  return () => {
+    if (state.firstSend === firstSend) set(EMPTY);
+  };
 }
 
 /** First send latches the freshly created thread; later sends reuse it. */
@@ -131,8 +145,9 @@ export function useIncognitoActions() {
   );
 
   const leave = useCallback(() => {
-    const { threadId } = state;
+    const { threadId, firstSend } = state;
     set(OFF);
+    firstSend?.onLeft?.();
     if (threadId) deleteChat(threadId);
   }, [deleteChat]);
 
@@ -140,7 +155,7 @@ export function useIncognitoActions() {
    *  as soon as it exists. */
   const start = useCallback(
     async (send: () => Promise<string>) => {
-      const firstSend = {};
+      const firstSend = state.firstSend ?? {};
       set({ ...EMPTY, firstSend });
       try {
         await sweepsDone();
