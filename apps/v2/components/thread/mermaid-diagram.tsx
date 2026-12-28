@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import { IconArrowUpRight, IconCheck, IconCopy, IconSitemap } from "@tabler/icons-react";
 import type { CustomRendererProps } from "streamdown";
 
@@ -12,6 +12,16 @@ import { useIsDark } from "@/lib/theme";
 import { LinkGuard } from "./link-guard";
 
 const IMAGE_ORIGINS = firstPartyImageOrigins();
+
+/* In a narrow chat, as on a phone, a diagram doesn't shrink below this share of
+   the size it was drawn at: its 16px words stay above 11px, and the box scrolls
+   instead. */
+const SMALLEST = 0.7;
+
+function smallestWidth(svg: string) {
+  const drawn = Number(/ viewBox="[-\d.]+ [-\d.]+ ([\d.]+) [\d.]+"/.exec(svg)?.[1]);
+  return drawn > 0 ? `${Math.round(drawn * SMALLEST)}px` : "0";
+}
 
 async function draw(code: string, dark: boolean) {
   // Outside images would load on render (lib/mermaid-safety.ts): such a
@@ -61,7 +71,7 @@ export function MermaidDiagram({
   }, [svg, dark]);
 
   return (
-    <div className="my-3 overflow-hidden rounded-xl border border-border">
+    <div className="@container my-3 overflow-hidden rounded-xl border border-border">
       <div className="flex h-10 items-center gap-2 border-b border-border bg-muted/35 px-3">
         <IconSitemap size={15} className="text-muted-foreground" />
         <span className="min-w-0 flex-1 truncate text-xs font-medium">
@@ -92,7 +102,8 @@ export function MermaidDiagram({
       </div>
       {svg ? (
         <LinkGuard
-          className="flex justify-center overflow-x-auto p-4 [&_svg]:h-auto [&_svg]:max-w-full"
+          className="flex justify-center-safe overflow-x-auto p-4 [&_svg]:h-auto [&_svg]:max-w-full @max-lg:[&>svg]:min-w-(--smallest)"
+          style={{ "--smallest": smallestWidth(svg) } as CSSProperties}
           dangerouslySetInnerHTML={{ __html: svg }}
         />
       ) : failed ? (
