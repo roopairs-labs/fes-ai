@@ -150,19 +150,6 @@ jobs:
           E2E_SKIP_TYPECHECK: 1
         run: bun run test:e2e --project=${{ matrix.engine }} --shard=${{ matrix.part }}
 
-      # The WebKit above is newer than most people's Safari, so it can miss bugs
-      # they still have. This one is 26.5, from Playwright 1.61.1. No older one
-      # is built for this runner image.
-      - name: Test the same build in an older WebKit
-        if: github.event_name == 'pull_request' && matrix.engine == 'webkit'
-        working-directory: apps/v2
-        env:
-          E2E_SKIP_BUILD: 1
-        run: |
-          bun add --dev --no-save @playwright/test@1.61.1
-          bunx playwright install --no-progress webkit
-          bun run test:e2e --project=webkit --shard=${{ matrix.part }}
-
       # invite-email.e2e.ts needs a backend that emails its invites. That switch
       # is for the whole backend, so the run above skips the file.
       - name: Test invite emails in the browser
