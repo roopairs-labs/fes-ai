@@ -446,13 +446,15 @@ export function Composer({
     models.find((entry) => entry.key === sendModel) ??
     models[0] ??
     allModels[0];
+  const answeringModel =
+    allModels.find((entry) => entry.key === freeTier?.modelKey) ?? currentModel;
   const rejectionFor = (file: FileLike) =>
     /* Locked chats add one constraint on top of the model's: whatever they
        take has to be readable in the tab, because there's no server-side
        stage to convert it on. */
     (isLocked
       ? directAttachmentRejection(getAttachmentType(file))
-      : null) ?? attachmentRejectionReason(file, currentModel, isPaid === false);
+      : null) ?? attachmentRejectionReason(file, answeringModel, isPaid === false);
   const hasInvalidFiles = attachments.drafts.some(
     (draft) => draft.status === "error" || rejectionFor(draft) !== null,
   );
