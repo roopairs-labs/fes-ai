@@ -11,7 +11,7 @@ import {
 import { MAX_MCP_SERVERS_PER_USER, SERVER_LIMIT_MESSAGE } from "../mcpServers";
 import { assertStillAllowed, isStillAllowed } from "../membership/guard";
 import { appAccess } from "./appAccess";
-import { markProven } from "./authConfigs";
+import { keepsDefaults, markProven } from "./authConfigs";
 import { curatedToolkit } from "./catalog";
 import { COMPOSIO_API_BASE } from "./composioApi";
 import { isFullRevoke, isLegacyComposio, needsPin } from "./state";
@@ -201,7 +201,7 @@ async function sessionSettings(
     .withIndex("by_slug", (q) => q.eq("slug", install.toolkit))
     .unique();
   const listingTools = listing?.tools?.map((t) => t.name);
-  const access = appAccess(install.toolkit);
+  const access = keepsDefaults(install.toolkit) ? null : appAccess(install.toolkit);
   return {
     toolkit: install.toolkit,
     sessionId: install.sessionId,
@@ -754,6 +754,7 @@ export const setPinnedSession = internalMutation({
       { ...install, sessionId: args.sessionId, pinnedAccountId: args.connectedAccountId },
       { url: args.mcpUrl },
     );
+    if (install.accountAuthConfigId) await markProven(ctx, install.toolkit, install.accountAuthConfigId);
     const replaced =
       install.sessionId &&
       install.sessionId !== args.sessionId &&
@@ -1273,6 +1274,11 @@ export const markConnected = internalMutation({
     // The row is usable only once its session is pinned to `account`
     // (state.isComposioReady); the pin is created off this transaction.
     const pinned = account !== undefined && install.pinnedAccountId === account;
+    const signedInWith = args.attemptId
+      ? install.attempt?.authConfigId
+      : account === previous
+        ? install.accountAuthConfigId
+        : undefined;
     await patchInstall(
       ctx,
       row,
@@ -1282,6 +1288,7 @@ export const markConnected = internalMutation({
         ...(install.linkSessionId ? { linkSessionId: install.linkSessionId } : {}),
         ...(install.linkAuthConfigId ? { linkAuthConfigId: install.linkAuthConfigId } : {}),
         connectedAccountId: account,
+        ...(signedInWith ? { accountAuthConfigId: signedInWith } : {}),
         ...(pinned ? { pinnedAccountId: account } : {}),
         status: "connected",
         lastCheckedAt: now,
@@ -1292,9 +1299,6 @@ export const markConnected = internalMutation({
         authExpiredAt: undefined,
       },
     );
-    if (args.attemptId && install.linkAuthConfigId) {
-      await markProven(ctx, install.toolkit, install.linkAuthConfigId);
-    }
     if (account !== undefined && !pinned) await queuePin(ctx, row._id, account);
     if (account !== undefined && !row.integrationId) {
       await queueAccountNames(ctx, row.userId, [{ serverId: row._id, connectedAccountId: account }]);

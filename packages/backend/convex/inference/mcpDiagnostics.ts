@@ -623,6 +623,46 @@ export function explainMissingPermission(
   });
 }
 
+const APP_CALLS_USED_UP = "APP_CALLS_USED_UP";
+
+/** Composio's refusal once our plan's calls for the month, or the spend we
+ *  allow, are used up (HTTP 402, codes 5508 to 5510 in
+ *  github.com/ComposioHQ/composio, ts/packages/cli). */
+const PLAN_REFUSALS =
+  /\bMetering_(?:FreeAllowanceExhausted|SpendLimitReached|WalletBalanceExhausted)\b|reached the free tool call limit/i;
+const PLAN_CODES = new Set(["5508", "5509", "5510"]);
+
+/** The same failure in plain words when Composio refused it because FES AI has
+ *  used up its calls. It has nothing to do with the app or the person's sign-in. */
+function explainPlanLimit(diagnostic: McpFailureDiagnostic, answer: string): McpFailureDiagnostic {
+  const { status, code = "", reason } = diagnostic;
+  const refused = (status === 402 && PLAN_CODES.has(code)) || PLAN_REFUSALS.test(`${code} ${reason} ${answer}`);
+  if (!refused) return diagnostic;
+  return createMcpFailureDiagnostic({
+    operation: diagnostic.operation,
+    stage: diagnostic.stage,
+    integration: diagnostic.integration,
+    status: diagnostic.status,
+    requestId: diagnostic.requestId,
+    code: APP_CALLS_USED_UP,
+    reason: "FES AI has used up its calls to connected apps for this month.",
+    retrySafe: false,
+    retryGuidance:
+      "Nothing was sent to the app. Tell the user in plain words that FES AI has reached its monthly limit for connected apps, that it isn't their account or something they did, and that connected apps work again when the limit is raised or next month starts. Don't tell them to reconnect, and don't call a connected app again in this reply.",
+  });
+}
+
+/** A refused call, in plain words when it's one of the refusals we know.
+ *  `answer` is what came back, in full. */
+export function explainRefusal(diagnostic: McpFailureDiagnostic, answer = ""): McpFailureDiagnostic {
+  const explained = explainPlanLimit(diagnostic, answer);
+  return explained === diagnostic ? explainMissingPermission(diagnostic, answer) : explained;
+}
+
+/** Whether explainRefusal had words for this failure. */
+export const isExplained = (diagnostic: McpFailureDiagnostic): boolean =>
+  diagnostic.code === MISSING_PERMISSION || diagnostic.code === APP_CALLS_USED_UP;
+
 /**
  * Whether a failure means "the stored credential no longer works" rather than
  * "something went wrong once".
@@ -642,11 +682,11 @@ export function isAuthFailure(diagnostic: McpFailureDiagnostic): boolean {
   );
 }
 
-export const isMissingPermission = (diagnostic: McpFailureDiagnostic): boolean =>
+const isMissingPermission = (diagnostic: McpFailureDiagnostic): boolean =>
   diagnostic.code === MISSING_PERMISSION;
 
 /** Failures whose reason is already a sentence for the person. */
-const PLAIN_REASONS = new Set(["BAD_ADDRESS", "RESPONSE_TOO_LARGE", MISSING_PERMISSION]);
+const PLAIN_REASONS = new Set(["BAD_ADDRESS", "RESPONSE_TOO_LARGE", MISSING_PERMISSION, APP_CALLS_USED_UP]);
 /** JSON-RPC's code for a protocol version the server doesn't speak. */
 const UNSUPPORTED_VERSION = "-32022";
 /** Reasons written here because the server gave none. */

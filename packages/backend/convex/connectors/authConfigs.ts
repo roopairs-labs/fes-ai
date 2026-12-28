@@ -17,20 +17,20 @@ import { ComposioApiError, type ComposioClient } from "./composioApi";
 // then on. Older ones stay at Composio: deleting one takes its connections with
 // it.
 //
-// Only a finished sign-in shows that Composio and Google or Microsoft accept
-// the small one, so it never gets to stop anybody:
+// Only a connection that works shows that Composio and Google or Microsoft
+// accept the small one, so it never gets to stop anybody:
 //
-// - Composio refuses it: the same click signs in the way it did before, with
+// - Composio refuses it, or doesn't answer when we make it: the same click signs in the way it did before, with
 //   the store listing's auth config or Composio's own default.
-// - The provider's page refuses it, which we never hear about: until one person
-//   has finished with the small one, somebody whose last try with it didn't
-//   finish gets the old way next.
-// - COMPOSIO_DEFAULT_PERMISSIONS takes an app back to the old way, with no
-//   release.
+// - The provider's page refuses it, which we never hear about, or Composio
+//   refuses the finished connection its session: until the small one has worked
+//   for one person, somebody whose last try was with it gets the old way next.
+// - COMPOSIO_DEFAULT_PERMISSIONS takes an app back to the old way and all its
+//   tools, with no release.
 
 /** Whether this deployment keeps an app on the old, wider sign-in: "all", or
  *  Composio's names for the apps, as in "gmail,outlook". */
-function keepsDefaults(toolkit: string): boolean {
+export function keepsDefaults(toolkit: string): boolean {
   const apps = (process.env.COMPOSIO_DEFAULT_PERMISSIONS ?? "").toLowerCase().split(/[\s,]+/);
   return apps.includes("all") || apps.includes(toolkit);
 }
@@ -109,7 +109,7 @@ export const setRefused = internalMutation({
   },
 });
 
-/** Someone finished signing in with this auth config, so it works. */
+/** An account that signed in with this auth config has its session, so it works. */
 export async function markProven(
   ctx: MutationCtx,
   toolkit: string,
@@ -136,30 +136,18 @@ export async function withSmallestAccess<T>(
     toolkit,
     scopes,
   });
-  const unfinished = saved?.authConfigId && saved.authConfigId === linkAuthConfigId;
-  if (unfinished && !saved.proven) {
+  const lastTry = saved?.authConfigId && saved.authConfigId === linkAuthConfigId;
+  if (lastTry && !saved.proven) {
     console.warn(
-      `[connectors] ${toolkit}: a sign-in with the smaller permissions didn't finish, and none has yet. Using the old way this time.`,
+      `[connectors] ${toolkit}: the last try with the smaller permissions didn't work, and none has yet. Using the old way this time.`,
     );
     return signIn(undefined);
   }
 
-  let result: T;
-  try {
-    const authConfigId =
-      saved?.authConfigId ??
-      ((await ctx.runMutation(internal.connectors.authConfigs.save, {
-        toolkit,
-        scopes,
-        authConfigId: await client.createAuthConfig(toolkit, scopes),
-      })) as string);
-    result = await signIn(authConfigId);
-  } catch (error) {
-    // Anything else is ours to say, like a seat that ended meanwhile, or no
-    // answer at all, which the old way wouldn't get either.
-    if (!(error instanceof ComposioApiError)) throw error;
+  const theOldWay = async (error: unknown) => {
+    const why = error instanceof ComposioApiError ? `${error.status} ${error.message}` : String(error);
     console.error(
-      `[connectors] ${toolkit}: Composio refused the smaller permissions (${error.status} ${error.message}). Using the old way. A 401 or 403 means COMPOSIO_API_KEY can't write auth configs (docs/fes/LAUNCH.md, section 5).`,
+      `[connectors] ${toolkit}: Composio didn't take the smaller permissions (${why}). Using the old way. A 401 or 403 means COMPOSIO_API_KEY can't write auth configs (docs/fes/LAUNCH.md, section 5).`,
     );
     await ctx.runMutation(internal.connectors.authConfigs.setRefused, {
       toolkit,
@@ -167,6 +155,33 @@ export async function withSmallestAccess<T>(
       refused: true,
     });
     return signIn(undefined);
+  };
+
+  let authConfigId = saved?.authConfigId;
+  if (!authConfigId) {
+    let made: string;
+    try {
+      made = await client.createAuthConfig(toolkit, scopes);
+    } catch (error) {
+      // Connecting the old way never needs this request, so no answer to it
+      // mustn't stop anybody either.
+      return theOldWay(error);
+    }
+    authConfigId = (await ctx.runMutation(internal.connectors.authConfigs.save, {
+      toolkit,
+      scopes,
+      authConfigId: made,
+    })) as string;
+  }
+
+  let result: T;
+  try {
+    result = await signIn(authConfigId);
+  } catch (error) {
+    // Anything else is ours to say, like a seat that ended meanwhile, or no
+    // answer at all, which the old way wouldn't get either.
+    if (!(error instanceof ComposioApiError)) throw error;
+    return theOldWay(error);
   }
   if (saved?.refused) {
     await ctx.runMutation(internal.connectors.authConfigs.setRefused, {
