@@ -23,6 +23,7 @@ export type Run = { replies: Reply[]; used: Used; stopped?: string };
 
 /** With nothing but failures after this many, the rest would fail too. */
 const GIVE_UP_AFTER = 6;
+const CUT_SHORT = "the run reached its limit";
 
 export async function askAll(options: {
   questions: Question[];
@@ -34,6 +35,7 @@ export async function askAll(options: {
 }): Promise<Run> {
   const { metered, used, hasRoom } = meter(options.limits);
   const run: Run = { replies: [], used };
+  const atItsLimit = `It reached its limit of ${options.limits.calls} calls or $${options.limits.dollars}.`;
   const app = openApp();
 
   const askOne = async (question: Question): Promise<Answer> => {
@@ -42,7 +44,7 @@ export async function askAll(options: {
     try {
       const answer = await app.ask(question, async (request, init) => {
         const response = await model(request, init);
-        if (response.status === LIMIT_REACHED) problem = "the run reached its limit";
+        if (response.status === LIMIT_REACHED) problem = CUT_SHORT;
         else problem = response.status === 200 ? undefined : `OpenRouter answered ${response.status}: ${response.body.slice(0, 200)}`;
         return response;
       });
@@ -57,10 +59,11 @@ export async function askAll(options: {
   const jobs = Array.from({ length: options.times }, (_, round) => inOrder.map((question) => ({ question, round: round + 1 }))).flat();
   const work = async () => {
     for (let job = jobs.shift(); job; job = jobs.shift()) {
-      if (!hasRoom()) run.stopped ??= `It reached its limit of ${options.limits.calls} calls or $${options.limits.dollars}.`;
+      if (!hasRoom()) run.stopped ??= atItsLimit;
       if (run.stopped) return;
       const reply = { id: job.question.id, try: job.round, answer: await askOne(job.question) };
       run.replies.push(reply);
+      if (reply.answer.problem === CUT_SHORT) run.stopped ??= atItsLimit;
       if (run.replies.length >= GIVE_UP_AFTER && run.replies.every(({ answer }) => answer.problem)) run.stopped ??= `Every question failed: ${reply.answer.problem}`;
       options.onReply?.(reply, run);
     }

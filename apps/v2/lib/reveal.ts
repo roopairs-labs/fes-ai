@@ -20,8 +20,12 @@ export function revealInPane(element: HTMLElement) {
   const hidden = box.bottom + GAP - view.bottom;
   if (hidden <= 0) return;
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  pane.scrollBy({
-    top: Math.min(hidden, box.top - view.top),
-    behavior: reduced ? "auto" : "smooth",
-  });
+  const scroll = () =>
+    pane.scrollBy({
+      top: Math.min(hidden, box.top - view.top),
+      behavior: reduced ? "auto" : "smooth",
+    });
+  /* After the next paint. Until then, Safari 26.5 scrolls smoothly only as far
+     as the pane went before the element was added. */
+  requestAnimationFrame(() => requestAnimationFrame(scroll));
 }

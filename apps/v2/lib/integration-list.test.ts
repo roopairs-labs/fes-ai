@@ -205,6 +205,19 @@ describe("an app through Composio", () => {
     expect(card("Airtable", patch).connection?.account).toBeNull();
   });
 
+  test("its card says what the sign-in asks for, and says so when that is more than usual", () => {
+    const curated = [{ slug: "gmail", asksForMore: true }].map((patch) => ({
+      name: "Gmail",
+      description: "",
+      logoUrl: null,
+      categories: [],
+      ...patch,
+    }));
+    expect(card("Gmail").note).toContain("full access to your email");
+    expect(card("Gmail", { overview: overview({ curated }) }).note).toContain("asks for more than FES AI uses");
+    expect(card("Outlook", { overview: overview({ curated }) }).note).toContain("Microsoft will ask");
+  });
+
   test("a disconnect still being followed up stays on the card", () => {
     const gmail = card("Gmail", { overview: overview({ revocations: [reminder("gmail", "Gmail")] }) });
     expect(gmail.connection).toBeNull();

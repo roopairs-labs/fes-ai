@@ -84,6 +84,9 @@ test("beside a panel dragged as wide as it goes, the chat keeps 360px", async ({
   await page.setViewportSize({ width: 1280, height: 800 });
   await ask(page, question);
 
+  /* Until the panel has slid in, its edge isn't where the drag would look for it. */
+  const map = page.getByRole("complementary", { name: "Map" });
+  await expect.poll(async () => (await map.boundingBox())?.width).toBe(420);
   const edge = page.getByRole("button", { name: "Resize panel" });
   const { x, y } = (await edge.boundingBox())!;
   await page.mouse.move(x + 4, y + 300);

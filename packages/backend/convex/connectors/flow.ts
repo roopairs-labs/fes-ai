@@ -3,6 +3,7 @@ import { ConvexError, v } from "convex/values";
 import { internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { internalAction, type ActionCtx } from "../_generated/server";
+import { withSmallestAccess } from "./authConfigs";
 import { curatedToolkit, normalizeToolkitSlug } from "./catalog";
 import {
   callbackVerifierEnabled,
@@ -294,10 +295,10 @@ export function newAttemptId(): string {
  * (composioApi.sessionBody), hence the separate session. There is one per
  * row (`linkSessionId`), created on first use and reused for every attempt
  * the way a single session served links before pinning, so nothing piles up
- * at Composio; it is replaced only when Composio no longer knows it (404)
- * and deleted with the row on disconnect, never while an attempt it minted
- * could still finish. Its MCP URL is never stored, so nothing runs on it:
- * the row keeps its current (pinned) execution session until the new
+ * at Composio; it is replaced when Composio no longer knows it (404) or when
+ * this attempt uses another auth config (authConfigs.ts), and deleted with the
+ * row on disconnect. The attempt it minted gives way to the new one right
+ * after. Its MCP URL is never stored, so nothing runs on it: the row keeps its current (pinned) execution session until the new
  * account commits and flow.pinSession replaces it. No-auth toolkits need no
  * link and go live right away on a stored session (no account to pin).
  */
@@ -356,46 +357,60 @@ async function beginConnect(
     return { redirectUrl: null };
   }
 
-  /** Create a link session and store it in place of `expected`. A session
+  // The row's link session, and the auth config of ours it signs in with.
+  let { linkSessionId, linkAuthConfigId } = config;
+
+  /** Create a link session and store it in place of the row's. A session
    *  the row refuses is queued for deletion: by setLinkSession itself (row
    *  gone, another click won) or here (ended seat, thrown). */
-  const newLinkSession = async (expected: string | undefined): Promise<string> => {
+  const newLinkSession = async (ownConfigId: string | undefined): Promise<string> => {
     await requireSeat();
-    const session = await client.createSession(sessionConfig);
+    const session = await client.createSession({
+      ...sessionConfig,
+      authConfigId: ownConfigId ?? config.authConfigId,
+    });
     let result: { stored: boolean; current?: string };
     try {
       result = await ctx.runMutation(internal.connectors.rows.setLinkSession, {
         serverId,
         sessionId: session.sessionId,
         userId,
-        ...(expected ? { expected } : {}),
+        ...(linkSessionId ? { expected: linkSessionId } : {}),
+        ...(ownConfigId ? { authConfigId: ownConfigId } : {}),
       });
     } catch (error) {
       await queueCleanup(ctx, userId, [{ kind: "session", providerId: session.sessionId }]);
       throw error;
     }
-    if (result.stored) return session.sessionId;
-    if (result.current) return result.current;
-    throw new ConvexError("This connector was removed while connecting.");
+    const stored = result.stored ? session.sessionId : result.current;
+    if (!stored) throw new ConvexError("This connector was removed while connecting.");
+    linkSessionId = stored;
+    linkAuthConfigId = ownConfigId;
+    return stored;
   };
 
   const attemptId = newAttemptId();
   const callback = new URL(CALLBACK_PATH, siteUrl);
   callback.searchParams.set("server", serverId);
   callback.searchParams.set("attempt", attemptId);
-  let linkSessionId = config.linkSessionId ?? (await newLinkSession(undefined));
+
+  const linkWith = async (ownConfigId: string | undefined) => {
+    const mint = async (sessionId: string) => {
+      await requireSeat();
+      return client.createLink(sessionId, config.toolkit, callback.toString());
+    };
+    const reusable = linkAuthConfigId === ownConfigId ? linkSessionId : undefined;
+    if (!reusable) return mint(await newLinkSession(ownConfigId));
+    try {
+      return await mint(reusable);
+    } catch (error) {
+      if (!(error instanceof ComposioApiError && error.status === 404)) throw error;
+      // Composio no longer knows the stored link session: replace it once.
+      return mint(await newLinkSession(ownConfigId));
+    }
+  };
   await requireSeat();
-  let link;
-  try {
-    link = await client.createLink(linkSessionId, config.toolkit, callback.toString());
-  } catch (error) {
-    const gone = error instanceof ComposioApiError && error.status === 404;
-    if (!gone || linkSessionId !== config.linkSessionId) throw error;
-    // Composio no longer knows the stored link session: replace it once.
-    linkSessionId = await newLinkSession(linkSessionId);
-    await requireSeat();
-    link = await client.createLink(linkSessionId, config.toolkit, callback.toString());
-  }
+  const link = await withSmallestAccess(ctx, client, config, linkWith);
   // If this write is refused, no attempt is stored, so the link can never
   // connect (its callback's attempt id matches nothing), and the account the
   // link created is queued for deletion: by setAttempt itself, with the link
@@ -409,6 +424,7 @@ async function beginConnect(
         id: attemptId,
         connectedAccountId: link.connectedAccountId,
         startedAt: Date.now(),
+        ...(linkAuthConfigId ? { authConfigId: linkAuthConfigId } : {}),
       },
       userId,
       linkSessionId,

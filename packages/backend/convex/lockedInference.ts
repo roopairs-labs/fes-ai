@@ -457,12 +457,7 @@ export const streamLockedTurn = httpAction(async (ctx, request) => {
   ) {
     // Someone whose own key stopped working has one to fix, not one to add.
     const savedKey = await savedKeyProblem(ctx, identity.subject);
-    return fail(
-      savedKey
-        ? modelKeySentinel(savedKey)
-        : "Locked chats run on your own OpenRouter key. Add one in Settings > Models to use them.",
-      402,
-    );
+    return fail(modelKeySentinel(savedKey ?? "locked_no_key"), 402);
   }
 
   // The whole promise rests on the model not keeping what we hand it, so an

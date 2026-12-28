@@ -145,4 +145,19 @@ describe("the grader", () => {
     expect(rulesOf(gradeResults(asked, withMiles((at) => 200 + at)))).toEqual(["far_away"]);
     expect(rulesOf(gradeResults(question({ first: "cal-west-service-inc" }), [call!]))).toEqual(["wrong_first"]);
   });
+
+  test("lets far companies through only when nobody is closer and the model reads that", async () => {
+    const [call] = await playCalls([{ tool: "find_by_brand", args: { brand: "Hobart", relation: "services", zip: "94539" } }]);
+    const saved = call!.saved as Extract<PlayedCall["saved"], { tool: "find_by_brand" }>;
+    const [row] = saved.output.results;
+    const cards = (text: string, ...rows: Partial<typeof row>[]): PlayedCall[] => [
+      { ...call!, text, saved: { ...saved, output: { ...saved.output, results: rows.map((change) => ({ ...row!, ...change })) } } },
+    ];
+    const rules = (played: PlayedCall[]) => rulesOf(gradeResults(question({}), played));
+    const NOBODY = "None of these companies is known to be within 100 miles.";
+    expect(rules(cards("", { miles: 12 }, { miles: 140 }))).toEqual(["far_away"]);
+    expect(rules(cards(NOBODY, { miles: 140 }, { miles: 300 }))).toEqual([]);
+    expect(rules(cards("", { miles: 140 }, { miles: 300 }))).toEqual(["far_away"]);
+    expect(rules(cards("", { miles: 12 }, { miles: 140, coverage: { ...row!.coverage, state: "edge" } as never }))).toEqual([]);
+  });
 });

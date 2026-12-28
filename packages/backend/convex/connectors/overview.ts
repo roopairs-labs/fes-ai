@@ -2,6 +2,7 @@ import { ConvexError, v } from "convex/values";
 
 import type { Doc } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
+import { asksForMore } from "./authConfigs";
 import { CURATED_TOOLKITS } from "./catalog";
 import { composioApiKey, createComposioClient } from "./composioApi";
 import { userFacing } from "./errors";
@@ -22,6 +23,8 @@ export type ConnectorCard = {
   description: string;
   logoUrl: string | null;
   categories: string[];
+  /** Its sign-in asks for more than its card says (authConfigs.ts). */
+  asksForMore?: boolean;
 };
 
 /** "finishing": connected at Composio, but its session isn't pinned to the
@@ -165,6 +168,7 @@ export const overview = query({
           description: cached?.description ?? "",
           logoUrl: cached?.logoUrl ?? null,
           categories: cached?.categories ?? [],
+          asksForMore: await asksForMore(ctx, slug),
         };
       }),
     );

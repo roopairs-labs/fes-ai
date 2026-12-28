@@ -8,9 +8,12 @@ import { LOCATOR_TOOL_NAME, type LocatorResult } from "../../convex/fes/locatorT
 import type { FesResult } from "../../convex/fes/schemas";
 import { createFesTools } from "../../convex/fes/tools";
 import { createLoadSkillTool, LOAD_SKILL_NAME } from "../../convex/inference/skills";
+import type { StoreSearchResult } from "../../convex/storeSearch/types";
 import { recordedGeocoder } from "./places";
+import type { DirectoryRequest } from "./recordings";
+import { madeUpStoreSearch } from "./stores";
 
-export type SavedResult = FesResult | LocatorResult;
+export type SavedResult = FesResult | LocatorResult | StoreSearchResult;
 
 export type Toolbox = {
   tools: Record<string, Tool>;
@@ -19,8 +22,9 @@ export type Toolbox = {
 };
 
 /** The app's own tools for one turn: the directory, the manufacturer
- *  locators and the playbooks. */
-export function createToolbox(directory: FesClient): Toolbox {
+ *  locators, the playbooks and the store search. `said` is what the person
+ *  wrote, and `requests` collects what leaves the app. */
+export function createToolbox(directory: FesClient, { said, requests }: { said: readonly string[]; requests: DirectoryRequest[] }): Toolbox {
   const saved = new Map<string, SavedResult>();
   const save = async (write: { toolCallId: string; result?: SavedResult }) => {
     if (write.result) saved.set(write.toolCallId, write.result);
@@ -35,6 +39,7 @@ export function createToolbox(directory: FesClient): Toolbox {
         fetchSkill: async (name) => findBuiltinSkill(name),
         onLoaded: async () => {},
       }),
+      ...madeUpStoreSearch({ said, requests, onResult: (toolCallId, result) => void saved.set(toolCallId, result) }),
     },
   };
 }
