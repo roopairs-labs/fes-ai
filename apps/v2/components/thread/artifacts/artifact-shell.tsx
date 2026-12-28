@@ -7,6 +7,7 @@ import {
   useState,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
+  type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
 import { motion, useIsPresent, useReducedMotion } from "motion/react";
@@ -20,6 +21,7 @@ import {
 
 import { toggleArtifactFullscreen, useArtifactPanel } from "@/lib/artifact-panel";
 import { modalStack, trapFocus } from "@/lib/modal-stack";
+import { overlayOpen } from "@/lib/open-overlay";
 import {
   DOCUMENT_PANEL_DEFAULT_WIDTH,
   clampDocumentPanelWidth,
@@ -49,6 +51,33 @@ type ShellProps = {
   fullscreen?: boolean;
   children: ReactNode;
 };
+
+/* Escape closes the panel, unless something in front of it takes the key: a
+   menu, a dialog, or a text box that has its own use for it. The listener stays
+   put while the panel is up, so it runs before the one of anything opened
+   later, while that is still on the page. A panel that is itself a dialog
+   passes its ref, and sits still once another one covers it. */
+function useEscapeToClose(
+  onClose: () => void,
+  panelRef?: RefObject<HTMLElement | null>,
+) {
+  const onCloseRef = useRef(onClose);
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.isComposing) return;
+      const panel = panelRef?.current;
+      if (event.defaultPrevented || panel?.closest("[inert]")) return;
+      if (overlayOpen(panel)) return;
+      onCloseRef.current();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [panelRef]);
+}
 
 const GLIDE = {
   type: "tween",
@@ -127,13 +156,7 @@ export function EmbeddedPanel({
   const resizeCleanupRef = useRef<(() => void) | null>(null);
   useEffect(() => () => resizeCleanupRef.current?.(), []);
 
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  useEscapeToClose(onClose);
 
   /* Drag the left edge: pulling left (smaller clientX) widens the panel. */
   const onResizePointerDown = useCallback(
@@ -261,10 +284,6 @@ export function OverlayPanel({ label, onClose, children }: ShellProps) {
     element.className = "contents";
     return element;
   });
-  const onCloseRef = useRef(onClose);
-  useEffect(() => {
-    onCloseRef.current = onClose;
-  }, [onClose]);
 
   useEffect(() => {
     if (!host) return;
@@ -280,16 +299,9 @@ export function OverlayPanel({ label, onClose, children }: ShellProps) {
   useEffect(() => {
     const panel = panelRef.current;
     if (!host || !panel) return;
-    const release = trapFocus(panel);
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !host.inert) onCloseRef.current();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      release();
-    };
+    return trapFocus(panel);
   }, [host]);
+  useEscapeToClose(onClose, panelRef);
 
   if (!host) return null;
 
