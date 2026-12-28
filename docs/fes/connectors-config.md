@@ -2,16 +2,40 @@
 
 ## How any app connects
 
-David's rule, decided December 27, 2026. Take the first level that fits:
+David's four levels, decided December 27, 2026. Take the first one that fits.
 
-1. **It's publicly available in Composio:** we use Composio.
-2. **It's not in Composio but has its own MCP server:** people connect to that.
-3. **It has neither:** we build our own plugin.
-4. **People can always add their own MCP server.**
+1. **Every app that is ready in Composio is on the Integrations page.** They sit under Composio's own category names, in Composio's order of use, with nothing customized. Nobody has to sign in to an app first for it to go live. Each app says how people connect it: "OAuth", "API key", "No sign-in", or Composio's own method in plain words. The button is the same everywhere, and Composio's page asks for the key.
+2. **A company's own MCP server that anyone can connect to is added.** The company made it itself, the app isn't in Composio, and nobody has to ask the company first. It gets a prefilled entry in the registry, like FMX and MaintainX: one Connect button, and the person signs in on the company's page. An app with no MCP server, with one somebody else built, or with one that needs approval is set aside. The list is below, and the work waits until after launch (ROO-1408).
+3. **What we can't do ourselves, we don't do.** Nobody registers FES AI with an app maker, and nobody emails, applies to or fills in a form with Composio or any provider. An app that needs that says "Not available yet" and gets no other work. The one exception is a company's own MCP server that accepts us with no registration by hand and no contact. Those are checked after launch (ROO-1407). Jobber's server has no automatic registration, so it is out for now.
+4. **A connector of our own waits for a real customer.** ServiceChannel, Corrigo, UpKeep and Toast aren't in Composio and have no MCP server of their own that we could find. For launch we build nothing for them: no build, no research, no contact. ServiceChannel is first, and only when a real customer asks for it. Starting it, or paying for its API access, goes back to David then. If one of the four publishes its own open MCP server, it moves to level 2.
 
-No paid middleman in between.
+Whatever the level, people can always add their own MCP server (section 6), and there is no paid middleman in between.
 
 Exception (Aside's suggestion, not David's): MaintainX is in Composio too (API key only), but the live card keeps MaintainX's own server because its one-click sign-in is easier for people.
+
+### Level 2: the 15 to add after launch
+
+Checked on public pages only, December 27, 2026. Each company has its own page about its server, and the server publishes automatic registration with S256. Nobody has signed in to any of them. An app is added once automatic registration accepts our callback and Connect reaches the company's sign-in page. If it refuses our address, the app is set aside like Ecotrak.
+
+| App | Server | Good to know |
+|---|---|---|
+| ResQ | `https://api.getresq.com/mcp` | |
+| Xenia | `https://mcp.xenia.team/mcp` | |
+| Visitt | `https://mcp.visitt.io/mcp` | |
+| Cryotos | `https://mcp.cryotos.com/mcp` | Check first: it lists only sign-in methods with a client secret, and `mcpOAuth.ts` registers with "none" |
+| MarginEdge | `https://mcp.marginedge.com/mcp` | Read only. Needs a MarginEdge Admin or Franchisee Admin |
+| Apicbase | `https://mcp.apicbase.com/mcp` | Australia: `https://mcp.au1.apicbase.com/mcp` |
+| Deliverect | `https://mcp.deliverect.com/mcp` | Read only |
+| Foodics | `https://mcp.foodics.com/mcp` | Read only. Needs the owner account |
+| Fiest | `https://mcp.fiest.io/mcp` | |
+| Bytes | `https://api.byteseats.com/mcp` | |
+| Fergus | `https://mcp.fergus.com/mcp` | Needs a Full User with Master permissions |
+| JobTread | `https://api.jobtread.com/mcp` | |
+| FieldCamp | `https://mcp.fieldcamp.ai/mcp` | |
+| Trak | `https://mcp.trak.co/mcp` | |
+| Repair-CRM | `https://repaircrm.app/mcp` | Read only. Needs an AI Seat |
+
+Set aside, with no work: Facilio, Onetrace, Coast, MaintMaster, Infraspeak, Fracttal, Ecotrak, Jobber and Housecall Pro. AccuLynx is in Composio already.
 
 ## What each connector needs
 
@@ -34,7 +58,16 @@ Where variables live: every connector secret is a Convex environment variable on
 
 ## 1. Composio toolkits (the Integrations page)
 
-Each user connects their own SaaS account through Composio's hosted sign-in. Chat then calls that toolkit's tools through a per-user Tool Router session pinned to the connected account (`packages/backend/convex/connectors/*`). The curated list comes from the integration registry, `packages/backend/convex/integrationRegistry/entries.ts`; any other toolkit in Composio's catalog is reachable through "Show more apps" at the bottom of the page.
+Each user connects their own SaaS account through Composio's hosted sign-in. Chat then calls that toolkit's tools through a per-user Tool Router session pinned to the connected account (`packages/backend/convex/connectors/*`). The integration registry, `packages/backend/convex/integrationRegistry/entries.ts`, holds the setup, logos and wording of the apps we wrote up ourselves. It doesn't decide which apps are available: every other toolkit in Composio's catalog is too.
+
+**The catalog is our own copy.** `connectors/sync.ts` saves all of it once a day, and when someone opens the page with a copy older than that, in about six requests. Paging, categories and search read the copy (`connectors/browse.ts`), so browsing never asks Composio. While Composio is down the last copy stays.
+
+- **Categories:** Composio's API gives an app tags, not a category. `connectors/categories.ts` turns the tags into the 19 names. An app can be in several. One whose tags say nothing about what it does (only "model-context-protocol") is under "All toolkits" and in search. The log names a tag that has no category yet.
+- **Left out** (`connectors/offered.ts`), on the page and in `flow.connect`:
+  - Apps that act on Composio's account or ours: Composio itself, its test app, Google Maps and Google Super. Composio [bills Google Maps in credits](https://composio.dev/pricing/platform) from the first call, outside Instant.
+  - Apps with no sign-in, unless all their tools do is look up public information. We read the tools of each one on December 27, 2026. A new one stays out until somebody reads its tools.
+- **Our plan's limits** are for everyone together: 100,000 tool calls a month, and 20,000 of those through Composio's own OAuth apps. On the free plan calls stop at the limit until the next month. The chat then says so in plain words (`explainPlanLimit` in `inference/mcpDiagnostics.ts`).
+- **Approval:** every action in every app waits for the person's approval, whatever the app says about it (`agentKit/policy.ts`, `tests/newAppApproval.test.ts`).
 
 This is level 1 of [the rule above](#how-any-app-connects). Each of these registry entries also has a `source` note on what stands in the way of the vendor's own MCP server. The vendor pages behind those reasons, read on December 27, 2026: [Google's servers](https://developers.google.com/workspace/guides/configure-mcp-servers) and [Google's app review](https://developers.google.com/workspace/gmail/api/auth/scopes), [Microsoft](https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/), [Slack](https://docs.slack.dev/ai/slack-mcp-server/), [Intuit](https://developer.intuit.com/app/developer/qbo/docs/get-started/develop-your-mcp-app), [HubSpot](https://developers.hubspot.com/docs/apps/developer-platform/build-apps/create-a-custom-mcp-connector), [Salesforce](https://developer.salesforce.com/docs/platform/hosted-mcp-servers/guide/setup-overview), [Notion](https://developers.notion.com/guides/mcp/build-mcp-client), [Airtable](https://airtable.com/developers/agents/mcp/getting-started) and [Twilio](https://www.twilio.com/docs/ai/mcp).
 
@@ -42,11 +75,11 @@ This is level 1 of [the rule above](#how-any-app-connects). Each of these regist
 - **Vendor setup (Composio dashboard, the project the API key belongs to):**
   1. Set the project's callback verifier URL to `<app origin>/connectors/verify`, then `COMPOSIO_CALLBACK_VERIFIER=on`. Production has both, read in the Composio and Convex dashboards on December 27, 2026, and has to keep both: with only one of them, no OAuth connection can finish. A deployment without them finishes sign-ins on the callback instead.
   2. Add a webhook to `https://<deployment>.convex.site/composio/webhook` for the `connected_account.expired` event, and put its signing secret in `COMPOSIO_WEBHOOK_SECRET`.
-  3. Each curated toolkit needs an auth config Composio can use. Toolkits with Composio-managed auth work as is. A toolkit without managed auth (check the toolkit page in Composio's catalog) needs a custom auth config created with the app's own credentials for that provider, or removal from the registry. In "Show more apps", one that only takes OAuth and has no managed auth says "Not available yet" in place of its button, and `flow.connect` refuses it.
-  4. Check the Composio plan's tool-call allowance against expected use, including any separate cap on Composio-managed apps.
+  3. Each curated toolkit needs an auth config Composio can use. Toolkits with Composio-managed auth work as is. One that only takes OAuth and has no managed auth would need an app of ours registered with that provider, which we don't do (level 3). It says "Not available yet" in place of its button, and `flow.connect` refuses it.
+  4. Check the Composio plan's two limits (above) against expected use.
   5. Instant: every session the app creates from now on sets `instant: false`, so it never spends from the org's Composio balance through Composio-owned accounts, whatever the project's "Instant Toolkits" setting (https://docs.composio.dev/docs/instant-tools). Sessions stored before that keep Composio's default (Instant permitted) until they are recreated: a pinned session on its next re-pin, a link session when Composio drops it, and a stored no-auth session only when the row is removed and added again. Keep the project's "Instant Toolkits" setting off (its default) to cover them.
 - **What Google and Microsoft are asked for:** `packages/backend/convex/connectors/appAccess.ts` has the permissions and the tools for Gmail, Google Calendar, Google Sheets, Google Drive and Outlook. The first time someone connects one of them, the app makes its own auth config at Composio ("FES AI gmail" and so on) that asks for only those, and uses it for everybody after that. The key needs read and write access to auth configs.
-  - Every permission on the list is one Composio's managed app asks for by default. Composio passes other ones on, but Google can then show "This app is blocked" (https://docs.composio.dev/docs/authentication/controlling-scopes#google-scope-approvals, https://github.com/ComposioHQ/composio/issues/3281). Asking Gmail for less than full mail access needs a Google app of our own.
+  - Every permission on the list is one Composio's managed app asks for by default. Composio passes other ones on, but Google can then show "This app is blocked" (https://docs.composio.dev/docs/authentication/controlling-scopes#google-scope-approvals, https://github.com/ComposioHQ/composio/issues/3281). Asking Gmail for less than full mail access would need a Google app of our own, which we don't register (level 3).
   - Nobody is stopped by a refused one (`connectors/authConfigs.ts`). When Composio refuses it, or doesn't answer when the auth config is made, the same click signs in the old way, and the log says `Composio didn't take the smaller permissions`. When Google's or Microsoft's page refuses it, or Composio refuses the finished connection its session, connecting again goes the old way, until the small one has worked for one person.
   - Older auth configs and the people connected with them stay as they are. Somebody connected before gets the small set when they sign in again, and the shorter tool list then or when their session is made again.
   - **To go back:** `npx convex env set --prod COMPOSIO_DEFAULT_PERMISSIONS all`, or app names, as in `gmail,outlook` (the others are `googlecalendar`, `googlesheets` and `googledrive`). It works on the next click, with no release, and gives the app all of Composio's tools again. The card then says that the sign-in asks for more. `npx convex env remove --prod COMPOSIO_DEFAULT_PERMISSIONS` undoes it.
@@ -96,13 +129,12 @@ Prefilled custom MCP servers for maintenance and work-order systems (the registr
 | MaintainX | OAuth, one click | The customer's MaintainX plan includes its MCP assistant |
 | FMX | OAuth, one click | FMX MCP access on the customer's account |
 | Limble | API key headers | A Limble API key pair from the customer's administrator |
-| Ecotrak | Coming soon | Ecotrak allowlists the app's OAuth callback host |
-| Square | Coming soon | Listed here, but it is in Composio, so it connects there ([level 1](#how-any-app-connects)), not tested yet |
+| Ecotrak | Not available yet | Nothing from us. Its server only takes sign-in addresses it has approved, and we don't ask (level 3) |
 | Roopairs | Coming soon | Someone with an account signs in to its own server once and asks a question |
-| ServiceChannel, Corrigo, UpKeep, Toast | Coming soon | In neither Composio nor an official MCP server, so each needs our own plugin ([level 3](#how-any-app-connects)) |
+| ServiceChannel, Corrigo, UpKeep, Toast | Not available yet | In neither Composio nor an official MCP server. We build nothing until a real customer asks ([level 4](#how-any-app-connects)) |
 
 - **Needs:** `MCP_ENCRYPTION_KEY`.
-- **Vendor setup:** for vendors that allowlist callbacks, register `https://<deployment>.convex.site/mcp/oauth/callback`. If the Convex site host changes, update every allowlist entry.
+- **Vendor setup:** none. A vendor that only takes callbacks it has approved is out (level 3).
 - **Verify:** on a plan with custom servers, click Connect on an OAuth preset, sign in at the vendor, return to the app, and check the row is connected. Then ask chat for open work orders.
 - **Limits:** chat shows the model up to 40 of a server's tools with their inputs and names the rest. On a very large server it names as many as fit, and the model can search the others.
 
@@ -116,6 +148,6 @@ A user adds any MCP URL with headers or OAuth.
 - **Changing an address:** a saved header value or sign-in only goes to the exact address it was saved for. At a new address, Test and Save ask for the value again, and a server that uses OAuth has to be connected again.
 - **When Connect fails,** the message says why. Three of them need more than another try:
   - **"This server's sign-in details are for a different address."** The usual cause is an older address that ends in `/sse`. Use the one in the vendor's current docs, which usually ends in `/mcp`.
-  - **"This service only lets approved apps sign in."** The vendor has to add FES AI first, with the callback `https://<deployment>.convex.site/mcp/oauth/callback`. Until then only an API key works, if the vendor has them.
+  - **"This service only lets approved apps sign in."** Only an API key works, if the vendor has them. We don't ask vendors to approve FES AI (level 3).
   - **"This server doesn't offer OAuth."** Remove the server and add it again with Headers.
 - **Limits:** a paid feature.

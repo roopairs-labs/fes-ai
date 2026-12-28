@@ -90,8 +90,8 @@ test("the share page has each chart, where it was in the reply", async () => {
   const { messages } = await page(t, await sharedChat(t, REPLIES));
 
   expect(messages.filter(({ role }) => role === "assistant").map(({ content, charts }) => ({ content, charts }))).toEqual([
-    { content: REPLIES[0]!.content, charts: [{ chart: BUDGET, contentOffset: 23 }] },
-    { content: "", charts: [{ chart: VISITS, contentOffset: null }] },
+    { content: REPLIES[0]!.content, charts: [{ chart: BUDGET, contentOffset: 23, index: 1 }] },
+    { content: "", charts: [{ chart: VISITS, contentOffset: null, index: 0 }] },
   ]);
 });
 

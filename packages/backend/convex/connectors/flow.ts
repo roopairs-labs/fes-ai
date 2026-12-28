@@ -1,7 +1,7 @@
 import { ConvexError, v } from "convex/values";
 
 import { internal } from "../_generated/api";
-import type { Id } from "../_generated/dataModel";
+import type { Doc, Id } from "../_generated/dataModel";
 import { internalAction, type ActionCtx } from "../_generated/server";
 import { withSmallestAccess } from "./authConfigs";
 import { curatedToolkit, normalizeToolkitSlug } from "./catalog";
@@ -12,6 +12,7 @@ import {
   requireComposioClient,
   type ComposioClient,
 } from "./composioApi";
+import { isOffered } from "./offered";
 import { isTransient, SIGN_IN_NOT_FINISHED, SIGN_IN_OVER, userFacing } from "./errors";
 import { takeOrRefuse } from "./quota";
 import { type CleanupItem, type ConnectConfig, type PinConfig } from "./rows";
@@ -477,16 +478,17 @@ export const connect = action({
     await takeOrRefuse(ctx, userId, "connect");
     try {
       const client = requireComposioClient();
-      const cached: { name: string } | null = await ctx.runQuery(
+      const cached: Doc<"composioToolkits"> | null = await ctx.runQuery(
         internal.connectors.sync.getCached,
         { slug: toolkit },
       );
-      let name = cached?.name ?? curatedToolkit(toolkit)?.name;
-      if (!name) {
-        const found = await client.getToolkit(toolkit);
-        name = found?.name ?? toolkit;
-        // Its card has no Connect button. This is for an older page.
-        if (found?.needsOwnApp) throw new ConvexError(`${name} isn't available in FES AI yet.`);
+      const ours = curatedToolkit(toolkit)?.name;
+      const app = cached ?? (ours ? null : await client.getToolkit(toolkit));
+      const name = app?.name ?? ours ?? toolkit;
+      // Its card has no Connect button, or it has no card. This is for an
+      // older page, and for anyone who asks without one.
+      if (app?.needsOwnApp || !isOffered(app ?? { slug: toolkit, noAuth: false })) {
+        throw new ConvexError(`${name} isn't available in FES AI yet.`);
       }
       const serverId: Id<"mcpServers"> = await ctx.runMutation(
         internal.connectors.rows.ensureConnectorRow,

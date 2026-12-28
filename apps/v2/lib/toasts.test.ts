@@ -72,6 +72,53 @@ describe("a delete with Undo", () => {
   });
 });
 
+describe("a delete that the server hears about", () => {
+  function deleteChat(start: () => Promise<unknown>) {
+    const restore = mock(() => Promise.resolve());
+    const commit = mock(() => Promise.resolve());
+    requestDelete({ id: "chat", message: "Deleted", start, restore, commit });
+    return { restore, commit };
+  }
+
+  test("goes out when its time is up, and says nothing about Undo", async () => {
+    const { restore, commit } = deleteChat(async () => true);
+    await pass(20);
+    expect(commit).toHaveBeenCalledTimes(1);
+    expect(restore).not.toHaveBeenCalled();
+  });
+
+  test("tells the server about Undo, once", async () => {
+    const { restore, commit } = deleteChat(async () => true);
+    undoDelete("chat");
+    undoDelete("chat");
+    await pass(600);
+    expect(restore).toHaveBeenCalledTimes(1);
+    expect(commit).not.toHaveBeenCalled();
+  });
+
+  for (const [why, start] of [
+    ["was brought back in another tab", async () => false],
+    ["couldn't start", () => Promise.reject(new Error("Server Error"))],
+  ] as const) {
+    test(`stops when it ${why}`, async () => {
+      const { restore, commit } = deleteChat(start);
+      await pass(600);
+      expect(commit).not.toHaveBeenCalled();
+      expect(restore).not.toHaveBeenCalled();
+    });
+  }
+
+  test("isn't stopped by a late answer about an earlier one", async () => {
+    const late = Promise.withResolvers<boolean>();
+    deleteChat(() => late.promise);
+    undoDelete("chat");
+    const { commit } = deleteChat(async () => true);
+    late.resolve(false);
+    await pass(20);
+    expect(commit).toHaveBeenCalledTimes(1);
+  });
+});
+
 test("a message stays five seconds, and a long one longer at the same pace", async () => {
   showToast("Couldn't save that. Try again.");
   await pass(4);

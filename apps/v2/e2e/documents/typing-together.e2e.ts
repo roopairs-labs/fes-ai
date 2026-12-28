@@ -180,6 +180,41 @@ test("the same words changed twice at once are both kept, and the document says 
   await expect((await reopened(page)).locator("p")).toHaveText(lines);
 });
 
+test("a number typed over while FES AI works never becomes a third one", async ({ page, setReply, signIn }) => {
+  const list = await writeList(page, await signIn(), setReply);
+  /* Long enough for the person's number to be saved first. */
+  const done = await list.change([[{ find: "Milk: 6", replace: "Milk: 8" }], [{ find: "Eggs: 10", replace: "Eggs: 12" }]], 2500);
+  await clickEndOf(page, "Milk: 6 gallons.");
+  for (let key = 0; key < " gallons.".length; key += 1) await page.keyboard.press("ArrowLeft");
+  await page.keyboard.type("0", { delay: 40 });
+  await expect.poll(list.saved).toContain("Milk: 60 gallons.");
+  await expect(page.getByText(done)).toBeVisible();
+
+  const lines = ["Eggs: 12 dozen.", "Milk: 60 gallons.", "Butter: 4 pounds."];
+  await expect(editorOf(page).locator("p")).toHaveText(lines);
+  await expect.poll(list.saved).toBe(lines.join("\n\n"));
+  await expect((await reopened(page)).locator("p")).toHaveText(lines);
+});
+
+test("two new numbers for one are both kept whole", async ({ page, setReply, signIn }) => {
+  const traffic = await interceptConvex(page);
+  const list = await writeList(page, await signIn(), setReply);
+  traffic.hold(SAVE);
+  await clickEndOf(page, "Milk: 6 gallons.");
+  for (let key = 0; key < " gallons.".length; key += 1) await page.keyboard.press("ArrowLeft");
+  await page.keyboard.type(".5", { delay: 40 });
+  await expect.poll(() => traffic.isHeld(SAVE)).toBe(true);
+  const done = await list.change([[{ find: "Milk: 6", replace: "Milk: 8" }]]);
+  await expect(page.getByText(done)).toBeVisible();
+  traffic.release(SAVE);
+
+  const lines = ["Eggs: 10 dozen.", "Milk: 8 gallons.", "Milk: 6.5 gallons.", "Butter: 4 pounds."];
+  await expect(editorOf(page).locator("p")).toHaveText(lines);
+  await expect(page.getByText(BOTH_KEPT)).toBeVisible();
+  await expect.poll(list.saved).toBe(lines.join("\n\n"));
+  await expect((await reopened(page)).locator("p")).toHaveText(lines);
+});
+
 test("a dropped connection loses neither side", async ({ page, setReply, signIn }) => {
   const traffic = await interceptConvex(page);
   const list = await writeList(page, await signIn(), setReply);

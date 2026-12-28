@@ -2,6 +2,7 @@
 // intentionally does not include Bun's ambient types in its client tsconfig.
 import { afterAll, beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
 import { act, isValidElement, type ComponentProps, type ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { ConvexError } from "convex/values";
 
 import { mountInTest } from "@/components/team/mount-in-test";
@@ -21,11 +22,11 @@ let inputs = new Map<string, ComponentProps<"input">>();
 let buttons = new Map<string, () => void>();
 
 const bindings = { ...(await import("@/lib/mcp-servers")) };
-const ask = (name: string) => async (args: unknown) => {
+const TESTED = { ok: true, toolCount: 1, tools: [{ name: "find_assets" }] };
+const ask = (name: string, answer: unknown) => async (args: unknown) => {
   asked.push([name, args]);
   if (refusal) throw new ConvexError(refusal);
-  if (name === "addServer") return "added";
-  return { ok: true, toolCount: 1, tools: [{ name: "find_assets" }] };
+  return answer;
 };
 mock.module("@/lib/mcp-servers", () => ({
   ...bindings,
@@ -33,9 +34,14 @@ mock.module("@/lib/mcp-servers", () => ({
     active
       ? {
           servers,
-          addServer: ask("addServer"),
-          updateServer: ask("updateServer"),
-          testConnection: ask("testConnection"),
+          addServer: ask("addServer", "added"),
+          updateServer: ask("updateServer", null),
+          // As with Convex, the list has changed by the time this answers.
+          removeServer: async (args: { id: McpServer["id"] }) => {
+            await ask("removeServer", null)(args);
+            servers = servers.filter(({ id }) => id !== args.id);
+          },
+          testConnection: ask("testConnection", TESTED),
         }
       : bindings.useMcpServers(),
 }));
@@ -59,8 +65,11 @@ const button = { ...(await import("@/components/ui/button")) };
 mock.module("@/components/ui/button", () => ({
   ...button,
   Button: (props: ComponentProps<typeof button.Button>) => {
-    if (active) buttons.set(props["aria-label"] ?? label(props.children), props.onClick as () => void);
-    return <button.Button {...props} />;
+    if (!active) return <button.Button {...props} />;
+    const name = props["aria-label"] ?? label(props.children);
+    buttons.set(name, props.onClick as () => void);
+    // With its name inside, `page.focused()` can tell which one it is.
+    return <button.Button {...props}>{name}</button.Button>;
   },
 }));
 
@@ -106,18 +115,21 @@ async function open(names: string[], props: ComponentProps<typeof ServersCard> =
       await redraw();
     },
     /** The list as it comes back once it changed somewhere else. */
-    async hear(names: string[]) {
-      servers = names.map((name) => server(name));
+    async hear(names: string[], added: McpServer[] = []) {
+      servers = [...names.map((name) => server(name)), ...added];
       await redraw();
     },
   };
 }
 
+const mouse = { matches: false, addEventListener() {}, removeEventListener() {} };
 beforeAll(() => {
   active = true;
+  Object.assign(globalThis, { matchMedia: () => mouse });
 });
 afterAll(() => {
   active = false;
+  Reflect.deleteProperty(globalThis, "matchMedia");
 });
 beforeEach(() => {
   asked = [];
@@ -235,7 +247,7 @@ describe("a test that went well before saving", () => {
   test("the same goes for a new address on a server you have", async () => {
     const page = await open(["Tracker"]);
     await page.press("Edit Tracker");
-    await page.press("Remove header");
+    await page.press("Remove header 1");
     await page.type(URL_BOX, NEW_URL);
     await page.press("Test connection");
     await page.press("Save");
@@ -261,4 +273,100 @@ describe("a test that went well before saving", () => {
     expect(tests()).toHaveLength(1);
     await page.unmount();
   });
+});
+describe("the focus, once what had it is gone", () => {
+  test("goes back to the button that opened the form", async () => {
+    const page = await open(["Boiler", "Tracker"]);
+    await page.press("Edit Tracker");
+    await page.press("Cancel");
+    expect(page.focused()).toBe("Edit Tracker");
+
+    await page.press("Add server");
+    await page.press("Cancel");
+    expect(page.focused()).toBe("Add server");
+
+    // The same one again, right after the last time.
+    await page.press("Add server");
+    await page.press("Edit Boiler");
+    await page.press("Save");
+    expect(page.focused()).toBe("Edit Boiler");
+    await page.press("Edit Boiler");
+    await page.press("Cancel");
+    expect(page.focused()).toBe("Edit Boiler");
+    await page.unmount();
+  });
+
+  test.each([["before", true], ["after", false]])(
+    "goes to a new server that's in the list %s the form closes",
+    async (_when: string, early: boolean) => {
+      const page = await open(["Boiler"]);
+      const added = server("Tracker", { id: "added" as McpServer["id"] });
+      await page.press("Add server");
+      await page.type("Linear", "Tracker");
+      await page.type(URL_BOX, NEW_URL);
+      if (early) servers = [server("Boiler"), added];
+      await page.press("Add server");
+      if (!early) await page.hear(["Boiler"], [added]);
+      expect(page.focused()).toBe("Edit Tracker");
+      await page.unmount();
+    },
+  );
+
+  test("goes to the next server after a removal, or to the last one, or to Add server", async () => {
+    const page = await open(["Boiler", "Tracker", "Wiki"]);
+    for (const [name, focused] of [
+      ["Tracker", "Edit Wiki"],
+      ["Wiki", "Edit Boiler"],
+      ["Boiler", "Add server"],
+    ]) {
+      await page.press(`Remove ${name}`);
+      await page.press("Remove?");
+      expect(page.focused()).toBe(focused);
+    }
+    expect(asked.map(([name]) => name)).toEqual(["removeServer", "removeServer", "removeServer"]);
+    await page.unmount();
+  });
+});
+
+test("the focus skips a server whose form is open, because it has no Edit button then", async () => {
+  const page = await open(["Boiler", "Tracker", "Wiki"]);
+  await page.press("Edit Wiki");
+  page.blur();
+  await page.press("Remove Tracker");
+  await page.press("Remove?");
+  expect(page.focused()).toBe("Edit Boiler");
+  await page.unmount();
+});
+
+test("an empty box says what it needs, and nothing is sent until it's filled in", async () => {
+  const NAME = "Give the server a name.";
+  const FULL_URL = "Enter a full https:// URL for the server.";
+  const page = await open([]);
+  await page.press("Add server");
+  // A test has no use for the name.
+  await page.press("Test connection");
+  expect(page.text()).toContain(FULL_URL);
+  expect(page.text()).not.toContain(NAME);
+
+  await page.press("Add server");
+  expect(page.text()).toContain(NAME);
+  expect(inputs.get("Linear")?.["aria-invalid"]).toBe(true);
+  await page.type("Linear", "Tracker");
+  expect(page.text()).not.toContain(NAME);
+  expect(inputs.get("Linear")?.["aria-invalid"]).toBeUndefined();
+  expect(page.text()).toContain(FULL_URL);
+  expect(asked).toEqual([]);
+
+  await page.type(URL_BOX, NEW_URL);
+  await page.press("Add server");
+  expect(asked).toEqual([["addServer", { name: "Tracker", url: NEW_URL, authMode: "headers", headers: [] }]]);
+  await page.unmount();
+});
+
+test("a sign-in button and a switch say which server they're for", async () => {
+  const oauth = { authMode: "oauth" as const, headers: [] };
+  servers = [server("Tracker", oauth), server("Wiki", { ...oauth, oauthConnected: true, needsReauth: true })];
+  const html = renderToStaticMarkup(<ServersCard />);
+  for (const name of ["Connect Tracker", "Reconnect Wiki"]) expect(html).toContain(`aria-label="${name}"`);
+  expect(html).toMatch(/role="switch"[^>]*aria-label="Tracker"/);
 });

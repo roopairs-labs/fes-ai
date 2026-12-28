@@ -11,10 +11,10 @@ import {
   diagnosticFromMcpPayload,
   diagnosticFromThrownError,
   explainExpiredSignIn,
-  explainMissingPermission,
+  explainRefusal,
   formatMcpFailureDiagnostic,
   isAuthFailure,
-  isMissingPermission,
+  isExplained,
   isSignInExpired,
   McpFailureError,
   type McpFailureDiagnostic,
@@ -620,6 +620,7 @@ export async function mcpCallTool(
     onCallSent?: () => void;
   } = {},
 ): Promise<McpCallResult> {
+  const fromComposio = isComposioMcpUrl(url);
   const { signal, done } = withTimeout(outer);
   // Set once tools/call is handed to fetch. From then until the server's
   // answer is read, a failure leaves the outcome unknown.
@@ -663,7 +664,7 @@ export async function mcpCallTool(
       // outcome. Only a 4xx is the server's own refusal.
       if (res.status >= 500) throw new McpDeliveryUnknownError(diagnostic);
       answered = true;
-      throw new McpFailureError(explainMissingPermission(diagnostic));
+      throw new McpFailureError(explainRefusal(diagnostic, { fromComposio }));
     }
     const msg = await readRpcMessage(res, 3);
     if (!msg || (msg.result === undefined && !msg.error)) {
@@ -673,13 +674,13 @@ export async function mcpCallTool(
     if (msg?.error) {
       throw new McpFailureError(
         explainExpiredSignIn(
-          explainMissingPermission(
+          explainRefusal(
             diagnosticFromMcpPayload(
               toolName,
               msg.error,
               msg.error.message ?? `The integration rejected ${toolName}.`,
             ),
-            JSON.stringify(msg.error),
+            { fromComposio, answer: JSON.stringify(msg.error) },
           ),
         ),
       );
@@ -694,10 +695,10 @@ export async function mcpCallTool(
     const refused = isError || saysUnsuccessful(raw);
     const failure = refused
       ? explainExpiredSignIn(
-          explainMissingPermission(diagnosticFromMcpPayload(toolName, result, text), raw),
+          explainRefusal(diagnosticFromMcpPayload(toolName, result, text), { fromComposio, answer: raw }),
         )
       : undefined;
-    if (failure && (isError || isMissingPermission(failure) || isSignInExpired(failure))) {
+    if (failure && (isError || isExplained(failure) || isSignInExpired(failure))) {
       return {
         text: formatMcpFailureDiagnostic(failure),
         isError: true,
@@ -974,7 +975,7 @@ export function createMcpGatewayTools({
         search: {
           type: "string",
           description:
-            'Words for what you need, such as "create invoice". Returns the closest tools with their inputs. Use it when the list is too long to show every tool.',
+            'Finds tools, not what is in the app. Words for what the tool should do, such as "create invoice". Returns the closest tools with their inputs. Use it when the list is too long to show every tool.',
         },
       },
       required: ["integration"],
@@ -1302,7 +1303,7 @@ export function createMcpGatewayTools({
             : { ok: false },
         );
         // Without one permission, the connection still works for the rest.
-        if (!isMissingPermission(diagnostic)) await saveServerResult(server, { failure: diagnostic });
+        if (!isExplained(diagnostic)) await saveServerResult(server, { failure: diagnostic });
         await fail(server.name, diagnostic, server.id);
         return failureForModel(server.name, diagnostic);
       }

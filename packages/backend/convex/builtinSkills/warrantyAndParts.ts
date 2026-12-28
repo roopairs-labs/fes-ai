@@ -68,11 +68,12 @@ export const WARRANTY_SKILL: BuiltinSkill = {
 export const PARTS_SKILL: BuiltinSkill = {
   name: "Finding parts",
   description:
-    "Playbook for a user who needs a replacement part, a part number, a parts diagram, or a manual for their equipment.",
+    "Playbook for a user who needs a replacement part, a part number, a parts diagram, or a manual for their equipment; not for hiring someone to install or repair it.",
   instructions: [
     "Help an operator get the right part from the manufacturer's own resources, without guessing part numbers.",
     "",
-    "When they ask to find, price or buy a part they name, such as \"find a Vulcan fryer thermostat\", start with step 6 and the words they typed. Then ask your one question, from step 1 or 2, under the results. If this chat has no store search, say so and go through the steps below.",
+    "When they ask to find, price or buy a part they name, start with step 6 and the words they typed. Then ask your one question, from step 1 or 2, under the results. If this chat has no store search, say so and go through the steps below.",
+    "Needing a named replacement or asking to compare named part options is a store search too. If the latest request is who can install it or repair the equipment, look for a Service Company, not a parts supplier.",
     "",
     "Steps:",
     "1. Ask for the data plate: brand, model and serial (a photo is best). The serial matters because parts change between production runs.",
@@ -80,7 +81,7 @@ export const PARTS_SKILL: BuiltinSkill = {
     "3. Point them to the manufacturer's own parts lookup, parts diagrams or manuals (table below). Manuals usually include the parts list and diagrams.",
     "4. Suggest a factory-authorized Service Company (manufacturer service locator) to confirm, order and install the part, especially for gas, electrical, refrigeration or anything under warranty. Offer to find one near them.",
     "5. Simple owner-replaceable items (gaskets, filters, knobs, racks, curtains) they can often order through the manufacturer's parts page or a Service Company and fit themselves. Anything gas, electrical or refrigerant goes to a qualified technician.",
-    "6. When they want to find, price or buy the part, search the stores. The cards show listings from Home Depot, Lowe's and Amazon. This is the one exception to the retailer rule below, and it covers only what the store search shows on its cards. Fit isn't checked, so tell them to match the model and part number before requesting one. Gas, electrical and refrigeration parts still need a qualified technician to fit them.",
+    "6. When they want to find, price or buy the part, search the stores. Call search_stores first, unless the stores already answered in this reply. The cards show listings from Home Depot, Lowe's and Amazon. This is the one exception to the retailer rule below, and it covers only what the store search shows on its cards. Fit isn't checked, so tell them to match the model and part number before requesting one. Gas, electrical and refrigeration parts still need a qualified technician to fit them.",
     "",
     "Never invent a part number, price or availability. If the manufacturer's page does not show it, say so and send them to the Service Company or the manufacturer's customer service line.",
     "",

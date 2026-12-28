@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   IconArrowUpRight,
   IconCircleCheckFilled,
@@ -52,6 +52,7 @@ export function ThreadShare({ threadId }: { threadId: string }) {
 
   const [localShareId, setLocalShareId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  const [created, setCreated] = useState(false);
   const [copied, setCopied] = useState(false);
   const [confirmingStop, setConfirmingStop] = useState(false);
   const [stopping, setStopping] = useState(false);
@@ -61,11 +62,19 @@ export function ThreadShare({ threadId }: { threadId: string }) {
   const shareId = thread?.shareId ?? localShareId;
   const shared = shareId !== null && shareId !== undefined;
 
+  /* "Create link" goes away once there is one, and the focus went with it. */
+  const copyButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (created) copyButton.current?.focus();
+  }, [created]);
+
   const createLink = async () => {
     setCreating(true);
+    setCreated(false);
     try {
       const result = await share(threadId as Id<"threads">);
       setLocalShareId(result.shareId);
+      setCreated(true);
     } catch {
       showToast("Couldn't create a share link. Try again?");
     } finally {
@@ -100,7 +109,7 @@ export function ThreadShare({ threadId }: { threadId: string }) {
 
   return (
     <>
-      <Popover>
+      <Popover onOpenChange={() => setCreated(false)}>
         <PopoverTrigger
           aria-label={shared ? "Manage the share link" : "Share this conversation"}
           className={TOOLBAR_PILL_CLASS}
@@ -119,6 +128,9 @@ export function ThreadShare({ threadId }: { threadId: string }) {
           sideOffset={6}
           className="w-[min(20rem,calc(100vw-1.5rem))] p-3"
         >
+          <span role="status" className="sr-only">
+            {created && shared && "Link created"}
+          </span>
           {shared ? (
             <div className="flex flex-col">
               <div className="flex items-start gap-2.5">
@@ -141,6 +153,7 @@ export function ThreadShare({ threadId }: { threadId: string }) {
                   {threadShareUrl(shareId).replace(/^https?:\/\//, "")}
                 </span>
                 <button
+                  ref={copyButton}
                   type="button"
                   aria-label="Copy share link"
                   title={copied ? "Copied" : "Copy link"}

@@ -1,6 +1,6 @@
-// Code regions (fenced blocks and inline spans) must never be rewritten, so
-// we split on them and only transform the prose in between.
-const CODE_REGION = /(```[\s\S]*?(?:```|$)|`[^`\n]*`)/g;
+// Code (fenced blocks and inline spans) and the addresses of links must never
+// be rewritten, so we split on them and only transform the prose in between.
+const FIXED_REGION = /(```[\s\S]*?(?:```|$)|`[^`\n]*`|\]\([a-z][a-z\d+.-]*:(?:\\[^]|[^\\)\s])*)/gi;
 
 // Existing $$...$$ math is protected the same way while we look at single-$.
 const DOLLAR_MATH_REGION = /(\$\$[^$]*?\$\$)/g;
@@ -19,12 +19,14 @@ function isBracketedText(tex: string): boolean {
   return !/\\[a-zA-Z]|[=^_+*<>{}|]/.test(tex.replace(/\\[^a-zA-Z]/g, ""));
 }
 
-/* A dollar sign with a digit after it starts a price, so it ends no formula. */
-const SINGLE_DOLLAR = /\$([^$\n]+?)\$(?!\d)/g;
+/* A dollar sign with a digit after it starts a price, so it ends no formula. One
+   with a backslash before it is a character of the text. */
+const SINGLE_DOLLAR = /(?<!\\)\$([^$\n]+?)(?<!\\)\$(?!\d)/g;
 
 /* What two prices have between them, and a formula doesn't: half a bracket or
-   an operator at either end, a line break, or the edge of a table cell. */
-const BETWEEN_PRICES = /^[\s/*×÷=),.;:]|[\s+\-*/×÷=(,.;:]$|<br>| \| /;
+   an operator at either end, a line break, the edge of a table cell, or a blank
+   to fill in ("____"). */
+const BETWEEN_PRICES = /^[\s/*×÷=),.;:]|[\s+\-*/×÷=(,.;:]$|<br>| \| |(?:\\?_){2}/;
 
 /**
  * Whether the inside of a single-dollar pair reads as math rather than prose
@@ -71,9 +73,9 @@ export function normalizeMathDelimiters(content: string): string {
     return content;
   }
   return content
-    .split(CODE_REGION)
+    .split(FIXED_REGION)
     .map((part, i) => {
-      // Odd indices are the captured code regions; leave them untouched.
+      // Odd indices are the captured regions; leave them untouched.
       if (i % 2 === 1) return part;
       return convertSingleDollars(
         part

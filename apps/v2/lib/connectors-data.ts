@@ -1,12 +1,15 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { useAction, useConvexAuth, useMutation, useQuery } from "convex/react";
+import { useEffect, useMemo, useState } from "react";
+import { useAction, useConvexAuth, useMutation, usePaginatedQuery, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 
 import { api } from "@whirl/backend/convex/_generated/api";
+import type { CatalogCategory } from "@whirl/backend/convex/connectors/categories";
 import type { Id } from "@whirl/backend/convex/_generated/dataModel";
 import { openAuthPopup } from "@/lib/integrations-data";
+import { useLatched } from "@/lib/use-latched";
+import { useQueryResult } from "@/lib/use-optional-query";
 
 /* The apps on the Integrations page that connect through Composio: their
    logos, the person's connections, and the actions on them. The backend lives
@@ -74,39 +77,47 @@ export function useConnectorActions() {
   };
 }
 
-/** "More apps": debounced search over Composio's whole catalog. Stale
- *  answers are dropped so a slow early query can't overwrite a newer one.
- *  While `searching`, the results are the last query's. */
-export function useCatalogSearch(query: string, enabled: boolean) {
-  const search = useAction(api.connectors.overview.searchCatalog);
-  const [answer, setAnswer] = useState<{
-    query: string;
-    results: ConnectorCard[] | null;
-    error: unknown;
-  } | null>(null);
+/** Apps in each page of the catalog. Even, so two columns stay full. */
+export const CATALOG_PAGE = 24;
 
-  useEffect(() => {
-    if (!enabled) return;
-    let latest = true;
-    const settle = (results: ConnectorCard[] | null, error: unknown) => {
-      if (latest) setAnswer({ query, results, error });
-    };
-    const timer = setTimeout(() => {
-      search({ search: query }).then(
-        (found) => settle(found, null),
-        (reason: unknown) => settle(null, reason),
-      );
-    }, 300);
-    return () => {
-      latest = false;
-      clearTimeout(timer);
-    };
-  }, [query, enabled, search]);
-
-  const searching = answer?.query !== query;
+/** Composio's catalog from our own copy, a page at a time and most used first.
+ *  While another category loads, `page` is still the last one. A failed read
+ *  throws, for the boundary around the list. */
+export function useCatalogPages(category: CatalogCategory | null) {
+  const { results, status, loadMore } = usePaginatedQuery(
+    api.connectors.browse.page,
+    category ? { category } : {},
+    { initialNumItems: CATALOG_PAGE },
+  );
+  const loading = status === "LoadingFirstPage";
+  const page = useMemo(
+    () => (loading ? null : { category, cards: results }),
+    [loading, category, results],
+  );
   return {
-    results: answer?.results ?? null,
-    error: searching ? null : answer.error,
-    searching,
+    page: useLatched(page),
+    loading,
+    loadingMore: status === "LoadingMore",
+    canLoadMore: status === "CanLoadMore",
+    loadMore: () => loadMore(CATALOG_PAGE),
   };
+}
+
+/** A search of the whole catalog, asked once the typing pauses. While
+ *  `searching`, the results are the last query's. */
+export function useCatalogSearch(query: string, enabled: boolean) {
+  const [asked, setAsked] = useState("");
+  useEffect(() => {
+    const timer = setTimeout(() => setAsked(query), 300);
+    return () => clearTimeout(timer);
+  }, [query]);
+
+  const { data, failed } = useQueryResult(
+    api.connectors.browse.search,
+    enabled && asked ? { search: asked } : "skip",
+    "app search",
+  );
+  const results = useLatched(data ?? null);
+  const searching = enabled && (asked !== query || (data === undefined && !failed));
+  return { results, failed: failed && !searching, searching };
 }

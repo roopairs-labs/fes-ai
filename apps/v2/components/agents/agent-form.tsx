@@ -13,6 +13,7 @@ import {
 import { ChoiceCapsules } from "@/components/settings/choice-capsules";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { offeredGrants, sameAgent, type AgentInput } from "@/lib/agents";
 import { useCustomSkills } from "@/lib/custom-skills";
@@ -73,12 +74,14 @@ type Owned = { name: string; enabled: boolean };
 
 /** Names the form offers: what the user has now, plus anything the recipe
  *  already names that is no longer there, so editing never drops it silently.
- *  What a chat can't use says so, because the agent doesn't get it either. */
+ *  What a chat can't use says so, because the agent doesn't get it either.
+ *  Until `owned` arrives nothing can be called gone, so saved names stand as they are. */
 function choices(
-  owned: readonly Owned[],
+  owned: readonly Owned[] | undefined,
   saved: readonly string[],
   hints: { paused: string; gone: string; goneHint: string },
 ): ToggleChipOption[] {
+  if (!owned) return saved.map((name) => ({ value: name, label: name }));
   /* A chat goes by the name alone, so one that is on speaks for its namesakes. */
   const byName = new Map<string, Owned>();
   for (const one of owned) {
@@ -130,20 +133,19 @@ export function AgentForm({
   const integrationsOff = useTurnedOff("integrations");
 
   const integrationOptions = useMemo(
-    () => choices(servers ?? [], draft.tools.integrations, INTEGRATION_CHOICES),
+    () => choices(servers, draft.tools.integrations, INTEGRATION_CHOICES),
     [servers, draft.tools.integrations],
   );
-  const skillOptions = useMemo(
+  const ownedSkills = useMemo(
     () =>
-      choices(
-        [
-          ...(installedSkills ?? []).filter((skill) => skill.available !== false),
-          ...(customSkills ?? []),
-        ],
-        draft.skills,
-        SKILL_CHOICES,
-      ),
-    [installedSkills, customSkills, draft.skills],
+      installedSkills && customSkills
+        ? [...installedSkills.filter((skill) => skill.available !== false), ...customSkills]
+        : undefined,
+    [installedSkills, customSkills],
+  );
+  const skillOptions = useMemo(
+    () => choices(ownedSkills, draft.skills, SKILL_CHOICES),
+    [ownedSkills, draft.skills],
   );
 
   const canSubmit =
@@ -196,14 +198,10 @@ export function AgentForm({
         </FieldLabel>
         <textarea
           value={draft.instructions}
-          onChange={(event) =>
-            setDraft({
-              ...draft,
-              instructions: event.target.value.slice(0, AGENT_LIMITS.instructions),
-            })
-          }
+          /* No limit here: it would drop the end of a long paste without a word.
+             Saving says what the limit is. */
+          onChange={(event) => setDraft({ ...draft, instructions: event.target.value })}
           rows={6}
-          maxLength={AGENT_LIMITS.instructions}
           placeholder="e.g. Help our kitchen managers with walk-in cooler problems. Start with safe checks, then find a Service Company near the store."
           className="w-full resize-y rounded-lg bg-well px-3 py-2.5 text-[13px]/5 shadow-[inset_0_0_0_1px_var(--well-outline),inset_0_1px_0_0_var(--well-highlight)] outline-none transition-shadow placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring"
         />
@@ -263,6 +261,8 @@ export function AgentForm({
                 })
               }
             />
+          ) : !servers ? (
+            <Skeleton className="h-8 w-28 rounded-full" />
           ) : (
             <p className="text-[12.5px] text-muted-foreground">
               No integrations connected yet. Add one from Integrations to let an
@@ -285,6 +285,8 @@ export function AgentForm({
               setDraft({ ...draft, skills: toggle(draft.skills, value) })
             }
           />
+        ) : !ownedSkills ? (
+          <Skeleton className="h-8 w-28 rounded-full" />
         ) : (
           <p className="text-[12.5px] text-muted-foreground">
             No skills installed yet.

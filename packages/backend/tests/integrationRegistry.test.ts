@@ -34,7 +34,7 @@ function problemsIn(entries: readonly IntegrationEntry[]): string[] {
     listOnce("id", entry.id);
     listOnce("name", entry.name);
 
-    if (entry.status === "coming-soon") continue;
+    if (entry.status !== "live") continue;
     const { connect } = entry;
     if ((entry.source.from === "composio") !== (connect.kind === "composio")) {
       say("connects through something other than its source");
@@ -65,7 +65,7 @@ const app = (over: Partial<LiveIntegration>): LiveIntegration => ({
   id: "acme",
   name: "Acme",
   description: "Work orders.",
-  category: "CMMS and facility",
+  category: "Productivity & Project Management",
   logo: { file: "acme.svg" },
   source: { from: "vendor", why: "Acme runs its own MCP server." },
   status: "live",
@@ -104,6 +104,7 @@ test("every app people can already connect is still here", () => {
       "notion",
       "airtable",
       "twilio",
+      "square",
       "https://mcp.maintainx.com/mcp",
       "https://mcp.iris.gofmx.com/mcp/tools/mcp",
       "https://mcp.limblecmms.com/mcp",
