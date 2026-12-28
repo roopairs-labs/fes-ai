@@ -47,6 +47,7 @@ export function statusSteps(history: PurchaseOrder["history"]): number {
 export function stepName(history: PurchaseOrder["history"], index: number): string {
   const { status, corrected } = history[index];
   if (corrected) return "Corrected";
+  if (status === "requested") return "Requested";
   const before = history.slice(0, index).filter((step) => !step.corrected);
   const bought = before.some((step) => step.status === "ordered");
   if (bought && (status === "cancelled" || status === "lost" || status === "refunded")) return `Marked ${status}`;

@@ -113,8 +113,12 @@ describe("the history of a closed order", () => {
     expect(detail(order("delivered", history), requester)).toContain("Marked lost by Dana Boss");
   });
 
+  test("says who asked, not that they are waiting", () => {
+    expect(names(BOUGHT)).toEqual(["Requested", "Approved", "Ordered"]);
+  });
+
   test("a request cancelled before anyone bought it was cancelled by that person", () => {
-    expect(names([step("requested"), step("cancelled")])).toEqual(["Waiting", "Cancelled"]);
+    expect(names([step("requested"), step("cancelled")])).toEqual(["Requested", "Cancelled"]);
     expect(names([step("requested"), step("approved"), step("cancelled", "Olive Owner", { reconciled: true })]).at(-1))
       .toBe("Cancelled");
   });
