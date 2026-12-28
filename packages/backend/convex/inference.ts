@@ -48,6 +48,7 @@ import {
   isOpenAttempt,
 } from "./inference/replyAttempt";
 import { withPraiseInPlainWords } from "./inference/fireTalk";
+import { namesIntegration } from "./inference/namedIntegration";
 import { wholeText } from "./inference/wholeText";
 import { drainQueuedMessages } from "./messageQueue";
 import { readCustomModel, readTierOverride } from "./models";
@@ -297,6 +298,9 @@ export const getRequestForStream = internalQuery({
           (message.integrations ?? []).map((m) => m.serverId),
         ),
     );
+    // Typed by name counts too, for that one message.
+    const asked =
+      latestUserMessage && !isOurApprovalLine(latestUserMessage) ? latestUserMessage.content : "";
     const mcpServers = await Promise.all(
       filterServersForAgent(integrationsAllowed && !integrationsOff ? mcpServerRows : [], agent)
         // Enabled only — and a Composio connector must also be connected
@@ -313,7 +317,7 @@ export const getRequestForStream = internalQuery({
               : {}),
             name: row.name,
             url: row.url,
-            mentioned: mentionedServerIds.has(row._id),
+            mentioned: mentionedServerIds.has(row._id) || namesIntegration(asked, row.name),
             description: listing?.description,
             // Store-configured lifecycle copy travels with the runtime config
             // and is snapshotted onto phases. Hand-added MCP servers simply

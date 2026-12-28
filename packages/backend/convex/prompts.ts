@@ -198,13 +198,13 @@ export const MCP_SYSTEM_INSTRUCTION =
   "Use connected integrations only when external data or action is required. Call `mcp_list_tools` once. If the tool you need isn't in the list and the list says there are more, call it again with `search`. Then make the minimum targeted `mcp_call_tool` calls. Do not explore broadly or mention MCP or wiring. When the answer is something to look at rather than read (a dashboard, a view, a chart), bind it live (`createReactArtifact` bindings, or `createChart`'s binding), because a number on its own is stale the next time the user opens it. A live chart still gets the numbers you fetched, so it draws even when the integration can't be read.";
 
 export const MCP_MENTIONED_SYSTEM_INSTRUCTION =
-  "The tagged integrations below are preloaded. When a tool is shown with its schema, call `mcp_call_tool` directly. When it is only named, call `mcp_list_tools` with its name in `tools` first. When it isn't there and the list says there are more, call `mcp_list_tools` with `search`. Don't list everything or explore broadly.";
+  "The user asked for the integrations below by name or tag, so use them for this. They are already connected, so don't suggest them. They are integrations, not skills: never pass their names to `load_skill`, and load no skill unless the question is also about its subject. Their tools are preloaded. `mcp_list_tools` only finds tools: to look something up in an integration, run its own tool with `mcp_call_tool`. When a tool is shown with its schema, call `mcp_call_tool` directly. When it is only named, call `mcp_list_tools` with its name in `tools` first. When it isn't there and the list says there are more, call `mcp_list_tools` with `search`. Don't list everything or explore broadly.";
 
 export const SKILL_MENTIONED_SYSTEM_INSTRUCTION =
   "The tagged skills below are already loaded. Follow relevant instructions directly; do not call `load_skill` or mention skill wiring.";
 
 export const SKILL_SYSTEM_INSTRUCTION =
-  "When a task matches an installed skill below, call `load_skill` before working and follow it. The built-in FM playbooks cover equipment problems, warranty questions and parts: when the user describes one, load the matching playbook first. When an emergency safety rule applies, other than warm refrigeration, write that reply right away and load nothing first. A playbook is reference for you, not the reply: pick what fits this case and keep to the reply limits above. Do not load irrelevant skills, reload one, guess its contents, or mention skill wiring.";
+  "When a task matches an installed skill below, call `load_skill` before working and follow it. The built-in FM playbooks cover equipment problems, warranty questions and parts: when the user describes one, load the matching playbook first. When an emergency safety rule applies, other than warm refrigeration, write that reply right away and load nothing first. A playbook is reference for you, not the reply: pick what fits this case and keep to the reply limits above. An integration is not a skill. Do not load irrelevant skills, reload one, guess its contents, or mention skill wiring.";
 
 export const DOCUMENT_SYSTEM_INSTRUCTION =
   "Use `createDocument` for substantial keepable prose and `createCodeDocument` for any standalone text file the user should keep or download (source code, config, data such as CSV, JSON, YAML or XML, SVG graphics, or any other text format); use ordinary fenced snippets for short code. An SVG file shows a live preview right in the chat, so prefer a `.svg` code document when asked to draw or design a vector graphic. Post one short heads-up first. Document prose must be unfenced GFM; it may embed images with `![alt](url)` using https URLs from this conversation (user attachments, generated images), never invented URLs. Code-document content must be the raw complete file with no Markdown fence and a filename with the correct extension. Keep the returned id. Revise either kind with one `editDocument` call using exact unique current-text anchors; empty replacement deletes. Retry only failed edits against returned content. Do not paste the document back into chat.";
@@ -631,12 +631,6 @@ export function buildSystemPrompt({
       `${MCP_SYSTEM_INSTRUCTION}\n\nConnected integrations:\n${list}`,
     );
   }
-  if (mcpMentionedIntegrations && mcpMentionedIntegrations.length > 0) {
-    const blocks = mcpMentionedIntegrations
-      .map(({ server, toolLines }) => `${server}:\n${frameIntegrationTools(server, toolLines.join("\n"))}`)
-      .join("\n\n");
-    sections.push(`${MCP_MENTIONED_SYSTEM_INSTRUCTION}\n\n${blocks}`);
-  }
   if (skills && skills.length > 0) {
     const list = skills
       .map(({ name, description }) =>
@@ -650,6 +644,12 @@ export function buildSystemPrompt({
       .map(({ name, instructions }) => `### ${name}\n\n${instructions}`)
       .join("\n\n");
     sections.push(`${SKILL_MENTIONED_SYSTEM_INSTRUCTION}\n\n${blocks}`);
+  }
+  if (mcpMentionedIntegrations && mcpMentionedIntegrations.length > 0) {
+    const blocks = mcpMentionedIntegrations
+      .map(({ server, toolLines }) => `${server}:\n${frameIntegrationTools(server, toolLines.join("\n"))}`)
+      .join("\n\n");
+    sections.push(`${MCP_MENTIONED_SYSTEM_INSTRUCTION}\n\n${blocks}`);
   }
   sections.push(buildUserContextSection({ userName, timeZone, locale, now }));
   if (userPreferences?.trim()) {
