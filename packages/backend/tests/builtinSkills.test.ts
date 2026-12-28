@@ -188,6 +188,16 @@ test("the prompt lists the built-ins and tells the model when to load them", () 
   expect(prompt).toMatch(/equipment problems, warranty questions and parts[^.]*load the matching playbook/i);
 });
 
+test("the warm walk-in listing routes readings and symptoms to the playbook before troubleshooting", () => {
+  const prompt = buildSystemPrompt({ search: false, now: 0, skills: withBuiltinSkills([]) });
+  const listing = prompt.split("\n").find((line) => line.startsWith("- Walk-in cooler or freezer warm:"));
+
+  expect(listing).toMatch(/walk-in cooler at 50 degrees is a warm cooler/i);
+  expect(listing).toMatch(/running warm/i);
+  expect(listing).toMatch(/call load_skill with the exact name Walk-in cooler or freezer warm before writing the food-safety and equipment checks/i);
+  expect(listing).toMatch(/unless another emergency takes priority/i);
+});
+
 test("emergency safety rules open the prompt, gas first, before any troubleshooting", () => {
   const prompt = buildSystemPrompt({ search: false, now: 0 });
   expect(prompt.startsWith(EMERGENCY_SAFETY_SYSTEM_INSTRUCTION)).toBe(true);
