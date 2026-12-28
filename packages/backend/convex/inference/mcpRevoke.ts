@@ -20,8 +20,8 @@ type SignIn = {
 
 /**
  * Ask an app we connect to directly to revoke a sign-in (RFC 7009). The
- * address comes from the app's own sign-in details, read now. The tokens only
- * go there while those details still name the server that issued them.
+ * address comes from the app's own sign-in details, read now. Only the server
+ * that issued the tokens is asked: an address anywhere else can't be used.
  */
 export async function revokeSignIn(signIn: SignIn): Promise<RevokeAnswer> {
   let details: AuthServerMetadata;
@@ -31,9 +31,11 @@ export async function revokeSignIn(signIn: SignIn): Promise<RevokeAnswer> {
     return error instanceof UnreachableError ? "no-answer" : "cannot-revoke";
   }
   const { revocationEndpoint, tokenEndpoint } = details;
-  if (!revocationEndpoint || new URL(tokenEndpoint).origin !== new URL(signIn.tokenEndpoint).origin) {
-    return "cannot-revoke";
-  }
+  const issuedBy = new URL(signIn.tokenEndpoint).origin;
+  const sameServer = [tokenEndpoint, revocationEndpoint].every(
+    (address) => address && URL.canParse(address) && new URL(address).origin === issuedBy,
+  );
+  if (!revocationEndpoint || !sameServer) return "cannot-revoke";
   try {
     assertSafeFetchUrl(revocationEndpoint);
   } catch {

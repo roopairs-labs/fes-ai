@@ -23,8 +23,8 @@ const SESSION = `${COMPOSIO}/tool_router/session/trs_1`;
 let asked: string[];
 /** An answer other than the usual one, by request. */
 let answers: Record<string, () => Response>;
-/** Every token the app was asked to revoke. */
-let revoked: (string | null)[];
+/** Every token that was sent anywhere to be revoked. */
+let revoked: string[];
 const down = () => new Response("down", { status: 503 });
 const signInDetails = (extra: object = { revocation_endpoint: `${APP}/revoke` }) => () =>
   Response.json({
@@ -64,10 +64,11 @@ beforeEach(() => {
   };
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const request = `${init?.method ?? "GET"} ${String(input)}`;
+    const token = new URLSearchParams(String(init?.body ?? "")).get("token");
+    if (token) revoked.push(token);
     const answer = answers[request] ?? usual[request];
     if (!answer) return new Response("not found", { status: 404 });
     asked.push(request);
-    if (request === REVOKE_SIGN_IN) revoked.push(new URLSearchParams(String(init?.body)).get("token"));
     return answer();
   });
 });
@@ -317,6 +318,8 @@ describe("a provider that can't revoke", () => {
   test.each([
     ["it has no address for it", signInDetails({}), []],
     ["the address isn't public", signInDetails({ revocation_endpoint: "https://127.0.0.1/revoke" }), []],
+    ["the address is on another site", signInDetails({ revocation_endpoint: "https://other.example.com/revoke" }), []],
+    ["the address can't be read", signInDetails({ revocation_endpoint: "revoke" }), []],
     [
       "its sign-in moved to another site",
       signInDetails({ token_endpoint: "https://other.example.com/token", revocation_endpoint: `${APP}/revoke` }),
