@@ -235,6 +235,12 @@ export function RequestDetail({
     }
   };
 
+  /** Cancelling asks first, whichever way it was chosen. */
+  const choose = (status: ServiceRequestStatus) => {
+    if (status === "cancelled") edit({ cancelling: true });
+    else void apply(status);
+  };
+
   return (
     <div className="flex flex-col gap-4 text-sm">
       <div className="flex items-center gap-2">
@@ -296,11 +302,11 @@ export function RequestDetail({
                 </option>
               ))}
             </select>
-            <Button disabled={!next || busy} onClick={() => next && void apply(next)}>
+            <Button disabled={!next || busy} onClick={() => next && choose(next)}>
               Update
             </Button>
             {options.includes("cancelled") && (
-              <Button variant="ghost" disabled={busy} onClick={() => edit({ cancelling: true })}>
+              <Button variant="ghost" disabled={busy} onClick={() => choose("cancelled")}>
                 Cancel request
               </Button>
             )}

@@ -297,6 +297,8 @@ export const phaseValidator = v.union(
     completed: v.optional(v.string()),
     ok: v.optional(v.boolean()),
     error: v.optional(v.string()),
+    // Its sign-in had expired: the reply shows a Reconnect button for it.
+    reconnectServerId: v.optional(v.id("mcpServers")),
     contentOffset: v.optional(v.number()),
     pending: v.optional(v.boolean()),
   }),
