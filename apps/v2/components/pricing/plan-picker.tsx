@@ -7,7 +7,6 @@ import { IconCheck } from "@tabler/icons-react";
 import { AuthModal } from "@/components/auth/auth-modal";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
 import { useCustomer, usePricingTable } from "@/lib/billing";
 import { billingAnswer, chargeCard, UnconfirmedError } from "@/lib/billing-answer";
 import { captureCheckoutStarted } from "@/lib/funnel";
@@ -49,16 +48,19 @@ function PlanCard({
   plan,
   scenario,
   busy,
+  waiting,
   compact,
   onChoose,
 }: {
   plan: PlanDefinition;
   scenario: Scenario;
   busy: boolean;
+  /** Nothing is known about this person's plan yet. */
+  waiting: boolean;
   compact: boolean;
   onChoose: () => void;
 }) {
-  const disabled = busy || scenario === "active" || scenario === "scheduled";
+  const taken = busy || scenario === "active" || scenario === "scheduled";
   const featured = plan.id === "turbo";
 
   return (
@@ -110,9 +112,9 @@ function PlanCard({
       )}
       <Button
         size="lg"
-        variant={featured && !disabled ? "default" : "secondary"}
+        variant={featured && !taken ? "default" : "secondary"}
         className="mt-5 w-full"
-        disabled={disabled}
+        disabled={taken || waiting}
         onClick={onChoose}
       >
         {busy ? "Working on it…" : actionLabel(scenario, plan.id)}
@@ -148,9 +150,9 @@ export function PlanPicker({
     () => new Map((products ?? []).map((product) => [product.id, product])),
     [products],
   );
-  const activePlan = user
-    ? (findActivePlanProduct(customer)?.id ?? "free")
-    : null;
+  const activePlan =
+    customer && (findActivePlanProduct(customer)?.id ?? "free");
+  const waiting = !userLoaded || Boolean(user && isLoading && !error);
   const plans = includeFree
     ? PLAN_DEFINITIONS
     : PLAN_DEFINITIONS.filter((plan) => plan.id !== "free");
@@ -234,21 +236,6 @@ export function PlanPicker({
     }
   };
 
-  if ((!userLoaded || (user && isLoading)) && !products) {
-    return (
-      <div
-        className={cn(
-          "grid gap-3",
-          compact ? "sm:grid-cols-3" : "md:grid-cols-2 xl:grid-cols-4",
-        )}
-      >
-        {plans.map((plan) => (
-          <Skeleton key={plan.id} className="h-64 rounded-2xl" />
-        ))}
-      </div>
-    );
-  }
-
   if (user && error && !products) {
     return (
       <div className="rounded-2xl bg-surface p-6 text-center ring-1 ring-border">
@@ -286,6 +273,7 @@ export function PlanPicker({
               plan={plan}
               scenario={scenario}
               busy={busyPlan === plan.id}
+              waiting={waiting}
               compact={compact}
               onChoose={() => void choosePlan(plan)}
             />
