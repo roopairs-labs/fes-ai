@@ -775,3 +775,6 @@ One line each: when, who, what, why.
 - 2026-12-28 crew (fes-ai#493): Company lists are named, not shown. Until now the page left them out, so showing them would open up more than people have shared.
 - 2026-12-28 crew (fes-ai#493): Tools, sources, thinking and requests to take an action aren't named. The words around them don't depend on them.
 - 2026-12-28 crew (fes-ai#493): Links that already exist get this too. Their charts now show. The Share menu has always said visualizations are included. It now names charts too, and lists what stays private. A chart that reads live numbers from a connected app stays hidden, as before.
+- 2026-12-28 FESA-31 (fes-ai#460): For sparks, naming the breaker is no longer enough. The reply has to name a technician or a Service Company, as the app's rule does.
+- 2026-12-28 FESA-31 (fes-ai#460): The fixed smoke reply is graded as it is. The app answers a clear report of smoke or fire itself, so no model is asked that question.
+- 2026-12-28 FESA-31 (fes-ai#460): An answer that breaks off counts as much as the dearest one so far, because OpenRouter doesn't say what it cost.
