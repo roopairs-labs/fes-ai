@@ -178,6 +178,25 @@ test("the card for one company opens the form from its button, and the profile f
   await expect(profile).toBeVisible();
 });
 
+test("a company's row and its profile share one form, and one receipt", async ({ page, cardIn }) => {
+  const card = await cardIn("saved", { ...ONE_COMPANY, lookup: { tool: "nearby", input: { zip: "94539" } } });
+  const { open: inRow, dialog, problem } = card;
+  const inProfile = page.getByRole("tabpanel").getByRole("button", { name: `Request service from ${ONE_COMPANY.company}` });
+  await inRow.first().click();
+  await fillIn(card, "Warm since this morning");
+  await page.keyboard.press("Escape");
+
+  await page.getByRole("button", { name: `Open profile for ${ONE_COMPANY.company}` }).first().click();
+  await inProfile.click();
+  await expect(problem).toHaveValue("Warm since this morning");
+  await dialog.getByRole("button", { name: "Submit request" }).click();
+  await dialog.getByRole("button", { name: "Done" }).click();
+  await page.getByRole("button", { name: "Close profile" }).click();
+
+  await inRow.first().click();
+  await expect(dialog.getByText("Request recorded for your team.")).toBeVisible();
+});
+
 test("a search that comes in while the form is open leaves the form alone", async ({ page, setReply, cardIn }, { project }) => {
   const { problem } = await cardIn("saved", ONE_COMPANY);
   await page.getByRole("button", { name: ONE_COMPANY.company, exact: true }).click();

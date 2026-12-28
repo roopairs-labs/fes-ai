@@ -169,6 +169,7 @@ function OpenArtifact() {
             slug={target.slug}
             profile={target.profile}
             requestPrefill={target.back?.requestPrefill}
+            savedPhase={target.savedPhase}
             fullscreen={isFullscreen}
             onBack={
               target.back

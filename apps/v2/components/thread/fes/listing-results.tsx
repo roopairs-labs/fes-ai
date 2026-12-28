@@ -50,7 +50,7 @@ export function ListingResults({
 }) {
   const { cards, heading, hasMore, ...summary } = summarizeListings(result);
   const notes = plainNotes(summary.notes, cards.length);
-  const view = useMemo(() => mapViewFromListings(result, mapId), [result, mapId]);
+  const view = useMemo(() => mapViewFromListings(result, mapId, savedPhase), [result, mapId, savedPhase]);
   const points = useCompanyPoints(view);
   const selection = useMapSelection();
   const selected = selectedSlugFor(selection, view.id);
