@@ -44,6 +44,29 @@ test("a reply from a backend that sends no charts still shows", () => {
   expect(message!.phases?.map(({ kind }) => kind)).toEqual(["document", "image"]);
 });
 
+test("cards with no words between them keep their order, on the page and in the transcript", () => {
+  const shared = {
+    ...thread,
+    messages: [
+      {
+        ...reply,
+        content: "Those are the cards above.",
+        images: [],
+        artifacts: [{ ...reply.artifacts[0]!, contentOffset: 0, index: 2 }],
+        charts: [{ chart, contentOffset: 0, index: 1 }],
+        leftOut: [{ name: "Company list", contentOffset: 0, index: 0 }],
+      },
+    ],
+  };
+
+  const [message] = sharedMessages(shared);
+  expect(message!.phases?.map(({ kind }) => kind)).toEqual(["leftOut", "chart", "document"]);
+  const transcript = buildThreadTranscript(shared, { origin: "" });
+  const places = ["Company list", "Budget left", "Call plan"].map((name) => transcript.indexOf(name));
+  expect(places).toEqual([...places].sort((one, other) => one - other));
+  expect(places).not.toContain(-1);
+});
+
 test("a card that isn't shown is named where it was, on the page and in the transcript", () => {
   const leftOut = [{ name: "Company list", contentOffset: 23 }];
   const shared = { ...thread, messages: [{ ...reply, artifacts: [], images: [], charts: [], leftOut }] };

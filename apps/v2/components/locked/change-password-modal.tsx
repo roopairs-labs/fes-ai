@@ -14,6 +14,7 @@ import {
 import { errorText } from "@/lib/integrations-data";
 import { ratePassword } from "@/lib/locked/crypto";
 import { useLockActions, useThreadLock } from "@/lib/locked/thread-lock";
+import { ConfirmPasswordField } from "./confirm-password-field";
 import {
   PasswordField,
   StepError,
@@ -107,16 +108,15 @@ export function ChangePasswordModal({
               }}
             />
             <StrengthMeter password={password} />
-            <PasswordField
+            <ConfirmPasswordField
               label="Confirm new password"
-              placeholder="Enter the password again"
+              password={password}
               value={confirmation}
               onChange={(next) => {
                 setConfirmation(next);
                 setError(null);
               }}
               onEnter={() => void submit()}
-              invalid={confirmation.length > 0 && !matches}
             />
           </div>
 

@@ -1,12 +1,13 @@
 "use client";
 
 import { IconRobotFace } from "@tabler/icons-react";
-import { useConvexAuth, useQuery } from "convex/react";
+import { useConvexAuth } from "convex/react";
 
 import { api } from "@whirl/backend/convex/_generated/api";
 import type { Id } from "@whirl/backend/convex/_generated/dataModel";
 import { TOOLBAR_PILL_CLASS } from "@/components/thread/toolbar-pill";
 import { permissionLabel } from "@/lib/agents";
+import { useOptionalQuery } from "@/lib/use-optional-query";
 import { useView } from "@/lib/view";
 
 /* The open chat's agent, in the thread header. Clicking it opens the Agents
@@ -38,9 +39,10 @@ export function AgentBadgeView({
 export function AgentBadge({ threadId }: { threadId: string }) {
   const { isAuthenticated } = useConvexAuth();
   const { openAgents } = useView();
-  const agent = useQuery(
+  const agent = useOptionalQuery(
     api.agents.threadAgent,
     isAuthenticated ? { threadId: threadId as Id<"threads"> } : "skip",
+    "Chat agent",
   );
   if (!agent) return null;
   return <AgentBadgeView name={agent.name} mode={agent.mode} onClick={openAgents} />;

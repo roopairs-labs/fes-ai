@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 
-import { changesBetween, mergeText, wordsOf } from "./textMerge";
+import { numbersNobodyWrote, randomFrom, randomNumbers, retyped } from "./randomNumbers.fixtures";
+import { changesBetween, cutsWord, mergeText, wordsOf } from "./textMerge";
 
 const LIST = "Eggs: 10 dozen.\n\nMilk: 6 gallons.\n\nButter: 4 pounds.";
 const merge = (mine: string, theirs: string, base = LIST, isCode = false) =>
@@ -107,14 +108,48 @@ describe("the same words changed on both sides", () => {
   });
 });
 
-/* A small random number generator, so a failure can be run again. */
-function randomFrom(seed: number) {
-  let state = seed;
-  return (below: number) => {
-    state = (state * 1103515245 + 12345) & 0x7fffffff;
-    return (state >> 8) % below;
-  };
-}
+describe("one word or number changed on both sides", () => {
+  test.each([
+    ["6 gallons", "60 gallons", "8 gallons"],
+    ["6 gallons", "6.5 gallons", "8 gallons"],
+    ["4 F", "-4 F", "5 F"],
+    ["1,200 lb", "1,300 lb", "2,200 lb"],
+    ["1 1/2 in", "2 1/2 in", "1 3/4 in"],
+    ["10:30 am", "10:45 am", "11:30 am"],
+    ["2026-12-28", "2026-12-29", "2027-12-28"],
+    ["WR55X-10943", "WR55X-10944", "WR60X-10943"],
+    ["save 10%", "save 15%", "save 20"],
+    ["well-known", "ill-known", "well-done"],
+    ["note\\_2", "note\\_3", "memo\\_2"],
+    ["ann@shop.test", "ann@store.test", "bob@shop.test"],
+    ["https://a.test/x?id=1", "https://a.test/y?id=1", "https://a.test/x?id=2"],
+    ["6 . 5", "6. 5", "6 .5"],
+  ])("%s: %s and %s are both kept", (base, mine, theirs) => {
+    const line = (value: string) => `Unit: ${value} here`;
+    expect(merge(line(mine), line(theirs), line(base))).toEqual({
+      text: `${line(theirs)}\n\n${line(mine)}`,
+      bothKept: true,
+    });
+  });
+
+  test("two numbers in one line are still two", () => {
+    expect(merge("Filter 30 x 36, $8.50.", "Filter 24 x 40, $8.50.", "Filter 24 x 36, $8.50.")).toEqual(
+      both("Filter 30 x 40, $8.50."),
+    );
+    expect(merge("| 7 | 8 |", "| 6 | 9 |", "| 6 | 8 |")).toEqual(both("| 7 | 9 |"));
+    expect(merge("**6** gallons", "8 gallons", "6 gallons")).toEqual(both("**8** gallons"));
+  });
+
+  test("a place inside a word or number is told from one beside it", () => {
+    const cut = (marked: string) => cutsWord(marked.replace("^", ""), marked.indexOf("^"));
+    for (const inside of ["6^0", "6^.5", "6.^5", "-^4 F", "1,^200", "1^ 1/2", "10^:30", "gallon^s", "WR55X^-10943", "don^'t", "10^%"]) {
+      expect(cut(inside), inside).toBe(true);
+    }
+    for (const beside of ["6^ gallons", "6^.", "6^, 5", "Milk:^ 6", "- ^4", "margin:^12px", "foo^.bar", "f(^6)", "|^6|", "^6", "6^", "**^6"]) {
+      expect(cut(beside), beside).toBe(false);
+    }
+  });
+});
 
 function randomText(random: (below: number) => number) {
   const words = ["oil", "tea", "rice", "|", "-", "\n", "\n\n", "5", ".", "**"];
@@ -145,6 +180,21 @@ test("no word either side adds is ever lost", () => {
     const expected = [...mine.added, ...theirs.added].filter((word) => (mine.text + theirs.text).includes(word));
     expect(expected.filter((word) => !words.has(word)), `seed ${seed}`).toEqual([]);
   }
+});
+
+test("no number is stored that neither side wrote", () => {
+  let merged = 0;
+  for (let seed = 1; seed <= 20_000; seed += 1) {
+    const random = randomFrom(seed);
+    const base = randomNumbers(random);
+    const mine = retyped(random, base);
+    const theirs = retyped(random, base);
+    const { text, bothKept } = mergeText({ base, mine, theirs }, { isCode: random(2) === 0 });
+    expect(numbersNobodyWrote(text, mine, theirs), `seed ${seed}`).toEqual([]);
+    if (!bothKept && text !== mine && text !== theirs) merged += 1;
+  }
+  /* Most of them do change both sides without a clash. */
+  expect(merged).toBeGreaterThan(5_000);
 });
 
 test("the changes between two texts turn one into the other", () => {

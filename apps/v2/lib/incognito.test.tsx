@@ -16,7 +16,7 @@ mock.module("convex/react", () => ({
       : before.useMutation(ref as never),
 }));
 
-const { latchIncognitoThread, openIncognitoChats, sweepsDone, useIncognitoActions } =
+const { holdFirstSend, latchIncognitoThread, openIncognitoChats, sweepsDone, useIncognitoActions } =
   await import("./incognito");
 
 /** The browser's lock list, shared by every tab. */
@@ -104,4 +104,82 @@ test("a new chat can wait for a sweep that is still asking which chats are open"
   answer();
   await waited;
   expect(order).toEqual(["after 1 sweep"]);
+});
+
+test("a chat left while its first message is on its way is deleted once it exists", async () => {
+  giveLocks(browserLocks());
+  const { enter, leave, start } = tab();
+  enter();
+  let arrive = (_threadId: string) => {};
+  const sent = start(() => new Promise<string>((resolve) => (arrive = resolve)));
+  await settle();
+
+  leave();
+  enter();
+  arrive("left_behind");
+  await sent;
+  await settle();
+
+  expect(purges).toContainEqual({ threadId: "left_behind" });
+  /* The next incognito chat isn't mixed up with it. */
+  expect(await openIncognitoChats()).toEqual([]);
+});
+
+test("a first message that didn't go leaves nothing to ask about", async () => {
+  giveLocks(browserLocks());
+  const { enter, start } = tab();
+  enter();
+
+  await expect(start(() => Promise.reject(new Error("offline")))).rejects.toThrow("offline");
+
+  latchIncognitoThread("next_try");
+  await settle();
+  expect(await openIncognitoChats()).toEqual(["next_try"]);
+});
+
+test("a message still waiting to be sent is thrown away with its chat", () => {
+  const { enter, leave } = tab();
+  enter();
+  let thrownAway = 0;
+  const release = holdFirstSend(() => (thrownAway += 1));
+
+  leave();
+  release?.();
+
+  expect(thrownAway).toBe(1);
+});
+
+test("a message that never left takes its mark with it", () => {
+  const { enter, leave } = tab();
+  enter();
+  let thrownAway = 0;
+  holdFirstSend(() => (thrownAway += 1))?.();
+
+  leave();
+
+  expect(thrownAway).toBe(0);
+});
+
+test("only an empty incognito chat has a first message to hold", () => {
+  expect(holdFirstSend(() => {})).toBeNull();
+  tab().enter();
+  latchIncognitoThread("mine");
+  expect(holdFirstSend(() => {})).toBeNull();
+});
+
+test("a chat left while its first message waits for the sweep sends nothing", async () => {
+  let answer = () => {};
+  const asked = new Promise<void>((resolve) => (answer = resolve));
+  const locks = browserLocks();
+  giveLocks({ ...locks, query: () => asked.then(locks.query) });
+  const { enter, leave, start } = tab();
+  enter();
+  let sends = 0;
+  const sent = start(async () => `thread_${(sends += 1)}`);
+
+  leave();
+  answer();
+  await sent;
+
+  expect(sends).toBe(0);
 });
