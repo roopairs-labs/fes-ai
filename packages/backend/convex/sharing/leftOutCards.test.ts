@@ -56,10 +56,10 @@ test("a card that isn't shown is named where it was, without a word of what it s
   ]);
 
   expect(page.messages[0]!.leftOut).toEqual([
-    { name: "Company list", contentOffset: 0 },
-    { name: "Product list", contentOffset: 14 },
-    { name: "Weather", contentOffset: 14 },
-    { name: "Company profile", contentOffset: null },
+    { name: "Company list", contentOffset: 0, index: 0 },
+    { name: "Product list", contentOffset: 14, index: 2 },
+    { name: "Weather", contentOffset: 14, index: 3 },
+    { name: "Company profile", contentOffset: null, index: 4 },
   ]);
   for (const detail of ["Bay Master", "555", "94539"]) expect(JSON.stringify(page)).not.toContain(detail);
 });
@@ -80,5 +80,5 @@ test("thinking, sources, apps, requests to act and cards that never came aren't 
 
 test("a reply that is only such a card still shows that it was there", async () => {
   const page = await shared([{ kind: "fes_locator", fes }], "");
-  expect(page.messages.map(({ leftOut }) => leftOut)).toEqual([[{ name: "Company list", contentOffset: null }]]);
+  expect(page.messages.map(({ leftOut }) => leftOut)).toEqual([[{ name: "Company list", contentOffset: null, index: 0 }]]);
 });
