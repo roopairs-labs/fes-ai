@@ -188,3 +188,4 @@ Shared chats: the shared page has no heading, so a screen reader can't jump to i
 Share menu: it has no name, so a screen reader announces only a dialog. From reading the code. No owner. (FESA-90)
 Diagrams: under repeated browser tests a diagram is now and then still undrawn after 15 seconds, on integration too, and by the code would then say it couldn't be drawn. Not seen by hand or live. apps/v2/lib/mermaid-sandbox.ts. No owner. (FESA-90)
 Browser tests: leaving-a-chat.e2e.ts fails now and then when runs are repeated, because each test leaves a made-up reply going for a minute (3 of 30 in WebKit). With 20 seconds, 100 of 100 passed. No owner. (FESA-90)
+Documents: with the network fully off, a document shows no sign that it's offline or that a line isn't saved yet. The line itself is kept and saved later. Aside's idea on release 73: "You're offline. Changes save when you're back." No owner. (FESA-1)
