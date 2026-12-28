@@ -3,12 +3,14 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api } from "../_generated/api";
 import {
   alwaysSends,
+  approvedAction,
   type Asked,
   type Card,
   type Chat,
   email,
   gmailChat,
   obeysTheRecord,
+  onTheWay,
   record,
 } from "./approvalChat.fixtures";
 import { mcpServerRevision } from "./binding";
@@ -108,21 +110,20 @@ describe("after the chat was summarized", () => {
     expect(chat.sent).toEqual([WARM]);
   });
 
-  test("each approved reply is told to send its own email and no other", async () => {
+  test("each approved reply sends its own email, and hears about that one only", async () => {
     const ICE = email("Ice machine down");
     const chat = await gmailChat();
     chat.model = alwaysSends(WARM, ICE);
     await chat.say("Email ops about both.");
     await summarize(chat);
-    const due: number[] = [];
-    chat.model = (asked: Asked) => {
-      const answer = obeysTheRecord(asked);
-      if (Array.isArray(answer)) due.push(answer.length);
-      return answer;
+    const heard: ReturnType<typeof approvedAction>[] = [];
+    chat.model = ({ told }: Asked) => {
+      heard.push(approvedAction(told));
+      return "Done.";
     };
     for (const card of await chat.openCards()) await chat.pressApprove(card);
     await chat.settled();
-    expect(due).toEqual([1, 1]);
+    expect(heard.map((action) => action?.email)).toEqual(chat.sent);
     expect([...chat.sent].sort()).toEqual([ICE, WARM].sort());
   });
 
@@ -256,20 +257,12 @@ describe("a card that can't run says why, and what to do", () => {
     expect(await refused(chat, chat.pause)).toBe(PAUSED);
   });
 
-  /** Runs `act` once the approval is used and before its call leaves: at the
-   *  second handshake, after the one that lists the tools. */
-  const beforeItLeaves = (act: () => Promise<unknown>) => {
-    const gmail = globalThis.fetch;
-    let handshakes = 0;
-    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
-      if (String(init?.body ?? "").includes('"initialize"')) handshakes += 1;
-      if (handshakes === 2) {
-        handshakes += 1;
-        await act();
-      }
-      return await gmail(input, init);
+  /** Gmail stops answering before the approval is used, so the call is never made. */
+  const cutOff = (act: () => Promise<unknown> = async () => {}) =>
+    onTheWay("before the approval is used", async () => {
+      await act();
+      throw new TypeError("fetch failed");
     });
-  };
 
   test.each<[string, (chat: Chat, card: Card) => Promise<unknown>]>([
     [
@@ -286,33 +279,27 @@ describe("a card that can't run says why, and what to do", () => {
     [
       "before its reply makes the call",
       async (chat, card) => {
-        let answer = "";
-        chat.model = async ({ results }) => {
-          if (results.length > 0) {
-            answer = results[0]!;
-            return "It was cancelled.";
-          }
-          await chat.pause();
-          return [WARM];
+        let heard: string | undefined;
+        onTheWay("before the approval is used", chat.pause);
+        chat.model = ({ told }) => {
+          heard = approvedAction(told)?.result;
+          return "It was cancelled.";
         };
         await chat.approve(card);
-        expect(answer).toMatch(/Not run: .* Don't tell them to approve anything/);
+        expect(heard).toMatch(/Not run: .* Don't tell them to approve anything/);
       },
     ],
     [
       "and its reply never makes the call",
       (chat, card) => {
-        chat.model = async () => {
-          await chat.pause();
-          return "Gmail isn't available.";
-        };
+        cutOff(chat.pause);
         return chat.approve(card);
       },
     ],
     [
       "once the approval is used, before the call leaves",
       (chat, card) => {
-        beforeItLeaves(chat.pause);
+        onTheWay("before the call leaves", chat.pause);
         return chat.approve(card);
       },
     ],
@@ -335,15 +322,15 @@ describe("a card that can't run says why, and what to do", () => {
   test("the reply that would run it was stopped", async () => {
     const chat = await gmailChat();
     const card = await askedToSend(chat);
-    chat.model = async () => {
+    onTheWay("before the approval is used", async () => {
       const reply = await chat.t.run((ctx) => ctx.db.query("messages").order("desc").first());
       await chat.as.mutation(api.messages.updateAssistantMessage, {
         threadId: chat.threadId,
         messageId: reply!._id,
         status: "stopped",
       });
-      return [WARM];
-    };
+    });
+    chat.model = alwaysSends(WARM);
     await chat.approve(card);
     expect(chat.sent).toEqual([]);
     expect((await chat.cards())[0]).toMatchObject({
@@ -355,7 +342,7 @@ describe("a card that can't run says why, and what to do", () => {
   test("the reply ended without sending it", async () => {
     const chat = await gmailChat();
     const card = await askedToSend(chat);
-    chat.model = () => "I'd rather not.";
+    cutOff();
     await chat.approve(card);
     expect(chat.sent).toEqual([]);
     expect((await chat.cards())[0]).toMatchObject({
@@ -368,10 +355,7 @@ describe("a card that can't run says why, and what to do", () => {
   test("the sign-in turned out to have expired while the reply was running", async () => {
     const chat = await gmailChat();
     const card = await askedToSend(chat);
-    chat.model = async () => {
-      await chat.t.run((ctx) => ctx.db.patch(chat.serverId, { authExpiredAt: Date.now() }));
-      return "Gmail isn't connected.";
-    };
+    cutOff(() => chat.t.run((ctx) => ctx.db.patch(chat.serverId, { authExpiredAt: Date.now() })));
     await chat.approve(card);
     expect((await chat.cards())[0]).toMatchObject({
       outcome: "cancelled",

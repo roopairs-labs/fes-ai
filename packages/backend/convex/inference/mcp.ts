@@ -74,6 +74,8 @@ export type McpServerConfig = {
 
 export type McpToolDef = {
   name: string;
+  /** The server's display name for the tool. For the approval card only. */
+  title?: string;
   description?: string;
   inputSchema?: Record<string, unknown>;
   /** True only when the server's own tools/list marks the tool
@@ -492,13 +494,17 @@ export async function mcpListTools(
     for (const raw of tools) {
       const t = raw as {
         name?: unknown;
+        title?: unknown;
         description?: unknown;
         inputSchema?: unknown;
         annotations?: unknown;
       };
       if (typeof t.name !== "string" || !t.name) continue;
+      // Older servers put the title with the annotations.
+      const title = t.title ?? (t.annotations as { title?: unknown } | null | undefined)?.title;
       defs.push({
         name: t.name,
+        ...(typeof title === "string" ? { title } : {}),
         description:
           typeof t.description === "string" ? t.description : undefined,
         inputSchema:
