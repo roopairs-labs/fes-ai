@@ -17,10 +17,10 @@ const COPY = [
 ];
 
 describe("home copy", () => {
-  test("pitches FES AI as an AI FM for restaurant equipment", () => {
-    expect(HOME_HEADLINE).toMatch(/AI FM for restaurant equipment/);
-    expect(DEFAULT_TITLE).toMatch(/AI FM for restaurant equipment/);
-    expect(DEFAULT_DESCRIPTION).toMatch(/facility manager/i);
+  test("pitches FES AI as an AI for restaurant equipment", () => {
+    expect(HOME_HEADLINE).toBe("Your AI for restaurant equipment.");
+    expect(DEFAULT_TITLE).toBe("FES AI · Your AI for restaurant equipment");
+    expect(DEFAULT_DESCRIPTION).toContain("your AI for restaurant equipment.");
   });
 
   test("six starters covering service, troubleshooting, warranty and parts", () => {
