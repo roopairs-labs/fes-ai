@@ -257,7 +257,11 @@ const MODEL_KEY_SENTINEL_PREFIX = "__MODEL_KEY__:";
    team, "global" for the whole deployment's. */
 const FREE_CAP_SENTINEL_PREFIX = "__FREE_CAP__:";
 
-export type ModelKeyProblem = "no_key" | "key_invalid" | "key_unverified";
+export type ModelKeyProblem =
+  | "no_key"
+  | "locked_no_key"
+  | "key_invalid"
+  | "key_unverified";
 export type FreeCapReason = "user" | "workspace" | "global";
 
 export type MessageError =
@@ -293,7 +297,9 @@ export function parseMessageError(content: string): MessageError {
     return {
       kind: "model_key",
       problem:
-        problem === "key_invalid" || problem === "key_unverified"
+        problem === "locked_no_key" ||
+        problem === "key_invalid" ||
+        problem === "key_unverified"
           ? problem
           : "no_key",
     };

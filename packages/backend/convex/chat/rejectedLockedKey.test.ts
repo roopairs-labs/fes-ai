@@ -150,9 +150,7 @@ test("only a shared key: locked chats still say they need the person's own", asy
   vi.stubEnv("OPENROUTER_API_KEY", SHARED_KEY);
   const t = await setup();
   fakeOpenRouter();
-  expect((await lockedTurn(t)).events).toEqual([
-    { t: "error", message: expect.stringContaining("Locked chats run on your own OpenRouter key") },
-  ]);
+  expect((await lockedTurn(t)).events).toEqual([{ t: "error", message: "__MODEL_KEY__:locked_no_key" }]);
 });
 
 test("no credits: the provider's words, and the key is left alone", async () => {
