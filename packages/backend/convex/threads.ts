@@ -28,6 +28,7 @@ import { appError, mutationGeneric, queryGeneric } from "./membership/guard";
 import { bumpTranscriptRevision, LOCKED_THREAD_TITLE } from "./lockedThreads";
 import { hiddenFiles, sharedWords } from "./sharing/hiddenFiles";
 import { canUseThread, decideThreadAccess } from "./sharing/threadAccess";
+import { codeWithoutOwnFiles, ownFilesIn, withoutOwnFiles, withoutTaggedNames, type OwnFile } from "./sharing/ownFiles";
 import { messageFileRefs, recordFileThreads } from "./uploads/ownership";
 
 const persistentTextStreaming = new PersistentTextStreaming(
@@ -840,6 +841,7 @@ export const forkSharedThread = mutationGeneric({
     ]);
 
     const { shown, fileIds } = sharePageContents(messages);
+    const files = await ownFilesIn(ctx, messages);
 
     // Marks what another person wrote or made. In a copy of the visitor's own
     // chat, that is only what was already marked.
@@ -861,7 +863,7 @@ export const forkSharedThread = mutationGeneric({
     for (const doc of docs) {
       if (!fileIds.has(doc._id as string)) continue;
       if (!isFinishedDocument(doc)) continue;
-      const body = await readDocumentBody(ctx, doc);
+      const body = sharedDocument(doc, await readDocumentBody(ctx, doc), files);
       if (!body.trim()) continue;
       const id = await ctx.db.insert("documents", {
         threadId: newThreadId,
@@ -893,7 +895,7 @@ export const forkSharedThread = mutationGeneric({
         kind: viz.kind,
         ...(viz.runtime ? { runtime: viz.runtime } : {}),
         title: viz.title,
-        contentId: await createHtmlBody(ctx, body),
+        contentId: await createHtmlBody(ctx, codeWithoutOwnFiles(body, files)),
         hasContent: true,
         status: "complete",
         shortId: await uniqueHtmlShortId(ctx),
@@ -920,7 +922,7 @@ export const forkSharedThread = mutationGeneric({
         threadId: newThreadId,
         userId,
         role: message.role,
-        content: sharedWords(message),
+        content: sharedContent(message, files),
         createdAt: message.createdAt,
         updatedAt: now,
         ...mark(message),
@@ -1419,6 +1421,15 @@ function sharePageContents(messages: any[]) {
   return { shown, fileIds };
 }
 
+/** A message's words as a shared chat shows them, without the photos and files
+ *  its owner sent. */
+const sharedContent = (message: any, files: OwnFile[]) =>
+  withoutOwnFiles(message.role === "user" ? withoutTaggedNames(sharedWords(message), files) : message.content, files);
+
+/** The same for a document. */
+const sharedDocument = (doc: any, body: string, files: OwnFile[]) =>
+  doc.format === "code" ? codeWithoutOwnFiles(body, files) : withoutOwnFiles(body, files);
+
 /**
  * Public, UNAUTHENTICATED read of a shared thread by its token — powers
  * {site}/share/{shareId}. The token is the gate: anyone with the link sees a
@@ -1460,6 +1471,7 @@ export const getSharedThread = queryGeneric({
     ]);
 
     const { shown, fileIds } = sharePageContents(rawMessages);
+    const files = await ownFilesIn(ctx, rawMessages);
 
     const documents: Record<
       string,
@@ -1474,7 +1486,7 @@ export const getSharedThread = queryGeneric({
     > = {};
     for (const d of docs) {
       if (!fileIds.has(d._id as string) || !isFinishedDocument(d)) continue;
-      const content = await readDocumentBody(ctx, d);
+      const content = sharedDocument(d, await readDocumentBody(ctx, d), files);
       if (!content.trim()) continue;
       documents[d._id as string] = {
         title: d.title?.trim() || "Untitled document",
@@ -1525,7 +1537,7 @@ export const getSharedThread = queryGeneric({
       if (!content) continue;
       visualizations[h._id as string] = {
         title: h.title?.trim() || "Visualization",
-        content,
+        content: codeWithoutOwnFiles(content, files),
         kind: h.kind,
         runtime: h.runtime ?? "html",
         // The public /visual/{shortId} token, so the panel can offer a real
@@ -1580,7 +1592,7 @@ export const getSharedThread = queryGeneric({
       messages.push({
         id: m._id as string,
         role: m.role as "user" | "assistant",
-        content: sharedWords(m),
+        content: sharedContent(m, files),
         createdAt: m.createdAt as number,
         artifacts,
         images,
