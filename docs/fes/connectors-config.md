@@ -13,6 +13,8 @@ No paid middleman in between.
 
 Exception (Aside's suggestion, not David's): MaintainX is in Composio too (API key only), but the live card keeps MaintainX's own server because its one-click sign-in is easier for people.
 
+## What each connector needs
+
 What each connector the app offers needs in order to work: the environment variables or vendor settings it depends on, the vendor setup steps, and how to verify it. Verification uses the product itself or aggregate-only checks. Never read raw tables to check a deployment: `npx convex run connectors/migrate:health` returns counts only (no ids, names or account data).
 
 Where variables live: every connector secret is a Convex environment variable on the backend deployment (`npx convex env set NAME value`; list names with `npx convex env list`). The web app needs only its public URLs (`NEXT_PUBLIC_CONVEX_URL`, `NEXT_PUBLIC_CONVEX_SITE_URL`, `NEXT_PUBLIC_SITE_URL`) plus its auth keys. `CONVEX_SITE_URL` is provided by Convex and builds every OAuth and Composio callback URL; never set it by hand.
@@ -81,7 +83,7 @@ A native chat tool that asks public manufacturer service locators when FES Direc
 
 ## 5. Facility software (the Integrations page)
 
-Prefilled custom MCP servers for maintenance and work-order systems (the registry's entries that don't use Composio, evidence in `docs/fes/facility-software-mcp.md`). They are normal `mcpServers` rows. OAuth uses dynamic client registration with the callback `https://<deployment>.convex.site/mcp/oauth/callback`.
+Prefilled custom MCP servers for maintenance and work-order systems (the registry's entries that don't use Composio, plus Square, evidence in `docs/fes/facility-software-mcp.md`). They are normal `mcpServers` rows. OAuth uses dynamic client registration with the callback `https://<deployment>.convex.site/mcp/oauth/callback`.
 
 | Preset | Kind | Needs |
 |---|---|---|
@@ -89,7 +91,7 @@ Prefilled custom MCP servers for maintenance and work-order systems (the registr
 | FMX | OAuth, one click | FMX MCP access on the customer's account |
 | Limble | API key headers | A Limble API key pair from the customer's administrator |
 | Ecotrak | Coming soon | Ecotrak allowlists the app's OAuth callback host |
-| Square | Coming soon | Square allowlists the app's OAuth callback host |
+| Square | Coming soon | Listed here, but it is in Composio, so it connects there ([level 1](#how-any-app-connects)), not tested yet |
 | Roopairs | Coming soon | Someone with an account signs in to its own server once and asks a question |
 | ServiceChannel, Corrigo, UpKeep, Toast | Coming soon | In neither Composio nor an official MCP server, so each needs our own plugin ([level 3](#how-any-app-connects)) |
 
