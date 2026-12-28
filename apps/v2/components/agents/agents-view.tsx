@@ -73,7 +73,7 @@ export function AgentsView() {
 
 function AgentsPage() {
   const { isAuthenticated } = useConvexAuth();
-  const { openHome } = useView();
+  const { openHome, agentsOpen } = useView();
   const { starters, mine, createAgent, updateAgent, removeAgent } = useAgents();
   const { search: searchOn } = useDeploymentFeatures();
   const [editing, setEditing] = useState<Editing | null>(null);
@@ -111,6 +111,10 @@ function AgentsPage() {
         showToast(errorText(error, "Couldn't delete that agent. Try again.")),
       );
   };
+
+  /* This page stays mounted behind a chat, so its windows step aside with it.
+     The form waits as it was left. The delete question doesn't. */
+  if (!agentsOpen && deleting !== null) setDeleting(null);
 
   return (
     <div className="flex min-h-0 flex-1 overflow-y-auto px-4 [scrollbar-gutter:stable_both-edges] md:px-6">
@@ -200,12 +204,15 @@ function AgentsPage() {
       {/* Escape or a click beside the window doesn't throw away what was typed,
           the way Settings keeps a half-written skill. Cancel still does. */}
       <Dialog
-        open={editing !== null}
+        open={agentsOpen && editing !== null}
         onOpenChange={(open) => {
           if (!open && !form.current?.querySelector("[data-unsaved]")) setEditing(null);
         }}
       >
-        <DialogContent className="top-[6vh] max-h-[88dvh] max-w-lg overflow-y-auto">
+        <DialogContent
+          keepMounted={editing !== null}
+          className="top-[6vh] max-h-[88dvh] max-w-lg overflow-y-auto"
+        >
           <DialogHeader>
             <DialogTitle>
               {editing?.kind === "edit" ? `Edit ${editing.agent.name}` : editing?.title}
