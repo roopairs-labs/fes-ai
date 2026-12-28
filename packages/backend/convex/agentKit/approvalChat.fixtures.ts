@@ -301,8 +301,7 @@ export async function gmailChat(options: { agent?: boolean; ownKey?: boolean } =
       chat.meanwhile = undefined;
       await meanwhile?.();
       if (trouble === "error") {
-        const refusal = { error: { code: 403, status: "PERMISSION_DENIED", message: "mailbox full" } };
-        return reply({ isError: true, content: [{ type: "text", text: JSON.stringify(refusal) }] });
+        return Response.json({ jsonrpc: "2.0", id: body.id, error: { code: -32602, message: "mailbox full" } });
       }
       if (body.params.name === SEND) chat.sent.push(JSON.stringify(body.params.arguments));
       if (trouble === "no answer") return new Response("bad gateway", { status: 502 });

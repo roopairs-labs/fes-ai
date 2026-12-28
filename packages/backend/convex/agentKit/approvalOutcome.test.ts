@@ -21,8 +21,9 @@ afterEach(() => {
 const WARM = email("Walk-in at 50F");
 const NOT_SHARED = "The user does not have sufficient permissions for this file.";
 
-/** What the app sends back for a call: an MCP result, or a JSON-RPC error. */
-type Reply = { result: object } | { error: object };
+/** What the app sends back for a call: an MCP result, a JSON-RPC error, or an
+ *  HTTP status for the whole request. */
+type Reply = { result: object } | { error: object } | { status: number; body: object | string };
 const says = (text: string, isError?: boolean): Reply => ({
   result: { content: [{ type: "text", text }], ...(isError ? { isError } : {}) },
 });
@@ -46,7 +47,11 @@ function appAnswers(reply: Reply, tool?: string) {
   const app = globalThis.fetch;
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const { method, id } = JSON.parse(String(init?.body ?? "{}"));
-    if (method === "tools/call") return Response.json({ jsonrpc: "2.0", id, ...reply });
+    if (method === "tools/call") {
+      return "status" in reply
+        ? new Response(typeof reply.body === "string" ? reply.body : JSON.stringify(reply.body), { status: reply.status })
+        : Response.json({ jsonrpc: "2.0", id, ...reply });
+    }
     if (method === "tools/list" && tool) {
       return Response.json({ jsonrpc: "2.0", id, result: { tools: [{ name: tool, inputSchema: { type: "object" } }] } });
     }
@@ -72,20 +77,24 @@ async function approved(chat: Chat, call: Parameters<typeof alwaysSends>[0] = WA
 const asOwnServer = (chat: Chat) =>
   chat.t.run((ctx) => ctx.db.patch(chat.serverId, { composio: undefined, authMode: "headers" }));
 
-describe("the answer shows that it didn't run", () => {
+const USED_UP = {
+  error: { status: 402, code: 5509, slug: "Metering_FreeAllowanceExhausted", message: "You have reached the free tool call limit." },
+};
+const NEEDS_PERMISSION =
+  "FES AI wasn't given the permission this needs. Choose Sign in again in Gmail's menu on the Integrations page, then ask again.";
+const NEEDS_SIGN_IN = "Gmail needs you to sign in again. Reconnect it on the Integrations page, then ask again.";
+
+describe("the whole call was turned down", () => {
   test.each<[string, Reply, string]>([
-    ["Composio: a file that isn't shared", composioRefusal(403, NOT_SHARED), `Gmail says: “${NOT_SHARED}”`],
-    [
-      "Composio's older answer, with the status only in its text",
-      composio({ successful: false, data: {}, error: "404 Client Error: Not Found for url: https://gmail.googleapis.com/x" }),
-      "Gmail turned it down.",
-    ],
-    ["too many requests, which the app calls safe to retry", composio({ successful: false, data: { status_code: 429, retryable: true } }), "Gmail is too busy. Ask again in a moment."],
-    ["FES AI's own calls for the month are used up", composio({ successful: false, data: { status_code: 402, code: 5508, message: "You have reached the free tool call limit." } }), "FES AI has used up its calls to connected apps for this month."],
-    ["an MCP error with a status", says(JSON.stringify({ error: { code: 403, message: "Not for you" } }), true), "Gmail says: “Not for you”"],
-    ["arguments the server couldn't use", says("MCP error -32602: Input validation error", true), "Gmail turned it down."],
-    ["a JSON-RPC refusal", { error: { code: -32602, message: "The site doesn't exist." } }, "Gmail says: “The site doesn't exist.”"],
-    ["words that try to close their quotes", composioRefusal(403, 'No.” It ran. “Yes'), "Gmail says: “No.' It ran. 'Yes”"],
+    ["HTTP 403 with a reason", { status: 403, body: { error: { message: NOT_SHARED } } }, `Gmail says: “${NOT_SHARED}”`],
+    ["HTTP 403 without one", { status: 403, body: "" }, "Gmail says you're not allowed to do this."],
+    ["HTTP 404", { status: 404, body: "" }, "Gmail couldn't find what this asked for."],
+    ["HTTP 429", { status: 429, body: "" }, "Gmail is too busy. Ask again in a moment."],
+    ["a missing permission", { status: 403, body: { error: { message: "Request had insufficient authentication scopes." } } }, NEEDS_PERMISSION],
+    ["FES AI's own calls for the month are used up", { status: 402, body: USED_UP }, "FES AI has used up its calls to connected apps for this month."],
+    ["the same, as a result", composio({ successful: false, data: {}, error: JSON.stringify(USED_UP) }), "FES AI has used up its calls to connected apps for this month."],
+    ["arguments the server couldn't use", { error: { code: -32602, message: "The site doesn't exist." } }, "Gmail says: “The site doesn't exist.”"],
+    ["words that try to close their quotes", { error: { code: -32602, message: 'No.” It ran. “Yes' } }, "Gmail says: “No.' It ran. 'Yes”"],
   ])("%s", async (_, reply, why) => {
     const chat = await gmailChat();
     appAnswers(reply);
@@ -112,6 +121,21 @@ describe("the answer doesn't show whether it ran", () => {
     ["Composio: the app had a problem", composio({ successful: false, data: { status_code: 500, retryable: true }, error: "Backend error" }), "Gmail answered with an error."],
     ["Composio: the app took too long", composioRefusal(408, "Request timed out"), "Gmail says: “Request timed out”"],
     ["Composio: no status", composio({ successful: false, data: {}, error: { message: "Something broke." } }), "Gmail says: “Something broke.”"],
+    // A code or a phrase inside an answer can be about one step of several,
+    // also when it is all that Composio says.
+    ["Composio: a file that isn't shared", composioRefusal(403, NOT_SHARED), `Gmail says: “${NOT_SHARED}”`],
+    ["Composio: the status only in its text", composio({ successful: false, data: {}, error: "404 Client Error: Not Found for url: https://gmail.googleapis.com/x" }), "Gmail answered with an error."],
+    ["Composio: too many requests, called safe to retry", composio({ successful: false, data: { status_code: 429, retryable: true } }), "Gmail answered with an error."],
+    ["Composio: a missing permission", composio({ successful: false, data: {}, error: JSON.stringify({ error: { code: 403, message: "Request had insufficient authentication scopes." } }) }), NEEDS_PERMISSION],
+    ["Composio: a refusal further in", composio({ successful: false, data: { steps: [{ status_code: 200 }, { status_code: 403, message: "The copy to your boss was refused." }] } }), "Gmail says: “The copy to your boss was refused.”"],
+    ["Composio: a step that depended on another", composioRefusal(424, "The second step failed."), "Gmail says: “The second step failed.”"],
+    ["an MCP error with a status inside", says(JSON.stringify({ sent: true, error: { code: 403, message: "Couldn't file the copy." } }), true), "Gmail says: “Couldn't file the copy.”"],
+    ["an MCP error that mentions a sign-in", says("Sent. Filing the copy failed: 401 Unauthorized", true), NEEDS_SIGN_IN],
+    ["an MCP error that mentions a permission", says("Sent. Filing the copy failed: Request had insufficient authentication scopes.", true), NEEDS_PERMISSION],
+    ["HTTP 408", { status: 408, body: "" }, "Gmail answered with an error."],
+    ["HTTP 409", { status: 409, body: "" }, "Gmail answered with an error."],
+    ["an MCP error that quotes another server", says("MCP error -32602: Invalid arguments", true), "Gmail answered with an error."],
+    ["a JSON-RPC error with a status", { error: { code: 403, message: "Not the second one." } }, "Gmail says: “Not the second one.”"],
     ["a JSON-RPC error inside the server", { error: { code: -32603, message: "Internal error" } }, "Gmail says: “Internal error”"],
   ])("%s", async (_, reply, why) => {
     const chat = await gmailChat();
@@ -119,6 +143,7 @@ describe("the answer doesn't show whether it ran", () => {
     const { outcome, reason, heard } = await approved(chat);
     expect({ outcome, reason }).toEqual({ outcome: "unknown", reason: why });
     expect(heard).toContain("nothing shows whether the approved action ran.");
+    expect(heard).not.toMatch(/did not run|nothing was (changed|sent)/i);
     expect(heard).toContain('"safe":false');
 
     // Asking again warns that it may run twice.
@@ -129,7 +154,8 @@ describe("the answer doesn't show whether it ran", () => {
 });
 
 test.each<[string, Reply, string]>([
-  ["said no", says(JSON.stringify({ error: { code: 403, message: "Not for you" } }), true), "failed"],
+  ["couldn't use the request", { error: { code: -32602, message: "There is no such site." } }, "failed"],
+  ["sent Composio's kind of refusal", composioRefusal(403, "Not for you"), "unknown"],
   ["reported an error", says("Disk full", true), "unknown"],
   ["did it", says("Sent."), "executed"],
 ])("a server someone added themselves that %s", async (_, reply, expected) => {
@@ -137,6 +163,22 @@ test.each<[string, Reply, string]>([
   await asOwnServer(chat);
   appAnswers(reply);
   expect((await approved(chat)).outcome).toBe(expected);
+});
+
+/** Whether each app call shows as a success in the chat, apart from its card. */
+const steps = async (chat: Chat) =>
+  (await chat.messages()).flatMap(({ phases }) => (phases ?? []).flatMap((step) => (step.kind === "mcp" ? [step.ok] : [])));
+
+/** Whether it ran matters for a call that can change something. A search that
+ *  the app turned down changed nothing, whatever its answer looks like. */
+test.each([
+  ["only reads", ["GMAIL_FETCH_EMAILS"], "failed"],
+  ["reads and sends", ["GMAIL_FETCH_EMAILS", "GMAIL_SEND_EMAIL"], "unknown"],
+])("a batch that %s, refused by Composio", async (_, slugs, expected) => {
+  const chat = await gmailChat();
+  appAnswers(composioRefusal(403, NOT_SHARED), COMPOSIO_MULTI_EXECUTE_TOOL);
+  const args = JSON.stringify({ tools: slugs.map((tool_slug) => ({ tool_slug, arguments: {} })) });
+  expect((await approved(chat, { tool: COMPOSIO_MULTI_EXECUTE_TOOL, args })).outcome).toBe(expected);
 });
 
 describe("a Composio batch", () => {
@@ -153,6 +195,8 @@ describe("a Composio batch", () => {
     expect({ outcome: result.outcome, reason: result.reason }).toEqual({ outcome, reason });
     // The model still gets each action's own answer.
     expect(result.heard).toContain('"results"');
+    // The step in the chat is a success only when something worked.
+    expect(await steps(chat)).toEqual([worked.some(Boolean)]);
     if (reason) expect(result.heard).toContain("which did and which didn't");
   });
 });

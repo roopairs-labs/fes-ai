@@ -33,13 +33,18 @@ const RESULTS: Record<string, unknown> = {
   "tools/call": { content: [{ type: "text", text: "Boiler 4 is due on Friday." }] },
 };
 
-/** Sites that Tracker answers with an error: one it turns down, and one where
- *  it doesn't say how far it got. */
+/** Sites that Tracker answers with an error: one where it turns the whole call
+ *  down, and one where it doesn't say how far it got. */
 export const CLOSED_SITE = "Closed site";
 export const BROKEN_SITE = "Broken site";
-const ERRORS: Record<string, string> = {
-  [CLOSED_SITE]: JSON.stringify({ error: { code: 403, message: "You can't open equipment at this site." } }),
-  [BROKEN_SITE]: "Something went wrong halfway.",
+const ERRORS: Record<string, object> = {
+  [CLOSED_SITE]: { error: { code: -32602, message: "You can't open equipment at this site." } },
+  [BROKEN_SITE]: {
+    result: {
+      isError: true,
+      content: [{ type: "text", text: JSON.stringify({ error: { code: 403, message: "Something went wrong halfway." } }) }],
+    },
+  },
 };
 
 export async function answerTracker(request: Request): Promise<Response> {
@@ -82,8 +87,7 @@ async function answerMcp(request: Request): Promise<Response> {
   if (!good || revoked.has(secret)) return new Response("Unauthorized", { status: 401 });
   if (id === undefined) return new Response(null, { status: 202 });
   const error = method === "tools/call" ? ERRORS[params?.arguments?.site ?? ""] : undefined;
-  const result = error ? { isError: true, content: [{ type: "text", text: error }] } : RESULTS[method];
-  return Response.json({ jsonrpc: "2.0", id, result });
+  return Response.json({ jsonrpc: "2.0", id, ...(error ?? { result: RESULTS[method] }) });
 }
 
 /** The page someone allows FES AI on. The browser shows it, not this server,

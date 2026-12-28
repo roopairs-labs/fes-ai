@@ -7,6 +7,10 @@ import {
   approvedCallFailure,
   batchOutcome,
   batchResults,
+  isNotAccepted,
+  isOutOfCalls,
+  isTurnedDown,
+  onlyReads,
   type BatchResults,
   PARTLY_RAN_GUIDANCE,
 } from "./callOutcome";
@@ -414,6 +418,14 @@ export class McpDeliveryUnknownError extends McpFailureError {
   }
 }
 
+/** The server turned the whole tools/call request down, so it ran nothing. */
+export class McpCallTurnedDownError extends McpFailureError {
+  constructor(diagnostic: McpFailureDiagnostic) {
+    super(diagnostic);
+    this.name = "McpCallTurnedDownError";
+  }
+}
+
 /** A tools/call answered with a redirect, which is never followed for the
  *  call: it was sent, and what the server did is unknown. Not a server
  *  fault, so the gateway records no connection error for it. */
@@ -594,6 +606,8 @@ export type McpCallResult = {
   /** The answer was longer than the caller's cap and has been clipped. */
   truncated: boolean;
   failure?: McpFailureDiagnostic;
+  /** Composio turned the call down before it asked the app. */
+  neverRan?: boolean;
 };
 
 /**
@@ -670,10 +684,11 @@ export async function mcpCallTool(
       const diagnostic = await diagnosticFromHttpResponse(toolName, res);
       // A 5xx (a gateway's 502/503/504 included) can come from a proxy after
       // the server already ran the call, so it proves nothing about the
-      // outcome. Only a 4xx is the server's own refusal.
+      // outcome. Only a 4xx is the server's own answer.
       if (res.status >= 500) throw new McpDeliveryUnknownError(diagnostic);
       answered = true;
-      throw new McpFailureError(explainRefusal(diagnostic, { fromComposio }));
+      const Failure = isTurnedDown(res.status) ? McpCallTurnedDownError : McpFailureError;
+      throw new Failure(explainRefusal(diagnostic, { fromComposio }));
     }
     const msg = await readRpcMessage(res, 3);
     if (!msg || (msg.result === undefined && !msg.error)) {
@@ -681,7 +696,8 @@ export async function mcpCallTool(
     }
     answered = true;
     if (msg?.error) {
-      throw new McpFailureError(
+      const Failure = isNotAccepted(msg.error.code) ? McpCallTurnedDownError : McpFailureError;
+      throw new Failure(
         explainExpiredSignIn(
           explainRefusal(
             diagnosticFromMcpPayload(
@@ -715,6 +731,7 @@ export async function mcpCallTool(
         isError: true,
         truncated: false,
         failure,
+        ...(fromComposio && isOutOfCalls(raw) ? { neverRan: true } : {}),
       };
     }
     return {
@@ -1254,8 +1271,13 @@ export function createMcpGatewayTools({
           },
         );
         const { failure, partly } = result;
-        const approved = settle && failure ? approvedCallFailure(server.name, failure) : undefined;
-        await settle?.(approved?.outcome ?? (partly ? batchOutcome(partly) : { ok: true }));
+        const didNothing = result.neverRan || onlyReads(server, toolName, rawArgs);
+        const approved =
+          settle && failure
+            ? approvedCallFailure(server.name, failure, didNothing ? "did nothing" : "answered")
+            : undefined;
+        const batch = partly ? batchOutcome(partly) : undefined;
+        await settle?.(approved?.outcome ?? batch ?? { ok: true });
         // A tool that only turned this call down says nothing about the server.
         if (!failure || isAuthFailure(failure)) {
           await saveServerResult(server, { failure, toolRan: !failure });
@@ -1263,8 +1285,8 @@ export function createMcpGatewayTools({
         await onToolResult({
           server: server.name,
           tool: toolName,
-          ok: !result.isError,
-          ...(result.isError ? { error: result.text } : {}),
+          ok: !failure && partly?.worked !== 0,
+          ...(failure ? { error: result.text } : partly?.worked === 0 ? { error: batch?.reason } : {}),
           ...(failure ? reconnecting(failure, server.id) : {}),
         });
         if (failure) return failureForModel(server.name, approved?.forModel ?? failure);
@@ -1314,7 +1336,13 @@ export function createMcpGatewayTools({
           ? approvedCallFailure(
               server.name,
               diagnostic,
-              !callSent ? "never sent" : error instanceof McpDeliveryUnknownError ? "no answer" : "answered",
+              !callSent
+                ? "never sent"
+                : error instanceof McpDeliveryUnknownError
+                  ? "no answer"
+                  : error instanceof McpCallTurnedDownError
+                    ? "did nothing"
+                    : "answered",
             )
           : undefined;
         if (approved) await settle?.(approved.outcome);
