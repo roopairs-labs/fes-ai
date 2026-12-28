@@ -90,8 +90,8 @@ const signedInWith = (toolkit = "gmail") =>
   sent("/tool_router/session")
     .filter(({ body }) => !body.connected_accounts)
     .map(({ body }) => (body.auth_configs as Record<string, string> | undefined)?.[toolkit]);
-const asksForMore = async (t: T, toolkit = "gmail") =>
-  (await t.withIdentity(alice).query(api.connectors.overview.overview, {})).curated.find(
+const asksForMore = async (t: T, toolkit = "gmail", who = alice) =>
+  (await t.withIdentity(who).query(api.connectors.overview.overview, {})).curated.find(
     ({ slug }) => slug === toolkit,
   )?.asksForMore;
 
@@ -242,11 +242,46 @@ describe("a refused small sign-in stops nobody", () => {
   test("Google's page blocks it: connecting again goes the old way", async () => {
     const t = setup();
     await connect(t);
+    expect(await asksForMore(t)).toBe(false);
     const { serverId } = await connect(t);
     expect(signedInWith()).toEqual([SMALL, undefined]);
+    // The page that is open now asks for more, and only for this person.
+    expect(await asksForMore(t)).toBe(true);
+    expect(await asksForMore(t, "gmail", ben)).toBe(false);
     expect(await finish(t, serverId)).toMatchObject({ status: "connected" });
     // A sign-in that went the old way proves nothing about the small one.
     expect(await t.run((ctx) => ctx.db.query("composioAuthConfigs").first())).not.toHaveProperty("provenAt");
+  });
+
+  test("a page that asks for more keeps its warning when the small one works for somebody else", async () => {
+    const t = setup();
+    await connect(t);
+    await connect(t);
+    const { serverId } = await connect(t, ben);
+    await finishAndPin(t, serverId);
+    expect(signedInWith()).toEqual([SMALL, undefined, SMALL]);
+    expect(await asksForMore(t)).toBe(true);
+    // The next press asks for the small set again.
+    await connect(t);
+    expect(signedInWith().at(-1)).toBe(SMALL);
+    expect(await asksForMore(t)).toBe(false);
+  });
+
+  test("a page that asks for the small set gets no warning when somebody else is refused it", async () => {
+    const t = setup();
+    const { serverId } = await connect(t);
+    refuse = (call) => (usesSmall(call) ? 400 : undefined);
+    await connect(t, ben);
+    expect(signedInWith().at(-1)).toBeUndefined();
+    expect((await install(t, serverId)).attempt).toMatchObject({ authConfigId: SMALL });
+    expect(await asksForMore(t)).toBe(false);
+    expect(await asksForMore(t, "gmail", ben)).toBe(true);
+    // Whoever has no page open gets the wider one.
+    expect(await asksForMore(t, "gmail", person("cat"))).toBe(true);
+    // And so does her next press.
+    await connect(t);
+    expect(signedInWith().at(-1)).toBeUndefined();
+    expect(await asksForMore(t)).toBe(true);
   });
 
   test("once it has worked for someone, an unfinished try gets it again", async () => {

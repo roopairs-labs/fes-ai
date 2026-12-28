@@ -156,6 +156,19 @@ export const overview = query({
         .query("composioToolkits")
         .withIndex("by_slug", (q) => q.eq("slug", slug))
         .unique();
+    const identity = await ctx.auth.getUserIdentity();
+    const rows = identity
+      ? await ctx.db
+          .query("mcpServers")
+          .withIndex("by_user", (q) => q.eq("userId", identity.subject))
+          .collect()
+      : [];
+    const attempts = new Map(
+      rows
+        .filter((row) => !row.integrationId)
+        .map((row) => currentInstall(row))
+        .map((install) => [install?.toolkit, install?.attempt]),
+    );
     const curated: ConnectorCard[] = await Promise.all(
       CURATED_TOOLKITS.map(async ({ slug, name }) => {
         const cached = await saved(slug);
@@ -166,18 +179,11 @@ export const overview = query({
           logoUrl: cached?.logoUrl ?? null,
           categories: cached?.categories ?? [],
           signIn: cached?.signIn,
-          asksForMore: await asksForMore(ctx, slug),
+          asksForMore: await asksForMore(ctx, slug, attempts.get(slug)),
         };
       }),
     );
 
-    const identity = await ctx.auth.getUserIdentity();
-    const rows = identity
-      ? await ctx.db
-          .query("mcpServers")
-          .withIndex("by_user", (q) => q.eq("userId", identity.subject))
-          .collect()
-      : [];
     const connections: ConnectionView[] = [];
     for (const row of rows) {
       const install = currentInstall(row);
