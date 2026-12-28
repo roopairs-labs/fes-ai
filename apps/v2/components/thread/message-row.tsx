@@ -3,6 +3,7 @@
 import { memo, useCallback } from "react";
 
 import { MessageScrollerItem } from "@/components/ui/message-scroller";
+import type { EditedTags } from "@/lib/edited-tags";
 import type { ChatMessage } from "@/lib/messages";
 import { AssistantMessage } from "./assistant-message";
 import { CompactionDivider } from "./compaction-divider";
@@ -41,7 +42,8 @@ export const MessageRow = memo(function MessageRow({
   onRollbackMessage?: (message: ChatMessage) => void;
 }) {
   const handleEdit = useCallback(
-    (content: string, opened?: unknown) => onEditMessage?.(message, content, opened),
+    (content: string, opened?: unknown, tags?: EditedTags) =>
+      onEditMessage?.(message, content, opened, tags),
     [onEditMessage, message],
   );
   const handleEditStart = useCallback(

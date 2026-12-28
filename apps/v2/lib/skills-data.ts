@@ -7,7 +7,7 @@ import type { FunctionReturnType } from "convex/server";
 import { api } from "@whirl/backend/convex/_generated/api";
 import type { Id } from "@whirl/backend/convex/_generated/dataModel";
 import { useCachedList } from "./cached-list";
-import type { MentionTarget } from "./integrations";
+import type { MentionTarget, MentionTargets } from "./integrations";
 import { useHasSeat, useMemberQuery } from "./use-member-query";
 
 /* Client bindings for the store's Skills tab — the integration store's
@@ -115,11 +115,15 @@ function useInstalledRows(
  *  outlive a sign-out, so without a seat there are none: they'd be someone
  *  else's. */
 export function useMentionableSkills(): MentionTarget[] {
+  return useMentionableSkillsResult().targets;
+}
+
+/** The same list, and whether it's the live one: cached rows may be old. */
+export function useMentionableSkillsResult(): MentionTargets {
   const hasSeat = useHasSeat();
-  const installed = useInstalledRows(
-    useMemberQuery(api.skillStore.listInstalled, {}, "mentionable skills"),
-  );
-  return useMemo(
+  const live = useMemberQuery(api.skillStore.listInstalled, {}, "mentionable skills");
+  const installed = useInstalledRows(live);
+  const targets = useMemo(
     () =>
       (hasSeat ? (installed ?? []) : [])
         .filter((skill) => skill.enabled && skill.available !== false)
@@ -131,4 +135,5 @@ export function useMentionableSkills(): MentionTarget[] {
         })),
     [hasSeat, installed],
   );
+  return { targets, loaded: live !== undefined };
 }
