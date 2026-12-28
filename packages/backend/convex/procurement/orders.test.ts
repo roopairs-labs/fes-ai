@@ -567,6 +567,20 @@ test("a plain Clerk session uses the mirrored Clerk name for the requester", asy
   expect(order?.history.at(-1)?.by).toBe("Bob Builder");
 });
 
+test("someone without a name goes by the address they use now, not the one they joined with", async () => {
+  const { t, args } = await fixture();
+  await t.mutation(internal.membership.emailVerification.recordClerkUser, {
+    subject: "bob",
+    primaryEmail: "bob@new.test",
+    primaryEmailVerified: true,
+    deleted: false,
+    eventAt: Date.now(),
+  });
+  const id = await t.withIdentity({ subject: "bob" }).mutation(request, args);
+  const order = await t.run((ctx) => ctx.db.get(id));
+  expect(order?.requesterName).toBe("bob@new.test");
+  expect(order?.history.at(-1)?.by).toBe("bob@new.test");
+});
 
 describe("checkout changes queued on another device", () => {
   test("an old pending cancellation cannot close a checkout the same buyer has since approved", async () => {
@@ -627,19 +641,19 @@ describe("checkout changes queued on another device", () => {
   });
 });
 
-describe("correcting a recorded receipt", () => {
-  const { correct, orderById } = api.procurement;
-  async function shipped() {
-    const f = await fixture();
-    const id = await f.bob.mutation(request, f.args);
-    const target = { workspaceId: f.workspaceId, id };
-    await f.devon.mutation(transition, { ...target, event: "approve" });
-    await f.devon.mutation(transition, { ...target, event: "record", orderNumber: "WM-5582", totalCents: 2000 });
-    await f.devon.mutation(transition, { ...target, event: "ship", carrier: "UPS", trackingNumber: "1Z-OLD" });
-    const read = async () => (await f.bob.query(orderById, target))!;
-    return { ...f, id, target, read };
-  }
+const { correct, orderById, setOutcome } = api.procurement;
+async function shipped() {
+  const f = await fixture();
+  const id = await f.bob.mutation(request, f.args);
+  const target = { workspaceId: f.workspaceId, id };
+  await f.devon.mutation(transition, { ...target, event: "approve" });
+  await f.devon.mutation(transition, { ...target, event: "record", orderNumber: "WM-5582", totalCents: 2000 });
+  await f.devon.mutation(transition, { ...target, event: "ship", carrier: "UPS", trackingNumber: "1Z-OLD" });
+  const read = async () => (await f.bob.query(orderById, target))!;
+  return { ...f, id, target, read };
+}
 
+describe("correcting a recorded receipt", () => {
   test("an admin fixes the order number, total and tracking, and the history keeps the old values", async () => {
     const { devon, target, read } = await shipped();
     const before = await read();
@@ -805,5 +819,164 @@ describe("correcting a recorded receipt", () => {
       .rejects.toMatchObject({ data: { code: "HISTORY_FULL" } });
     await devon.mutation(transition, { ...target, event: "deliver" });
     expect((await read()).status).toBe("delivered");
+  });
+});
+
+describe("how a bought order ended", () => {
+  const steps = (order: { history: { status: string; byUserId?: string }[] }) =>
+    order.history.map((step) => [step.status, step.byUserId]);
+
+  test.each(["cancelled", "lost", "refunded"] as const)("an admin says it was %s, and nothing else on it changes", async (outcome) => {
+    const { devon, target, read } = await shipped();
+    const before = await read();
+    await devon.mutation(setOutcome, { ...target, expectedActorUserId: "devon", expectedSteps: 4, outcome });
+    const after = await read();
+    expect(after).toEqual({ ...before, status: outcome, history: [...before.history, expect.anything()] });
+    expect(after.history.at(-1)).toEqual({
+      at: expect.any(Number), by: "devon@example.test", byUserId: "devon", status: outcome,
+    });
+  });
+
+  test("a lost package can turn up, and one that arrived can be sent back", async () => {
+    const { alice, devon, target, read } = await shipped();
+    const asDevon = { ...target, expectedActorUserId: "devon" };
+    await devon.mutation(setOutcome, { ...asDevon, expectedSteps: 4, outcome: "lost" });
+    await alice.mutation(setOutcome, { ...target, expectedActorUserId: "alice", expectedSteps: 5, outcome: "delivered" });
+    await devon.mutation(setOutcome, { ...asDevon, expectedSteps: 6, outcome: "refunded" });
+    expect(steps(await read()).slice(-3)).toEqual([["lost", "devon"], ["delivered", "alice"], ["refunded", "devon"]]);
+  });
+
+  test("an order closed by mistake picks up where it was", async () => {
+    const { bob, devon, args, target, read } = await shipped();
+    const tracked = { ...target, expectedActorUserId: "devon" };
+    await devon.mutation(setOutcome, { ...tracked, expectedSteps: 4, outcome: "lost" });
+    await devon.mutation(setOutcome, { ...tracked, expectedSteps: 5, outcome: "in_progress" });
+    expect((await read()).status).toBe("shipped");
+    await devon.mutation(transition, { ...target, event: "deliver", expectedStatus: "shipped" });
+    expect((await read()).status).toBe("delivered");
+
+    const id = await bob.mutation(request, { ...args, requestKey: "not-shipped-yet" });
+    const untracked = { workspaceId: target.workspaceId, id };
+    const status = async () => (await bob.query(orderById, untracked))?.status;
+    await devon.mutation(transition, { ...untracked, event: "approve" });
+    await devon.mutation(transition, { ...untracked, event: "record", orderNumber: "WM-1", totalCents: 100 });
+    const outcome = { ...untracked, expectedActorUserId: "devon" };
+    await devon.mutation(setOutcome, { ...outcome, expectedSteps: 3, outcome: "cancelled" });
+    await devon.mutation(setOutcome, { ...outcome, expectedSteps: 4, outcome: "in_progress" });
+    expect(await status()).toBe("ordered");
+    await devon.mutation(transition, { ...untracked, event: "ship", carrier: "UPS", trackingNumber: "1Z" });
+    expect(await status()).toBe("shipped");
+  });
+
+  test("a request nobody bought has no outcome", async () => {
+    const { t, bob, devon, args, workspaceId } = await fixture();
+    for (const [n, events] of ([[], ["approve"], ["decline"], ["cancel"]] as const).entries()) {
+      const id = await bob.mutation(request, { ...args, requestKey: `never-bought-${n}` });
+      const target = { workspaceId, id };
+      for (const event of events) await devon.mutation(transition, { ...target, event });
+      const before = (await t.run((ctx) => ctx.db.get(id)))!;
+      for (const outcome of ["in_progress", "delivered", "cancelled", "lost", "refunded"] as const) {
+        await expect(devon.mutation(setOutcome, {
+          ...target, expectedActorUserId: "devon", expectedSteps: before.history.length, outcome,
+        })).rejects.toMatchObject({ data: { code: "NOT_BOUGHT" } });
+      }
+      expect(await t.run((ctx) => ctx.db.get(id))).toEqual(before);
+    }
+  });
+
+  test("a screen that is out of date can't undo what a colleague just saved", async () => {
+    const { alice, devon, target, read } = await shipped();
+    const lost = { ...target, expectedActorUserId: "devon", expectedSteps: 4, outcome: "lost" } as const;
+    await alice.mutation(transition, { ...target, event: "deliver" });
+    await expect(devon.mutation(setOutcome, lost)).rejects.toMatchObject({
+      data: { code: "ORDER_CHANGED", message: expect.stringContaining("it's now delivered") },
+    });
+    expect((await read()).status).toBe("delivered");
+    await devon.mutation(setOutcome, { ...lost, expectedSteps: 5 });
+    // The same answer sent twice is one step.
+    await devon.mutation(setOutcome, { ...lost, expectedSteps: 5 });
+    expect(steps(await read()).slice(-2)).toEqual([["delivered", "alice"], ["lost", "devon"]]);
+    // A tab that still shows it on the way can't press on either.
+    await expect(alice.mutation(transition, { ...target, event: "deliver", expectedStatus: "shipped" })).rejects.toThrow();
+    expect((await read()).status).toBe("lost");
+  });
+
+  test("an answer picked before a colleague closed and reopened the order is refused", async () => {
+    const { alice, devon, target, read } = await shipped();
+    const asAlice = { ...target, expectedActorUserId: "alice" };
+    await alice.mutation(setOutcome, { ...asAlice, expectedSteps: 4, outcome: "lost" });
+    await alice.mutation(setOutcome, { ...asAlice, expectedSteps: 5, outcome: "in_progress" });
+    const lost = { ...target, expectedActorUserId: "devon", outcome: "lost" } as const;
+    await expect(devon.mutation(setOutcome, { ...lost, expectedSteps: 4 })).rejects.toMatchObject({
+      data: { code: "ORDER_CHANGED", message: expect.stringContaining("it's now shipped") },
+    });
+    expect((await read()).status).toBe("shipped");
+    await devon.mutation(setOutcome, { ...lost, expectedSteps: 6 });
+    expect((await read()).status).toBe("lost");
+  });
+
+  test("a typo fixed after someone picked an answer doesn't get in its way", async () => {
+    const { alice, devon, target, read } = await shipped();
+    await alice.mutation(correct, {
+      ...target, expectedActorUserId: "alice", changes: { totalCents: { from: 2000, to: 2100 } },
+    });
+    await devon.mutation(setOutcome, { ...target, expectedActorUserId: "devon", expectedSteps: 4, outcome: "refunded" });
+    expect(await read()).toMatchObject({ status: "refunded", totalCents: 2100 });
+  });
+
+  test("only a current owner or admin of that workspace can say how it ended", async () => {
+    const { t, alice, bob, chris, devon, elsewhere, target, read } = await shipped();
+    const end = { ...target, expectedSteps: 4, outcome: "refunded" } as const;
+    const before = await read();
+    for (const [client, expectedActorUserId, workspaceId] of [
+      [bob, "bob", target.workspaceId],
+      [chris, "chris", target.workspaceId],
+      [chris, "chris", elsewhere],
+      [t, "alice", target.workspaceId],
+      [alice, "devon", target.workspaceId],
+    ] as const) {
+      await expect(client.mutation(setOutcome, { ...end, workspaceId, expectedActorUserId })).rejects.toThrow();
+    }
+    const { membershipId } = (await alice.query(api.membership.members.list, {})).find((row) => row.userId === "devon")!;
+    await alice.mutation(api.membership.members.setRole, { membershipId, role: "member" });
+    await expect(devon.mutation(setOutcome, { ...end, expectedActorUserId: "devon" })).rejects.toThrow();
+    await alice.mutation(api.membership.members.setRole, { membershipId, role: "admin" });
+    await alice.mutation(api.membership.members.remove, { membershipId });
+    await expect(devon.mutation(setOutcome, { ...end, expectedActorUserId: "devon" })).rejects.toThrow();
+    expect(await read()).toEqual(before);
+    await alice.mutation(setOutcome, { ...end, expectedActorUserId: "alice" });
+    expect((await read()).status).toBe("refunded");
+  });
+
+  test("changing your mind stops at 50 steps, but an order on its way can always be closed", async () => {
+    const { t, devon, id, target, read } = await shipped();
+    await t.run(async (ctx) => {
+      const order = (await ctx.db.get(id))!;
+      const step = order.history.at(-1)!;
+      await ctx.db.patch(id, { history: [...order.history, ...Array(50 - order.history.length).fill(step)] });
+    });
+    const outcome = { ...target, expectedActorUserId: "devon" };
+    await devon.mutation(setOutcome, { ...outcome, expectedSteps: 50, outcome: "lost" });
+    for (const next of ["delivered", "in_progress"] as const) {
+      await expect(devon.mutation(setOutcome, { ...outcome, expectedSteps: 51, outcome: next }))
+        .rejects.toMatchObject({ data: { code: "HISTORY_FULL" } });
+    }
+    expect(await read()).toMatchObject({ status: "lost", history: { length: 51 } });
+  });
+
+  test("a closed order still takes a corrected receipt and none of the usual steps", async () => {
+    const { alice, devon, target, read } = await shipped();
+    await devon.mutation(setOutcome, { ...target, expectedActorUserId: "devon", expectedSteps: 4, outcome: "cancelled" });
+    for (const event of ["approve", "decline", "cancel", "record", "ship", "deliver"] as const) {
+      await expect(devon.mutation(transition, {
+        ...target, event, orderNumber: "WM-1", totalCents: 1, carrier: "UPS", trackingNumber: "1Z", confirmedNotPlaced: true,
+      })).rejects.toThrow();
+    }
+    const resolution = { kind: "not_placed", confirmed: true } as const;
+    await expect(alice.mutation(api.procurement.reconcile, { ...target, resolution })).rejects.toThrow();
+    await devon.mutation(correct, {
+      ...target, expectedActorUserId: "devon", changes: { totalCents: { from: 2000, to: 2100 } },
+    });
+    expect(await read()).toMatchObject({ status: "cancelled", totalCents: 2100 });
   });
 });

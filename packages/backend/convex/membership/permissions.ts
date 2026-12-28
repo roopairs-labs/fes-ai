@@ -32,6 +32,8 @@ export const PERMISSIONS = {
     deliver: "admin",
     /** Fix a mistyped order number, total, carrier or tracking number. */
     correct: "admin",
+    /** Close a bought order as cancelled, lost or refunded, or take that back. */
+    setOutcome: "admin",
     /** Settle a checkout whose approver left, or save a total over the
      *  approved limit. */
     reconcile: "owner",

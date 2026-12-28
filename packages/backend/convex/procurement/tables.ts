@@ -41,6 +41,14 @@ export const corrections = v.object({
   carrier: correctedText,
   trackingNumber: correctedText,
 });
+/** Where a bought order ended up, or that it's still on its way. */
+export const orderOutcome = v.union(
+  v.literal("in_progress"),
+  v.literal("delivered"),
+  v.literal("cancelled"),
+  v.literal("lost"),
+  v.literal("refunded"),
+);
 export const transitionEvent = v.union(
   v.literal("approve"),
   v.literal("decline"),
