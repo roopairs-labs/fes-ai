@@ -86,7 +86,11 @@ function AgentsPage() {
 
   const save = async (input: AgentInput) => {
     if (editing?.kind === "edit") {
-      await updateAgent({ id: editing.agent.key as Id<"agents">, ...input });
+      await updateAgent({
+        id: editing.agent.key as Id<"agents">,
+        expectedUpdatedAt: editing.agent.updatedAt,
+        ...input,
+      });
       showToast("Agent saved.");
     } else {
       await createAgent(input);

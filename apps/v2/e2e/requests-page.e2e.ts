@@ -82,6 +82,19 @@ test("a new status is read out, and Cancel request asks first", async ({ page, o
   await expect(detail.getByRole("status")).toHaveText("Status changed to Cancelled.");
 });
 
+test("picking Cancelled from the list asks first too", async ({ openRequest }) => {
+  const { detail, question, history } = await openRequest();
+  await detail.getByLabel("New status").selectOption("Cancelled");
+  await detail.getByRole("button", { name: "Update" }).click();
+  await question.getByRole("button", { name: "Keep request" }).click();
+  await expect(question).toBeHidden();
+  await expect(history).toHaveText([/^Submitted/]);
+
+  await detail.getByRole("button", { name: "Update" }).click();
+  await question.getByRole("button", { name: "Cancel request" }).click();
+  await expect(history).toHaveText([/^Submitted/, /^Cancelled/]);
+});
+
 test("a request a teammate changed while the question was open isn't cancelled", async ({ openRequest }) => {
   const { detail, question, history, scheduleElsewhere } = await openRequest();
   await detail.getByRole("button", { name: "Cancel request" }).click();
