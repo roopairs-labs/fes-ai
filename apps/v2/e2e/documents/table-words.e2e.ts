@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 import { brokenWords } from "../support/broken-words";
 import { expect, test } from "../support/fixtures";
@@ -44,6 +44,24 @@ test.describe("on a phone", () => {
   });
 });
 
+/** Moves the right edge of this cell's column sideways, and returns where the mouse let go. */
+async function dragEdge(page: Page, cell: Locator, by: number) {
+  /* Waits for the panel to stop moving. */
+  await cell.hover();
+  const { x, y, width, height } = (await cell.boundingBox())!;
+  const edge = x + width;
+  await page.mouse.move(edge - 1, y + height / 2);
+  await page.mouse.down();
+  await page.mouse.move(edge - 1 + by, y + height / 2, { steps: 5 });
+  await page.mouse.up();
+  return edge + by;
+}
+
+const rightEdge = async (cell: Locator) => {
+  const { x, width } = (await cell.boundingBox())!;
+  return x + width;
+};
+
 test("on a computer, a table's column still ends where the mouse lets go of it", async ({ page, setReply, signIn }) => {
   await signIn();
   const table = await openTable(page, setReply, "Write our Monday kitchen walk as a table with two columns.", [
@@ -52,14 +70,27 @@ test("on a computer, a table's column still ends where the mouse lets go of it",
     "| Walk-in cooler | 38 F |",
   ]);
   const cell = table.getByRole("cell", { name: "Walk-in cooler" });
-  /* Waits for the panel to stop moving. */
-  await cell.hover();
-  const { x, y, width, height } = (await cell.boundingBox())!;
-  const edge = x + width;
-  await page.mouse.move(edge - 1, y + height / 2);
-  await page.mouse.down();
-  await page.mouse.move(edge - 41, y + height / 2, { steps: 5 });
-  await page.mouse.up();
-  const after = (await cell.boundingBox())!;
-  expect(Math.abs(after.x + after.width - (edge - 40))).toBeLessThan(3);
+  const mouse = await dragEdge(page, cell, -40);
+  expect(Math.abs((await rightEdge(cell)) - mouse)).toBeLessThan(3);
+});
+
+test("dragging a column of a wide table leaves the others as they are", async ({ page, setReply, signIn }) => {
+  await signIn();
+  const table = await openTable(page, setReply, "Write our Monday kitchen walk as a table with a column per day.", [
+    "| Mon | Tue | Wed | Thu | Fri | Sat | Sun |",
+    "| --- | --- | --- | --- | --- | --- | --- |",
+    "| 38 F | 37 F | 39 F | 38 F | 36 F | 38 F | 37 F |",
+  ]);
+  const widths = () => table.locator("th").evaluateAll((cells) => cells.map((cell) => cell.getBoundingClientRect().width));
+  const hidden = () => table.evaluate(({ parentElement: box }) => box!.scrollWidth - box!.clientWidth);
+  const wednesday = table.locator("th").nth(2);
+
+  for (const by of [40, -80]) {
+    const [before, room] = [await widths(), await hidden()];
+    const mouse = await dragEdge(page, wednesday, by);
+    const wanted = before.map((width, column) => (column === 2 ? width + by : width));
+    (await widths()).forEach((width, column) => expect(Math.abs(width - wanted[column])).toBeLessThan(3));
+    expect(Math.abs((await rightEdge(wednesday)) - mouse)).toBeLessThan(3);
+    expect(Math.abs((await hidden()) - (room + by))).toBeLessThan(3);
+  }
 });
