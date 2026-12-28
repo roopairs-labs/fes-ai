@@ -121,7 +121,7 @@ describe("opening a card that was already sent", () => {
     test(`says what became of it when it's ${status}, and asks again only once it's closed`, () => {
       const html = renderToStaticMarkup(
         <AskedBefore
-          asked={{ id: "k57abc" as Asked["id"], status, quantity: 2, title: "Hammer drill" }}
+          asked={{ id: "k57abc" as Asked["id"], status, buyerGone: false, quantity: 2, title: "Hammer drill" }}
           onAgain={() => {}}
           onDone={() => {}}
         />,
@@ -134,6 +134,20 @@ describe("opening a card that was already sent", () => {
       expect(shown.includes("Ask again")).toBe(isClosed(status));
     });
   }
+
+  test("says nobody is buying it once the buyer left the team, as Orders does", () => {
+    const html = renderToStaticMarkup(
+      <AskedBefore
+        asked={{ id: "k57abc" as Asked["id"], status: "approved", buyerGone: true, quantity: 2, title: "Hammer drill" }}
+        onAgain={() => {}}
+        onDone={() => {}}
+      />,
+    );
+    const shown = text(html);
+    expect(shown).toContain("nobody is buying it anymore. An owner needs to check it.");
+    expect(shown).not.toContain("waiting to be bought");
+    expect(shown).not.toContain("Ask again");
+  });
 
   test("Ask again fills the form in like last time, ready to send", () => {
     const asked = {
