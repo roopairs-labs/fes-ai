@@ -24,6 +24,7 @@ import {
   formatMcpFailureDiagnostic,
   isAuthFailure,
   isExplained,
+  isPlanUsedUp,
   isSignInExpired,
   McpFailureError,
   type McpFailureDiagnostic,
@@ -416,8 +417,16 @@ export class McpDeliveryUnknownError extends McpFailureError {
   }
 }
 
+/** The server got the tools/call request and answered with an error. */
+export class McpCallAnsweredError extends McpFailureError {
+  constructor(diagnostic: McpFailureDiagnostic) {
+    super(diagnostic);
+    this.name = "McpCallAnsweredError";
+  }
+}
+
 /** The server turned the whole tools/call request down, so it ran nothing. */
-export class McpCallTurnedDownError extends McpFailureError {
+export class McpCallTurnedDownError extends McpCallAnsweredError {
   constructor(diagnostic: McpFailureDiagnostic) {
     super(diagnostic);
     this.name = "McpCallTurnedDownError";
@@ -683,7 +692,7 @@ export async function mcpCallTool(
       // outcome. Only a 4xx is the server's own answer.
       if (res.status >= 500) throw new McpDeliveryUnknownError(diagnostic);
       answered = true;
-      const Failure = isTurnedDown(res.status) ? McpCallTurnedDownError : McpFailureError;
+      const Failure = isTurnedDown(res.status) ? McpCallTurnedDownError : McpCallAnsweredError;
       throw new Failure(explainRefusal(diagnostic, { fromComposio }));
     }
     const msg = await readRpcMessage(res, 3);
@@ -692,7 +701,7 @@ export async function mcpCallTool(
     }
     answered = true;
     if (msg?.error) {
-      const Failure = isNotAccepted(msg.error.code) ? McpCallTurnedDownError : McpFailureError;
+      const Failure = isNotAccepted(msg.error.code) ? McpCallTurnedDownError : McpCallAnsweredError;
       throw new Failure(
         explainExpiredSignIn(
           explainRefusal(
@@ -846,6 +855,8 @@ export function createMcpGatewayTools({
     tool: string;
     ok: boolean;
     error?: string;
+    /** The app answered with an error. */
+    answeredError?: boolean;
     reconnectServerId?: string;
   }) => Promise<void>;
   /** Persist a connection outcome for the settings UI ("Connected" / lastError). */
@@ -1115,6 +1126,7 @@ export function createMcpGatewayTools({
         server: string,
         diagnostic: McpFailureDiagnostic,
         serverId?: string,
+        answeredError = false,
       ) => {
         const enriched = withMcpIntegration(diagnostic, server);
         const error = formatMcpFailureDiagnostic(enriched);
@@ -1123,6 +1135,7 @@ export function createMcpGatewayTools({
           tool: toolName,
           ok: false,
           error,
+          ...(answeredError ? { answeredError } : {}),
           ...reconnecting(diagnostic, serverId),
         });
         return error;
@@ -1273,11 +1286,14 @@ export function createMcpGatewayTools({
         if (!failure || isAuthFailure(failure)) {
           await saveServerResult(server, { failure, toolRan: !failure });
         }
+        // A used-up plan is Composio's answer, so the app never heard.
+        const answeredError = failure ? !isPlanUsedUp(failure) : partly?.worked === 0;
         await onToolResult({
           server: server.name,
           tool: toolName,
           ok: !failure && partly?.worked !== 0,
           ...(failure ? { error: result.text } : partly?.worked === 0 ? { error: batch?.reason } : {}),
+          ...(answeredError ? { answeredError } : {}),
           ...(failure ? reconnecting(failure, server.id) : {}),
         });
         if (failure) return failureForModel(server.name, approved?.forModel ?? failure);
@@ -1339,7 +1355,8 @@ export function createMcpGatewayTools({
         if (approved) await settle?.(approved.outcome);
         // Without one permission, the connection still works for the rest.
         if (!isExplained(diagnostic)) await saveServerResult(server, { failure: diagnostic });
-        await fail(server.name, diagnostic, server.id);
+        const answeredError = error instanceof McpCallAnsweredError && !isPlanUsedUp(diagnostic);
+        await fail(server.name, diagnostic, server.id, answeredError);
         return failureForModel(server.name, approved?.forModel ?? diagnostic);
       }
     },

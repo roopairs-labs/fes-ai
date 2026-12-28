@@ -1260,6 +1260,7 @@ export const finalizeLastPendingMcp = internalMutation({
     completed: v.optional(v.string()),
     ok: v.optional(v.boolean()),
     error: v.optional(v.string()),
+    answeredError: v.optional(v.boolean()),
     reconnectServerId: v.optional(v.id("mcpServers")),
     contentOffset: v.optional(v.number()),
   },
@@ -1274,6 +1275,7 @@ export const finalizeLastPendingMcp = internalMutation({
       completed,
       ok,
       error,
+      answeredError,
       reconnectServerId,
       contentOffset,
     },
@@ -1293,6 +1295,7 @@ export const finalizeLastPendingMcp = internalMutation({
       ...(completed !== undefined ? { completed } : {}),
       ...(ok !== undefined ? { ok } : {}),
       ...(error !== undefined ? { error } : {}),
+      ...(answeredError !== undefined ? { answeredError } : {}),
       ...(reconnectServerId !== undefined ? { reconnectServerId } : {}),
       ...(offset !== undefined ? { contentOffset: offset } : {}),
     });

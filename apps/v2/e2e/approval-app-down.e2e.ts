@@ -42,5 +42,6 @@ for (const [size, viewport] of Object.entries({
     await expect(page.getByText("I couldn't look it up.")).toBeVisible();
     await expect(page.getByText(`${app} couldn't be reached. Ask again if you still want it.`)).toBeVisible();
     await expect(page.getByText("The reply ended before it ran.")).toHaveCount(0);
+    await expect(page.getByText(`Couldn't reach ${app}`, { exact: true })).toBeVisible();
   });
 }
