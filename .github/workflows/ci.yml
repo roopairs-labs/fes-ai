@@ -93,7 +93,8 @@ jobs:
   browser:
     name: browser (${{ matrix.engine }}, ${{ matrix.part }})
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # A good run has taken 19 minutes, and more when the package mirror is slow.
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -112,6 +113,20 @@ jobs:
         working-directory: apps/v2
         run: bunx playwright install --only-shell --no-progress chromium
 
+      # The mirror has taken 14 minutes over 28 MB, so the packages it sends are
+      # kept for the next run on the same runner image.
+      - name: Name the runner image
+        if: matrix.engine == 'webkit'
+        id: image
+        run: echo "name=$ImageOS-$ImageVersion" >> "$GITHUB_OUTPUT"
+
+      - name: Keep WebKit's system packages
+        if: matrix.engine == 'webkit'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/webkit-packages
+          key: webkit-packages-${{ steps.image.outputs.name }}-${{ hashFiles('.github/workflows/ci.yml') }}
+
       # LIBRARIES is what WebKit needs and the runner image lacks: 40 packages
       # with their dependencies. Playwright's own list brings in 187, so it is
       # only used when WebKit does not start with these.
@@ -125,7 +140,20 @@ jobs:
             libgtk-4-1 libharfbuzz-icu0 libhyphen0 libmanette-0.2-0 libopus0 libsecret-1-0
             libsoup-3.0-0 libwayland-server0 libwoff1 libx264-165
         run: |
-          sudo sh -c "apt-get update && apt-get install -y --no-install-recommends $LIBRARIES" || true
+          kept="$HOME/webkit-packages"
+          # With the image's package lists in view, apt fetches from the mirror
+          # what it already has on disk, so they are hidden from it here.
+          from_kept() {
+            mkdir -p /tmp/no-lists/partial
+            ls "$kept"/*.deb >/dev/null 2>&1 &&
+              sudo apt-get install -y --no-install-recommends -o Dir::State::Lists=/tmp/no-lists "$kept"/*.deb
+          }
+          from_mirror() {
+            mkdir -p /tmp/debs/partial
+            sudo sh -c "apt-get update && apt-get install -y --no-install-recommends -o Dir::Cache::Archives=/tmp/debs $LIBRARIES" &&
+              mkdir -p "$kept" && cp /tmp/debs/*.deb "$kept"
+          }
+          from_kept || from_mirror || true
           bunx playwright install --no-progress webkit
           bunx playwright screenshot --browser=webkit about:blank "$RUNNER_TEMP/blank.png" ||
             bunx playwright install-deps webkit

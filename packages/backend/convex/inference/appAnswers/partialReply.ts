@@ -5,7 +5,7 @@ import type { Doubt } from "./notes";
    already did: words can't settle that, and saying it twice does no harm. */
 
 /** What a reply may have to say about one app's answer. */
-export type AppDoubt = { app: string; about: Doubt | "broken" | "unread" };
+export type AppDoubt = { app: string; about: Doubt | "broken" | "unread" | "shortened" };
 
 /** A number, or a word that counts or speaks for the whole list. A word too many
  *  costs a line nobody needed, and one too few hides that rows are missing. */
@@ -23,7 +23,15 @@ const rows = (count: number) => (count === 1 ? "1 row" : `${count.toLocaleString
 /** The name someone gave their app, as words and nothing else. */
 const plainName = (app: string) => app.replace(/[^\p{L}\p{N} .,&'-]+/gu, " ").trim() || "The app";
 
-function line({ app, about }: AppDoubt): string {
+/** One sentence, however many apps it is about. */
+function shortenedLine(apps: string[]): string {
+  const names = [...new Set(apps.map(plainName))];
+  return names.length === 1
+    ? `${names[0]} shortened this answer, so parts of it may be missing.`
+    : `${names.slice(0, -1).join(", ")} and ${names.at(-1)} shortened their answers, so parts of them may be missing.`;
+}
+
+function line({ app, about }: AppDoubt & { about: Exclude<AppDoubt["about"], "shortened"> }): string {
   const name = plainName(app);
   if (about === "broken") return `${name}'s answer broke off, so part of it may be missing.`;
   if (about === "unread") return `FES AI couldn't read ${name}'s answer, so no count or total here comes from it.`;
@@ -45,6 +53,10 @@ export function partialListLine(reply: string, doubts: readonly AppDoubt[]): str
   const matters = doubts.filter(
     ({ about }) => typeof about === "string" || about.completeness.state === "partial" || COUNTS.test(reply),
   );
-  const lines = new Set(matters.map(line));
+  const lines = new Set(matters.flatMap(({ app, about }) => (about === "shortened" ? [] : [line({ app, about })])));
+  // The line about a list, or an answer that broke off, says as much already.
+  const isCovered = (app: string) => matters.some((other) => other.app === app && other.about !== "shortened" && other.about !== "unread");
+  const shortened = matters.flatMap(({ app, about }) => (about === "shortened" && !isCovered(app) ? [app] : []));
+  if (shortened.length > 0) lines.add(shortenedLine(shortened));
   return lines.size > 0 ? `\n\n${[...lines].join(" ")}` : "";
 }

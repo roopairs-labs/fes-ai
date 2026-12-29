@@ -89,3 +89,13 @@ describe("a reply about a complete list never gets a line", () => {
     expect(app.lineUnder("The cooler is fine.")).toBe("");
   });
 });
+
+test("answers that apps shortened get one sentence, and none for an app whose list has a line", () => {
+  const files: AppDoubt = { app: "Acme Files", about: "shortened" };
+  const jobs: AppDoubt = { app: "Acme Jobs", about: "shortened" };
+  const orders: AppDoubt = { app: "Work Orders", about: "shortened" };
+  expect(partialListLine("Done.", [files, jobs, files])).toBe("\n\nAcme Files and Acme Jobs shortened their answers, so parts of them may be missing.");
+  expect(partialListLine("Done.", [orders, partial, files])).toBe(
+    "\n\nThis is only part of the list: Work Orders has 320 rows and sent 100. Acme Files shortened this answer, so parts of it may be missing.",
+  );
+});

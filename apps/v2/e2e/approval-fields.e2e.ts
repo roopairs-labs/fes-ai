@@ -24,24 +24,24 @@ for (const [size, viewport] of Object.entries({
     await page.getByRole("button", { name: /^Advanced/ }).click();
     const servers = page.locator("section").filter({ has: page.getByText("Custom MCP servers", { exact: true }) }).last();
     await servers.getByRole("button", { name: "Add server", exact: true }).click();
-    await servers.getByLabel("Name").fill("Acme Jobs");
+    await servers.getByLabel("Name").fill("Field Book");
     await servers.getByLabel("Server URL").fill(`${TRACKER_URL}/mcp`);
     await servers.getByRole("button", { name: "Add header", exact: true }).click();
     await servers.getByPlaceholder("Authorization", { exact: true }).fill("Authorization");
     await servers.getByPlaceholder("Bearer …").fill(`Bearer ${fixtureKey}`);
     await servers.getByRole("button", { name: "Add server", exact: true }).click();
-    await expect(servers.getByRole("button", { name: "Edit Acme Jobs" })).toBeVisible();
+    await expect(servers.getByRole("button", { name: "Edit Field Book" })).toBeVisible();
 
     await setReply({
       to: question,
       title: "Job 1042",
       steps: [
-        { tool: "mcp_call_tool", input: { integration: "Acme Jobs", tool: "find_assets", arguments: JSON.stringify(fields) } },
+        { tool: "mcp_call_tool", input: { integration: "Field Book", tool: "find_assets", arguments: JSON.stringify(fields) } },
         { text: "Review the approval card for job 1042." },
       ],
     });
     await setReply({
-      to: '"jobId":1042',
+      to: 'FES AI runs "find_assets" on Field Book itself.',
       steps: [{ text: "The request for job 1042 ran." }],
     });
     await page.goto("/");
@@ -70,7 +70,7 @@ for (const [size, viewport] of Object.entries({
     await page.keyboard.press("Tab");
     await expect(details).toBeFocused();
     await page.keyboard.press("Enter");
-    await expect(page.getByText("Runs find_assets on Acme Jobs with:")).toBeVisible();
+    await expect(page.getByText("Runs find_assets on Field Book with:")).toBeVisible();
     await expect(page.getByRole("button", { name: "Hide details" })).toBeFocused();
     await page.keyboard.press("Space");
     await expect(details).toHaveAttribute("aria-expanded", "false");

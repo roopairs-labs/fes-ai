@@ -10,6 +10,7 @@ import { forgetLastPerson, forgetSaved } from "@/lib/last-person";
 import { forgetAllKeys } from "@/lib/locked/keyring";
 import { logOut } from "@/lib/log-out";
 import { SignOutContext, type Leaving } from "@/lib/team-context";
+import { forgetDocuments } from "@/lib/unsaved-documents";
 
 /** A page has one person's things in memory: their unsent message, an incognito
  *  chat, open panels. None of it has a name on it, so someone else signing in
@@ -29,7 +30,11 @@ export function OnePersonPerPage({ children }: { children: ReactNode }) {
     if (!isLoaded) return;
     if (userId) {
       forgetLastPerson(userId);
-      if (someoneNew) window.location.reload();
+      if (someoneNew) {
+        /* Or the browser would ask the new person about it. */
+        forgetDocuments();
+        window.location.reload();
+      }
       return;
     }
     /* Clerk takes someone off the page before it knows whether signing out

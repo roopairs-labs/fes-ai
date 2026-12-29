@@ -38,7 +38,8 @@ type Kept = { answer: AppAnswer; request?: string; partly: boolean; approved: bo
 export type KeptResult = { data: string; notes: string[] };
 
 function judge({ json, broken }: ReadShape, list: AnswerList, { answer, request, partly }: Omit<Kept, "approved">): Completeness {
-  if (list.cutFrom !== undefined) return { state: "partial", total: list.cutFrom };
+  if (list.missing === null) return { state: "partial" };
+  if (list.missing !== undefined) return { state: "partial", total: list.rows.length + list.missing };
   return completenessOf({
     json,
     path: list.path,

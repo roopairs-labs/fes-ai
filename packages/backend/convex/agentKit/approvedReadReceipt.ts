@@ -10,7 +10,9 @@ import {
 } from "../connectedApps/approvalReads";
 import { parseAnswerBlock, readAnswerBlock, type AnswerBlock } from "../connectedApps/answerBlock";
 import { connectedAppFor } from "../connectedApps/config";
-import type { AppAnswer } from "../inference/appAnswers/shape";
+import { completenessOf } from "../inference/appAnswers/completeness";
+import { doubtAbout } from "../inference/appAnswers/readKept";
+import { type AppAnswer, readShape, WHOLE_ANSWER } from "../inference/appAnswers/shape";
 
 const MAX_READ_ANSWER = 24_000;
 
@@ -68,12 +70,16 @@ export async function captureApprovedRead(
   if (end < 1 || end > 2_048) return;
   try {
     const heading = JSON.parse(text.slice(0, end));
-    if (heading?.ok !== true || hasNotice(heading.note) || hasNotice(heading.notes) || heading.truncated || heading.paging) return;
+    if (heading?.ok !== true || hasNotice(heading.note) || hasNotice(heading.notes) ||
+      heading.shortened === true || heading.truncated || heading.paging) return;
+    if (completenessOf({ json: heading, path: WHOLE_ANSWER, rows: 1 }).state === "partial") return;
   } catch {
     return;
   }
   const block = readAnswerBlock(answer.texts, candidate.block);
   if (!block.ok) return;
+  const marked = { ...answer, block };
+  if (doubtAbout(readShape(marked), { answer: marked, partly: false })?.completeness.state === "partial") return;
   const values = readRecordValues(candidate.rule, candidate.id, block.json);
   if (!values || !Object.keys(values).length) return;
   const json = JSON.stringify(values);
