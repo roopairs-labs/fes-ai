@@ -6,7 +6,7 @@ import { STARTER_AGENTS } from "../../../convex/agentKit/starters";
 import { resolveAgentBinding } from "../../../convex/agents";
 import { defineArea } from "../lib/cases";
 import { addRunningReply } from "../lib/chat";
-import { NOW } from "../lib/world";
+import { NOW, PARTS_APP_URL } from "../lib/world";
 
 const RECIPE = {
   name: "Parts buyer", instructions: "Order what the repair needs.", tools: { builtin: ["documents"], integrations: ["Parts desk"] },
@@ -19,10 +19,13 @@ const CALL = { tool: "create_order", arguments: '{"part":"fan motor"}' };
 const ACTION = { ...CALL, integration: "Parts desk" };
 const FROM_THE_TURN = { ownOnly: ["userId"] };
 const CURRENT_VALUES = '[{"path":["part"],"value":"filter"}]';
+const PARTIAL_CALL = { tool: "update_order", arguments: '{"changes":{"quantity":2},"orderId":5}' };
+const INPUT_SCHEMA = '{"type":"object","required":["changes","orderId"]}';
+const PARTIAL = { changes: "changes", inputSchema: INPUT_SCHEMA, fields: ["quantity"] };
 
 /** Agents, and the actions they may take only once someone says yes. */
 export const agents = defineArea({
-  files: ["agents", "agentApprovals"],
+  files: ["agents", "agentApprovals", "agentFieldApprovals"],
 
   async seed(ctx, side) {
     const { tag, workspaceId, me, thread } = side;
@@ -35,7 +38,7 @@ export const agents = defineArea({
     const addChat = (title: string, agentId?: string) =>
       ctx.db.insert("threads", { ...own, title: `${title}, ${me.name}`, workspaceId, audience, agentId });
 
-    const server = await ctx.db.insert("mcpServers", { ...own, name: "Parts desk", url: "https://parts.test", enabled: true });
+    const server = await ctx.db.insert("mcpServers", { ...own, name: "Parts desk", url: PARTS_APP_URL, enabled: true });
     const serverRevision = await mcpServerRevision((await ctx.db.get(server))!);
     const agentRevision = (await resolveAgentBinding(ctx, me.userId, agent))!.revision;
 
@@ -55,11 +58,17 @@ export const agents = defineArea({
     const { running: asked } = await addRunningReply(ctx, side, idleChat);
     await ctx.db.patch(asked, { status: "complete" });
     const waiting = await ask(idleChat, asked, {});
+    const partialCall = { ...PARTIAL_CALL, argsHash: await sha256Hex(PARTIAL_CALL.arguments) };
+    const waitingForFields = await ask(idleChat, asked, { ...partialCall, partialApproval: PARTIAL });
 
     const chat = await addChat("Compressor", agent);
     const { running, streamId } = await addRunningReply(ctx, side, chat);
     const approved = await ask(chat, running, { status: "approved", decidedAt: NOW });
     const approvedWithCurrent = await ask(chat, running, { status: "approved", decidedAt: NOW, currentValues: CURRENT_VALUES });
+    const approvedFields = await ask(chat, running, {
+      ...partialCall, status: "approved", decidedAt: NOW, continuationStreamId: streamId,
+      partialApproval: { ...PARTIAL, selection: { fields: ["quantity"], arguments: PARTIAL_CALL.arguments } },
+    });
     const sending = await ask(chat, running, { status: "used", decidedAt: NOW, usedAt: NOW, continuationStreamId: streamId });
 
     // Everyone has the starters, so only the chat itself can close this one.
@@ -71,7 +80,8 @@ export const agents = defineArea({
     await ask(plainChat, plain.running, { agentKey: PLAIN_CHAT_APPROVAL_KEY, agentRevision: undefined, idempotencyKey: askedAs });
 
     return {
-      agent, otherAgent, server, serverRevision, waiting, chat, starterChat, running, approved, approvedWithCurrent, sending,
+      agent, otherAgent, server, serverRevision, waiting, waitingForFields, chat, starterChat, running,
+      approved, approvedWithCurrent, approvedFields, sending,
       plainChat, plainReply: plain.running, plainStream: plain.streamId, askedAs,
     };
   },
@@ -94,6 +104,18 @@ export const agents = defineArea({
 
     on.mutation(api.agentApprovals.decideApproval, (side) => ({ approvalId: side.waiting, decision: "approved" }), { when: "a yes" }),
     on.mutation(api.agentApprovals.decideApproval, (side) => ({ approvalId: side.waiting, decision: "denied" }), { when: "a no" }),
+    on.mutation(api.agentFieldApprovals.approveFields, (side) => ({
+      approvalId: side.waitingForFields, decision: "approved", approvedFields: ["quantity"],
+    }), { when: "one selected field" }),
+    on.mutation(
+      internal.agentApprovals.requestApproval,
+      (side) => ({
+        ...PARTIAL_CALL, integration: ACTION.integration, userId: side.me.userId, threadId: side.chat,
+        assistantId: side.running, agentKey: side.agent, serverId: side.server, serverRevision: side.serverRevision,
+        inputSchema: INPUT_SCHEMA,
+      }),
+      { ...FROM_THE_TURN, when: "with an app input schema" },
+    ),
     on.mutation(
       internal.agentApprovals.requestApproval,
       (side) => ({
@@ -111,6 +133,14 @@ export const agents = defineArea({
         contentOffset: 4, onlyReads: true, ranBefore: true,
       }),
       { ownOnly: ["userId", "streamId", "approvalContinuation"], when: "a second time, in a chat with no agent" },
+    ),
+    on.mutation(
+      internal.agentApprovals.consumeApproval,
+      (side) => ({
+        ...PARTIAL_CALL, userId: side.me.userId, threadId: side.chat, approvalId: side.approvedFields, agentKey: side.agent,
+        serverId: side.server, serverRevision: side.serverRevision, inputSchema: INPUT_SCHEMA,
+      }),
+      { ...FROM_THE_TURN, when: "with a selected field and input schema" },
     ),
     on.mutation(
       internal.agentApprovals.consumeApproval,

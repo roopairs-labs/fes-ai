@@ -2876,6 +2876,7 @@ export async function runAssistantTurn(
                 pending: true,
                 server: integration,
                 tool,
+                ...(approvedCall.partialApproval ? { approvalReceipt: true } : {}),
                 ...resolveMcpLifecycleMetadata(requestInfo.mcpServers, integration, tool),
               },
               idempotencyKey: `approved:${approvalId}`,

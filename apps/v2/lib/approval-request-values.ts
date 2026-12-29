@@ -134,5 +134,6 @@ export function requestFields(write: (value: string) => string, currentValues?: 
     of: (args: unknown, path: ApprovalFieldPath, labels?: Readonly<Record<string, string>>) =>
       isGroup(args) ? group(args, path, 0, current, labels) : [field("Request", args, path)],
     field,
+    label: (name: string | number) => labelOf(name, write),
   };
 }
