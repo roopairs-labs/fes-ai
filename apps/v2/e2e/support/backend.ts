@@ -7,6 +7,7 @@ import { promisify } from "node:util";
 
 import { ISSUER } from "./clerk";
 import { PLATFORM_ADMIN_ID, WEBHOOK_SECRET } from "./people";
+import { PLANS_URL } from "./plans";
 import { baseURL, CONVEX_SITE_URL, CONVEX_URL, OUTSIDE_URL } from "./server";
 
 /* Convex's own open source backend, the one `convex dev` runs locally. Pinned
@@ -28,6 +29,7 @@ const BACKEND_PACKAGE = resolve("../../packages/backend");
 /** The production settings, with test values. Billing, web search and memory
  *  stay off here because they are off in production. */
 const FUNCTION_ENV = {
+  AI_PLAN_ENCRYPTION_KEY: randomBytes(32).toString("base64"),
   CLERK_JWT_ISSUER_DOMAIN: ISSUER,
   CLERK_WEBHOOK_SECRET: WEBHOOK_SECRET,
   COMPOSIO_API_KEY: "e2e",
@@ -46,6 +48,13 @@ const INVITE_EMAIL_ENV = {
   FES_INVITE_EMAIL: "on",
   RESEND_API_KEY: "e2e",
   RESEND_FROM_EMAIL: "FES AI <invites@example.com>",
+};
+
+/** Lets people connect an AI plan, from a made-up provider (plans.ts). Off in
+ *  production, so the tests that need it get a run of their own. */
+const AI_PLANS_ENV = {
+  FES_AI_PLANS: "chatgpt,grok,claude",
+  FES_AI_PLANS_STAND_IN: PLANS_URL,
 };
 
 /** Starts an empty backend and gives it the functions in this checkout. */
@@ -97,7 +106,11 @@ export async function startBackend({ folder, certificate }: { folder: string; ce
   const cli = { CONVEX_SELF_HOSTED_URL: CONVEX_URL, CONVEX_SELF_HOSTED_ADMIN_KEY: adminKey };
   writeFileSync(target, envFile(cli), { mode: 0o600 });
   const functionEnv = join(folder, "functions.env");
-  const settings = process.env.E2E_INVITE_EMAIL === "on" ? { ...FUNCTION_ENV, ...INVITE_EMAIL_ENV } : FUNCTION_ENV;
+  const settings = {
+    ...FUNCTION_ENV,
+    ...(process.env.E2E_INVITE_EMAIL === "on" ? INVITE_EMAIL_ENV : {}),
+    ...(process.env.E2E_AI_PLANS === "on" ? AI_PLANS_ENV : {}),
+  };
   writeFileSync(functionEnv, envFile(settings), { mode: 0o600 });
 
   /* Always with --env-file. Without it the CLI prefers a deploy key from the
