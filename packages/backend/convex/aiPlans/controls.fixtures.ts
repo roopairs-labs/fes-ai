@@ -50,11 +50,9 @@ export async function connectPlan(t: T, userId: string, provider: AiPlanProvider
 }
 
 export const setOwnConnections = async (t: T, who: string, allowed: boolean) => {
-  const seat = await t.run((ctx) =>
-    ctx.db.query("memberships").withIndex("by_user", (q) => q.eq("userId", who)).first(),
-  );
+  const me = await as(t, who).query(api.membership.access.me, {});
   await as(t, who).mutation(api.membership.workspaceSettings.setOwnConnections, {
-    expectedWorkspaceId: seat!.workspaceId,
+    expectedWorkspaceId: me.member!.workspaceId!,
     allowed,
   });
 };

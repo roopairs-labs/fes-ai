@@ -2,7 +2,7 @@
 
 import { useId } from "react";
 import { planName } from "@whirl/backend/convex/aiPlans/providers";
-import { AI_PLAN_PROVIDERS, type AiPlanProvider } from "@whirl/backend/convex/aiPlans/tables";
+import type { AiPlanProvider } from "@whirl/backend/convex/aiPlans/tables";
 
 import type { ComposerModel } from "@/lib/models";
 import { ModelRow } from "./model-row";
@@ -39,16 +39,21 @@ function PlanGroup({
 }
 
 export function PlanGroups({
+  providers,
   models,
   selectedKey,
   onSelect,
 }: {
+  /** The person's plans, in their order. */
+  providers: AiPlanProvider[];
   /** Models on the person's plans. */
   models: ComposerModel[];
   selectedKey: string;
   onSelect: (key: string) => void;
 }) {
-  return AI_PLAN_PROVIDERS.map((provider) => {
+  /* The groups come in the order of the person's plans. A search ranks the
+     models inside them, not the groups. */
+  return providers.map((provider) => {
     const planModels = models.filter(({ own }) => own?.provider === provider);
     if (planModels.length === 0) return null;
     return (

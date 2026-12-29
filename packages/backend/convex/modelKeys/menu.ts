@@ -50,6 +50,9 @@ export type KeyState = {
   workspaceOff: boolean;
   /** Every model FES AI serves through OpenRouter runs on their own key. */
   onOpenRouterKey: boolean;
+  /** Those models run on the deployment's key instead. Neither is true while a
+   *  saved key hasn't been checked, when it could turn out either way. */
+  sharedKey: boolean;
   /** Catalog models that leave the menu while their key is turned off. */
   held: HeldModel[];
 };
@@ -61,16 +64,18 @@ export const state = query({
     const identity = await ctx.auth.getUserIdentity();
     const userId = identity?.subject;
     if (!userId || !hasControls(userId)) {
-      return { controls: false, workspaceOff: false, onOpenRouterKey: false, held: [] };
+      return { controls: false, workspaceOff: false, onOpenRouterKey: false, sharedKey: false, held: [] };
     }
     const openRouter = await ctx.db
       .query("userModelKeys")
       .withIndex("by_userId_and_provider", (q) => q.eq("userId", userId).eq("provider", "openrouter"))
       .unique();
+    const theirs = openRouter && !(await holdOn(ctx, userId, openRouter)) ? openRouter.status : null;
     return {
       controls: true,
       workspaceOff: !(await workspaceAllows(ctx, userId)),
-      onOpenRouterKey: openRouter?.status === "valid" && !(await holdOn(ctx, userId, openRouter)),
+      onOpenRouterKey: theirs === "valid",
+      sharedKey: (theirs === null || theirs === "invalid") && Boolean(process.env.OPENROUTER_API_KEY),
       held: (await keyedModels(ctx, userId)).held,
     };
   },

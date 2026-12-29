@@ -171,6 +171,7 @@ describe("a workspace that doesn't allow people's own plans", () => {
       controls: false,
       workspaceOff: false,
       onOpenRouterKey: false,
+      sharedKey: false,
       held: [],
     });
   });

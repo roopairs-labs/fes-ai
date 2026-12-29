@@ -95,6 +95,7 @@ export const SETTINGS: Record<string, string> = {
   AUTUMN_SECRET_KEY: "",
   SITE_URL: "https://fes.test",
   FES_INVITE_EMAIL: "on",
+  FES_OWN_KEYS: "openai,anthropic",
   RESEND_API_KEY: "made-up",
   RESEND_FROM_EMAIL: "invites@fes.test",
 };

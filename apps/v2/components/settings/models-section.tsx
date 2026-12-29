@@ -21,6 +21,7 @@ import { useKeySection } from "@/lib/use-key-section";
 import { ToggleSwitch } from "../toggle-switch";
 import { AiPlansCard } from "./ai-plans/ai-plans-card";
 import { ApiKeysGroup } from "./api-keys-group";
+import { ConnectionOrderCard } from "./connection-order/connection-order-card";
 import { FreeModelNote } from "./free-model-note";
 import { ModelKeyCard } from "./model-key-card";
 import {
@@ -54,6 +55,7 @@ export function ModelsSection() {
   const freeTier = useFreeTier(isPaid);
   const {
     key,
+    workspaceOff,
     providers: offered,
     failed,
     retry,
@@ -111,12 +113,14 @@ export function ModelsSection() {
       <FreeModelNote
         show={freeTier !== null && !failed}
         status={key?.status}
+        hold={workspaceOff ? "workspace_off" : key?.paused ? "paused" : undefined}
         onGoToKey={open ? showKey : openAtKey}
       />
       <AiPlansCard />
       {grouped && (
         <ApiKeysGroup providers={providers} openRouter={openRouterKey} />
       )}
+      <ConnectionOrderCard />
       <ModelList isPaid={isPaid} />
       {!grouped && (
         <div className="mt-4">

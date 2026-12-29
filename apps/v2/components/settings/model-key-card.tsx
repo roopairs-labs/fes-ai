@@ -13,18 +13,31 @@ import { useModelKey } from "@/lib/model-key";
 import { SITE_NAME } from "@/lib/site";
 import { showToast } from "@/lib/toasts";
 import { ArmRemoveButton } from "./arm-remove-button";
+import { ChangeAnnouncement } from "./change-announcement";
 import { KeyForm, reveal } from "./key-form";
 import { KeyPageLink } from "./key-page-link";
 import { KeyStatus } from "./key-status";
+import { PauseButton } from "./pause-button";
 import { SettingsRow } from "./settings-rows";
 import { useKeyCardShown } from "./use-key-card-shown";
 
 const CANT_STORE = "Saving a key isn't set up here yet.";
+const WORKSPACE_OFF = "Your workspace turned off using your own keys.";
 
 /* What the card says on its own, under Advanced. Only OpenRouter's is shown
    there. */
 function aloneDescription(settings: ModelKeySettings | null | undefined) {
   if (settings === undefined) return "\u00a0";
+  if (settings?.workspaceOff) {
+    return settings.key ? (
+      <>
+        <KeyStatus saved={settings.key} workspaceOff />
+        <span className="block">{WORKSPACE_OFF}</span>
+      </>
+    ) : (
+      WORKSPACE_OFF
+    );
+  }
   if (!settings?.canStore) return CANT_STORE;
   if (settings.key) return <KeyStatus saved={settings.key} />;
   return settings.deploymentKey
@@ -42,7 +55,8 @@ function listedDescription(
   const chatNeedsIt = provider === "openrouter" && !settings?.deploymentKey;
   const standing = () => {
     if (settings === undefined) return "\u00a0";
-    if (settings?.key) return <KeyStatus saved={settings.key} />;
+    if (settings?.key) return <KeyStatus saved={settings.key} workspaceOff={settings.workspaceOff} />;
+    if (settings?.workspaceOff) return "No key saved";
     if (!settings?.canStore) return CANT_STORE;
     return chatNeedsIt ? "No key saved. Chat needs one to work." : "No key saved";
   };
@@ -50,8 +64,14 @@ function listedDescription(
     <>
       <span className="block">{standing()}</span>
       <span className="block">
-        {name} bills you for what you use.{" "}
-        <KeyPageLink keysPage={keysPage}>{name} keys</KeyPageLink>
+        {settings?.workspaceOff ? (
+          WORKSPACE_OFF
+        ) : (
+          <>
+            {name} bills you for what you use.{" "}
+            <KeyPageLink keysPage={keysPage}>{name} keys</KeyPageLink>
+          </>
+        )}
       </span>
     </>
   );
@@ -71,7 +91,7 @@ export function ModelKeyCard({
   /** With no key saved, keep the form behind an "Add key" button. */
   folded?: boolean;
 }) {
-  const { settings, failed, retry, saveKey, recheckKey, removeKey } =
+  const { settings, failed, retry, saveKey, recheckKey, removeKey, setKeyPaused } =
     useModelKey(provider);
   const [checking, setChecking] = useState(false);
   const [replacing, setReplacing] = useState(false);
@@ -84,9 +104,12 @@ export function ModelKeyCard({
   const key = settings?.key ?? null;
   const hasKey = key !== null;
   const working = key?.status === "valid";
+  const paused = key?.paused === true;
+  /* Where the workspace doesn't allow it, removing is all there is to do. */
+  const canSave = Boolean(settings?.canStore) && !settings?.workspaceOff;
   if (adding && hasKey) setAdding(false);
   const showForm =
-    Boolean(settings?.canStore) &&
+    canSave &&
     (replacing || adding || (!working && (hasKey || !folded)));
 
   /* A button or the form takes the cursor with it when it goes. The form can
@@ -134,6 +157,12 @@ export function ModelKeyCard({
     }
   };
 
+  const pause = (next: boolean) => {
+    setKeyPaused(next).catch((cause: unknown) => {
+      showToast(errorText(cause, `Couldn't ${next ? "pause" : "resume"} your ${name} key. Try again?`));
+    });
+  };
+
   const remove = () => {
     /* A folded row gets its "Add key" button back. */
     cursorToOpener.current = folded;
@@ -157,7 +186,7 @@ export function ModelKeyCard({
     if (key) {
       return (
         <div className="flex items-center gap-1">
-          {!working && (
+          {!working && !paused && !settings?.workspaceOff && (
             <Button
               variant="secondary"
               size="sm"
@@ -167,7 +196,7 @@ export function ModelKeyCard({
               {checking ? "Checking…" : "Check again"}
             </Button>
           )}
-          {working && settings?.canStore && !replacing && (
+          {working && canSave && !replacing && (
             <Button
               ref={opener}
               variant="secondary"
@@ -178,11 +207,14 @@ export function ModelKeyCard({
               Replace
             </Button>
           )}
+          {settings?.canPause && !settings.workspaceOff && (
+            <PauseButton label={`${name} key`} paused={paused} onChange={pause} />
+          )}
           <ArmRemoveButton label={`${name} key`} onRemove={remove} />
         </div>
       );
     }
-    if (!settings?.canStore || showForm) return null;
+    if (!canSave || showForm) return null;
     return (
       <Button
         ref={opener}
@@ -197,35 +229,40 @@ export function ModelKeyCard({
   };
 
   return (
-    <SettingsRow
-      title={listed ? name : `${name} key`}
-      description={
-        listed
-          ? listedDescription(provider, settings)
-          : aloneDescription(settings)
-      }
-      control={controls()}
-    >
-      {showForm && (
-        <div ref={replacing || adding ? reveal : undefined}>
-          <KeyForm
-            provider={provider}
-            onSave={save}
-            onCancel={working || adding ? cancel : undefined}
-            submitLabel={key ? "Replace key" : "Save key"}
-            inputRef={inputRef}
-          />
-          <p className="mt-3 text-xs/5 text-muted-foreground">
-            Your key is encrypted. Once it&apos;s saved, we only show its last
-            four characters.{" "}
-            {!listed && (
-              <KeyPageLink keysPage={keysPage}>
-                {`Get a key at ${keysPage}`}
-              </KeyPageLink>
-            )}
-          </p>
-        </div>
+    <div>
+      <SettingsRow
+        title={listed ? name : `${name} key`}
+        description={
+          listed
+            ? listedDescription(provider, settings)
+            : aloneDescription(settings)
+        }
+        control={controls()}
+      >
+        {showForm && (
+          <div ref={replacing || adding ? reveal : undefined}>
+            <KeyForm
+              provider={provider}
+              onSave={save}
+              onCancel={working || adding ? cancel : undefined}
+              submitLabel={key ? "Replace key" : "Save key"}
+              inputRef={inputRef}
+            />
+            <p className="mt-3 text-xs/5 text-muted-foreground">
+              Your key is encrypted. Once it&apos;s saved, we only show its last
+              four characters.{" "}
+              {!listed && (
+                <KeyPageLink keysPage={keysPage}>
+                  {`Get a key at ${keysPage}`}
+                </KeyPageLink>
+              )}
+            </p>
+          </div>
+        )}
+      </SettingsRow>
+      {settings?.canPause && key && (
+        <ChangeAnnouncement text={`Your ${name} key is ${paused ? "paused" : "on"}.`} />
       )}
-    </SettingsRow>
+    </div>
   );
 }

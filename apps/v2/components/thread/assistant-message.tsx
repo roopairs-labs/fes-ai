@@ -106,6 +106,14 @@ const MODEL_KEY_COPY: Record<
     headline: (provider) => `We couldn't check your ${provider} key yet.`,
     subline: "Check it again in Settings > Models, then try again.",
   },
+  key_paused: {
+    headline: (provider) => `Your ${provider} key is paused.`,
+    subline: "Resume it in Settings > Models, then try again.",
+  },
+  key_workspace_off: {
+    headline: (provider) => `Your workspace turned off using your own ${provider} key.`,
+    subline: "Pick another model, then try again.",
+  },
 };
 
 /* What to do about a plan that can't answer. Its headline says what's wrong. */
@@ -117,6 +125,8 @@ const PLAN_ADVICE: Record<PlanProblem, string> = {
   limit_reached: "Try again later, or pick another model.",
   not_included: "Pick another model to keep going.",
   no_answer: "You can also pick another model.",
+  paused: "Resume it in Settings > Models, or pick another model.",
+  workspace_off: "Pick another model to keep going.",
 };
 
 function errorCopy(

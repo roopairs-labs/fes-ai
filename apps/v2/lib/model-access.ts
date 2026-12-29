@@ -8,6 +8,7 @@ import { api } from "@whirl/backend/convex/_generated/api";
 import { useCustomer } from "@/lib/billing";
 import { useDeploymentFeatures } from "@/lib/deployment-features";
 import { isCustomModelKey } from "@/lib/models";
+import { isPlatinumPlan } from "@/lib/plan";
 import { useCachedPlan } from "@/lib/plan-cache";
 import { useMemberQuery } from "@/lib/use-member-query";
 
@@ -39,6 +40,8 @@ export type ModelAccess = {
   /** null while the plan is genuinely unknown (first visit, Autumn still
    *  answering) — show no locks rather than flashing them at a paid user. */
   isPaid: boolean | null;
+  /** On Platinum, which includes one model. */
+  isPlatinum: boolean;
   /** Whether this model key is off-limits on the current plan. */
   locked: (key: string) => boolean;
 };
@@ -123,5 +126,5 @@ export function useModelAccess(): ModelAccess {
     [isPaid, restricted, imagePass, isAuthenticated, imageUntil],
   );
 
-  return { isPaid, locked };
+  return { isPaid, isPlatinum: billing && isPlatinumPlan(plan?.planId), locked };
 }

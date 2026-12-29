@@ -7,6 +7,7 @@ import type { Id } from "@whirl/backend/convex/_generated/dataModel";
 
 import { teamErrorText } from "@/lib/team-access";
 import { useTeamMember } from "@/lib/team-context";
+import { OwnConnectionsCard } from "./own-connections-card";
 import { SavedNameRow } from "./saved-name-row";
 import { SettingsCard, SettingsHeader } from "./settings-rows";
 
@@ -36,6 +37,7 @@ export function WorkspaceSection() {
           explain={teamErrorText}
         />
       </SettingsCard>
+      <OwnConnectionsCard workspaceId={expectedWorkspaceId} />
     </>
   );
 }
