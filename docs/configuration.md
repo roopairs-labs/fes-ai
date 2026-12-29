@@ -42,6 +42,7 @@ controls it can't honor instead of letting them fail.
 | Billing              | Convex | `AUTUMN_SECRET_KEY`                        | Everyone gets every feature, nothing is metered, and plan UI hides |
 | AI plans             | Convex | `FES_AI_PLANS`, `AI_PLAN_ENCRYPTION_KEY`   | Nobody can connect a plan of their own, and nothing about it shows  |
 | Own OpenAI and Anthropic keys | Convex | `FES_OWN_KEYS`                    | Only an OpenRouter key can be saved, under Advanced in Settings > Models |
+| FES Data             | Convex | `FES_DATA_ENABLED`, `FES_DATA_URL`, `FES_DATA_KEY` | Chat has no machine, part, manual or offer tools, and nothing about it shows |
 | Composio integrations| Convex | `COMPOSIO_API_KEY`                         | Composio listings can't be installed                                |
 
 ### Integrations

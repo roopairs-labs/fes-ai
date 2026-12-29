@@ -8,6 +8,8 @@ import { summarizeLocatorForModel } from "../fes/locatorSummary";
 import { LOCATOR_TOOL_NAME, type LocatorResult } from "../fes/locatorTypes";
 import type { FesResult } from "../fes/schemas";
 import { summarizeForModel } from "../fes/summary";
+import { fesDataHistory } from "../fesData/forModel";
+import type { FesDataSheet } from "../fesData/sheet/types";
 import { storesForModel, waitingForModel } from "../storeSearch/forModel";
 import { STORE_SEARCH_TOOL_NAME, type StoreSearchResult } from "../storeSearch/types";
 
@@ -242,6 +244,8 @@ export type AssistantHistoryPhase = {
   reason?: string;
   expiresAt?: number;
   fes?: FesResult | LocatorResult | StoreSearchResult;
+  /** A FES Data card. */
+  sheet?: FesDataSheet;
 };
 
 export type HistoryEventOptions = {
@@ -438,6 +442,7 @@ export function assistantHistoryEvents(
         : `whirl ran ${asked} for the reply above. The results are no longer listed here; run it again if the user refers to them.`,
     );
   }
+  events.push(...fesDataHistory(message.phases ?? []));
   // Approval cards (agents that may take actions), with their exact arguments.
   // An approved call runs in the reply that approval started, and our own code
   // makes it (approvedCall.ts), so the model is never asked to.
