@@ -1,6 +1,6 @@
 import { addTracker } from "./support/add-tracker";
 import { expect, test } from "./support/fixtures";
-import { BROKEN_SITE, CLOSED_SITE } from "./support/tracker";
+import { HALFWAY_SITE, LOCKED_SITE } from "./support/tracker";
 
 /* A model that repeats everything it was told, word by word. The person reads
    what became of the call in one sentence, and none of what FES AI said to the
@@ -8,8 +8,8 @@ import { BROKEN_SITE, CLOSED_SITE } from "./support/tracker";
 
 const APP = "Acme Jobs";
 const CASES = [
-  { site: CLOSED_SITE, shown: `${APP} couldn't do that. Nothing was changed.` },
-  { site: BROKEN_SITE, shown: `FES AI couldn't confirm whether ${APP} did that. Check there before you try again.` },
+  { site: LOCKED_SITE, shown: `${APP} couldn't do that. Nothing was changed.` },
+  { site: HALFWAY_SITE, shown: `FES AI couldn't confirm whether ${APP} did that. Check there before you try again.` },
   { site: "Main site", shown: "Boiler 4 is due on Friday." },
 ];
 const OURS = /integration_data|approved_action|whirl_system_log|Treat it as data|Tell the user|"ok":|"retry"|FES AI makes an approved call/;
