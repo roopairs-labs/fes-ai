@@ -216,13 +216,13 @@ describe("a batch that had already done something when AI was turned off", () =>
     expect(card).toMatchObject({ outcome: "unknown", reason: "1 of the 2 actions didn't work." });
     expect(approvedAction).toContain(PARTLY_RAN_GUIDANCE);
     expect(approvedAction).toContain(SAYS);
-    expect(approvedAction).not.toContain("Nothing was done");
+    expect(approvedAction).not.toContain("did nothing");
   });
 
   test("both worked: nothing says that they didn't", async () => {
     const { card, approvedAction } = await approveBatch(true, true);
     expect(card).toMatchObject({ outcome: "unknown" });
-    expect(approvedAction).not.toMatch(/Nothing was done|did not run/);
+    expect(approvedAction).not.toMatch(/did nothing|did not run/);
   });
 
   test("none of it worked: it is the app's refusal", async () => {

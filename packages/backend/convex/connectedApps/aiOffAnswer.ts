@@ -24,7 +24,7 @@ function aiOffFailure(operation: string, app = "this app"): McpFailureDiagnostic
     code: AI_OFF,
     reason: aiOffSentence(app),
     retrySafe: false,
-    retryGuidance: `Nothing was done in ${app}, and it can't be used again in this reply, so don't call it again. The user sees this under your reply: "${aiOffSentence(app)}" Don't repeat that. Say in one short sentence that you couldn't use ${app}, and answer the rest of the question without it. Don't suggest trying again, reconnecting or signing in.`,
+    retryGuidance: `This request did nothing in ${app}, and ${app} can't be used again in this reply, so don't call it again. The user sees this under your reply: "${aiOffSentence(app)}" Don't repeat that. Say in one short sentence that you couldn't use ${app}, and answer the rest of the question without it. Don't suggest trying again, reconnecting or signing in.`,
   });
 }
 

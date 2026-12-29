@@ -3,6 +3,7 @@ import type { Tool } from "ai";
 import { ACCESS_ENDED_TOOL_RESULT } from "../inference/accessGuard";
 import { isFesToolName } from "../fes/kinds";
 import { LOCATOR_TOOL_NAME } from "../fes/locatorTypes";
+import { READ_APP_ANSWER_NAME } from "../inference/appAnswers/notes";
 import type { McpCallAuthorizer, McpCallOutcome } from "../inference/mcp";
 import { currentValuesForCall, MAX_CURRENT_VALUES_CHARS } from "./approvalCurrentValues";
 import {
@@ -73,7 +74,7 @@ export function isToolAllowedForAgent(
     }
     if (GRANT_TOOLS[grant].includes(toolName)) return true;
   }
-  if (toolName === MCP_LIST_TOOLS || toolName === MCP_CALL_TOOL) {
+  if (toolName === MCP_LIST_TOOLS || toolName === MCP_CALL_TOOL || toolName === READ_APP_ANSWER_NAME) {
     return agent.tools.integrations.length > 0;
   }
   return false;
