@@ -16,8 +16,11 @@ import { OUTSIDE_URL } from "./support/server";
 
 const picker = (page: Page) => page.getByRole("button", { name: "Choose model" });
 const box = (page: Page) => page.getByPlaceholder("Ask anything");
-const useOurs = (page: Page) => page.getByRole("button", { name: "Use FES AI for this chat" });
+const fesAiButton = (page: Page) => page.getByRole("button", { name: "Use FES AI for this chat" });
 const planGroup = (page: Page) => page.getByRole("group", { name: "Your ChatGPT plan" });
+
+/** Words no other run sends, so that the stand-in counts this run's replies. */
+const unique = (message: string) => `${message} (${crypto.randomUUID().slice(0, 8)})`;
 
 async function send(page: Page, message: string) {
   await box(page).fill(message);
@@ -37,7 +40,7 @@ async function pickPlanModel(page: Page) {
 async function expectStopped(page: Page, banner: string) {
   await expect(page.getByText(banner)).toBeVisible();
   await expect(page.getByRole("button", { name: "Stop generating" })).toBeHidden();
-  await expect(useOurs(page)).toBeVisible();
+  await expect(fesAiButton(page)).toBeVisible();
   await expect(page.getByText(PROVIDER_WORDS)).toHaveCount(0);
 }
 
@@ -76,10 +79,10 @@ test.describe("on their own plan", () => {
   test.skip(process.env.E2E_AI_PLANS !== "on", "Needs E2E_AI_PLANS=on, so that there is a plan to connect.");
 
   test("pick it, leave it with one press once it is used up, and hear when it is gone", async ({
-    browserName, page, request, setReply, signIn,
+    page, request, setReply, signIn,
   }) => {
-    const question = `Why is the walk-in warm? Asked in ${browserName}.`;
-    const next = `Check the evaporator, ${OVER_THE_LIMIT}, in ${browserName}.`;
+    const question = unique(`Why is the walk-in warm?`);
+    const next = unique(`Check the evaporator, ${OVER_THE_LIMIT}`);
     const ours = "FES AI answered this one.";
     await setReply({ to: next, steps: [{ text: ours }] });
     await signIn();
@@ -95,9 +98,9 @@ test.describe("on their own plan", () => {
     await expect(page.getByText("The limit lasts until")).toBeVisible();
     expect(await timesAnswered(request, next)).toBe(0);
 
-    await useOurs(page).click();
+    await fesAiButton(page).click();
     await expect(page.getByText(ours)).toBeVisible();
-    await expect(useOurs(page)).toBeHidden();
+    await expect(fesAiButton(page)).toBeHidden();
     await expect(picker(page)).not.toContainText("ChatGPT");
     expect(await timesAnswered(request, next)).toBe(1);
     await expectFreeMessagesLeft(page, 29);
@@ -115,9 +118,9 @@ test.describe("on their own plan", () => {
   });
 
   test("a reply that fails partway says why in our words", async ({
-    browserName, page, request, setReply, signIn,
+    page, request, setReply, signIn,
   }) => {
-    const question = `Why is the ice machine slow? ${PARTWAY}, in ${browserName}.`;
+    const question = unique(`Why is the ice machine slow? ${PARTWAY}`);
     await setReply({ to: question, steps: [{ text: "Nobody should have asked." }] });
     await signIn();
     await connectPlan(page, request);
@@ -128,6 +131,37 @@ test.describe("on their own plan", () => {
     await page.reload();
     await expectStopped(page, "Your ChatGPT plan has reached its limit.");
     expect(await timesAnswered(request, question)).toBe(0);
+  });
+
+  test("someone who continues a shared chat never gets the plan in it", async ({
+    page, request, setReply, signIn,
+  }) => {
+    const question = unique(`Why is the reach-in frosting over?`);
+    const next = unique(`And the door gasket?`);
+    const ours = "Check the gasket for gaps.";
+    await setReply({ to: next, steps: [{ text: ours }] });
+    await signIn();
+    await connectPlan(page, request);
+    await pickPlanModel(page);
+    await send(page, question);
+    await expect(page.getByText(PLAN_ANSWER)).toBeVisible();
+    await page.getByRole("button", { name: "Share this conversation" }).click();
+    await page.getByRole("button", { name: "Create link" }).click();
+    const link = (await page.getByRole("button", { name: "Open", exact: true }).getAttribute("href"))!;
+
+    await signIn({ firstName: "Ann" });
+    await page.goto(link);
+    await page.getByRole("button", { name: "Continue this chat" }).click();
+    await expect(page).toHaveURL(/\/thread\//);
+    await expect(picker(page)).toContainText("Free");
+    await picker(page).click();
+    await expect(planGroup(page)).toHaveCount(0);
+    await expect(picker(page)).not.toContainText("ChatGPT");
+    await page.keyboard.press("Escape");
+
+    await send(page, next);
+    await expect(page.getByText(ours)).toBeVisible();
+    expect(await timesAnswered(request, next)).toBe(1);
   });
 });
 
@@ -173,7 +207,7 @@ test.describe("on their own key", () => {
   test("a reply the key is turned down for moves to FES AI with one press", async ({
     addPerson, browserName, page, request, setReply, signIn,
   }) => {
-    const question = `What does a sight glass show? Asked in ${browserName}.`;
+    const question = unique(`What does a sight glass show?`);
     const ours = "FES AI answered this one too.";
     await setReply({ to: question, steps: [{ text: ours }] });
     await listModel(await elsewhere(await addPerson({ seat: "platform-admin" })));
@@ -186,7 +220,7 @@ test.describe("on their own key", () => {
     await expect(page.getByText("Incorrect API key provided.")).toHaveCount(0);
     expect(await timesAnswered(request, question)).toBe(0);
 
-    await useOurs(page).click();
+    await fesAiButton(page).click();
     await expect(page.getByText(ours)).toBeVisible();
     expect(await timesAnswered(request, question)).toBe(1);
     await expectFreeMessagesLeft(page, 29);
@@ -195,7 +229,7 @@ test.describe("on their own key", () => {
   test("an account that is out of money says so, and its key still works", async ({
     addPerson, browserName, page, request, setReply, signIn,
   }) => {
-    const question = `What is superheat? Asked in ${browserName}.`;
+    const question = unique(`What is superheat?`);
     await setReply({ to: question, steps: [{ text: "Nobody should have asked." }] });
     await listModel(await elsewhere(await addPerson({ seat: "platform-admin" })));
     await signIn();
