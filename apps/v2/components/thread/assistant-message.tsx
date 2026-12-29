@@ -60,6 +60,7 @@ import { PlanLimitEnds, UseFesAiButton } from "./own-route-actions";
 import { PhaseActivity } from "./phase-activity";
 import { PhaseCards } from "./phase-cards";
 import { ReconnectCards, serversToReconnect } from "./reconnect-card";
+import { WaitingNote } from "./waiting-note";
 
 /* One assistant turn. Text arrives two ways — the reactive getStreamBody
    query while the (server-driven) turn is in flight, or the finished row
@@ -373,7 +374,7 @@ export function AssistantMessage({
     if (item.type === "text") {
       const trailing =
         item.startOffset + item.text.length >= renderableText.length;
-      return (
+      const prose = (
         <Markdown
           key={item.key}
           streaming={(streamingNow || !caughtUp) && trailing}
@@ -381,6 +382,7 @@ export function AssistantMessage({
           {item.text}
         </Markdown>
       );
+      return item.waited ? <WaitingNote key={item.key}>{prose}</WaitingNote> : prose;
     }
 
     const afterText = index > 0 && renderPlan[index - 1]?.type === "text";

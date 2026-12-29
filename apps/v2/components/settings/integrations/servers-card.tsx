@@ -14,6 +14,7 @@ import {
 
 import { Button } from "@/components/ui/button";
 import { ToggleSwitch } from "@/components/toggle-switch";
+import { inBackground } from "@/lib/background-requests";
 import { errorText, openAuthPopup } from "@/lib/integrations-data";
 import { useMcpServers, type McpHeaderInput, type McpServer } from "@/lib/mcp-servers";
 import { formatRelative } from "@/lib/relative-time";
@@ -172,7 +173,7 @@ export function ServersCard({
   /* A test of something that isn't saved yet is recorded nowhere. Once it's
      saved, the same test again puts "Connected" on its row. */
   const recordTest = (saved: { id: McpServer["id"]; url: string; headers: McpHeaderInput[] }) => {
-    testConnection(saved).catch(() => {});
+    inBackground(testConnection(saved)).catch(() => {});
   };
   const add = async ({ tested, ...server }: McpServerFilledIn) => {
     const id = await addServer(server);
