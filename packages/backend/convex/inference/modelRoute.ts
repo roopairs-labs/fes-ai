@@ -1,6 +1,7 @@
 import { createOpenRouter } from "@openrouter/ai-sdk-provider";
 import { wrapLanguageModel, type LanguageModel, type ModelMessage } from "ai";
 
+import { buildDirectModel, type DirectModel } from "./directModel";
 import { MODEL_IDS, type ModelKey } from "./modelTiers";
 import { routesPerRequest, stripEncryptedReasoning } from "./reasoningReplay";
 import { reportedCostUsd } from "./turnUsage";
@@ -10,6 +11,7 @@ export type PlanProvider = "chatgpt" | "grok" | "claude";
 
 export type ModelRoute =
   | { kind: "openrouter"; apiKey: string; source: "user" | "deployment" }
+  | { kind: "key"; model: DirectModel; apiKey: string }
   | { kind: "plan"; provider: PlanProvider };
 
 type ReplyLanguageModel = Exclude<LanguageModel, string>;
@@ -84,6 +86,16 @@ export function buildReplyModel({
       model: withWholeText(buildPlanModel({ provider: route.provider, fetch })),
       repair: {},
     };
+  }
+  if (route.kind === "key") {
+    const direct = buildDirectModel({
+      model: route.model,
+      apiKey: route.apiKey,
+      reasoning: modelOverride?.capabilities.reasoning ?? false,
+      thinking,
+      fetch,
+    });
+    return { ...direct, model: withWholeText(direct.model) };
   }
 
   const model = createOpenRouterChatModel({
