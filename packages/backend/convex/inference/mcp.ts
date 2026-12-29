@@ -65,6 +65,13 @@ const TOOL_NAME = /^[\w./:-]{1,128}$/;
 const MAX_LIST_PAGES = 5;
 /** Per-call cap on how much tool output we hand back to the model. */
 const MAX_TOOL_RESULT_CHARS = 16_000;
+/** Our line under an answer the cap cut. A call may change something, so only
+ *  one that just looked something up is worth asking for less. */
+const CUT_ANSWER = `FES AI cut this answer at ${MAX_TOOL_RESULT_CHARS.toLocaleString("en-US")} characters, so it isn't all the app sent.`;
+const ASK_FOR_LESS = "fewer items, a narrower search or one page";
+const CUT_ANSWER_NOTE = `${CUT_ANSWER} If the call only looked something up, ask the app for less (${ASK_FOR_LESS}). Never repeat a call that sends or changes something.`;
+/** An approved call runs once, so another lookup is the user's to ask for. */
+const CUT_APPROVED_ANSWER_NOTE = `${CUT_ANSWER} Tell the user you only saw part of it, and don't make another call for the rest in this reply. If this one only looked something up, you may offer a narrower lookup (${ASK_FOR_LESS}).`;
 /** The most of one MCP answer (JSON or SSE) we will buffer: initialize,
  *  tools/list and tools/call alike. A bigger answer is refused unread. */
 export const MAX_MCP_BODY_BYTES = 4 * 1024 * 1024;
@@ -1298,7 +1305,9 @@ export function createMcpGatewayTools({
           ...(failure ? reconnecting(failure, server.id) : {}),
         });
         if (failure) return failureForModel(server.name, approved?.forModel ?? failure);
-        const answer = frameIntegrationData(server.name, result.text);
+        const framed = frameIntegrationData(server.name, result.text);
+        const note = settle ? CUT_APPROVED_ANSWER_NOTE : CUT_ANSWER_NOTE;
+        const answer = result.truncated ? `${framed}\n${note}` : framed;
         return partly && settle ? `${answer}\n${PARTLY_RAN_GUIDANCE}` : answer;
       } catch (error) {
         if (isAccessDenial(error)) return endedForAccess();
