@@ -65,6 +65,36 @@ describe("an action the app said no to", () => {
   });
 });
 
+describe("an action the app answered with an error", () => {
+  const CHECK = "Check Gmail before you try again, in case part of it went through.";
+  const answered = { decision: "approved", outcome: "unknown", answeredError: true } as const;
+
+  test("says so, with the app's reason, and never that nothing changed", () => {
+    const reason = "Gmail says: “No email with that id.”";
+    const card = shown({ ...answered, reason });
+    expect(card).toContain(`Gmail answered with an error. ${reason} ${CHECK}`);
+    expect(card).not.toMatch(/couldn't confirm|didn't run|Nothing was|It ran/);
+  });
+
+  test("says it once when the app gave no reason", () => {
+    const card = shown({ ...answered, reason: "Gmail answered with an error." });
+    expect(card.trimEnd()).toEndWith(`Gmail answered with an error. ${CHECK}`);
+    expect(card.split("answered with an error")).toHaveLength(2);
+  });
+
+  test("keeps the count of approved changes", () => {
+    const card = shown({
+      ...answered,
+      server: "Acme Jobs",
+      tool: "update_job",
+      arguments: '{"jobId":1042,"changes":{"status":"Ready"}}',
+      reason: "Acme Jobs says: “The job is locked.”",
+      partialApproval: { changes: "changes", fields: ["status"], approved: ["status"], confirmed: [] },
+    });
+    expect(card).toContain("You approved 1 of 1 change Acme Jobs answered with an error. Acme Jobs says: “The job is locked.”");
+  });
+});
+
 describe("an action that was approved before", () => {
   test("warns next to the buttons that it may run twice", () => {
     const card = shown({ repeat: true });

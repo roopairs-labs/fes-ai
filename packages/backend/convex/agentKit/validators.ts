@@ -96,6 +96,8 @@ export const approvalPhaseFields = {
       v.literal("unknown"),
     ),
   ),
+  // The app itself answered the approved call with an error.
+  answeredError: v.optional(v.boolean()),
   // For the user: why the action didn't run or may not have, and what to do.
   reason: v.optional(v.string()),
   // The user already approved this same action in this chat, and it may have

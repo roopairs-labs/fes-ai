@@ -89,6 +89,12 @@ function statusFor(phase: MessagePhase): Status | null {
         next: `${summary ? "Expired. Nothing was sent. " : ""}Ask again if you still want it.`,
       };
     case "unknown":
+      if (phase.answeredError) {
+        const app = phase.server ?? "The app";
+        const said = `${app} answered with an error.`;
+        const why = [summary && said, phase.reason !== said && phase.reason, `Check ${app} before you try again, in case part of it went through.`];
+        return { icon: "x", text: summary ?? said, next: why.filter(Boolean).join(" ") };
+      }
       // Unknown has several causes (a timeout, a provider error, a stop, or
       // access ending), so the copy names none of them. What the app itself
       // said goes below it.

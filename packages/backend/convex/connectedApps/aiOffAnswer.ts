@@ -5,7 +5,7 @@ import {
   type McpFailureDiagnostic,
   readErrorBody,
 } from "../inference/mcpDiagnostics";
-import { AI_OFF, aiOffSentence, hasAiOffCode } from "./aiOff";
+import { AI_OFF, aiOffSentence, hasAiOffCode, parseObject } from "./aiOff";
 import { connectedAppFor } from "./config";
 
 /** The app refused because its AI access is turned off, so it did nothing. */
@@ -40,8 +40,11 @@ export function throwIfAiOff(url: string, operation: string, refusal: unknown): 
 
 /** Whether the app cut a call off and says it can't tell if it ran. Its code for
  *  AI being off then doesn't mean that nothing happened. */
-export const mayHaveRun = (error: { data?: unknown }): boolean =>
-  (error.data as { outcome?: unknown } | null | undefined)?.outcome === "unknown";
+export const saysCutOff = (...answers: unknown[]): boolean =>
+  answers.some((answer) => {
+    const body = typeof answer === "string" ? parseObject(answer) : answer;
+    return (body as { outcome?: unknown } | null | undefined)?.outcome === "unknown";
+  });
 
 /** What went wrong with a request that got an HTTP error. Throws McpAiOffError
  *  when that is AI being off. */

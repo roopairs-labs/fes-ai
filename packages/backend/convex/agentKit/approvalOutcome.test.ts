@@ -69,8 +69,8 @@ async function approved(chat: Chat, call: Parameters<typeof alwaysSends>[0] = WA
     return "Done.";
   };
   await chat.approve((await chat.openCards())[0]!);
-  const [{ outcome, reason }] = await chat.cards();
-  return { outcome, reason, heard };
+  const [{ outcome, reason, answeredError }] = await chat.cards();
+  return { outcome, reason, answeredError, heard };
 }
 
 /** Makes Gmail a server someone added by its address, not through Composio. */
@@ -143,8 +143,9 @@ describe("the answer doesn't show whether it ran", () => {
   ])("%s", async (_, reply, why) => {
     const chat = await gmailChat();
     appAnswers(reply);
-    const { outcome, reason, heard } = await approved(chat);
-    expect({ outcome, reason }).toEqual({ outcome: "unknown", reason: why });
+    const { outcome, reason, answeredError, heard } = await approved(chat);
+    expect({ outcome, reason, answeredError }).toEqual({ outcome: "unknown", reason: why, answeredError: true });
+    expect(heard).toContain("The app answered with an error.");
     expect(heard).toContain("nothing shows whether the approved action ran.");
     expect(heard).not.toMatch(/did not run|nothing was (changed|sent)/i);
     expect(heard).toContain('"safe":false');
@@ -152,9 +153,40 @@ describe("the answer doesn't show whether it ran", () => {
     expect(await answeredErrors(chat)).toEqual([true]);
 
     // Asking again warns that it may run twice.
-    chat.model = alwaysSends(WARM);
+    let told = "";
+    chat.model = (asked) => {
+      told = asked.told;
+      return alwaysSends(WARM)(asked);
+    };
     await chat.say("Send it again.");
+    expect(record(told)[0]!.status).toContain("the app answered with an error, so whether any of it was done is unknown");
     expect((await chat.openCards()).map(({ repeat }) => repeat)).toEqual([true]);
+  });
+});
+
+describe("the app gave no answer to go by", () => {
+  const cutOff = { ok: false, kind: "closed", outcome: "unknown" };
+  test.each<[string, Reply | "dropped"]>([
+    ["HTTP 502", { status: 502, body: "" }],
+    ["HTTP 503 with an answer in it", { status: 503, body: { error: { message: "Try later." } } }],
+    ["a redirect", { status: 307, body: "" }],
+    ["a dropped connection", "dropped"],
+    ["a call it cut off, as a JSON-RPC error", { error: { code: -32001, message: "Cut off.", data: cutOff } }],
+    ["a call it cut off, with a code for a request it can't use", { error: { code: -32602, message: "Cut off.", data: cutOff } }],
+    ["a call it cut off, as an MCP error", says(JSON.stringify(cutOff), true)],
+    ["a call it cut off, as structured content", { result: { isError: true, content: [], structuredContent: cutOff } }],
+  ])("%s", async (_, reply) => {
+    const chat = await gmailChat();
+    if (reply === "dropped") {
+      const app = globalThis.fetch;
+      vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (String(init?.body ?? "").includes('"tools/call"')) throw new TypeError("fetch failed");
+        return await app(input, init);
+      });
+    } else appAnswers(reply);
+    const { outcome, answeredError, heard } = await approved(chat);
+    expect({ outcome, answeredError }).toEqual({ outcome: "unknown", answeredError: undefined });
+    expect(heard).not.toMatch(/did not run|The app answered with an error/);
   });
 });
 
@@ -200,6 +232,7 @@ describe("a Composio batch", () => {
     appAnswers(batch(...worked), COMPOSIO_MULTI_EXECUTE_TOOL);
     const result = await approved(chat, { tool: COMPOSIO_MULTI_EXECUTE_TOOL, args: args(worked.length) });
     expect({ outcome: result.outcome, reason: result.reason }).toEqual({ outcome, reason });
+    expect(result.answeredError).toBe(reason ? true : undefined);
     // The model still gets each action's own answer.
     expect(result.heard).toContain('"results"');
     // The step in the chat is a success only when something worked.

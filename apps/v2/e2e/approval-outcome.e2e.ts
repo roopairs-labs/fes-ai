@@ -12,12 +12,12 @@ const CASES = [
   },
   {
     site: BROKEN_SITE,
-    says: "The request was sent, but we couldn't confirm the result. Check the connected app before trying again.",
-    why: "Tracker says: “Something went wrong halfway.”",
+    says: "Tracker answered with an error.",
+    why: "Tracker says: “Something went wrong halfway.” Check Tracker before you try again, in case part of it went through.",
   },
 ];
 
-test("a card says when the app turned the call down, and when nobody can tell", async ({ page, signIn, setReply }, { project }) => {
+test("a card says when the app turned the call down, and when it answered with an error", async ({ page, signIn, setReply }, { project }) => {
   await signIn();
   await page.goto("/integrations");
   await page.getByRole("button", { name: /^Advanced/ }).click();
@@ -45,6 +45,7 @@ test("a card says when the app turned the call down, and when nobody can tell", 
     await expect(page.getByText(says, { exact: true })).toBeVisible();
     await expect(page.getByText(why, { exact: true })).toBeVisible();
     await expect(page.getByText("You approved this. It ran.")).toHaveCount(0);
+    await expect(page.getByText(/couldn't confirm the result/)).toHaveCount(0);
     await expect(page.getByText("Tracker answered with an error", { exact: true })).toBeVisible();
     await expect(page.getByText("Couldn't reach Tracker")).toHaveCount(0);
   }

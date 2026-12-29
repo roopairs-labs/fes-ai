@@ -8,7 +8,7 @@ import { acmeJobs, APP, refused, text } from "./acmeJobs";
    and charts. Our own words are cut out letter for letter, and everything else
    stays as it was written. */
 
-const FAILED = `FES AI couldn't confirm whether ${APP} did that. Check there before you try again.`;
+const FAILED = `${APP} answered with an error. Check there before you try again.`;
 /** The reply after one call, and everything the model was told about it. */
 async function after(call = refused("mailbox full")) {
   const { words, ...jobs } = acmeJobs({ call });
