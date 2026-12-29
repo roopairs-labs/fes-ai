@@ -135,6 +135,7 @@ import type * as fesData_freshness from "../fesData/freshness.js";
 import type * as fesData_names from "../fesData/names.js";
 import type * as fesData_phaseValidator from "../fesData/phaseValidator.js";
 import type * as fesData_phases from "../fesData/phases.js";
+import type * as fesData_questions from "../fesData/questions.js";
 import type * as fesData_request from "../fesData/request.js";
 import type * as fesData_rules from "../fesData/rules.js";
 import type * as fesData_sheet_facts from "../fesData/sheet/facts.js";
@@ -538,6 +539,7 @@ declare const fullApi: ApiFromModules<{
   "fesData/names": typeof fesData_names;
   "fesData/phaseValidator": typeof fesData_phaseValidator;
   "fesData/phases": typeof fesData_phases;
+  "fesData/questions": typeof fesData_questions;
   "fesData/request": typeof fesData_request;
   "fesData/rules": typeof fesData_rules;
   "fesData/sheet/facts": typeof fesData_sheet_facts;

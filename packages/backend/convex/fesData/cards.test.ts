@@ -78,51 +78,71 @@ describe("the three kinds of answer", () => {
     expect(JSON.stringify(later)).toContain("Yellow label: CONFIRMED 0.7 A");
   });
 
+  /** The published chain with its order turned into a question no lookup takes,
+   *  answered by one option. */
+  const replacementQuestion = (askFor: string, order: (body: any) => unknown) => {
+    const { tool, input } = example("replacement-one-way-chain");
+    const { client } = mockClient((real) =>
+      withBody(real, (body) => ({
+        ...body,
+        replacement: {
+          certainty: "depends_on",
+          value: null,
+          question: "Is the label on the motor white or yellow?",
+          askFor,
+          options: [
+            {
+              label: "White label",
+              when: [{ field: "other", op: "is", value: "White label" }],
+              answer: { ...body.replacement, value: order(body) },
+            },
+          ],
+          source: body.replacement.source,
+          checkedAt: body.replacement.checkedAt,
+        },
+      })),
+    );
+    return client.call(tool, input);
+  };
+
   test.each(["other", "model", "query", "quantity"])(
-    "a replacement never lists an option's order, which no chain backs (%s)",
+    "a replacement option that takes back the chain is refused (%s)",
     async (askFor) => {
-      const { tool, input } = example("replacement-one-way-chain");
-      const { client } = mockClient((real) =>
-        withBody(real, (body) => ({
-          ...body,
-          replacement: {
-            certainty: "depends_on",
-            value: null,
-            question: "Is the label on the motor white or yellow?",
-            askFor,
-            options: [
-              {
-                label: "White label",
-                when: [{ field: "other", op: "is", value: "White label" }],
-                /* The number partway along the chain, which goes on to the next. */
-                answer: { ...body.replacement, value: body.chain[0].to },
-              },
-            ],
-            source: body.replacement.source,
-            checkedAt: body.replacement.checkedAt,
-          },
-        })),
-      );
-      const reply = await client.call(tool, input);
-      if (reply.kind === "invalid") throw new Error("the changed answer should fit the contract");
-      const sheet = buildSheet("get_replacements", reply);
-      const today = sheet.sections.flatMap((section) => section.rows).find((row) => row.label === "Order today")!;
-      expect(today.answer).toMatchObject({ certainty: "depends_on", options: [{ label: "White label" }] });
-      expect(JSON.stringify(today)).not.toMatch(/"answer":\{"certainty":"confirmed"|FQP-/);
-      expect(sheetForModel(sheet)).toContain("(no input takes the reply)");
-      expect(sheetForModel(sheet)).not.toContain("White label: CONFIRMED");
+      /* The number partway along the chain, which goes on to the next. */
+      await expect(replacementQuestion(askFor, (body) => body.chain[0].to)).rejects.toMatchObject({ code: "shape" });
     },
   );
 
-  test("offers never carry an option's figure, which would skip the age check", async () => {
+  test("a replacement option that follows the chain is listed with its order", async () => {
+    const reply = await replacementQuestion("other", (body) => body.replacement.value);
+    if (reply.kind === "invalid") throw new Error("the changed answer should fit the contract");
+    const text = sheetForModel(buildSheet("get_replacements", reply));
+    expect(text).toContain("tell the user each option's label and answer");
+    expect(text).toMatch(/White label: CONFIRMED .*FQP-7003/);
+  });
+
+  test("a part that takes no voltage lists what each voltage would mean", async () => {
+    const sheet = await sheetFor("part-spec-no-input");
+    const text = sheetForModel(sheet);
+    expect(text).toContain("tell the user each option's label and answer");
+    expect(text).toMatch(/208 V: CONFIRMED 6\.1 A .*230 V: CONFIRMED 5\.5 A/);
+    expect(text).toContain("Starting current: UNKNOWN. The source says it varies, but not how.");
+    expect(text).not.toContain("send 208");
+  });
+
+  test("an offer lists each option's figure when no input takes the reply, and the model gets none", () => {
     const response = structuredClone(example("offers-price-break").response) as {
-      offers: { price: { askFor: string; options: { answer?: unknown }[] } }[];
+      offers: { price: { askFor: string } }[];
     };
-    expect(response.offers[0]!.price.options[0]!.answer).toBeDefined();
     response.offers[0]!.price.askFor = "other";
-    const { price } = buildSheet("get_offers", { kind: "found", output: response }).offers[0]!;
-    expect(price).toMatchObject({ certainty: "depends_on" });
-    expect(JSON.stringify(price)).not.toMatch(/"answer"|\$\d/);
+    const sheet = buildSheet("get_offers", { kind: "found", output: response });
+    expect(sheet.offers[0]!.price).toMatchObject({
+      certainty: "depends_on",
+      options: [{ answer: { certainty: "confirmed" } }, { answer: { certainty: "confirmed" } }],
+    });
+    const text = sheetForModel(sheet);
+    expect(text).not.toMatch(FIGURES);
+    expect(text).toContain("The card lists each option.");
   });
 
   test("depends on: an option that stands for one value says what to send back", async () => {
