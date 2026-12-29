@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 
 import { expect, test } from "../support/fixtures";
+import { sendKey } from "./helpers";
 
 /* A saved OpenRouter key that isn't working. Every screen that asks other
    people to add a key says what's wrong with this one. What OpenRouter says
@@ -11,7 +12,7 @@ const button = (page: Page, name: string) => page.getByRole("button", { name, ex
 async function saveKeyUnchecked(page: Page, key: string) {
   await page.goto("/settings/models#openrouter-key");
   await page.getByLabel("OpenRouter API key").fill(key);
-  await button(page, "Save key").click();
+  await sendKey(page);
   await expect(page.getByText("Not checked yet")).toBeVisible();
 }
 

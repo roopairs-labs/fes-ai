@@ -5,6 +5,7 @@ import { memo, useCallback } from "react";
 import { MessageScrollerItem } from "@/components/ui/message-scroller";
 import type { EditedTags } from "@/lib/edited-tags";
 import type { ChatMessage } from "@/lib/messages";
+import type { DefaultModel } from "@/lib/models";
 import { AssistantMessage } from "./assistant-message";
 import { CompactionDivider } from "./compaction-divider";
 import type { EditHandler } from "./thread-view";
@@ -39,7 +40,8 @@ export const MessageRow = memo(function MessageRow({
   /** Rollback is a checkpoint action: pointless on the last message, and
    *  off the table entirely while a reply is still writing itself. */
   canRollback: boolean;
-  onRetryMessage?: (message: ChatMessage) => void;
+  /** With `onDefaultModel`, the reply moves to FES AI's own model. */
+  onRetryMessage?: (message: ChatMessage, onDefaultModel?: DefaultModel) => void;
   onEditMessage?: EditHandler;
   onEditStart?: (message: ChatMessage) => unknown;
   onBranchMessage?: (message: ChatMessage) => void;
@@ -56,6 +58,10 @@ export const MessageRow = memo(function MessageRow({
   );
   const handleRetry = useCallback(
     () => onRetryMessage?.(message),
+    [onRetryMessage, message],
+  );
+  const handleUseDefault = useCallback(
+    (model: DefaultModel) => onRetryMessage?.(message, model),
     [onRetryMessage, message],
   );
   const handleBranch = useCallback(
@@ -82,6 +88,7 @@ export const MessageRow = memo(function MessageRow({
         <AssistantMessage
           message={message}
           onRetry={onRetryMessage ? handleRetry : undefined}
+          onUseDefault={onRetryMessage ? handleUseDefault : undefined}
           onBranch={onBranchMessage ? handleBranch : undefined}
           onRollback={
             onRollbackMessage && canRollback ? handleRollback : undefined

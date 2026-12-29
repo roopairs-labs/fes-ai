@@ -140,6 +140,11 @@ export type CommandMenuContext = {
   /** On the shared key one fast model serves every reply and never thinks
    *  (convex/freeTier), so picking either here would change nothing. */
   onFreeTier: boolean;
+  /** Set on the free tier when the person's plan or key can answer too: the
+   *  free model then stays in the list beside theirs. */
+  freeModelKey?: string;
+  /** Their own plan or key pays for the answering model, so it can think. */
+  ownAnswers?: boolean;
   integrations: MentionTarget[];
   skills: MentionTarget[];
   images: { id: string; name: string; previewUrl?: string }[];
@@ -175,7 +180,10 @@ export function buildCommands(
   /* Free (key Fast) is the free plan's model — paid users never see it,
      mirroring the model picker. */
   const visibleModels = ctx.models.filter(
-    (model) => model.key !== "Fast" || ctx.isPaid === false,
+    (model) =>
+      model.key !== "Fast" ||
+      ctx.isPaid === false ||
+      model.key === ctx.freeModelKey,
   );
   /* At rest: the user's pinned models (the picker's compact list, same
      fallback to the preset tiers when nothing's starred). Searching: the
@@ -183,12 +191,23 @@ export function buildCommands(
   const pinned = visibleModels.filter(
     (model) => ctx.favorites.has(model.key) && !ctx.locked(model.key),
   );
-  const restingModels =
+  const usualModels =
     pinned.length > 0
       ? pinned
       : visibleModels.filter(
           (model) => !isCustomModelKey(model.key) && !ctx.locked(model.key),
         );
+  /* Plan models can't be pinned, so they're always here. So is what runs on
+     their key when there's little else. */
+  const limited = ctx.isPaid === false || ctx.freeModelKey !== undefined;
+  const restingModels = [
+    ...usualModels,
+    ...visibleModels.filter(
+      (model) =>
+        !usualModels.includes(model) &&
+        (model.own?.kind === "plan" || (limited && model.own?.kind === "key")),
+    ),
+  ];
   const modelPool = searching ? visibleModels : restingModels;
 
   const modelCommands: Command[] = modelPool.map((model) => {
@@ -207,7 +226,9 @@ export function buildCommands(
       keywords: ["model", "switch", ...model.aliases],
       selected: ctx.model === model.key,
       locked: isLocked,
-      hint: isLocked ? "Upgrade" : undefined,
+      hint: isLocked
+        ? "Upgrade"
+        : model.own && (model.own.kind === "plan" ? "Your plan" : "Your key"),
       onSelect: () =>
         isLocked ? ctx.openBilling() : ctx.setModel(model.key),
     };
@@ -216,12 +237,13 @@ export function buildCommands(
   /* Same gate math as the model picker: Auto/Image run the gates
      themselves, free plans lock them outright. */
   const planLocksGates = ctx.isPaid === false;
+  const planLocksThinking = planLocksGates && !ctx.ownAnswers;
   const gatesLocked = current?.autoGates ?? false;
   const levels = current?.thinkingLevels ?? ["none"];
   const level = clampThinking(current, ctx.thinking);
   const gateDisabledHint =
     current?.key === "Auto" ? "Auto decides" : "Not on this model";
-  const thinkingHint = planLocksGates
+  const thinkingHint = planLocksThinking
     ? "Upgrade"
     : gatesLocked
       ? current?.key === "Auto"
@@ -239,7 +261,7 @@ export function buildCommands(
   /* Thinking unfolds in place: selecting the row opens the level list
      right under it (the palette-only dropdown — the model picker keeps
      its cycle), and picking a level finishes the command. */
-  const thinkingDisabled = !planLocksGates && (gatesLocked || levels.length < 2);
+  const thinkingDisabled = !planLocksThinking && (gatesLocked || levels.length < 2);
   const thinkingCommands: Command[] = [
     {
       id: "gate:thinking",
@@ -255,14 +277,14 @@ export function buildCommands(
       hint: thinkingHint,
       disabled: thinkingDisabled,
       disabledHint: gateDisabledHint,
-      locked: planLocksGates,
-      keepOpen: !planLocksGates,
-      expandable: !planLocksGates && !thinkingDisabled,
+      locked: planLocksThinking,
+      keepOpen: !planLocksThinking,
+      expandable: !planLocksThinking && !thinkingDisabled,
       expanded: thinkingOpen,
       onSelect: () =>
-        planLocksGates ? ctx.openBilling() : onToggleThinking(),
+        planLocksThinking ? ctx.openBilling() : onToggleThinking(),
     },
-    ...(thinkingOpen && !thinkingDisabled && !planLocksGates
+    ...(thinkingOpen && !thinkingDisabled && !planLocksThinking
       ? levels.map(
           (option): Command => ({
             id: `gate:thinking:${option}`,
@@ -409,7 +431,8 @@ export function buildCommands(
       : [];
   const rest = [
     ...compactCommand,
-    ...(ctx.onFreeTier ? [] : [...modelCommands, ...thinkingCommands]),
+    ...(ctx.onFreeTier && !ctx.freeModelKey ? [] : modelCommands),
+    ...(ctx.onFreeTier ? [] : thinkingCommands),
     ...searchCommands,
     ...lockCommand,
   ];
@@ -581,7 +604,9 @@ export function useComposerCommandMenu({
      whole debounce stretch, so the shimmer sweeps once instead of
      restarting per keystroke. */
   const searchPending =
-    !context.onFreeTier && query.trim().length > 0 && settledQuery !== query;
+    !(context.onFreeTier && !context.freeModelKey) &&
+    query.trim().length > 0 &&
+    settledQuery !== query;
 
   /* Height morph plumbing, straight from the search modal: observe the
      (max-h capped) body through a callback ref and let the spring chase

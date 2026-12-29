@@ -1,8 +1,10 @@
 import { readJsonCapped } from "../inference/urlSafety";
+import { chatgpt } from "./chatgpt";
 import {
   MIN_POLL_INTERVAL_MS,
   POLL_TIMEOUT_MS,
   REFRESH_TIMEOUT_MS,
+  type PlanModel,
   type PlanProvider,
   type PlanTokens,
 } from "./providers";
@@ -14,6 +16,12 @@ import type { AiPlanProvider } from "./tables";
    mistake can't send anything anywhere. */
 
 const HOUR_MS = 60 * 60_000;
+
+/** What every made-up plan can use. The second one can't see or think. */
+const MODELS: PlanModel[] = [
+  { id: "gpt-5.5", name: "GPT-5.5", vision: true, reasoning: true },
+  { id: "gpt-5.5-mini", name: "GPT-5.5 mini", vision: false, reasoning: false },
+];
 
 /** Whether every provider is made up here, also when the address is no good. */
 export const usesStandIn = () => Boolean(process.env.FES_AI_PLANS_STAND_IN);
@@ -111,6 +119,9 @@ export function standInFor(provider: AiPlanProvider): PlanProvider | null {
       const answer = await post("revoke", { token }, REFRESH_TIMEOUT_MS);
       return answer?.ok === true;
     },
+    /* It says no the way ChatGPT does. */
+    readRefusal: chatgpt.readRefusal,
+    listModels: async () => MODELS,
   };
 }
 
