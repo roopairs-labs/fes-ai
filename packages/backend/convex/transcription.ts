@@ -191,12 +191,14 @@ export const transcribe = action({
          overflows into the purchased bucket. Best-effort on purpose: the words
          are already transcribed and paid for upstream, and losing a fraction
          of a cent is worth less than throwing away what the user just said. */
-      await billTranscription({
-        ctx,
-        userId: identity.subject,
-        cost: payload.usage?.cost,
-        clip,
-      });
+      if (openRouterKey.source === "deployment") {
+        await billTranscription({
+          ctx,
+          userId: identity.subject,
+          cost: payload.usage?.cost,
+          clip,
+        });
+      }
 
       if (!text) {
         throw new ConvexError("We didn't catch that. Try again?");
@@ -229,16 +231,13 @@ async function billTranscription({
 }) {
   if (typeof cost !== "number" || !(cost > 0)) return;
 
-  const multiplierEvent = await ctx.runQuery(
-    internal.admin.getActiveMultiplierInternal,
-    {},
-  );
   await chargeUsage(ctx, {
     customerId: userId,
     // One key per request: the same clip sent again is paid for again.
     idempotencyKey: `transcription:${clip}:${crypto.randomUUID()}`,
     feature: AI_COST_FEATURE_ID,
-    amount: cost * (multiplierEvent?.multiplier ?? 1),
+    amount: cost,
+    scaleUsage: true,
     source: "transcription",
   });
 }

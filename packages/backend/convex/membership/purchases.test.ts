@@ -18,6 +18,7 @@ let sent: { path: string; body: Body }[] = [];
 beforeEach(() => {
   vi.stubEnv("FES_ACCESS_MODE", "invite_only");
   vi.stubEnv("AUTUMN_SECRET_KEY", "test-placeholder");
+  vi.stubEnv("SITE_URL", "https://app.example.test");
   sent = [];
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const request = new Request(input, init);
@@ -85,7 +86,12 @@ describe.each(PURCHASES)("autumn:%s", (name) => {
     expect(sent).toEqual([
       {
         path: `/v1/${name}`,
-        body: { product_id: productId, customer_id: "bob", customer_data: {} },
+        body: {
+          product_id: productId,
+          customer_id: "bob",
+          customer_data: {},
+          success_url: `https://app.example.test/settings/billing${productId === "free" ? "" : `?checkout=${productId}`}`,
+        },
       },
     ]);
   });
@@ -95,6 +101,9 @@ describe.each(PURCHASES)("autumn:%s", (name) => {
     for (const dollars of [5, 20, 500]) await buy(t, name, topUp(dollars));
     expect(sent.map(({ body }) => body.options)).toEqual(
       [5, 20, 500].map((quantity) => [{ feature_id: "extra_usage", quantity }]),
+    );
+    expect(sent.map(({ body }) => body.success_url)).toEqual(
+      Array(3).fill("https://app.example.test/settings/extra-usage"),
     );
   });
 

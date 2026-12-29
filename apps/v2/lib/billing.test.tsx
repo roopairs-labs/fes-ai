@@ -169,6 +169,17 @@ test("a refusal is shown, and asking again clears it", async () => {
   expect(shown.mine).toMatchObject({ customer: { products: [{ id: "turbo" }] }, error: null });
 });
 
+test("an empty billing response is an error, not a free plan or indefinite load", async () => {
+  signedIn("no-billing-record");
+  page = await mountInTest(app());
+  await take("createCustomer").answer({ data: null, error: null });
+  expect(shown.mine).toMatchObject({
+    customer: null,
+    isLoading: false,
+    error: { code: "empty_billing_response" },
+  });
+});
+
 describe("a purchase", () => {
   beforeEach(async () => {
     signedIn("dee");
