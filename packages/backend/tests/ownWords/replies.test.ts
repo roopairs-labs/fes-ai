@@ -15,6 +15,7 @@ import { acmeJobs, APP, refused, shown, status } from "./acmeJobs";
 const SIZES = [1, 3, 11, 100_000];
 const NOTHING = `${APP} couldn't do that. Nothing was changed.`;
 const CANNOT_TELL = `FES AI couldn't confirm whether ${APP} did that. Check there before you try again.`;
+const ANSWERED = `${APP} answered with an error. Check there before you try again.`;
 
 /** A reply after a call that failed, made from what the model was told. */
 async function after(call: ReturnType<typeof status>, write: (told: string) => string) {
@@ -73,7 +74,7 @@ describe("a copy in part", () => {
 
   test("the model's own words around it stay", async () => {
     expect(await after(refused("Job is locked"), (told) => `I tried to book it.\n\n${told}\n\nShall I **try Friday**?`)).toBe(
-      `I tried to book it.\n\n${CANNOT_TELL}\n\nShall I **try Friday**?`,
+      `I tried to book it.\n\n${ANSWERED}\n\nShall I **try Friday**?`,
     );
   });
 });

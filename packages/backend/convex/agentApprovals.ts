@@ -679,18 +679,20 @@ export async function voidOpenApprovalsForThread(
  *  `delivery`: "not_sent" means the approval was consumed but no tools/call
  *  request left, so the card reads cancelled; "unknown" means the request left
  *  and nothing shows whether the app did it, so the card says so and the row
- *  stays used (never retried on its own). `reason` is why it didn't work, for
+ *  stays used (never retried on its own). `answeredError`: the app itself
+ *  answered with an error, and the card says that. `reason` is why it didn't work, for
  *  the card. */
 export const recordApprovalOutcome = internalMutation({
   args: {
     approvalId: v.id("agentApprovals"),
     ok: v.boolean(),
     delivery: v.optional(v.union(v.literal("not_sent"), v.literal("unknown"))),
+    answeredError: v.optional(v.boolean()),
     reason: v.optional(v.string()),
     confirmedFields: v.optional(v.array(v.string())),
     approvedRead: v.optional(v.object({ key: v.string(), values: v.string() })),
   },
-  handler: async (ctx, { approvalId, ok, delivery, reason, confirmedFields, approvedRead }) => {
+  handler: async (ctx, { approvalId, ok, delivery, answeredError, reason, confirmedFields, approvedRead }) => {
     const row = await ctx.db.get(approvalId);
     // The first answer stays. A second one comes from the reply failing
     // afterwards, and says nothing about the action.
@@ -713,6 +715,7 @@ export const recordApprovalOutcome = internalMutation({
     await ctx.db.patch(approvalId, { outcome, ...readFields });
     await patchCard(ctx, row, {
       outcome,
+      ...(answeredError ? { answeredError } : {}),
       ...(settledReason ? { reason: settledReason } : {}),
       ...(partial && approved ? {
         partialApproval: { changes: partial.changes, fields: partial.fields, approved, confirmed },

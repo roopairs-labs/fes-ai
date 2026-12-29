@@ -24,6 +24,8 @@ export type Outcome =
   | "nothing ran"
   /** We held it back, for an approval or by a rule. */
   | "held back"
+  /** The app answered with an error, and may have done part of it. */
+  | "answered with an error"
   /** It may have run. */
   | "unknown"
   | "worked";
@@ -36,6 +38,8 @@ export function insteadOf(outcome: Outcome, app: string): string | undefined {
       return `${name} couldn't do that. Nothing was changed.`;
     case "held back":
       return `FES AI didn't send that to ${name} in this reply.`;
+    case "answered with an error":
+      return `${name} answered with an error. Check there before you try again.`;
     case "unknown":
       return `FES AI couldn't confirm whether ${name} did that. Check there before you try again.`;
     case "worked":

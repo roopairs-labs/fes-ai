@@ -114,7 +114,7 @@ import {
   type HtmlPhasePayload,
 } from "./html";
 import { createReactArtifactTool } from "./reactArtifact";
-import type { ArtifactBinding, MessagePhase } from "../validators";
+import type { ArtifactBinding, MessagePhase, StepEnd } from "../validators";
 import { createGenerateImageTool } from "./generateImage";
 import {
   ASK_QUESTION_TOOL_NAME,
@@ -1357,6 +1357,7 @@ export async function runAssistantTurn(
         ok: boolean;
         error?: string;
         answeredError?: boolean;
+        ended?: StepEnd;
         reconnectServerId?: string;
       }) => {
         const lifecycle = resolveMcpLifecycleMetadata(
@@ -1373,6 +1374,7 @@ export async function runAssistantTurn(
           ok: info.ok,
           ...(info.error ? { error: info.error } : {}),
           ...(info.answeredError ? { answeredError: true } : {}),
+          ...(info.ended ? { ended: info.ended } : {}),
           ...(info.reconnectServerId
             ? { reconnectServerId: info.reconnectServerId as Id<"mcpServers"> }
             : {}),

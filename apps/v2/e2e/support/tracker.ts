@@ -58,9 +58,11 @@ const RESULTS: Record<string, unknown> = {
 };
 
 /** Sites that Tracker answers with an error: one where it turns the whole call
- *  down, and one where it doesn't say how far it got. */
+ *  down, one where it doesn't say how far it got, and one where it cuts the call
+ *  off and says it can't tell. */
 export const CLOSED_SITE = "Closed site";
 export const BROKEN_SITE = "Broken site";
+export const CUT_OFF_SITE = "Cut-off site";
 const ERRORS: Record<string, object> = {
   [CLOSED_SITE]: { error: { code: -32602, message: "You can't open equipment at this site." } },
   [BROKEN_SITE]: {
@@ -70,6 +72,7 @@ const ERRORS: Record<string, object> = {
     },
   },
 };
+ERRORS[CUT_OFF_SITE] = { error: { code: -32001, message: "The call was cut off.", data: { outcome: "unknown" } } };
 /** The same two answers for another test: replies to an approved call are found
  *  by its site. */
 export const LOCKED_SITE = "Locked shop";

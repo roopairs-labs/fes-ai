@@ -256,6 +256,8 @@ test("a late approval only sends the record of the message that requested it", a
   await expect(page.getByText("Changed", { exact: true })).toHaveCount(0);
   await expect(page.getByText("The connected app answered.", { exact: true })).toBeVisible();
   await expect(page.getByText(/Fixture record refusal|different_record/)).toHaveCount(0);
+  await expect(page.getByText("Nothing changed in Acme Jobs", { exact: true })).toBeVisible();
+  await expect(page.getByText("Acme Jobs answered with an error", { exact: true })).toHaveCount(0);
   const sent = (id: string, showLabel?: boolean) => ({
     name: "update_job",
     arguments: { jobId: internalId, ...(showLabel !== undefined ? { showLabel } : {}) },

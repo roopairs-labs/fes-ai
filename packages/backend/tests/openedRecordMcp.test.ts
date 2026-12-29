@@ -59,7 +59,7 @@ function gateway(
   projection?: ApprovedProjection,
 ) {
   const settled: McpCallOutcome[] = [];
-  const shown: { ok: boolean; error?: string; answeredError?: boolean }[] = [];
+  const shown: { ok: boolean; error?: string; answeredError?: boolean; ended?: string }[] = [];
   let approved = 0;
   const words = createTurnWords();
   const { tools } = createMcpGatewayTools({
@@ -68,8 +68,8 @@ function gateway(
     onToolsListed: async () => {},
     onToolsListResult: async () => {},
     onModelRead: words.hearCall,
-    onToolResult: async ({ ok, error, answeredError }) => {
-      shown.push({ ok, error, answeredError });
+    onToolResult: async ({ ok, error, answeredError, ended }) => {
+      shown.push({ ok, error, answeredError, ended });
     },
     authorize: async () => {
       approved += 1;
@@ -227,6 +227,10 @@ describe("MCP opened record metadata", () => {
     expect(await turn.call("2098", "second")).toContain(OPENED_RECORD_REFUSAL_REASON);
     expect(turn.settled).toEqual([{ ok: false, reason: OPENED_RECORD_REFUSAL_REASON }]);
     expect(turn.shown.map(({ error }) => error)).toEqual([OPENED_RECORD_REFUSAL_REASON, OPENED_RECORD_REFUSAL_REASON]);
+    // The steps tell the card's story: nothing changed.
+    expect(turn.shown.map(({ ended, answeredError }) => ({ ended, answeredError }))).toEqual(
+      Array.from({ length: 2 }, () => ({ ended: "nothing_changed", answeredError: undefined })),
+    );
     expect(turn.approved()).toBe(1);
     const sent = calls.filter(({ method }) => method === "tools/call");
     expect(sent).toEqual([{
