@@ -5,7 +5,7 @@ import { personalUsageSource, usageAssistantAttempt } from "./billing/usageFundi
 import { freeTierTables } from "./freeTier/tables";
 import { modelKeyProvider, modelKeyTables } from "./modelKeys/tables";
 import { workspaceModelKeyTables } from "./workspaceModelKeys/tables";
-import { aiPlanTables } from "./aiPlans/tables";
+import { aiPlanTables, switchedReply } from "./aiPlans/tables";
 import { slotTables } from "./slots/tables";
 import { connectorTables } from "./connectors/tables";
 import { procurementTables } from "./procurement/tables";
@@ -252,6 +252,8 @@ export default defineSchema({
     /** The provider whose saved key it was sent to run on, or null for none
      *  (modelKeys/sentOn.ts). */
     ownKey: v.optional(v.union(modelKeyProvider, v.null())),
+    /** A reply that moved on because its plan or key ran out (aiPlans/runOut.ts). */
+    switched: v.optional(switchedReply),
     includedUsageCost: v.optional(v.number()),
     freeUsageUnits: v.optional(v.number()),
     // Of usageCost, the portion billed to the purchased extra-usage bucket

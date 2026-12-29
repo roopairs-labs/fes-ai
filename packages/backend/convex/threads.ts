@@ -18,6 +18,7 @@ import {
 } from "./artifactContent";
 import { uniqueDocumentShortId } from "./documents";
 import { approvedCallMayBeSent, rollBackApprovals } from "./agentApprovals";
+import { copiedSwitch } from "./aiPlans/moved";
 import { settleIfJobDies } from "./jobWatch";
 import { removeThread } from "./threadCleanup";
 import { clearCompactionSummary, isCompacting } from "./threadCompaction";
@@ -1177,6 +1178,7 @@ export const branchThread = mutationGeneric({
               phases,
               ...(message.model ? { model: message.model } : {}),
               ...(message.ownKey === undefined ? {} : { ownKey: message.ownKey }),
+              ...(message.switched ? { switched: copiedSwitch(message) } : {}),
               ...(message.thinking !== undefined
                 ? { thinking: message.thinking }
                 : {}),

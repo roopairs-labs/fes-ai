@@ -60,6 +60,7 @@ import { PlanLimitEnds, UseFesAiButton } from "./own-route-actions";
 import { PhaseActivity } from "./phase-activity";
 import { PhaseCards } from "./phase-cards";
 import { ReconnectCards, serversToReconnect } from "./reconnect-card";
+import { SwitchedNote } from "./switched-note";
 
 /* One assistant turn. Text arrives two ways — the reactive getStreamBody
    query while the (server-driven) turn is in flight, or the finished row
@@ -472,6 +473,7 @@ export function AssistantMessage({
           Stopped
         </div>
       )}
+      {message.switched && <SwitchedNote switched={message.switched} failed={Boolean(error)} />}
       {!terminal && showText && (
         /* The completed hover controls are mt-1.5 + h-7. Reserve that exact
            footprint while prose streams so their terminal-state mount cannot

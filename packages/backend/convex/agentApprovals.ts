@@ -7,6 +7,7 @@ import {
   type QueryCtx,
 } from "./_generated/server";
 import { MAX_CURRENT_VALUES_CHARS } from "./agentKit/approvalCurrentValues";
+import { asSent } from "./aiPlans/moved";
 import { mcpServerRevision, sha256Hex } from "./agentKit/binding";
 import {
   actionKey,
@@ -837,7 +838,8 @@ export async function drainApprovalContinuation(
     // The model that asked can make the call. The chat's own may not: it could
     // be on the Image model by now, which only paints.
     const asked = await ctx.db.get(row.assistantId);
-    const model = asked?.model ?? thread.model ?? "Auto";
+    const sent = asked && asSent(asked);
+    const model = sent?.model ?? thread.model ?? "Auto";
     const actions =
       cardOf(asked, row._id)?.actions ??
       describeGatedCall({ name: row.integration }, row.tool, row.arguments).actions;
@@ -855,7 +857,7 @@ export async function drainApprovalContinuation(
       userName: row.userName,
       now,
       approvalId: row._id,
-      ownKey: asked?.ownKey,
+      ownKey: sent?.ownKey,
       appRecordThreadId: asked?.appRecordThreadId,
     });
     // Bound to this exact stream: a retried or edited reply gets a new one.
