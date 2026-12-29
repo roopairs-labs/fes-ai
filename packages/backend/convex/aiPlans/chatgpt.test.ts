@@ -1,7 +1,8 @@
 /// <reference types="vite/client" />
-import { generateText, streamText } from "ai";
+import { generateText, stepCountIs, streamText, tool } from "ai";
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { z } from "zod";
 
 import { api, internal } from "../_generated/api";
 import schema from "../schema";
@@ -292,6 +293,13 @@ const said = [
   { type: "response.output_text.delta", item_id: "msg_1", delta: "the fan." },
   { type: "response.output_item.done", output_index: 0, item: { type: "message", id: "msg_1" } },
 ];
+const call = { type: "function_call", id: "fc_1", call_id: "call_1", name: "look" };
+const looks = [
+  { type: "response.output_item.added", output_index: 0, item: { type: "reasoning", id: "rs_1", encrypted_content: null } },
+  { type: "response.output_item.done", output_index: 0, item: { type: "reasoning", id: "rs_1", encrypted_content: "sealed-thought" } },
+  { type: "response.output_item.added", output_index: 1, item: { ...call, arguments: "" } },
+  { type: "response.output_item.done", output_index: 1, item: { ...call, arguments: '{"part":"fan"}', status: "completed" } },
+];
 const completed = { type: "response.completed", response: { incomplete_details: null, usage: { input_tokens: 10, output_tokens: 5 }, service_tier: null } };
 
 describe("a reply on the plan", () => {
@@ -321,6 +329,19 @@ describe("a reply on the plan", () => {
     expect(usage).toMatchObject({ inputTokens: 10, outputTokens: 5 });
     expect(body()).toMatchObject({ stream: true });
     expect(body()).not.toHaveProperty("reasoning.effort");
+  });
+
+  test("a tool runs for an answer in one piece, and the next request brings the sealed thought back", async () => {
+    let step = 0;
+    const { model, asked } = await ask(setup(), () => (step++ ? sse(...said, completed) : sse(said[0]!, ...looks, completed)), true);
+    const execute = vi.fn(async ({ part }: { part: string }) => `${part} is worn`);
+    const look = tool({ inputSchema: z.object({ part: z.string() }), execute });
+    const { text } = await generateText({ model, prompt: "What broke?", tools: { look }, stopWhen: stepCountIs(2) });
+    expect(text).toBe("Check the fan.");
+    expect(execute).toHaveBeenCalledTimes(1);
+    expect(execute.mock.calls[0]![0]).toEqual({ part: "fan" });
+    expect(asked[1]!.body).toContain("sealed-thought");
+    expect(asked[1]!.body).toContain("fan is worn");
   });
 
   test("a limit comes through as a limit", async () => {

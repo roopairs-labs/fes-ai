@@ -5,6 +5,7 @@ import { CHATGPT_API } from "./chatgpt";
 
 type Middleware = Required<LanguageModelMiddleware>;
 type Generated = Awaited<ReturnType<Middleware["wrapGenerate"]>>;
+type Written = Extract<Generated["content"][number], { type: "text" | "reasoning" }>;
 
 /* A chat model on someone's ChatGPT plan. Its address only streams, keeps
    nothing, and takes no limit on the length of an answer. */
@@ -19,22 +20,51 @@ const planMiddleware = (options: OpenAILanguageModelResponsesOptions): LanguageM
   /* An answer that's wanted in one piece is put together from the stream. */
   wrapGenerate: async ({ doStream }): Promise<Generated> => {
     const { stream, request, response } = await doStream();
-    let text = "";
+    const content: Generated["content"] = [];
+    /** Text and thoughts still being written, by their id. */
+    const open = new Map<string, Written>();
     let finish: Pick<Generated, "finishReason" | "usage" | "providerMetadata"> | undefined;
     let warnings: Generated["warnings"] = [];
     const reader = stream.getReader();
     for (;;) {
       const { done, value: part } = await reader.read();
       if (done) break;
-      if (part.type === "error") throw part.error;
-      if (part.type === "stream-start") warnings = part.warnings;
-      if (part.type === "text-delta") text += part.delta;
-      if (part.type === "finish") finish = part;
+      switch (part.type) {
+        case "error":
+          throw part.error;
+        case "stream-start":
+          warnings = part.warnings;
+          break;
+        case "text-start":
+        case "reasoning-start": {
+          const type = part.type === "text-start" ? "text" : "reasoning";
+          const written: Written = { type, text: "", providerMetadata: part.providerMetadata };
+          content.push(written);
+          open.set(part.id, written);
+          break;
+        }
+        case "text-delta":
+        case "reasoning-delta":
+        case "text-end":
+        case "reasoning-end": {
+          const written = open.get(part.id);
+          if (!written) break;
+          if ("delta" in part) written.text += part.delta;
+          /* The last one has all of it. */
+          written.providerMetadata = part.providerMetadata ?? written.providerMetadata;
+          break;
+        }
+        case "tool-call":
+          content.push(part);
+          break;
+        case "finish":
+          finish = part;
+      }
     }
     if (!finish) throw new Error("The answer ended early.");
     const { finishReason, usage, providerMetadata } = finish;
     return {
-      content: text ? [{ type: "text", text }] : [],
+      content,
       finishReason,
       usage,
       providerMetadata,
