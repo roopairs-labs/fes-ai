@@ -10,7 +10,7 @@ test.skip(process.env.E2E_AI_PLANS !== "on", "Needs E2E_AI_PLANS=on, so that the
 test.describe.configure({ mode: "default" });
 
 const NOTICE =
-  "This is a gray area. FES AI isn't an official partner of ChatGPT, and OpenAI could block this or limit your account. It uses your own plan, and you can disconnect any time. Your messages go to ChatGPT under your own account's privacy settings.";
+  "This is a gray area. FES AI isn't an official partner of ChatGPT, and OpenAI could block this or limit your account. It uses your own plan, and you can disconnect any time. OpenAI's page will name Codex, its own tool, instead of FES AI. Your messages go to ChatGPT under your own account's privacy settings.";
 
 const plan = (page: Page, name: string) => page.getByRole("group", { name: `${name} plan` });
 const notice = (page: Page, name: string) => page.getByRole("dialog", { name: `Connect your ${name} plan` });
