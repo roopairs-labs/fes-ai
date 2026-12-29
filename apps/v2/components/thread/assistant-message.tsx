@@ -18,6 +18,7 @@ import {
 import { api } from "@whirl/backend/convex/_generated/api";
 import { planProblemMessage, type PlanProblem } from "@whirl/backend/convex/aiPlans/problems";
 import { appsWithAiOff } from "@whirl/backend/convex/connectedApps/aiOff";
+import { isKeyRefusal } from "@whirl/backend/convex/modelKeys/refusalWords";
 import { KEY_PROVIDERS } from "@whirl/backend/convex/modelKeys/providers";
 
 import { PaywallView } from "@/components/analytics/paywall-view";
@@ -41,6 +42,7 @@ import { useKeyTrouble } from "@/lib/key-trouble";
 import { buildMessageRenderPlan } from "@/lib/message-render-plan";
 import { useIsImageModelKey } from "@/lib/model-catalog";
 import { useModelKey } from "@/lib/model-key";
+import type { DefaultModel } from "@/lib/models";
 import { isCompactPhase } from "@/lib/phase-activity";
 import { withoutUnfinishedTable } from "@/lib/unfinished-table";
 import { useClock } from "@/lib/use-clock";
@@ -54,6 +56,7 @@ import { GeneratedImageSlot } from "./generated-image";
 import { Markdown } from "./markdown";
 import { MessageActionButton } from "./message-action-button";
 import { MessageStats } from "./message-stats";
+import { PlanLimitEnds, UseFesAiButton } from "./own-route-actions";
 import { PhaseActivity } from "./phase-activity";
 import { PhaseCards } from "./phase-cards";
 import { ReconnectCards, serversToReconnect } from "./reconnect-card";
@@ -104,6 +107,10 @@ const MODEL_KEY_COPY: Record<
   key_unverified: {
     headline: (provider) => `We couldn't check your ${provider} key yet.`,
     subline: "Check it again in Settings > Models, then try again.",
+  },
+  key_gone: {
+    headline: (provider) => `This message was for your ${provider} key, which can't answer it now.`,
+    subline: "Save the key again in Settings > Models, or pick another model.",
   },
 };
 
@@ -163,6 +170,7 @@ function errorCopy(
 export function AssistantMessage({
   message,
   onRetry,
+  onUseDefault,
   onBranch,
   onRollback,
 }: {
@@ -170,6 +178,9 @@ export function AssistantMessage({
   /** Reset this reply and run it again — absent (debug page, other tabs'
    *  live turns) hides the retry affordances. */
   onRetry?: () => void;
+  /** Run it again on FES AI's own model instead: offered when it failed on the
+   *  person's own plan or key. */
+  onUseDefault?: (model: DefaultModel) => void;
   /** Copy the thread up to here into a fresh one — absent hides the
    *  checkpoint menu entirely. */
   onBranch?: () => void;
@@ -442,6 +453,7 @@ export function AssistantMessage({
           error={error}
           failedAt={message.updatedAt ?? message.createdAt}
           onRetry={onRetry}
+          onUseDefault={onUseDefault}
         />
       )}
       {message.status === "stopped" && (
@@ -474,11 +486,13 @@ function ErrorBanner({
   error,
   failedAt,
   onRetry,
+  onUseDefault,
 }: {
   error: MessageError;
   /** When the reply failed: a free cap lifts at the first reset after it. */
   failedAt: number;
   onRetry?: () => void;
+  onUseDefault?: (model: DefaultModel) => void;
 }) {
   const { openPricing, openModelKey, openSettings } = useView();
   const gate = error.kind === "gate";
@@ -486,6 +500,16 @@ function ErrorBanner({
   const signInToPlan =
     error.kind === "ai_plan" &&
     (error.problem === "not_connected" || error.problem === "needs_reconnect");
+  /* A plan or a key of their own that didn't answer. OpenRouter's key serves
+     FES AI's models too, so moving off it wouldn't help. */
+  const useDefault =
+    error.kind === "ai_plan" ||
+    (modelKey && error.provider !== "openrouter") ||
+    (error.kind === "generic" && isKeyRefusal(error.detail ?? ""))
+      ? onUseDefault
+      : undefined;
+  /* After a new sign-in the plan only needs another try, so that leads. */
+  const retryLeads = error.kind === "ai_plan" && error.problem === "reconnected";
   /* Only OpenRouter's key has a link of its own. The other keys and the plans
      are near the top of the page. */
   const goToKey = () =>
@@ -500,6 +524,8 @@ function ErrorBanner({
   /* Until the count resets, a retry only hits the cap again. The way out is
      the same as for a missing key: Settings > Models. */
   const freeCapped = freeCapResets !== null;
+  const needsSettings = modelKey || signInToPlan || freeCapped;
+  const useDefaultLeads = Boolean(useDefault) && !needsSettings && !retryLeads;
   const hasKey = Boolean(useKeyTrouble(freeCapped));
   const { headline, subline } = errorCopy(error, freeCapResets, hasKey);
 
@@ -515,13 +541,16 @@ function ErrorBanner({
         />
         <div className="min-w-0">
           <div className="text-[14px]/5 font-medium">{headline}</div>
-          <div className="mt-0.5 text-[13px]/5 text-muted-foreground">
+          <div className="mt-0.5 text-[13px]/5 break-words text-muted-foreground">
             {subline}
+            {error.kind === "ai_plan" && error.problem === "limit_reached" && (
+              <PlanLimitEnds provider={error.provider} />
+            )}
           </div>
         </div>
       </div>
-      <div className="flex items-center gap-2 pl-[27.5px]">
-        {(modelKey || signInToPlan || freeCapped) && (
+      <div className="flex flex-wrap items-center gap-2 pl-[27.5px]">
+        {needsSettings && (
           <button
             type="button"
             onClick={goToKey}
@@ -529,6 +558,9 @@ function ErrorBanner({
           >
             {!freeCapped ? "Open Settings" : hasKey ? "Check my key" : "Add my key"}
           </button>
+        )}
+        {useDefault && useDefaultLeads && (
+          <UseFesAiButton onUse={useDefault} className={PRIMARY_PILL} />
         )}
         {(modelKey || signInToPlan) &&
           onRetry &&
@@ -539,12 +571,8 @@ function ErrorBanner({
               Try again
             </button>
           ))}
-        {modelKey || signInToPlan || freeCapped ? null : gate ? (
-          <button
-            type="button"
-            onClick={openPricing}
-            className="cursor-pointer rounded-full bg-primary px-3 py-1.5 text-[13px]/4 font-medium text-primary-foreground transition-[background-color,scale] duration-150 hover:bg-(--primary-hover) active:scale-[0.96]"
-          >
+        {needsSettings ? null : gate ? (
+          <button type="button" onClick={openPricing} className={PRIMARY_PILL}>
             See plans
           </button>
         ) : (
@@ -552,11 +580,14 @@ function ErrorBanner({
             <button
               type="button"
               onClick={onRetry}
-              className="cursor-pointer rounded-full bg-primary px-3 py-1.5 text-[13px]/4 font-medium text-primary-foreground transition-[background-color,scale] duration-150 hover:bg-(--primary-hover) active:scale-[0.96]"
+              className={useDefaultLeads ? SECONDARY_PILL : PRIMARY_PILL}
             >
               Try again
             </button>
           )
+        )}
+        {useDefault && !useDefaultLeads && (
+          <UseFesAiButton onUse={useDefault} className={SECONDARY_PILL} />
         )}
       </div>
     </div>

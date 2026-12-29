@@ -10,11 +10,13 @@ import {
 import { useFreeResetLabel } from "@/lib/use-free-tier";
 
 /* The model picker's free-tier footer: which model every reply runs on,
-   what's left, when the count resets, and the way out (your own key). */
+   what's left, when the count resets, and the way out (your own key). With a
+   model on the person's own plan or key picked, it says that one is theirs. */
 export function FreeTierNote({
   freeTier,
   modelName,
   keyTrouble,
+  own,
   rowClassName,
   onGoToKey,
 }: {
@@ -23,6 +25,8 @@ export function FreeTierNote({
   modelName?: string;
   /** Why their saved key isn't used, when they have one (useKeyTrouble). */
   keyTrouble?: string | null;
+  /** The picked model, when the person's plan or key pays for it. */
+  own?: { modelName: string; source: string };
   rowClassName: string;
   onGoToKey: () => void;
 }) {
@@ -32,8 +36,10 @@ export function FreeTierNote({
     <>
       <div className="px-2 py-1.5 text-xs/4 text-muted-foreground">
         <span className="font-medium text-foreground">Free tier.</span>{" "}
-        {keyTrouble ? `${keyTrouble}, so every` : "Every"} reply runs on {name},
-        a fast model. {freeMessagesLeftLabel(freeTier)} Resets {resets}.
+        {own
+          ? `${own.modelName} runs on ${own.source}, so it uses no free messages.`
+          : `${keyTrouble ? `${keyTrouble}, so every` : "Every"} reply runs on ${name}, a fast model.`}{" "}
+        {freeMessagesLeftLabel(freeTier)} Resets {resets}.
       </div>
       <button type="button" className={rowClassName} onClick={onGoToKey}>
         <IconKeyFilled size={15} className="shrink-0 text-muted-foreground" />

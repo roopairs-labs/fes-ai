@@ -847,3 +847,12 @@ One line each: when, who, what, why.
 - 2026-12-29 crew (fes-ai#641): A cursor alone means there is more. Some apps give one on the last page too, and then a whole list is called partial. The other way around, a wrong total goes out unmarked.
 - 2026-12-29 crew (fes-ai#641): Text from an app stays data. Names and values stay inside the app's block. A filter only compares words, numbers and dates. It is never a pattern or code.
 - 2026-12-29 crew (fes-ai#641): Two existing tests changed because what they pin changed: the note under a cut answer (`cutAnswers.test.ts`), and the list of tools that go away with Integrations (`integrationsReply.test.ts`).
+- 2026-12-29 FESA-28 (fes-ai#654): The app itself is unchanged. Someone who clicks Save key while the page is still scrolling can miss it too. Nothing is sent then, and a second click works. That's a change to how the form scrolls into view, not to a test, so it's tracked separately.
+- 2026-12-29 FESA-28 (fes-ai#654): `e2e/a11y/keep-focus.e2e.ts` and `e2e/company-key.e2e.ts` also press Save key. The first is about where the cursor goes and the second belongs to the workspace key work, so both are unchanged.
+- 2026-12-29 crew (fes-ai#643): The line doesn't depend on what the model wrote. The first version looked for words that already say it, and ordinary sentences about something else matched them. So a reply can say it twice, and it can't leave it out.
+- 2026-12-29 crew (fes-ai#643): The line is in English, like the rest of the app.
+- 2026-12-29 crew (fes-ai#643): Only text. A document or chart made in the reply isn't changed. The line stands in the reply beside it.
+- 2026-12-29 crew (fes-ai#643): A stopped reply keeps only what was on screen, as today, so it gets no line.
+- 2026-12-29 crew (fes-ai#643): In `inference/stream.ts` this adds four lines and changes none.
+- 2026-12-29 FESA-28 (fes-ai#642): Shared chats carry no model today, so whoever continues one keeps their own pick and never reaches the author's plan. There's no note about it, because that would tell them how the author pays.
+- 2026-12-29 FESA-28 (fes-ai#642): Someone on a paid plan who removes their key keeps the model they picked. It then runs on our key, as every catalog model does for them today.

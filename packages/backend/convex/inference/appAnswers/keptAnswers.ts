@@ -10,6 +10,7 @@ import {
   wholeListNote,
 } from "./notes";
 import { COMPARISONS, QueryError } from "./query";
+import { type AppDoubt, partialListLine } from "./partialReply";
 import { type AnswerQuery, doubtAbout, readKept, WORK } from "./readKept";
 import { type AppAnswer, fieldNames, type ReadShape, readShape } from "./shape";
 import { firstLook } from "./view";
@@ -65,6 +66,7 @@ export function createKeptAnswers<Server extends { name: string }>({
 }) {
   let kept: KeptAnswer<Server>[] = [];
   let given = 0;
+  const doubts: AppDoubt[] = [];
 
   const keep = (call: AnsweredCall<Server>): number => {
     given += 1;
@@ -79,12 +81,15 @@ export function createKeptAnswers<Server extends { name: string }>({
   const view = (call: AnsweredCall<Server>, { text, truncated }: { text: string; truncated: boolean }): AnswerView => {
     const shape = readShape(call.answer);
     const [list] = shape.lists;
+    const app = call.server.name;
+    if (shape.broken) doubts.push({ app, about: "broken" });
     if (!list) {
       const broken = shape.broken ? BROKEN_NOTE : undefined;
       if (!truncated) return { text, ...(broken ? { note: broken } : {}) };
       return { text, note: [cutTextNote(keep(call), maxChars), broken].filter(Boolean).join("\n") };
     }
     const doubtful = doubtAbout(shape, call);
+    if (doubtful && !shape.broken) doubts.push({ app, about: doubtful });
     const long = shape.lists.some(({ rows }) => rows.length >= SHORT_LIST && typeof rows[0] === "object");
     if (!truncated && !doubtful && !long && list.rows.length < SHORT_LIST) return { text };
     const names = namesOf(shape);
@@ -161,5 +166,10 @@ export function createKeptAnswers<Server extends { name: string }>({
     },
   });
 
-  return { view, readTool };
+  return {
+    view,
+    readTool,
+    /** What a finished reply still has to say about the lists it used. */
+    missingFrom: (reply: string) => partialListLine(reply, doubts),
+  };
 }

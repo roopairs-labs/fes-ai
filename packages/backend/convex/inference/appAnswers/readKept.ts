@@ -52,7 +52,7 @@ const judge = ({ json, broken }: ReadShape, list: AnswerList, { answer, request,
 export function doubtAbout(shape: ReadShape, kept: Omit<Kept, "approved">): Doubt | undefined {
   const judged = shape.lists.map((list, index) => ({
     index,
-    sent: list.rows.length,
+    sent: distinctRows(list).rows.length,
     completeness: judge(shape, list, kept),
   }));
   return (
@@ -146,7 +146,7 @@ export function readKept(kept: Kept, query: AnswerQuery, room: number): KeptResu
     return {
       data: JSON.stringify({ list: list.path, complete, rowsFromApp: all.length, matching: rows.length, ...worked }),
       notes: [
-        completenessNote(completeness, list.rows.length, kept.approved),
+        completenessNote(completeness, distinct.length, kept.approved),
         ...oddityNotes({ copies, sameId, unclear, ...odd }),
       ],
     };

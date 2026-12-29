@@ -918,6 +918,9 @@ export function createMcpGatewayTools({
   preloadTools: (
     integration: string,
   ) => Promise<{ server: string; toolLines: string[] } | null>;
+  /** What to add to a finished reply when an app's list was only part of it, or
+   *  nothing. */
+  partialListLine: (reply: string) => string;
 } {
   const keyOf = (server: McpServerConfig) => server.id ?? server.name;
   /** The servers that said in this turn that AI is turned off in their app.
@@ -1480,5 +1483,6 @@ export function createMcpGatewayTools({
       [READ_APP_ANSWER_NAME]: keptAnswers.readTool,
     },
     preloadTools,
+    partialListLine: keptAnswers.missingFrom,
   };
 }

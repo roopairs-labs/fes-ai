@@ -122,7 +122,7 @@ describe("an answer over the limit is given up on", () => {
     ["the page reader", 16, readPage, says("larger than 16 MiB")],
     ["store search", 4, () => searchCatalog("water filter", "homedepot"), says("larger than 4 MiB")],
     ["a Zinc test order", 4, askZinc, says("Couldn't reach Zinc.")],
-    ["the check of a person's own key", 4, () => checkOpenRouterKey("test"), "valid"],
+    ["the check of a person's own key", 4, () => checkOpenRouterKey("test"), "unreachable"],
     ["the model lookup in the console", 4, () => asAdmin().action(api.models.detect, { slug: "a/b" }), says("larger than 4 MiB")],
     ["the models that keep no data", 4, refreshZeroRetention, { count: 1, stale: false }],
     ["connecting an app", 4, () => createComposioClient("test").getToolkit("gmail"), says("larger than 4 MiB")],
