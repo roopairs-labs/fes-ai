@@ -132,6 +132,18 @@ describe("a change while it is failing", () => {
     expect(await t.mutation(internal.aiPlans.runOut.move, move)).toBe(false);
   });
 
+  test.each(["next", "credits"] as const)("is respected: everything switched off, with %s still saved", async (choice) => {
+    const { t } = await chatgptOut(choice);
+    vi.stubEnv("AUTUMN_SECRET_KEY", "fixture-only");
+    const { assistantId, streamId } = await send(t);
+    const [before] = await replies(t);
+    vi.stubEnv("FES_AI_PLANS", "");
+    vi.stubEnv("FES_OWN_KEYS", "");
+    const move = { assistantId, streamId: streamId!, ranOut: chatgptRanOut };
+    expect(await t.mutation(internal.aiPlans.runOut.move, move)).toBe(false);
+    expect((await replies(t))[0]).toEqual(before);
+  });
+
   test("a run that has already moved can't move again", async () => {
     const { t } = await chatgptOut();
     const { assistantId, streamId } = await send(t);
@@ -306,11 +318,12 @@ describe("Use my credits", () => {
   });
 
   test("never follows Use my next plan or key", async () => {
-    const { t, answers, who } = await chatgptOut("next");
+    const { t, answers, asked } = await billed(PAID, "turbo");
     answers.grok = ANSWERS.limit;
-    vi.stubEnv("AUTUMN_SECRET_KEY", "fixture-only");
-    vi.stubEnv("AUTUMN_SECRET_KEY", "");
-    await ask(t);
-    expect(who()).toEqual(["chatgpt", "grok"]);
+    await as(t, ANN).mutation(api.modelKeys.manage.remove, { provider: "openrouter" });
+    await connect(t, "grok");
+    await choose(t, "next");
+    expect(await ask(t)).toMatchObject({ status: "error", content: planSentinel("grok", "limit_reached") });
+    expect(asked.map(({ who }) => who)).toEqual(["chatgpt", "grok"]);
   });
 });

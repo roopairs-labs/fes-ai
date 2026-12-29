@@ -102,6 +102,8 @@ export const move = internalMutation({
     const reply = await ctx.db.get(assistantId);
     if (!reply || !isOpenAttempt(reply, streamId)) return false;
     const { userId } = reply;
+    /* A choice saved before plans and own keys were switched off counts for nothing. */
+    if (!hasControls(userId)) return false;
     if (await hasShownAnything(ctx, reply, streamId)) return false;
     const thread = await ctx.db.get(reply.threadId);
     if (!thread || thread.lock || isBeingDeleted(thread)) return false;
