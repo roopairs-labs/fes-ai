@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 
 import {
   approvalPendingMessage,
@@ -94,6 +94,21 @@ describe("a call that worked shows what the app said, and nothing of ours", () =
     await app.call();
     expect(shown(app.words, await app.read({ work: "count", list: "crews" }))).toBe("");
   });
+});
+
+test("an answer whose marked block is missing is one sentence", async () => {
+  const before = process.env.FES_CONNECTED_APPS;
+  const warned = spyOn(console, "warn").mockImplementation(() => {});
+  process.env.FES_CONNECTED_APPS = JSON.stringify([
+    { mcpUrl: "https://jobs.example.com/mcp", answerBlock: { start: "<<job>>", end: "<<end>>" } },
+  ]);
+  try {
+    expect(await copied({ call: text("Job 12 is open.") })).toEqual(SIZES.map(() => `FES AI couldn't read ${APP}'s answer.`));
+  } finally {
+    warned.mockRestore();
+    if (before === undefined) delete process.env.FES_CONNECTED_APPS;
+    else process.env.FES_CONNECTED_APPS = before;
+  }
 });
 
 test("a list of tools is only for the model", async () => {
