@@ -8,6 +8,7 @@ import type { MessagePhase } from "../validators";
 import { fesDataConfig } from "./config";
 import { FES_DATA_INSTRUCTIONS } from "./forModel";
 import { FES_DATA_PHASE_KIND, isFesDataToolName } from "./names";
+import { namesANumber, STORE_SEARCH_NOTE } from "./storeSearch";
 import type { FesDataPhaseWrite } from "./tools";
 
 /* Everything a chat turn needs from FES Data. With the switch off, or in an
@@ -19,9 +20,19 @@ export type FesDataTurn = {
   instructions: string;
   /** The card to show while a call is being written, or null for another tool. */
   pendingPhase(toolName: string, toolCallId: string, contentOffset: number): MessagePhase | null;
+  /** Added to the store search's description. */
+  storeSearchNote: string;
+  /** Whether a message is for get_offers, so the store search isn't forced on it. */
+  leavesToOffers(message: string): boolean;
 };
 
-const OFF: FesDataTurn = { tools: {}, instructions: "", pendingPhase: () => null };
+const OFF: FesDataTurn = {
+  tools: {},
+  instructions: "",
+  pendingPhase: () => null,
+  storeSearchNote: "",
+  leavesToOffers: () => false,
+};
 
 export async function createFesDataTurn({
   isAgent,
@@ -67,6 +78,8 @@ export async function createFesDataTurn({
       mayShow: (words) => passesFireGuard(said, words),
     }),
     instructions: FES_DATA_INSTRUCTIONS,
+    storeSearchNote: STORE_SEARCH_NOTE,
+    leavesToOffers: namesANumber,
     pendingPhase: (toolName, toolCallId, offset) =>
       isFesDataToolName(toolName)
         ? { kind: FES_DATA_PHASE_KIND, contentOffset: offset, pending: true, toolCallId }

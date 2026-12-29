@@ -1211,16 +1211,6 @@ export async function runAssistantTurn(
         },
       }), { ms: LOCATOR_TOOL_DEADLINE_MS });
 
-      // Store search (convex/storeSearch): never in an incognito chat, and
-      // storeSearch/claim.ts decides which words may leave.
-      const storeSearchTool = chatStoreSearch({
-        incognito: requestInfo.incognito,
-        attempt,
-        userId: customerId,
-        runMutation,
-        contentOffset: () => text.length,
-      });
-
       // FES Data (convex/fesData): empty while its switch is off.
       const fesData = await createFesDataTurn({
         isAgent: Boolean(requestInfo.agent),
@@ -1229,6 +1219,17 @@ export async function runAssistantTurn(
         said: requestInfo.said,
         contentOffset: () => text.length,
         isStopped: () => stopped,
+      });
+
+      // Store search (convex/storeSearch): never in an incognito chat, and
+      // storeSearch/claim.ts decides which words may leave.
+      const storeSearchTool = chatStoreSearch({
+        incognito: requestInfo.incognito,
+        attempt,
+        userId: customerId,
+        runMutation,
+        contentOffset: () => text.length,
+        note: fesData.storeSearchNote,
       });
 
       // Write a validated chart spec onto the message's chart phase, filling
@@ -2629,8 +2630,9 @@ export async function runAssistantTurn(
       const canForceFirstTool =
         route.kind === "openrouter" && useFirstPartyRouting &&
         !requestInfo.thinking && modelSlug === "openai/gpt-5.4-nano";
-      const firstTool = localService ? "find_by_brand"
-        : product && storeSearchTool[STORE_SEARCH_TOOL_NAME] ? STORE_SEARCH_TOOL_NAME : null;
+      const storesFirst =
+        product && !fesData.leavesToOffers(requestInfo.imageRequest.prompt) && storeSearchTool[STORE_SEARCH_TOOL_NAME];
+      const firstTool = localService ? "find_by_brand" : storesFirst ? STORE_SEARCH_TOOL_NAME : null;
       // Providers report the prompt side as one lump that also carries the
       // system prompt and tool schemas. Estimate the conversation content
       // actually sent so the usage tab can charge the user just for that.

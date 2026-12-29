@@ -138,6 +138,7 @@ import type * as fesData_sheet_parts from "../fesData/sheet/parts.js";
 import type * as fesData_sheet_types from "../fesData/sheet/types.js";
 import type * as fesData_sheet_wire from "../fesData/sheet/wire.js";
 import type * as fesData_sheet_words from "../fesData/sheet/words.js";
+import type * as fesData_storeSearch from "../fesData/storeSearch.js";
 import type * as fesData_tools from "../fesData/tools.js";
 import type * as fesData_turn from "../fesData/turn.js";
 import type * as folders from "../folders.js";
@@ -517,6 +518,7 @@ declare const fullApi: ApiFromModules<{
   "fesData/sheet/types": typeof fesData_sheet_types;
   "fesData/sheet/wire": typeof fesData_sheet_wire;
   "fesData/sheet/words": typeof fesData_sheet_words;
+  "fesData/storeSearch": typeof fesData_storeSearch;
   "fesData/tools": typeof fesData_tools;
   "fesData/turn": typeof fesData_turn;
   folders: typeof folders;
