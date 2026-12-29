@@ -36,8 +36,8 @@ const PNG = "iVBORw0KGgo=";
  *  reply have answered so far. */
 export type Asked = { told: string; results: string[] };
 /** Words, or what to call: an email to send, or any tool. Both take their
- *  arguments as JSON. */
-export type Answer = string | (string | { tool: string; args: string })[];
+ *  arguments as JSON. `ours` is one of FES AI's own tools, such as createChart. */
+export type Answer = string | (string | { tool: string; args: string } | { ours: string; input: object })[];
 
 /** An email's arguments, in the order the approval stores them. */
 export const email = (subject: string) => JSON.stringify({ subject, to: "ops@acme.test" });
@@ -86,10 +86,17 @@ const textOf = (content: unknown): string =>
 function streamed(answer: Answer, pieces = Infinity): Response {
   const chunk = (choice: object) =>
     `data: ${JSON.stringify({ id: "gen-1", model: "test/model", choices: [{ index: 0, ...choice }] })}\n\n`;
+  const inPieces = (text: string) =>
+    Number.isFinite(pieces) ? (text.match(new RegExp(`[^]{1,${pieces}}`, "g")) ?? []) : [text];
   const deltas =
     typeof answer === "string"
-      ? (Number.isFinite(pieces) ? (answer.match(new RegExp(`[^]{1,${pieces}}`, "g")) ?? []) : [answer]).map((content) => ({ content }))
-      : answer.map((call, index) => {
+      ? inPieces(answer).map((content) => ({ content }))
+      : answer.flatMap<object>((call, index) => {
+          if (typeof call !== "string" && "ours" in call) {
+            const start = { index, id: `call_${crypto.randomUUID()}`, type: "function", function: { name: call.ours, arguments: "" } };
+            const rest = inPieces(JSON.stringify(call.input)).map((piece) => ({ index, function: { arguments: piece } }));
+            return [start, ...rest].map((part) => ({ tool_calls: [part] }));
+          }
           const { tool, args } = typeof call === "string" ? { tool: SEND, args: call } : call;
           const callArguments = JSON.stringify({ integration: "Gmail", tool, arguments: args });
           return {

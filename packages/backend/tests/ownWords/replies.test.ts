@@ -35,6 +35,7 @@ describe("an ordinary reply is kept letter for letter", () => {
     'APIs often answer with {"ok": false, "error": {"code": 422}}. The "reason" key says why, and "retry" when to try again.',
     'The app said:\n\n```json\n{"ok":false,"error":{"reason":"Job is locked"}}\n```\n\nThat means someone is editing it.',
     'It answered {"ok":false,"error":"locked"}',
+    'It answered {"ok": false, "error": {"code": 503, "retry": {"safe": false}}}. Wait a minute.',
     "Wrap it like this: `<data name=\"jobs\">` and close it with `</data>`. In math, a < b and b > c.",
     "1. Turn it off.\n2. Do not run it again.\n\n   - Tell the user\n\n~~~\nplain\n~~~\n",
     "Text from the public web can be wrong. The outcome may be unknown.\n\n\n\nReview the reason.",
