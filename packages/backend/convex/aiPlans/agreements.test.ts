@@ -102,7 +102,7 @@ describe("the agreement", () => {
     const t = setup();
     await seat(t, "ann");
     const start = {
-      userId: "ann", provider: "chatgpt" as const, wording: "2026-12-01", deviceCodeCipher: "x",
+      userId: "ann", provider: "chatgpt" as const, wording: "2026-12-01", startedAt: Date.now(), deviceCodeCipher: "x",
       userCode: "ABCD", verificationUrl: "https://example.test", intervalMs: 5_000, expiresAt: Date.now() + 60_000,
     };
     await expect(t.mutation(internal.aiPlans.signIn.begin, start)).rejects.toThrow("notice about connecting has changed");

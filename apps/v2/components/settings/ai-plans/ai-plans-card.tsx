@@ -15,7 +15,7 @@ import { useAiPlans } from "./use-ai-plans";
 /* Settings > Models: the AI plans a person can connect. Not there at all while
    no provider is switched on for them. */
 export function AiPlansCard() {
-  const { plans, expected, failed, retry, connect, cancel, disconnect } = useAiPlans();
+  const { plans, expected, failed, retry, connect, giveUp, cancel, disconnect } = useAiPlans();
   const [asking, setAsking] = useState<Asking | null>(null);
 
   /* A page that's left stays mounted off screen, and the dialog would still be
@@ -65,6 +65,7 @@ export function AiPlansCard() {
       <ConnectDialog
         asking={asking}
         onConnect={connect}
+        onCancel={giveUp}
         onClose={() => setAsking((current) => current && { ...current, open: false })}
       />
     </div>
