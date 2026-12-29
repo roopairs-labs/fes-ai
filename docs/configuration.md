@@ -210,7 +210,7 @@ capability open and logs the variable name.
 
 | Variable | What changes for a free plan when on |
 | --- | --- |
-| `FES_GATE_THINKING` | Thinking on models paid for with an OpenRouter key requires a paid plan. The shared free tier already runs without thinking; a connected AI plan still controls its own reasoning. |
+| `FES_GATE_THINKING` | FES AI's thinking controls require reasoning entitlement. The shared free tier already runs without thinking. This does not control how a connected plan's or direct key's provider reasons internally. |
 | `FES_GATE_SEARCH` | The web search tool requires a paid plan. Opening a specific URL remains separate. |
 | `FES_GATE_IMAGES` | Generating images through the Image tier or chat tool requires image entitlement. Existing image passes remain valid. |
 | `FES_GATE_LARGE_MODELS` | The console's restricted model tiers and text models from the catalog require a paid plan. |

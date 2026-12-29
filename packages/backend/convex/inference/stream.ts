@@ -567,7 +567,7 @@ export async function runAssistantTurn(
     await runMutation(internal.membership.turnAccess.settleAccessEnded, { streamId, userId });
     return;
   }
-  const readsCompanyPlan = sharedBalance || route.kind === "plan" || route.source === "user";
+  const readsCompanyPlan = sharedBalance || route.kind !== "openrouter" || route.source === "user";
   const autumn = billingTarget && readsCompanyPlan ? billing : null;
   const billingCustomerId = billingTarget?.customerId ?? userId;
   const paidOnly = readCapabilityGates();

@@ -5,8 +5,10 @@ import { inspect } from "node:util";
 import { convexTest } from "convex-test";
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 
+import { seedBillingWorkspace } from "../../tests/fixtures/autumn";
 import { api } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
+import { workspaceBillingTarget } from "../billing/workspace";
 import { DIRECT, KEYS, keysOf, stubKeyEnv, type Direct } from "../modelKeys/ownKeys.fixtures";
 import schema from "../schema";
 
@@ -104,8 +106,8 @@ const ODD_WORDS = "fixture-only provider words";
 type Customer = { plan: string; usage: number; messages: number };
 const NOTHING_LEFT: Customer = { plan: "free", usage: 0, messages: 0 };
 
-const customerWith = ({ plan, usage, messages }: Customer) => ({
-  id: "bob",
+const customerWith = (id: string, { plan, usage, messages }: Customer) => ({
+  id,
   products: [{ id: plan, status: "active" }],
   features: {
     usage: { type: "metered", balance: usage },
@@ -123,6 +125,7 @@ function providers(answer: (request: { provider: Direct; nth: number }) => Respo
   const state = { listing: 200, customer: NOTHING_LEFT };
   /** What was asked of billing beyond reading what someone has. */
   const billed: string[] = [];
+  const balanceReads: string[] = [];
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const { host, pathname } = new URL(String(input));
     const headers = new Headers(init?.headers);
@@ -139,13 +142,17 @@ function providers(answer: (request: { provider: Direct; nth: number }) => Respo
     return provider ? answer({ provider, nth: chats.length }) : openRouterStream();
   });
   function answerBilling(pathname: string, body: string) {
-    if (pathname.startsWith("/v1/customers")) return Response.json(customerWith(state.customer));
+    if (pathname.startsWith("/v1/customers/")) {
+      const id = decodeURIComponent(pathname.slice("/v1/customers/".length));
+      balanceReads.push(id);
+      return Response.json(customerWith(id, state.customer));
+    }
     const { product_id, lock } = JSON.parse(body || "{}") as { product_id?: string; lock?: unknown };
     if (pathname === "/v1/check" && !lock) return Response.json({ allowed: product_id === state.customer.plan });
     billed.push(pathname);
     return Response.json({ allowed: state.customer.usage > 0, success: true, id: "event", code: "event_received" });
   }
-  return { chats, state, billed };
+  return { chats, state, billed, balanceReads };
 }
 
 const addModel = (t: T, slug: string) =>
@@ -222,20 +229,26 @@ describe.each(DIRECT)("a model from %s, with a saved key", (provider) => {
     ["someone on a paid plan", { plan: "turbo", usage: 5, messages: 0 }],
   ])("with billing on, %s pays us nothing", async (_, customer) => {
     vi.stubEnv("AUTUMN_SECRET_KEY", "fixture-only");
-    const { t, chats, state, billed } = await withKey(provider, ({ nth }) =>
+    vi.stubEnv("FES_WORKSPACE_BILLING", "on");
+    const { t, chats, state, billed, balanceReads } = await withKey(provider, ({ nth }) =>
       nth === 1 ? SAYS[provider].calculate() : SAYS[provider].text(),
     );
+    const workspace = await t.run((ctx) => seedBillingWorkspace(ctx, BOB.subject));
     state.customer = customer;
     const reply = await ask(t, MODELS[provider]);
 
     expect(reply).toMatchObject({ status: "complete", content: ANSWER });
     expect(chats.map(({ host }) => host)).toEqual([HOSTS[provider], HOSTS[provider]]);
     expect(billed).toEqual([]);
+    expect(balanceReads).toEqual([]);
     expect(await t.run((ctx) => ctx.db.query("usageCharges").collect())).toEqual([]);
 
     // The same message on our key does go through billing.
     await ask(t, "Fast");
-    expect(billed).not.toEqual([]);
+    expect(balanceReads.length).toBeGreaterThan(0);
+    expect(new Set(balanceReads)).toEqual(new Set([workspaceBillingTarget(workspace).customerId]));
+    if (customer.usage > 0) expect(billed).not.toEqual([]);
+    else expect(chats).toHaveLength(2);
   });
 
   test("a key turned down partway asks for a new one, and nothing else answers", async () => {

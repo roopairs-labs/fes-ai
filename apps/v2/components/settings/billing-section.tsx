@@ -73,9 +73,7 @@ export function BillingSection() {
       ? "Trial"
       : status === "past_due"
         ? "Past due"
-        : isPaid
-          ? "Active"
-          : "Free";
+        : "Active";
 
   const planSubline =
     scheduledCancel && periodEnd
@@ -185,9 +183,11 @@ export function BillingSection() {
                     Free
                   </span>
                 )}
-                <span className="rounded-full bg-black/[0.06] px-2 py-0.5 text-[11px]/4 font-semibold text-muted-foreground dark:bg-white/[0.08]">
-                  {statusLabel}
-                </span>
+                {canManage && isPaid && (
+                  <span className="rounded-full bg-black/[0.06] px-2 py-0.5 text-[11px]/4 font-semibold text-muted-foreground dark:bg-white/[0.08]">
+                    {statusLabel}
+                  </span>
+                )}
               </div>
               {planSubline && (
                 <p className="mt-1.5 text-[13px]/[18px] text-muted-foreground">

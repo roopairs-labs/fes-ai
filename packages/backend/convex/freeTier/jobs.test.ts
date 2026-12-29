@@ -48,7 +48,12 @@ function outside({ paid = false } = {}) {
   const used: string[] = [];
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
-    if (url.startsWith("https://api.useautumn.com/")) return Response.json({ allowed: paid });
+    if (url.startsWith("https://api.useautumn.com/")) {
+      return Response.json(url.includes("/customers/") ? {
+        products: [{ id: paid ? "mini" : "free", status: "active" }],
+        features: { usage: { balance: paid ? 1 : 0 } },
+      } : { allowed: paid });
+    }
     const voice = url.endsWith("/audio/transcriptions");
     if (!voice && !url.endsWith("/chat/completions")) return Response.json({ data: { label: "test" } });
     used.push((new Headers(init?.headers).get("authorization") ?? "").replace("Bearer ", ""));
