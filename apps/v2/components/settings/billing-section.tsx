@@ -133,6 +133,7 @@ export function BillingSection() {
       {loading ? (
         <SettingsCard>
           <div className="p-4">
+            <span role="status" className="text-sm text-muted-foreground">Loading your billing balance…</span>
             <Skeleton className="h-3.5 w-24" />
             <Skeleton className="mt-3 h-4 w-32" />
             <Skeleton className="mt-2 h-3 w-40" />

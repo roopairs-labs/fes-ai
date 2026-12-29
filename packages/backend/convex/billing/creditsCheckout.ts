@@ -11,13 +11,12 @@ import { readJsonCapped } from "../inference/urlSafety";
 import { action, appError } from "../membership/guard";
 import { siteUrl } from "../site";
 
-function hostedCheckoutUrl(value: unknown, returnUrl: URL) {
+function hostedCheckoutUrl(value: unknown) {
   if (typeof value !== "string") return null;
   try {
     const url = new URL(value);
     if (url.username || url.password) return null;
     if (url.protocol === "https:" && url.hostname === "checkout.stripe.com" && !url.port) return url.href;
-    if (returnUrl.hostname === "localhost" && url.href === returnUrl.href) return url.href;
     return null;
   } catch {
     return null;
@@ -62,7 +61,7 @@ export const start = action({
       signal: AbortSignal.timeout(4_000),
     }).catch(() => null);
     const payload = response?.status === 200 ? await readJsonCapped(response).catch(() => null) : null;
-    const url = hostedCheckoutUrl(payload && typeof payload === "object" && "url" in payload ? payload.url : null, returnUrl);
+    const url = hostedCheckoutUrl(payload && typeof payload === "object" && "url" in payload ? payload.url : null);
     if (!url) throw appError("CREDITS_CHECKOUT_UNAVAILABLE", "We couldn’t open secure checkout. No payment was taken here.");
     return { url };
   },

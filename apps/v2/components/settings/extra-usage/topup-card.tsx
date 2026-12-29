@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { IconPlus } from "@tabler/icons-react";
 import { useAction } from "convex/react";
 import { ConvexError } from "convex/values";
@@ -29,6 +29,16 @@ export function TopUpCard({ buyer, granted }: { buyer: string; granted: number }
   const inFlight = useRef(false);
   const amount = preset ?? Number(customText);
   const valid = Number.isSafeInteger(amount) && amount >= MIN_TOPUP_USD && amount <= MAX_TOPUP_USD;
+
+  useEffect(() => {
+    const restore = (event: PageTransitionEvent) => {
+      if (!event.persisted) return;
+      inFlight.current = false;
+      setBusy(false);
+    };
+    window.addEventListener("pageshow", restore);
+    return () => window.removeEventListener("pageshow", restore);
+  }, []);
 
   const handleBuy = async () => {
     if (inFlight.current || !valid) return;

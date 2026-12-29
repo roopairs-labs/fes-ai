@@ -5,6 +5,10 @@ type Fixture = {
   plan?: string;
   available: boolean;
   confirmAfter?: number;
+  readDelayMs?: number;
+  creditsGranted?: number;
+  checkoutAvailable?: boolean;
+  creditsCheckout?: { amount: number; returnUrl: string };
   balances: Record<Pool, number>;
   calls: { customerReads: number; holds: number; confirms: number; releases: number; tracks: number };
   locks: Map<string, { pool: Pool; amount: number }>;
@@ -14,7 +18,15 @@ const customers = new Map<string, Fixture>();
 
 export function setBillingFixture(
   id: string,
-  fixture: { plan?: string; available?: boolean; confirmAfter?: number; balances?: Partial<Fixture["balances"]> },
+  fixture: {
+    plan?: string;
+    available?: boolean;
+    confirmAfter?: number;
+    readDelayMs?: number;
+    balances?: Partial<Fixture["balances"]>;
+    creditsGranted?: number;
+    checkoutAvailable?: boolean;
+  },
 ) {
   if (!customers.has(id) && customers.size >= 1_000) {
     const oldest = customers.keys().next().value;
@@ -33,7 +45,7 @@ export function setBillingFixture(
 export function billingFixture(id: string) {
   const fixture = customers.get(id);
   if (!fixture) return null;
-  return { ...fixture.calls, ...fixture.balances, activeHolds: fixture.locks.size };
+  return { ...fixture.calls, ...fixture.balances, activeHolds: fixture.locks.size, creditsCheckout: fixture.creditsCheckout };
 }
 
 function productGranted(fixture: Fixture, id: string) {
@@ -53,6 +65,8 @@ export async function answerAutumn(request: Request) {
     success_url?: string;
     feature_id?: string;
     product_id?: string;
+    force_checkout?: boolean;
+    options?: { feature_id: string; quantity: number }[];
     required_balance?: number;
     lock?: { lock_id: string };
     lock_id?: string;
@@ -86,6 +100,14 @@ export async function answerAutumn(request: Request) {
   if (url.pathname === "/v1/checkout" && body.success_url) {
     const target = new URL(body.success_url);
     if (target.origin !== baseURL) return new Response(null, { status: 400 });
+    if (body.product_id === "extra_usage") {
+      const option = body.options?.find(({ feature_id }) => feature_id === "extra_usage");
+      if (!fixture || !body.force_checkout || !option || fixture.checkoutAvailable === false) {
+        return Response.json({ code: "checkout_unavailable" }, { status: 503 });
+      }
+      fixture.creditsCheckout = { amount: option.quantity, returnUrl: target.href };
+      return Response.json({ url: "https://checkout.stripe.com/c/pay/local-credits-fixture" });
+    }
     return Response.json({ url: target.href });
   }
   if (url.pathname === "/v1/check" && fixture) {
@@ -129,6 +151,9 @@ export async function answerAutumn(request: Request) {
     return Response.json({ code: "event_received" });
   }
   if (/^\/v1\/customers(?:\/[^/]+)?$/.test(url.pathname)) {
+    if (fixture?.readDelayMs) {
+      await new Promise((resolve) => setTimeout(resolve, Math.min(fixture.readDelayMs!, 5_000)));
+    }
     let plan = fixture?.plan;
     if (fixture?.confirmAfter && fixture.confirmAfter > 0) {
       fixture.confirmAfter--;
@@ -140,7 +165,10 @@ export async function answerAutumn(request: Request) {
       features: {
         messages: { balance: fixture?.balances.messages ?? 15, included_usage: 15 },
         ...(plan ? { basic: {}, usage: { balance: fixture?.balances.usage ?? 1, included_usage: 1 } } : {}),
-        ...(fixture ? { extra_usage: { balance: fixture.balances.extra_usage } } : {}),
+        ...(fixture ? { extra_usage: {
+          balance: fixture.balances.extra_usage,
+          included_usage: fixture.creditsGranted,
+        } } : {}),
       },
     });
   }

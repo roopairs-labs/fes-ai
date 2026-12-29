@@ -12,9 +12,10 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useCustomer } from "@/lib/billing";
+import { formatUsdFine } from "@/lib/money";
 import {
-  formatPlanPct,
   readPeriodWindow,
+  rowPlanCost,
   rowTokens,
   startOfWeek,
   useUsageModelLookup,
@@ -141,13 +142,6 @@ export function ModelMixCard({
     return () => cancelAnimationFrame(id);
   }, []);
 
-  /* Cost mode speaks plan percentage, never dollars — same currency as the
-     table's cost column. Free customers have no USD pool, so this becomes a
-     message-count mode instead. */
-  const features = customer?.features as
-    Record<string, { included_usage?: number | null } | undefined> | undefined;
-  const includedUsd = features?.usage?.included_usage ?? 0;
-
   const windows = useMemo<WindowOption[]>(() => {
     if (now === null) return [];
     const period = readPeriodWindow(customer, now);
@@ -177,7 +171,7 @@ export function ModelMixCard({
     for (const row of rows ?? []) {
       totals.set(
         row.model,
-        (totals.get(row.model) ?? 0) + (isFree ? 1 : row.usageCost),
+        (totals.get(row.model) ?? 0) + (isFree ? row.freeUsageUnits ?? 0 : rowPlanCost(row) + row.extraUsageCost),
       );
     }
     const ranked = [...totals.entries()].sort((a, b) => b[1] - a[1]);
@@ -198,8 +192,8 @@ export function ModelMixCard({
         mode === "tokens"
           ? (rowTokens(row)?.total ?? 0)
           : isFree
-            ? 1
-            : row.usageCost;
+            ? (row.freeUsageUnits ?? 0)
+            : rowPlanCost(row) + row.extraUsageCost;
       if (value <= 0) continue;
       byModel.set(row.model, (byModel.get(row.model) ?? 0) + value);
     }
@@ -231,13 +225,12 @@ export function ModelMixCard({
   const activeSlice = active !== null ? slices[active] : undefined;
 
   const messageMode = mode === "cost" && isFree;
-  const showValues = mode === "tokens" || messageMode || includedUsd > 0;
   const formatValue = (value: number): string =>
     mode === "tokens"
       ? COMPACT.format(value)
       : messageMode
         ? formatMessageCount(value)
-        : formatPlanPct((value / includedUsd) * 100);
+        : formatUsdFine(value);
 
   /* Slice geometry: surface-colored strokes carve the gaps; sliver slices
      give up their gap before the arc could invert. */
@@ -263,23 +256,15 @@ export function ModelMixCard({
       ? "tokens"
       : messageMode
         ? messageUnit(total)
-        : showValues
-          ? "of plan"
-          : "of spend";
-  const centerValue = activeSlice
-    ? showValues
-      ? formatCenterValue(activeSlice.value)
-      : `${Math.round(activeSlice.share * 100)}%`
-    : showValues
-      ? formatCenterValue(total)
-      : "100%";
+        : "recorded";
+  const centerValue = formatCenterValue(activeSlice?.value ?? total);
   /* With a slice hovered the title becomes the model's name, so the unit
      drops to the third line rather than going unsaid. */
   const centerSub = !activeSlice
     ? null
     : messageMode
       ? messageUnit(activeSlice.value)
-      : showValues && !isFree
+      : !isFree
         ? `${Math.round(activeSlice.share * 100)}%`
         : null;
 
@@ -334,7 +319,7 @@ export function ModelMixCard({
                       : "text-muted-foreground hover:text-foreground"
                   }`}
                 >
-                  {option === "tokens" ? "Tokens" : isFree ? "Messages" : "Cost"}
+                  {option === "tokens" ? "Tokens" : isFree ? "Messages" : "Funding"}
                 </button>
               ))}
             </div>
@@ -359,8 +344,8 @@ export function ModelMixCard({
             {mode === "tokens"
               ? "No usage in this period."
               : messageMode
-                ? "No messages in this period."
-                : "Nothing spent in this period."}
+                ? "No recorded free messages in this window."
+                : "No recorded deductions in this window."}
           </div>
         ) : (
           <>
@@ -441,11 +426,9 @@ export function ModelMixCard({
                     className={`size-2.5 shrink-0 rounded-full ${slice.style.swatch}`}
                   />
                   <span className="min-w-0 flex-1 truncate">{slice.label}</span>
-                  {showValues && (
-                    <span className="shrink-0 tabular-nums">
-                      {formatValue(slice.value)}
-                    </span>
-                  )}
+                  <span className="shrink-0 tabular-nums">
+                    {formatValue(slice.value)}
+                  </span>
                   {!isFree && (
                     <span className="w-9 shrink-0 text-right tabular-nums">
                       {Math.round(slice.share * 100)}%

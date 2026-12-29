@@ -91,7 +91,9 @@ export function UsageSection() {
         <UsageTable rows={rows} billed={billing === "on"} />
         <p className="px-1 text-[12.5px] text-muted-foreground">
           The charts and request list cover up to your {USAGE_WINDOW} most
-          recent requests, not your full history.
+          recent requests, not your full history. Funding shows recorded
+          deductions, not provider costs or estimated charges. Some older
+          requests have no funding record.
         </p>
       </div>
     </>
