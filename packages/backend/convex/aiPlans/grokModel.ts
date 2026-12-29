@@ -10,18 +10,21 @@ type Part = Streamed["stream"] extends ReadableStream<infer P> ? P : never;
 /* A chat model on someone's Grok plan. Nothing is kept at the provider, and it
    runs one tool at a time, as every reply here does. */
 
-/** The model client reports a stream that stops early, or one the provider
- *  gave up on, as an answer that finished. This makes it an error. */
-const tellCutOff = () =>
+type Sent = { type?: string; response?: { error?: unknown } };
+
+/** The model client drops why the provider gave up on an answer, so that is
+ *  read from what came over the wire and passed on as the stream's error. */
+const tellWhyItFailed = () =>
   new TransformStream<Part, Part>({
     transform(part, controller) {
-      const { finishReason } = part.type === "finish" ? part : {};
-      if (part.type !== "finish" || (finishReason!.raw !== undefined && finishReason!.unified !== "error")) {
+      if (part.type !== "raw") {
         controller.enqueue(part);
         return;
       }
-      controller.enqueue({ type: "error", error: new Error("The answer ended early.") });
-      controller.enqueue({ ...part, finishReason: { ...part.finishReason, unified: "error" } });
+      const { type, response } = (part.rawValue ?? {}) as Sent;
+      if (type !== "response.failed") return;
+      const error = response?.error ?? new Error("Grok couldn't finish the answer.");
+      controller.enqueue({ type: "error", error });
     },
   });
 
@@ -29,11 +32,12 @@ const planMiddleware = (options: XaiLanguageModelResponsesOptions): LanguageMode
   specificationVersion: "v4",
   transformParams: async ({ params }) => ({
     ...params,
+    includeRawChunks: true,
     providerOptions: { ...params.providerOptions, xai: { ...options } },
   }),
   wrapStream: async ({ doStream }) => {
     const { stream, ...rest } = await doStream();
-    return { ...rest, stream: stream.pipeThrough(tellCutOff()) };
+    return { ...rest, stream: stream.pipeThrough(tellWhyItFailed()) };
   },
 });
 
@@ -51,6 +55,7 @@ export function grokModel({
   reasoning,
   thinking,
   fetch,
+  baseURL = GROK_API,
 }: {
   modelId: string;
   /** Whether this model takes a reasoning effort. */
@@ -58,10 +63,11 @@ export function grokModel({
   thinking: boolean;
   /** planFetch (request.ts), which puts the person's token on each request. */
   fetch: typeof globalThis.fetch;
+  baseURL?: string;
 }) {
   const xai = createXai({
     apiKey: "set-by-planFetch",
-    baseURL: GROK_API,
+    baseURL,
     fetch: oneToolAtATime(fetch) as typeof globalThis.fetch,
   });
   return wrapLanguageModel({

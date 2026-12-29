@@ -80,15 +80,18 @@ export const answered = () =>
 export const said = () => sse(...writing, completed);
 /** The same answer, with the connection lost before the end. */
 export const cutOff = () => sse(...writing);
-export const gaveUp = () =>
-  sse(...writing, { type: "response.failed", response: { error: { message: "No." }, usage } });
+/** The provider gives up partway, and may name why. */
+export const gaveUp = (code?: string) =>
+  sse(...writing, { type: "response.failed", response: { error: code ? { code, message: "No." } : null, usage } });
+/** The same, told as an event of its own. */
+export const brokeOff = (code: string) => sse(...writing, { type: "error", code, message: "No." });
 
-const call = { type: "function_call", id: "fc_1", call_id: "call_1", name: "look" };
 const thought = { type: "reasoning", id: "rs_1", summary: [] };
 
-/** A sealed thought, then a call of the `look` tool. */
-export const looks = () =>
-  sse(
+/** A sealed thought, then a call of one tool. */
+const calls = (name: string, input: Record<string, string>) => {
+  const call = { type: "function_call", id: "fc_1", call_id: "call_1", name };
+  return sse(
     created,
     { type: "response.output_item.added", output_index: 0, item: { ...thought, status: "in_progress" } },
     {
@@ -100,7 +103,11 @@ export const looks = () =>
     {
       type: "response.output_item.done",
       output_index: 1,
-      item: { ...call, arguments: '{"part":"fan"}', status: "completed" },
+      item: { ...call, arguments: JSON.stringify(input), status: "completed" },
     },
     completed,
   );
+};
+
+export const looks = () => calls("look", { part: "fan" });
+export const calculates = () => calls("calculate", { expression: "38 + 4" });

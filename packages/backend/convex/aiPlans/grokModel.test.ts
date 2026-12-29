@@ -146,16 +146,23 @@ describe("a reply on the plan", () => {
     expect(await storedRefresh(t)).toBe("secret-refresh-1");
   });
 
-  test.each<[string, () => Response]>([
-    ["the connection drops", cutOff],
-    ["the provider gives up", gaveUp],
-  ])("is an error, not a short answer, when %s", async (_, answer) => {
+  test("that loses its connection ends the way chat reads as cut short", async () => {
+    const { model } = await reply({ [ADDRESS.responses]: cutOff });
+    const result = streamText({ model, prompt: "What broke?" });
+    expect(await result.text).toBe("Check the fan.");
+    expect(await result.finishReason).toBe("other");
+    expect(await result.rawFinishReason).toBeUndefined();
+  });
+
+  test.each<[string, () => Response, unknown]>([
+    ["the provider's reason", () => gaveUp("server_error"), { code: "server_error", message: "No." }],
+    ["words of ours when it gives none", () => gaveUp(), new Error("Grok couldn't finish the answer.")],
+  ])("that the provider gives up on is an error with %s", async (_, answer, error) => {
     const { model } = await reply({ [ADDRESS.responses]: answer });
     const errors: unknown[] = [];
-    const result = streamText({ model, prompt: "What broke?", onError: ({ error }) => void errors.push(error) });
+    const result = streamText({ model, prompt: "What broke?", onError: (event) => void errors.push(event.error) });
     expect(await result.text).toBe("Check the fan.");
-    expect(await result.finishReason).toBe("error");
-    expect(errors).toEqual([new Error("The answer ended early.")]);
+    expect(errors).toEqual([error]);
   });
 });
 
