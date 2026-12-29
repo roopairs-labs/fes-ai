@@ -17,7 +17,13 @@ import { ME_TIMEOUT_MS } from "@/lib/team-access";
 /* The dialog's forms on pages of their own, for people who type or bookmark
    the address. The frame is the layout for both pages, so going from one to
    the other swaps the form and keeps the card in place. */
-export function AuthFrame({ children, aiPlans }: { children: ReactNode; aiPlans: AiPlanProvider[] }) {
+export function AuthFrame({
+  children,
+  aiPlans,
+}: {
+  children: ReactNode;
+  aiPlans: Promise<AiPlanProvider[]>;
+}) {
   const signingUp = usePathname() === "/sign-up";
   const { isLoaded, isSignedIn } = useAuth();
   const router = useRouter();

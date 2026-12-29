@@ -62,8 +62,8 @@ export function SignUpPanel({
   /** The new account's id, right before it is signed in. */
   onCreated?: (userId: string) => void;
   onDone: () => void;
-  /** The plans to mention, from a page that was built knowing them. */
-  aiPlans?: AiPlanProvider[];
+  /** The plans to mention, from a page that asks for them as it is built. */
+  aiPlans?: Promise<AiPlanProvider[]>;
 }) {
   const { signUp } = useSignUp();
   const { signIn } = useSignIn();

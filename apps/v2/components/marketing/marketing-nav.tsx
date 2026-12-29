@@ -1,5 +1,6 @@
 "use client";
 
+import { Suspense, use } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { IconMessageCircleFilled } from "@tabler/icons-react";
@@ -16,10 +17,6 @@ const NAV = [
   { label: "Developers", href: "/about/developers" },
   { label: "Pricing", href: "/about/pricing" },
 ] as const;
-
-/* Its page is only there while an AI plan is on for everyone. */
-const navFor = (explainsPaying: boolean) =>
-  explainsPaying ? [...NAV, { label: PAYING_FOR_AI_TITLE, href: PAYING_FOR_AI_PATH }] : NAV;
 
 /* Outbound links from lib/site.ts. The optional ones drop out when a
    deployment sets them to null. The source code isn't one of them: it
@@ -52,6 +49,26 @@ function NavLink({
     >
       {children}
     </Link>
+  );
+}
+
+/* Its page is only there while an AI plan is on for everyone. */
+function PayingLink({ isThere }: { isThere: Promise<boolean> }) {
+  return use(isThere) ? <NavLink href={PAYING_FOR_AI_PATH}>{PAYING_FOR_AI_TITLE}</NavLink> : null;
+}
+
+function MainLinks({ explainsPaying }: { explainsPaying: Promise<boolean> }) {
+  return (
+    <>
+      {NAV.map((item) => (
+        <NavLink key={item.href} href={item.href}>
+          {item.label}
+        </NavLink>
+      ))}
+      <Suspense fallback={null}>
+        <PayingLink isThere={explainsPaying} />
+      </Suspense>
+    </>
   );
 }
 
@@ -89,7 +106,7 @@ function ResourceLinks() {
   ));
 }
 
-export function MarketingSidebarNav({ explainsPaying }: { explainsPaying: boolean }) {
+export function MarketingSidebarNav({ explainsPaying }: { explainsPaying: Promise<boolean> }) {
   return (
     <nav
       aria-label="About FES AI"
@@ -99,11 +116,7 @@ export function MarketingSidebarNav({ explainsPaying }: { explainsPaying: boolea
         <MarketingLogo />
       </Link>
       <div className="-ml-2.5 mt-7 flex flex-col gap-1">
-        {navFor(explainsPaying).map((item) => (
-          <NavLink key={item.href} href={item.href}>
-            {item.label}
-          </NavLink>
-        ))}
+        <MainLinks explainsPaying={explainsPaying} />
         {RESOURCES.length > 0 && (
           <details className="group">
             <summary className={`${row} cursor-pointer list-none`}>
@@ -126,7 +139,7 @@ export function MarketingSidebarNav({ explainsPaying }: { explainsPaying: boolea
   );
 }
 
-export function MarketingMobileNav({ explainsPaying }: { explainsPaying: boolean }) {
+export function MarketingMobileNav({ explainsPaying }: { explainsPaying: Promise<boolean> }) {
   return (
     <nav aria-label="About FES AI" className="flex flex-col gap-4 md:hidden">
       <div className="flex items-center justify-between">
@@ -136,11 +149,7 @@ export function MarketingMobileNav({ explainsPaying }: { explainsPaying: boolean
         <ChatLink />
       </div>
       <div className="-mx-2.5 flex flex-wrap items-center gap-x-2 gap-y-1">
-        {navFor(explainsPaying).map((item) => (
-          <NavLink key={item.href} href={item.href}>
-            {item.label}
-          </NavLink>
-        ))}
+        <MainLinks explainsPaying={explainsPaying} />
         <NavLink href="/about/about">About</NavLink>
         <ExternalLink href={SITE_LINKS.repo}>GitHub</ExternalLink>
         <ResourceLinks />

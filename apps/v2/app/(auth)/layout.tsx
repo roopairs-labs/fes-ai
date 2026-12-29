@@ -6,8 +6,8 @@ import { AuthFrame } from "./auth-frame";
    in after the form would push it around. */
 export const revalidate = 60;
 
-export default async function AuthLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  /* Signing in never depends on this answer. */
-  const own = await readOwnWaysToPay().catch(() => null);
-  return <AuthFrame aiPlans={own?.aiPlans ?? []}>{children}</AuthFrame>;
+export default function AuthLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+  /* Not awaited: only the line about plans waits for it, never the forms. */
+  const aiPlans = readOwnWaysToPay().then((own) => own.aiPlans, () => []);
+  return <AuthFrame aiPlans={aiPlans}>{children}</AuthFrame>;
 }

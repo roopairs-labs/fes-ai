@@ -1,7 +1,8 @@
 // @ts-expect-error Bun provides this module to its runner, not the app's tsconfig.
 import { afterAll, afterEach, beforeAll, describe, expect, mock, test } from "bun:test";
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderToReadableStream, renderToStaticMarkup } from "react-dom/server";
 
+import AuthLayout from "@/app/(auth)/layout";
 import PayingForAiPage, { generateMetadata } from "@/app/about/paying-for-ai/page";
 import sitemap from "@/app/sitemap";
 import { MarketingShell } from "@/components/marketing/marketing-shell";
@@ -39,12 +40,27 @@ function backendSays(features: { billing?: boolean; aiPlans?: string[]; keyProvi
   }) as unknown as typeof fetch;
 }
 
-const words = (node: React.ReactNode) =>
-  renderToStaticMarkup(node).replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/&gt;/g, ">").replace(/\s+/g, " ");
+const wordsIn = (html: string) =>
+  html.replace(/<script[^>]*>[^]*?<\/script>/g, "").replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/&gt;/g, ">").replace(/\s+/g, " ");
 
-const pageWords = async () => words(await PayingForAiPage());
+const pageWords = async () => wordsIn(renderToStaticMarkup(await PayingForAiPage()));
 const listed = async () => (await sitemap()).some(({ url }) => url.endsWith("/about/paying-for-ai"));
-const menu = async () => words(await MarketingShell({ children: null }));
+/** As the page is built, which waits for the answer. */
+async function menu() {
+  const page = await renderToReadableStream(<MarketingShell>{null}</MarketingShell>);
+  await page.allReady;
+  return wordsIn(await new Response(page).text());
+}
+
+test("a backend that never answers holds up neither the forms nor a page", () => {
+  process.env.NEXT_PUBLIC_CONVEX_URL = "http://127.0.0.1:3210";
+  globalThis.fetch = (() => new Promise(() => {})) as unknown as typeof fetch;
+  expect(AuthLayout({ children: null })).not.toBeInstanceOf(Promise);
+  const page = wordsIn(renderToStaticMarkup(<MarketingShell>The page itself</MarketingShell>));
+  expect(page).toContain("The page itself");
+  expect(page).toContain("Pricing");
+  expect(page).not.toContain("Paying for AI");
+});
 
 describe("while no plan is on for everyone", () => {
   /* The second is a backend from before there was anything to say. */

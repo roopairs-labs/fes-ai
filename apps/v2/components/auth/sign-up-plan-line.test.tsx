@@ -1,6 +1,6 @@
 // @ts-expect-error Bun provides this module to its runner, not the app's tsconfig.
 import { afterAll, beforeAll, expect, mock, test } from "bun:test";
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderToReadableStream, renderToStaticMarkup } from "react-dom/server";
 
 import type { AiPlanProvider } from "@whirl/backend/convex/aiPlans/tables";
 
@@ -22,11 +22,18 @@ afterAll(() => {
   active = false;
 });
 
-function line(features: unknown, known?: AiPlanProvider[]) {
+const wordsIn = (html: string) => html.replace(/<[^>]+>/g, "").replace(/&#x27;/g, "'");
+
+function line(features: unknown) {
   answer = features;
-  return renderToStaticMarkup(<SignUpPlanLine known={known} />)
-    .replace(/<[^>]+>/g, "")
-    .replace(/&#x27;/g, "'");
+  return wordsIn(renderToStaticMarkup(<SignUpPlanLine />));
+}
+
+/** On a page that asks as it is built. */
+async function builtLine(known: AiPlanProvider[]) {
+  const page = await renderToReadableStream(<SignUpPlanLine known={Promise.resolve(known)} />);
+  await page.allReady;
+  return wordsIn(await new Response(page).text());
 }
 const LINK = " How it works (opens in a new tab)";
 
@@ -50,7 +57,9 @@ test.each<[AiPlanProvider[], string]>([
   expect(line({ aiPlans })).toBe(says + LINK);
 });
 
-test("what a page was built knowing wins over asking", () => {
-  expect(line(undefined, ["chatgpt"])).toContain("ChatGPT");
-  expect(line({ aiPlans: ["chatgpt"] }, [])).toBe("");
+test("what a page was built knowing wins over asking", async () => {
+  answer = undefined;
+  expect(await builtLine(["chatgpt"])).toContain("ChatGPT");
+  answer = { aiPlans: ["chatgpt"] };
+  expect(await builtLine([])).toBe("");
 });
