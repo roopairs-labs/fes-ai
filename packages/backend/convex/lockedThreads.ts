@@ -170,7 +170,7 @@ function assertOpens(lock: { salt: string }, lockId: string | undefined) {
 }
 
 /** What a failed reply says when its tab sent no reason. */
-const LOCKED_REPLY_FAILED = "This reply did not complete.";
+export const LOCKED_REPLY_FAILED = "This reply did not complete.";
 
 function newAttemptId(): string {
   return crypto.randomUUID();

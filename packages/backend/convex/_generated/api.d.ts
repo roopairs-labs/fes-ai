@@ -409,6 +409,7 @@ import type * as threadDeletion from "../threadDeletion.js";
 import type * as threads from "../threads.js";
 import type * as transcription from "../transcription.js";
 import type * as turns from "../turns.js";
+import type * as unusedData from "../unusedData.js";
 import type * as uploads_limits from "../uploads/limits.js";
 import type * as uploads_migrate from "../uploads/migrate.js";
 import type * as uploads_ownership from "../uploads/ownership.js";
@@ -839,6 +840,7 @@ declare const fullApi: ApiFromModules<{
   threads: typeof threads;
   transcription: typeof transcription;
   turns: typeof turns;
+  unusedData: typeof unusedData;
   "uploads/limits": typeof uploads_limits;
   "uploads/migrate": typeof uploads_migrate;
   "uploads/ownership": typeof uploads_ownership;

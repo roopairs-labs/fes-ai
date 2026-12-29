@@ -209,6 +209,7 @@ const NOT_A_TURN_SAVE: Record<string, string> = {
   "memory:recordMemories": "nothing calls it",
   "storeSearch/card:fill": "the person pressed Search on a card, often long after the reply ended",
   "storeSearch/card:start": "the person pressed Search on a card, often long after the reply ended",
+  "unusedData:resetFailedReplies": "started by hand, and only for replies that have failed",
   "usageLedger:openCharge": "a charge for work already done",
 };
 
