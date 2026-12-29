@@ -68,7 +68,7 @@ export function aroundBlock({ json, before, after }: BlockAnswer & { ok: true })
  *  the words around it are different each time. */
 export const saysShortened = ({ before }: BlockAnswer & { ok: true }): boolean => statusOf(before).status.shortened === true;
 
-/** How an app ends a list it cut short: "\u2026400 total" or "\u202612 more" after the
+/** How an app ends a list it cut short: "…400 total" or "…12 more" after the
  *  last row. */
 const END = /^(?:\u2026|\.\.\.)\s*([\d,]+) (total|more)$/;
 
