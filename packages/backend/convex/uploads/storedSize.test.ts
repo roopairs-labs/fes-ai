@@ -116,6 +116,8 @@ beforeEach(() => {
   // Fake, split so the secret scan doesn't read it as a real key.
   vi.stubEnv("OPENROUTER_API_KEY", "sk-or-" + "test-deployment");
   vi.stubEnv("AUTUMN_SECRET_KEY", "test-only-placeholder");
+  vi.stubEnv("FES_WORKSPACE_BILLING", "on");
+  vi.stubEnv("FES_GATE_LARGE_UPLOADS", "on");
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const request = new Request(input, init);
     if (new URL(request.url).hostname === "api.useautumn.com") {
@@ -150,6 +152,16 @@ describe("a free plan reply to a file over the cap", () => {
 });
 
 describe("a reply the cap doesn't stop reaches the model", () => {
+  test("a big file on a free plan while the upload gate is unset", async () => {
+    vi.stubEnv("FES_GATE_LARGE_UPLOADS", undefined);
+    const t = setup();
+    await seatAnn(t);
+    const storageId = await upload(t, OVER_CAP, "application/pdf");
+    const reply = await sendAndReply(t, { name: "manual.pdf", storageId, size: OVER_CAP, type: "application/pdf" });
+    expect(reply).toMatchObject({ status: "complete" });
+    expect(modelRequests).toBeGreaterThan(0);
+  });
+
   test("a file at the cap, even when the tab sent a bigger size", async () => {
     const t = setup();
     await seatAnn(t);

@@ -1,6 +1,7 @@
 import { ConvexError } from "convex/values";
 
 import { internal } from "../_generated/api";
+import type { Id } from "../_generated/dataModel";
 import type { ActionCtx } from "../_generated/server";
 import { retryTransient } from "../inference/transient";
 
@@ -64,20 +65,26 @@ export function createAccessGate(
 export function stillAllowedCheck(
   ctx: Pick<ActionCtx, "runQuery">,
   userId: string,
+  billingWorkspaceId?: Id<"workspaces">,
   streamId?: string,
 ): () => Promise<boolean> {
   return () =>
     retryTransient(() =>
-      ctx.runQuery(internal.membership.turnAccess.stillAllowed, { userId, ...(streamId ? { streamId } : {}) }),
+      ctx.runQuery(internal.membership.turnAccess.stillAllowed, { userId, billingWorkspaceId, streamId }),
     );
 }
 
 export function accessGateFor(
   ctx: Pick<ActionCtx, "runQuery">,
   userId: string,
-  { streamId, ...options }: { onDenied?: () => void; /** The reply this is for. */ streamId?: string } = {},
+  options?: {
+    onDenied?: () => void;
+    billingWorkspaceId?: Id<"workspaces">;
+    /** The reply this is for. */
+    streamId?: string;
+  },
 ): AccessGate {
-  return createAccessGate(stillAllowedCheck(ctx, userId, streamId), options);
+  return createAccessGate(stillAllowedCheck(ctx, userId, options?.billingWorkspaceId, options?.streamId), options);
 }
 
 /**

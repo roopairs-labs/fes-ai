@@ -10,6 +10,7 @@ import {
 import { readJsonCapped } from "../inference/urlSafety";
 import { action, appError } from "../membership/guard";
 import { siteUrl } from "../site";
+import { requireBillingTarget, workspaceBillingArgs } from "./workspace";
 
 function hostedCheckoutUrl(value: unknown) {
   if (typeof value !== "string") return null;
@@ -24,25 +25,24 @@ function hostedCheckoutUrl(value: unknown) {
 }
 
 export const start = action({
-  args: { amount: v.number() },
+  args: { ...workspaceBillingArgs, amount: v.number() },
   returns: v.object({ url: v.string() }),
-  handler: async (ctx, { amount }) => {
+  handler: async (ctx, { amount, expectedWorkspaceId }) => {
     if (!Number.isSafeInteger(amount) || amount < 5 || amount > 500) {
       throw appError("CREDITS_AMOUNT", "Choose an amount from $5 to $500 in whole dollars.");
     }
     const key = process.env.AUTUMN_SECRET_KEY;
     const autumn = createBillingClient();
     if (!key || !autumn) throw appError("BILLING_OFF", "Credits are not available right now.");
-    const identity = await ctx.auth.getUserIdentity();
-    if (!identity) throw appError("SIGNED_OUT", "Sign in to buy credits.");
-    const customerId = identity.subject;
+    const { customerId, workspaceId } = await requireBillingTarget(ctx, { expectedWorkspaceId, manage: true });
     const customer = await autumn.customers.get(customerId).catch(() => null);
     if (customer?.statusCode !== 200 || customer.error || !customer.data) {
-      throw appError("CREDITS_BALANCE_UNAVAILABLE", "We couldn’t check your plan. Try again shortly.");
+      throw appError("CREDITS_BALANCE_UNAVAILABLE", "We couldn’t check your workspace plan. Try again shortly.");
     }
     if (!snapshotPlanState(customer.data).isPaid || customer.data.features?.[USAGE_FEATURE_ID]?.unlimited) {
       throw appError("CREDITS_NOT_AVAILABLE", "Only paid plans with a usage limit can buy credits.");
     }
+    await requireBillingTarget(ctx, { expectedWorkspaceId: workspaceId, manage: true });
     const returnUrl = new URL("/settings/extra-usage?checkout=credits", siteUrl());
     const response = await fetch("https://api.useautumn.com/v1/checkout", {
       method: "POST",
@@ -63,6 +63,7 @@ export const start = action({
     const payload = response?.status === 200 ? await readJsonCapped(response).catch(() => null) : null;
     const url = hostedCheckoutUrl(payload && typeof payload === "object" && "url" in payload ? payload.url : null);
     if (!url) throw appError("CREDITS_CHECKOUT_UNAVAILABLE", "We couldn’t open secure checkout. No payment was taken here.");
+    await requireBillingTarget(ctx, { expectedWorkspaceId: workspaceId, manage: true });
     return { url };
   },
 });

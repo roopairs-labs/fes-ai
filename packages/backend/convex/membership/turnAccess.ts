@@ -1,6 +1,7 @@
 import { v } from "convex/values";
 
 import { internalMutation, internalQuery, type MutationCtx } from "../_generated/server";
+import { holdsBillingSeat } from "../billing/workspace";
 import { stopReply } from "../hostApps/endings";
 import { endedSessionOf } from "../hostApps/work";
 import { drainQueuedMessages } from "../messageQueue";
@@ -19,10 +20,17 @@ const LIVE = new Set(["thinking", "searching", "streaming"]);
 /** Internal: isStillAllowed for actions. For a reply, also whether the session
  *  from a host app that asked for it is still open. */
 export const stillAllowed = internalQuery({
-  args: { userId: v.string(), streamId: v.optional(v.string()) },
+  args: {
+    userId: v.string(),
+    billingWorkspaceId: v.optional(v.id("workspaces")),
+    streamId: v.optional(v.string()),
+  },
   returns: v.boolean(),
-  handler: async (ctx, { userId, streamId }) =>
-    (await isStillAllowed(ctx, userId)) && !(streamId && (await endedSessionOf(ctx, streamId))),
+  handler: async (ctx, { userId, billingWorkspaceId, streamId }) => {
+    if (!(await isStillAllowed(ctx, userId))) return false;
+    if (streamId && (await endedSessionOf(ctx, streamId))) return false;
+    return !billingWorkspaceId || await holdsBillingSeat(ctx, userId, billingWorkspaceId);
+  },
 });
 
 /** Internal: isStillAllowed for the owner of a thread (title actions). */

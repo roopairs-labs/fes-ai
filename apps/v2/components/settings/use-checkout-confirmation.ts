@@ -6,33 +6,54 @@ import { findActivePlanProduct, PAID_PLAN_IDS, type CustomerLike } from "@/lib/p
 
 const MAX_CHECKS = 5;
 const CHECK_INTERVAL_MS = 2_000;
+const CHECKOUT_KEY = "billing:plan-checkout";
+const MAX_CHECKOUT_AGE = 25 * 60 * 1_000;
+
+export function rememberPlanCheckout(buyer: string, productId: string) {
+  try {
+    sessionStorage.setItem(CHECKOUT_KEY, JSON.stringify({ buyer, productId, at: Date.now() }));
+  } catch {
+    return;
+  }
+}
+
+function matchingCheckout(buyer: string, productId: string) {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(CHECKOUT_KEY) ?? "null");
+    return saved?.buyer === buyer && saved.productId === productId && Date.now() - saved.at < MAX_CHECKOUT_AGE;
+  } catch {
+    return false;
+  }
+}
 
 export function useCheckoutConfirmation(
-  enabled: boolean,
+  buyer: string | null,
   customer: CustomerLike,
   refetch: () => Promise<CustomerLike>,
 ) {
-  const [productId, setProductId] = useState<string | null>(null);
+  const [pending, setPending] = useState<{ buyer: string; productId: string } | null>(null);
   const [timedOut, setTimedOut] = useState(false);
+  const productId = pending?.buyer === buyer ? pending.productId : null;
   const confirmed = productId !== null && findActivePlanProduct(customer)?.id === productId;
 
   useEffect(() => {
-    if (!enabled) return;
+    if (!buyer) return;
     const product = new URLSearchParams(window.location.search).get("checkout");
-    if (product && PAID_PLAN_IDS.some((id) => id === product)) {
-      setProductId(product);
+    if (product && PAID_PLAN_IDS.some((id) => id === product) && matchingCheckout(buyer, product)) {
+      setPending({ buyer, productId: product });
+      setTimedOut(false);
     }
-  }, [enabled]);
+  }, [buyer]);
 
   useEffect(() => {
-    if (!enabled || !productId) return;
+    if (!buyer || !productId) return;
     if (confirmed) {
       const url = new URL(window.location.href);
       if (url.searchParams.get("checkout") === productId) {
         url.searchParams.delete("checkout");
         window.history.replaceState(null, "", url);
       }
-      setProductId(null);
+      setPending(null);
       setTimedOut(false);
       return;
     }
@@ -52,9 +73,9 @@ export function useCheckoutConfirmation(
       stopped = true;
       clearTimeout(timer);
     };
-  }, [confirmed, enabled, productId, refetch, timedOut]);
+  }, [confirmed, buyer, productId, refetch, timedOut]);
 
-  if (!enabled || !productId || confirmed) return null;
+  if (!buyer || !productId || confirmed) return null;
   return {
     timedOut,
     retry: () => setTimedOut(false),

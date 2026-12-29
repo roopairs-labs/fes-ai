@@ -249,6 +249,7 @@ export default defineSchema({
     thinking: v.optional(v.boolean()),
     search: v.optional(v.boolean()),
     usageCost: v.optional(v.number()),
+    billingWorkspaceId: v.optional(v.id("workspaces")),
     personalUsageSource: v.optional(personalUsageSource),
     /** The provider whose saved key it was sent to run on, or null for none
      *  (modelKeys/sentOn.ts). */
@@ -333,6 +334,7 @@ export default defineSchema({
     threadId: v.id("threads"),
     ...messageAppRecordFields,
     userId: v.string(),
+    billingWorkspaceId: v.optional(v.id("workspaces")),
     content: v.string(),
     attachments: v.optional(v.array(attachmentValidator)),
     integrations: v.optional(v.array(integrationMentionValidator)),
@@ -1124,6 +1126,7 @@ export default defineSchema({
   // replay a no-op. See convex/usageLedger.ts.
   usageCharges: defineTable({
     customerId: v.string(),
+    workspaceId: v.optional(v.id("workspaces")),
     // What Autumn dedupes on — stable per logical charge, so retrying one can
     // never double-bill.
     idempotencyKey: v.string(),

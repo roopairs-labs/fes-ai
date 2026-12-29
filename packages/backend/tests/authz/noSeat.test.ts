@@ -24,15 +24,11 @@ const refusals = (caller: Caller): readonly string[] =>
     ? ["denied NOT_SIGNED_IN"]
     : ["denied NOT_A_MEMBER", "denied FORBIDDEN"];
 
-const NO_CUSTOMER = "error No customer identifier found for Autumn.identify()";
-
 /** What each function that may answer someone with no seat does for them. */
 const OPEN: Readonly<Record<string, string | Readonly<Record<Caller, string>>>> = {
-  // Billing calls run the gate inside Autumn's identify callback.
-  "autumn:billingPortal": NO_CUSTOMER,
-  "autumn:createCustomer": NO_CUSTOMER,
   // The price list. Autumn is asked without a customer.
   "autumn:listProducts": "ok (data) | egress 1",
+  "billing/workspace:view": "ok (empty)",
   "deployment:current": "ok (data) | markers deployment.version",
   "features:get": "ok (data)",
   // The sweep's sign-in is another member's, so it answers "refused".

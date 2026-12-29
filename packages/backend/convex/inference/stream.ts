@@ -28,6 +28,8 @@ import { createTurnUsageMeter } from "./turnUsage";
 import { OutboundTimeoutError } from "../outbound/call";
 import { chargeUsage } from "../usageLedger";
 import { createReplyBilling, usesSharedReplyBalance } from "../billing/replyHolds";
+import { WORKSPACE_BILLING_UNAVAILABLE, workspaceBillingEnabled, workspaceBillingTarget } from "../billing/workspace";
+import { readCapabilityGates } from "./capabilityGates";
 import { buildSystemPrompt } from "../prompts";
 import { withAppRecordPrompt } from "../appRecords/prompt";
 import {
@@ -419,10 +421,6 @@ export async function runAssistantTurn(
   // first denial is final and ends the turn (onTurnAccessEnded, wired to
   // the abort controller once the stream writer starts).
   let onTurnAccessEnded: () => void = () => {};
-  const access = accessGateFor(ctx, userId, {
-    streamId,
-    onDenied: () => onTurnAccessEnded(),
-  });
 
   // Retried on Convex's 1 s timeout: losing this read used to end the turn
   // before anything could mark the reply as failed (QA prompt 27).
@@ -433,6 +431,11 @@ export async function runAssistantTurn(
       userName,
     }),
   );
+  const access = accessGateFor(ctx, userId, {
+    streamId,
+    onDenied: () => onTurnAccessEnded(),
+    billingWorkspaceId: requestInfo.billingWorkspaceId,
+  });
   timings.setMeta({
     assistantId: requestInfo.assistantId,
     model: requestInfo.model,
@@ -552,7 +555,24 @@ export async function runAssistantTurn(
   const searchEnabled = requestInfo.search && exaApiKey !== undefined;
   // Billing is optional (see createBillingClient): without it every gate
   // below stays open and nothing is deducted.
-  const autumn = createBillingClient();
+  const billing = createBillingClient();
+  const billingTarget = workspaceBillingEnabled() && requestInfo.billingWorkspaceId
+    ? workspaceBillingTarget(requestInfo.billingWorkspaceId)
+    : null;
+  if (billing && sharedBalance && !billingTarget) {
+    await runMutation(internal.inference.setAssistantStatus, {
+      ...attempt, status: "error", content: WORKSPACE_BILLING_UNAVAILABLE,
+    });
+    return;
+  }
+  if (billingTarget && !(await access.allowed())) {
+    await runMutation(internal.membership.turnAccess.settleAccessEnded, { streamId, userId });
+    return;
+  }
+  const readsCompanyPlan = sharedBalance || route.kind !== "openrouter" || route.source === "user";
+  const autumn = billingTarget && readsCompanyPlan ? billing : null;
+  const billingCustomerId = billingTarget?.customerId ?? userId;
+  const paidOnly = readCapabilityGates();
 
   // These checks are independent and all block token spend, so start them
   // together instead of stacking Convex + Autumn round trips. The customer
@@ -560,7 +580,7 @@ export async function runAssistantTurn(
   // locally, replacing what used to be ~11 separate check() round trips.
   const [multiplierEvent, customer] = await Promise.all([
     ctx.runQuery(internal.admin.getActiveMultiplierInternal, {}),
-    autumn && sharedBalance ? readReplyBalanceCustomer(autumn, customerId) : null,
+    autumn && sharedBalance ? readReplyBalanceCustomer(autumn, billingCustomerId) : null,
   ]);
   if (customer === undefined) {
     await runMutation(internal.inference.setAssistantStatus, {
@@ -577,12 +597,13 @@ export async function runAssistantTurn(
     ? UNBILLED_PLAN_STATE
     : customer
       ? snapshotPlanState(customer)
-      : await readPlanState({ autumn, customerId });
+      : await readPlanState({ autumn, customerId: billingCustomerId });
   // The free tier (freeTier/policy.ts): a turn on the shared OpenRouter key
   // from someone who isn't paying runs on the free model whatever the picker
   // says, never thinks, and counts against a daily cap claimed below.
   const freeTurn =
     route.kind === "openrouter" &&
+    route.source === "deployment" &&
     isFreeTierTurn({
       keySource: route.source,
       billingOn: autumn !== null,
@@ -602,7 +623,7 @@ export async function runAssistantTurn(
   });
   // One read answers the console's Models-tab knobs: the catalog model a
   // wire slug names (custom models ride the wire as their OpenRouter slug
-  // and book under the Auto key — always paid-only), the tier override
+  // and book under the Auto key), the tier override
   // (reroutes a tier to another OpenRouter model — null means the hardcoded
   // MODEL_IDS default), and whether the tier is restricted to paid plans.
   // A slug that's since been deleted or disabled simply doesn't resolve, so
@@ -670,7 +691,8 @@ export async function runAssistantTurn(
   // files up to FREE_MAX_FILE_BYTES, and the UI blocks anything larger before
   // it's sent — but a hand-crafted request could still smuggle an oversized file
   // through. Reject before spending anything.
-  if (!isPaid && requestInfo.hasOversizedAttachment) {
+  const uploadsCapped = !isPaid && paidOnly.largeUploads;
+  if (uploadsCapped && requestInfo.hasOversizedAttachment) {
     return rejectGatedRequest({
       ctx,
       attempt,
@@ -679,7 +701,7 @@ export async function runAssistantTurn(
   }
   // One from earlier in the chat doesn't end it (someone who left a paid plan
   // keeps their chats): the model reads a note in its place.
-  const leaveOutBigFiles = !isPaid && requestInfo.hasOversizedHistory;
+  const leaveOutBigFiles = uploadsCapped && requestInfo.hasOversizedHistory;
   // The model that runs isn't always the one picked, and may take less of the
   // chat (inference/chatHistory.ts).
   const room = roomForChat(modelKey, modelConfig);
@@ -707,30 +729,29 @@ export async function runAssistantTurn(
   const customIsImage = modelConfig.custom?.capabilities.imageOutput === true;
   const isImageTurn =
     route.kind === "openrouter" && (modelKey === "Image" || customIsImage);
-  // Which tier's gates the request answers to: paints follow the Image
-  // tier's Turbo+ rule regardless of which slug does the painting.
+  // Which tier's gates the request answers to: all paints use the Image tier.
   const gateKey: ModelKey = customIsImage ? "Image" : modelKey;
-  // The generateImage chat tool follows the Image tier's entitlement (Turbo
-  // and up). Answered from the snapshot already in hand — a missing snapshot
-  // falls back to plain isPaid rather than another Autumn round trip, erring
-  // on the side of not withholding a paid perk over a transient blip.
   const imageToolAllowed =
     !freeTurn &&
     !isImageTurn &&
-    (customer
-      ? snapshotGateAllowed(customer, IMAGE_GATE)
-      : autumn && !sharedBalance
-        ? await checkAutumnGate({ autumn, customerId, gate: IMAGE_GATE })
-        : isPaid);
+    ((!paidOnly.images && route.kind === "openrouter" && route.source === "user") ||
+      (customer
+        ? snapshotGateAllowed(customer, IMAGE_GATE)
+        : autumn
+          ? await checkAutumnGate({ autumn, customerId: billingCustomerId, gate: IMAGE_GATE })
+          : !billing));
   // The model's own gates: paid users keep the per-tier Autumn
   // differentiation; free users answer to the admin's restriction list — a
   // restricted tier rejects with its usual sentinel (falling back to the
   // any-paid gate when it has none, i.e. a restricted Free tier), and a
   // tier taken off the list waives the model gate entirely so free users
   // can use it, metered by their messages allowance as always.
+  const restrictFreeModel = gateKey === "Image"
+    ? paidOnly.images
+    : paidOnly.largeModels && modelConfig.restricted;
   const modelGates: readonly Gate[] = isPaid
     ? MODEL_REQUIRED_FLAGS[gateKey]
-    : modelConfig.restricted
+    : restrictFreeModel
       ? MODEL_REQUIRED_FLAGS[gateKey].length > 0
         ? MODEL_REQUIRED_FLAGS[gateKey]
         : [FREE_LOCKED_GATE]
@@ -741,8 +762,8 @@ export async function runAssistantTurn(
       : false;
   const requiredGates: Gate[] = [
     ...(billedElsewhere || imagePass ? [] : modelGates),
-    ...(!billedElsewhere && requestInfo.thinking && !isImageTurn ? [REASONING_GATE] : []),
-    ...(searchEnabled && !isImageTurn ? [SEARCH_GATE] : []),
+    ...(paidOnly.thinking && !billedElsewhere && requestInfo.thinking && !isImageTurn ? [REASONING_GATE] : []),
+    ...(paidOnly.search && searchEnabled && !isImageTurn ? [SEARCH_GATE] : []),
   ];
 
   const gateResults = autumn
@@ -751,7 +772,7 @@ export async function runAssistantTurn(
           gate,
           allowed: customer
             ? snapshotGateAllowed(customer, gate)
-            : await checkAutumnGate({ autumn, customerId, gate }),
+            : await checkAutumnGate({ autumn, customerId: billingCustomerId, gate }),
         })),
       )
     : [];
@@ -785,7 +806,7 @@ export async function runAssistantTurn(
       // Reuse the snapshot fetched in preflight; only re-read on fallback.
       const { used } = customer
         ? snapshotFreeMessageUsage(customer)
-        : await readFreeMessageUsage({ autumn, customerId });
+        : await readFreeMessageUsage({ autumn, customerId: billingCustomerId });
       if (used >= overloadCap) {
         await captureServerEvent({
           event: "free_overload_throttled",
@@ -868,8 +889,10 @@ export async function runAssistantTurn(
   }
   const chunks = createChunkAppender(ctx, streamId);
   const append = chunks.append;
-  const replyBilling = createReplyBilling(ctx, customerId, {
+  const replyBilling = createReplyBilling(ctx, billingCustomerId, {
     shared: sharedBalance,
+    workspaceId: billingTarget?.workspaceId,
+    allowed: () => access.allowed(),
     isPaid,
     unmetered: unmeteredTurn,
     messageUnits: isImageTurn || !scaleFreeMessages ? 1 : usageFactor,
@@ -879,6 +902,10 @@ export async function runAssistantTurn(
     await (async () => {
       const balanceProblem = await replyBilling.reserve();
       if (balanceProblem) {
+        if (balanceProblem.status === 403) {
+          await runMutation(internal.membership.turnAccess.settleAccessEnded, { streamId, userId });
+          return;
+        }
         if (freeTier) {
           await runMutation(internal.freeTier.usage.returnForStream, { streamId });
         }
@@ -2137,6 +2164,7 @@ export async function runAssistantTurn(
               modelSlug,
               isPaid,
               chargeReceipt: { chargeId },
+              billingWorkspaceId: billingTarget?.workspaceId,
               skipBalanceCharge: !sharedBalance,
               // Paints always bill, Platinum included — the freebie is the
               // Fast tier, not the picture.
@@ -2703,6 +2731,7 @@ export async function runAssistantTurn(
               ...(keyProvider ? { keyProvider } : {}),
               isPaid,
               chargeReceipt: { chargeId },
+              billingWorkspaceId: billingTarget?.workspaceId,
               skipBalanceCharge: !sharedBalance,
               unmetered: unmeteredTurn,
               incognito: requestInfo.incognito,
@@ -3118,9 +3147,10 @@ export async function runAssistantTurn(
                       costDollars,
                       callIdx,
                     }) => {
-                      if (sharedBalance && costDollars > 0) {
+                      if (sharedBalance && isPaid && costDollars > 0) {
                         await chargeUsage(ctx, {
-                          customerId,
+                          customerId: billingCustomerId,
+                          workspaceId: billingTarget?.workspaceId,
                           idempotencyKey: `${requestInfo.assistantId}:${requestInfo.streamId}:fetch:${callIdx}`,
                           feature: SEARCH_FEATURE_ID,
                           amount: costDollars * usageFactor,
@@ -3163,9 +3193,10 @@ export async function runAssistantTurn(
                       // Charge Exa's reported cost plan-first (via the `search`
                       // member feature) and overflow to the extra-usage bucket,
                       // matching how AI deductions bill provider-reported USD.
-                      if (sharedBalance && costDollars > 0) {
+                      if (sharedBalance && isPaid && costDollars > 0) {
                         await chargeUsage(ctx, {
-                          customerId,
+                          customerId: billingCustomerId,
+                          workspaceId: billingTarget?.workspaceId,
                           idempotencyKey: `${requestInfo.assistantId}:${requestInfo.streamId}:search:${callIdx}`,
                           feature: SEARCH_FEATURE_ID,
                           amount: costDollars * usageFactor,

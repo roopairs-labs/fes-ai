@@ -2,6 +2,7 @@
 import { expect, test } from "bun:test";
 
 import { CHAT_MODELS } from "@/lib/models";
+import { NO_PLAN_LOCKS } from "@/lib/plan-locks";
 import { buildCommands, type CommandMenuContext } from "./composer-command-menu";
 
 /* On the shared key one model serves every reply, so the "/" menu must not
@@ -22,6 +23,7 @@ function commandIds(over: Partial<CommandMenuContext>, thinkingOpen = false) {
     favorites: new Set(),
     isPaid: null,
     locked: () => false,
+    locks: NO_PLAN_LOCKS,
     onFreeTier: false,
     integrations: [{ serverId: "s1", name: "Gmail", logoUrl: null }],
     skills: [],

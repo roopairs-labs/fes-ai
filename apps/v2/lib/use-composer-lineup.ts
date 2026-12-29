@@ -28,5 +28,5 @@ export function useComposerLineup(pick: string, isLocked: boolean) {
     [isLocked, own.keyed, lockedByPlan],
   );
 
-  return { allModels, own, isPaid: access.isPaid, locked, freeTier };
+  return { allModels, own, isPaid: access.isPaid, locked, locks: access.locks, freeTier };
 }
