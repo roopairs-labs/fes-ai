@@ -83,6 +83,12 @@ const LISTED: Readonly<Record<string, readonly string[]>> = {
     "slots:imageAccess",
   ],
   "reached in convex/workspaceModules/workspaceModules.test.ts": ["procurement:overview"],
+  "reached in convex/workspaceModelKeys.test.ts": [
+    "workspaceModelKeys/manage:settings",
+    "workspaceModelKeys/manage:save",
+    "workspaceModelKeys/manage:recheck",
+    "workspaceModelKeys/manage:remove",
+  ],
 };
 
 /** An answer with the caller's own identity, ids and numbers taken out. */

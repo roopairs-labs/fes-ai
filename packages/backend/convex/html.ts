@@ -15,6 +15,7 @@ import {
 import { artifactBindingValidator } from "./validators";
 import { assertStillAllowed, isStillAllowed, query } from "./membership/guard";
 import { liveParentThread, requireLiveParentThread } from "./artifactParent";
+import { closedToOwner } from "./sharing/chatCompany";
 import { isBeingDeleted } from "./sharing/threadAccess";
 
 const MAX_TITLE_LENGTH = 120;
@@ -68,7 +69,7 @@ export const getHtmlArtifact = query({
     if (!row || row.userId !== identity.subject) return null;
     // Gone with its chat (artifactParent.ts).
     const parent = await liveParentThread(ctx, row.threadId, row.userId);
-    if (!parent) return null;
+    if (!parent || (await closedToOwner(ctx, parent, row.userId))) return null;
     /* Clients from before the sandboxed preview open a visual with no usable
        link as a raw page carrying the app's origin. They get no such visual
        (incognito chats, rows from before tokens): fail closed. */

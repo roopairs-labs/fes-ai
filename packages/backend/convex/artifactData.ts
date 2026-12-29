@@ -23,6 +23,7 @@ import { connectionCheck, connectorStillCurrent } from "./connectors/stillConnec
 import { applyChartBinding } from "./inference/chartBinding";
 import { mcpServerRevision } from "./agentKit/binding";
 import { isAuditedBindingRead } from "./agentKit/policy";
+import { chatIdClosedToOwner } from "./sharing/chatCompany";
 import type { McpServerConfig } from "./inference/mcp";
 import {
   findMcpServer,
@@ -122,7 +123,7 @@ export const artifactBindings = internalQuery({
   args: { htmlId: v.id("htmlArtifacts"), userId: v.string() },
   handler: async (ctx, { htmlId, userId }) => {
     const row = await ctx.db.get(htmlId);
-    if (!row || row.userId !== userId) return null;
+    if (!row || row.userId !== userId || (await chatIdClosedToOwner(ctx, row.threadId, userId))) return null;
     return row.bindings ?? [];
   },
 });
@@ -136,7 +137,7 @@ export const chartBinding = internalQuery({
   },
   handler: async (ctx, { messageId, phaseIndex, userId }) => {
     const message = await ctx.db.get(messageId);
-    if (!message || message.userId !== userId) return null;
+    if (!message || message.userId !== userId || (await chatIdClosedToOwner(ctx, message.threadId, userId))) return null;
     const phase = message.phases?.[phaseIndex];
     if (!phase || phase.kind !== "chart") return null;
     return phase.chart?.binding ?? null;

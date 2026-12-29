@@ -49,6 +49,9 @@ const KNOWN: Readonly<Record<string, Counts & { tag: "ACCESS" | "MIGRATE" | "OWN
   // (the artifact is the caller's), chartBinding (the message is the
   // caller's).
   "artifactData.ts": { tag: "OWNER", compare: 2 },
+  // liveParentThread: the artifact's chat is the named person's. Share links
+  // and late writes use it, so what an owner opens also asks chatCompany.ts.
+  "artifactParent.ts": { tag: "OWNER", compare: 1, threadUserId: 1 },
   "turns.ts": { tag: "RESOURCE", compare: 2 }, // the poster's own MCP servers and skill installs
   "agents.ts": { tag: "RESOURCE", compare: 3 }, // the caller's own agents
 
@@ -107,6 +110,8 @@ const KNOWN: Readonly<Record<string, Counts & { tag: "ACCESS" | "MIGRATE" | "OWN
   // isYou), remove (leaving is a self removal).
   "membership/members.ts": { tag: "RESOURCE", compare: 3 },
   "uploads/ownership.ts": { tag: "RESOURCE", compare: 5 }, // who owns a stored file (claim, mark attached, queue hold and release, delete guards)
+  // A company key, not a chat. compare 1: adminSeat (this workspace's owner or admin).
+  "workspaceModelKeys/manage.ts": { tag: "RESOURCE", compare: 1 },
 };
 
 const PATTERNS: Record<keyof Counts, RegExp> = {
