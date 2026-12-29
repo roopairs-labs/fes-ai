@@ -31,8 +31,13 @@ describe("who pays for a model in the menu", () => {
   });
 
   test("Free for the free tier's one model, and nothing for the rest", () => {
-    expect(who({ isPaid: false, freeModel: "Fast" }, "Fast")).toBe("free");
-    expect(who({ isPaid: false, freeModel: "Fast" }, "Max")).toBeNull();
+    expect(who({ isPaid: false, freeModel: "Basic" }, "Basic")).toBe("free");
+    expect(who({ isPaid: false, freeModel: "Basic" }, "Max")).toBeNull();
+    expect(who({ billing: false, freeModel: "Basic" }, "Basic")).toBe("free");
+  });
+
+  test("the model named Free isn't marked Free a second time", () => {
+    expect(who({ isPaid: false, freeModel: "Fast" }, "Fast")).toBeNull();
   });
 
   test("a plan's model is named by its group", () => {

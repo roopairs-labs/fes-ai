@@ -33,6 +33,15 @@ export function limitName(minutes: number | undefined): string {
   return `${days}-day limit`;
 }
 
+/** "3:40 PM" within a day, "Jan 3" after that: a limit's line has to fit a
+ *  phone on one row. */
+export function shortResetTime(at: number, now = Date.now()): string {
+  const date = new Date(at);
+  return at - now < 24 * 60 * 60_000
+    ? date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })
+    : date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
+
 /** "14:05" */
 export function minutesAndSeconds(ms: number): string {
   const seconds = Math.ceil(ms / 1000);

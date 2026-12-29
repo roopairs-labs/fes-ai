@@ -1,6 +1,6 @@
 import type { KeyState } from "@whirl/backend/convex/modelKeys/menu";
 
-import type { OwnSource } from "@/lib/models";
+import { FREE_MODEL_KEY, type OwnSource } from "@/lib/models";
 
 /* Who pays for a reply from a catalog model, as far as the menu can truthfully
    say. A plan's models aren't asked about: their group names the plan. */
@@ -30,7 +30,9 @@ export function payerOf(
   if (own) return own.kind === "key" ? "key" : null;
   if (!state.controls) return null;
   if (state.onOpenRouterKey) return "key";
-  if (!state.sharedKey || !billing) return null;
-  if (freeModel) return key === freeModel ? "free" : null;
-  return isPaid === true && key !== includedModel ? "credits" : null;
+  if (!state.sharedKey) return null;
+  /* The free tier costs nothing, with or without billing. A model named "Free"
+     already says so. */
+  if (freeModel) return key === freeModel && key !== FREE_MODEL_KEY ? "free" : null;
+  return billing && isPaid === true && key !== includedModel ? "credits" : null;
 }

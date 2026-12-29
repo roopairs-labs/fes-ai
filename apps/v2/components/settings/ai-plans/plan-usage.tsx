@@ -4,7 +4,7 @@ import type { UsageWindow } from "@whirl/backend/convex/aiPlans/tables";
 
 import { useClock } from "@/lib/use-clock";
 import { UsageMeter } from "../../usage-meter";
-import { limitName, resetTime } from "./plan-words";
+import { limitName, shortResetTime } from "./plan-words";
 
 function Window({ usedPercent, resetsAt, windowMinutes }: UsageWindow) {
   const left = Math.max(0, 100 - usedPercent);
@@ -13,7 +13,7 @@ function Window({ usedPercent, resetsAt, windowMinutes }: UsageWindow) {
       <div className="flex justify-between gap-3 text-xs/4 text-muted-foreground">
         <span>{limitName(windowMinutes)}</span>
         <span className="text-right tabular-nums">
-          {left}% left · resets {resetTime(resetsAt)}
+          {left}% left · resets {shortResetTime(resetsAt)}
         </span>
       </div>
       {/* The line above says it all. */}
@@ -24,16 +24,21 @@ function Window({ usedPercent, resetsAt, windowMinutes }: UsageWindow) {
   );
 }
 
-/* What is left of a plan's limits, as of its last answer. A limit that has
-   reset since says nothing until the provider speaks again. */
+/** The limits that still hold. One that has reset since the provider's last
+ *  answer says nothing until it speaks again. */
+export function useCurrentLimits(windows: UsageWindow[] | undefined): UsageWindow[] {
+  /* One mark each, so the row is drawn again when one runs out. */
+  const holds = useClock(
+    (now) => windows?.map(({ resetsAt }) => (resetsAt > now ? "1" : "0")).join("") ?? "",
+  );
+  return windows?.filter((_, index) => holds[index] === "1") ?? [];
+}
+
+/** What is left of a plan's limits, as of its last answer. */
 export function PlanUsage({ windows }: { windows: UsageWindow[] }) {
-  /* A count, so that the row is drawn again when one runs out. */
-  useClock((now) => windows.filter(({ resetsAt }) => resetsAt > now).length);
-  const current = windows.filter(({ resetsAt }) => resetsAt > Date.now());
-  if (current.length === 0) return null;
   return (
     <div className="space-y-2.5">
-      {current.map((window, index) => (
+      {windows.map((window, index) => (
         <Window key={index} {...window} />
       ))}
     </div>

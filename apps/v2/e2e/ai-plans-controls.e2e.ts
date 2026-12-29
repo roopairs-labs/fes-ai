@@ -117,6 +117,27 @@ test("a plan's row says what is left once an answer has said, and not before", a
   await expect(plan(page, "ChatGPT")).toContainText("90% left · resets");
 });
 
+test("opening Settings > Models asks no provider for anything", async ({ browserName, page, request, signIn }) => {
+  await signIn();
+  await openModels(page);
+  await connect(page, request, "ChatGPT");
+  await saveKey(page, "OpenAI", `good-key-${browserName}`);
+  await page.waitForLoadState("networkidle");
+
+  /* Everything the page starts from here on. Reading is all it may do. */
+  const started: string[] = [];
+  page.on("websocket", (socket) =>
+    socket.on("framesent", ({ payload }) => {
+      const text = String(payload);
+      if (/"type":"(Action|Mutation)"/.test(text) && /aiPlans|modelKeys/.test(text)) started.push(text);
+    }),
+  );
+  await openModels(page);
+  await expect(page.getByText(/Ends in .{4} · Working/)).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  expect(started).toEqual([]);
+});
+
 test("a paused key's model leaves the menu, and the pick says why", async ({ addPerson, browserName, page, signIn }) => {
   await listModel(await elsewhere(await addPerson({ seat: "platform-admin" })));
   await signIn();

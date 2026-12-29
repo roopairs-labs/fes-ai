@@ -464,6 +464,7 @@ export function ModelSelect({
                           }
                         }
                         keyTrouble={keyTrouble}
+                        canAddKey={!lineup.own.state.workspaceOff}
                         rowClassName={ROW}
                         onGoToKey={goToKey}
                       />

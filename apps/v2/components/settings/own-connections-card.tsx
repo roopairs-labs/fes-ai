@@ -32,6 +32,7 @@ export function OwnConnectionsCard({ workspaceId }: { workspaceId: Id<"workspace
     <SettingsCard className="mt-4">
       <SettingsRow
         title={TITLE}
+        wrapTitle
         description="When this is off, their AI plans and keys aren't used. Nothing is deleted, and they can still remove them."
         control={
           <ToggleSwitch

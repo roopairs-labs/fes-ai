@@ -45,7 +45,7 @@ export function OrderItem({
       dragControls={drag}
       onDragEnd={onDrop}
       transition={reduceMotion ? { duration: 0 } : undefined}
-      className="relative flex items-center gap-2 border-border bg-background py-2 pr-4 pl-2 not-first:border-t"
+      className="relative flex items-center gap-2 border-border bg-surface py-2 pr-4 pl-2 not-first:border-t"
     >
       <button
         ref={grip}

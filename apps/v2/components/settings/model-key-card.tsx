@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type { ModelKeySettings } from "@whirl/backend/convex/modelKeys/manage";
 import { KEY_PROVIDERS } from "@whirl/backend/convex/modelKeys/providers";
@@ -8,6 +8,7 @@ import type { ModelKeyProvider } from "@whirl/backend/convex/modelKeys/tables";
 
 import { SectionErrorFallback } from "@/components/errors/section-error-boundary";
 import { Button } from "@/components/ui/button";
+import { useCachedList } from "@/lib/cached-list";
 import { errorText } from "@/lib/integrations-data";
 import { useModelKey } from "@/lib/model-key";
 import { SITE_NAME } from "@/lib/site";
@@ -100,6 +101,13 @@ export function ModelKeyCard({
   const opener = useRef<HTMLButtonElement>(null);
   const cursorToOpener = useRef(false);
   const { isAnyShown } = useKeyCardShown();
+  /* Whether this row had a key that could be paused last time, so it keeps its
+     room while the answer is on its way. */
+  const pausable = useMemo(
+    () => (settings ? [Boolean(settings.canPause && settings.key)] : undefined),
+    [settings],
+  );
+  const roomForPause = useCachedList(`model-key-pausable-${provider}`, pausable)?.[0] === true;
   const { name, keysPage } = KEY_PROVIDERS[provider];
   const key = settings?.key ?? null;
   const hasKey = key !== null;
@@ -237,7 +245,11 @@ export function ModelKeyCard({
             ? listedDescription(provider, settings)
             : aloneDescription(settings)
         }
-        control={controls()}
+        control={
+          settings === undefined && roomForPause ? <div aria-hidden className="h-7 w-28" /> : controls()
+        }
+        /* With Pause there are too many buttons to share a phone's width. */
+        stackOnPhone={roomForPause}
       >
         {showForm && (
           <div ref={replacing || adding ? reveal : undefined}>

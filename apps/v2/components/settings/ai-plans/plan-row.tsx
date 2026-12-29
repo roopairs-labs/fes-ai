@@ -9,7 +9,7 @@ import { ChangeAnnouncement } from "../change-announcement";
 import { PauseButton } from "../pause-button";
 import { SettingsRow } from "../settings-rows";
 import { PlanStatus } from "./plan-status";
-import { PlanUsage, shownLimits } from "./plan-usage";
+import { PlanUsage, useCurrentLimits } from "./plan-usage";
 import { planAnnouncement } from "./plan-words";
 import { SignInCode } from "./sign-in-code";
 import { useKeepFocus } from "./use-keep-focus";
@@ -67,7 +67,7 @@ export function PlanRow({ plan, ...actions }: { plan: AiPlanView } & PlanActions
   const limited = useTimeLeft(limitedUntil) > 0;
   const paused = plan.status === "connected" && plan.paused === true;
   const focus = useKeepFocus(`${plan.status}:${plan.workspaceOff === true}:${paused}`);
-  const usage = plan.status === "connected" && !plan.workspaceOff ? plan.usage : undefined;
+  const limits = useCurrentLimits(plan.status === "connected" && !plan.workspaceOff ? plan.usage : undefined);
 
   return (
     <div {...focus} role="group" aria-label={`${name} plan`} data-plan={plan.provider}>
@@ -76,8 +76,11 @@ export function PlanRow({ plan, ...actions }: { plan: AiPlanView } & PlanActions
         description={<PlanStatus plan={plan} limited={limited} />}
         control={<PlanControls plan={plan} {...actions} />}
       >
-        {plan.status === "waiting" && <SignInCode plan={plan} onCancel={actions.onCancel} />}
-        {usage && shownLimits(usage) > 0 && <PlanUsage windows={usage} />}
+        {plan.status === "waiting" ? (
+          <SignInCode plan={plan} onCancel={actions.onCancel} />
+        ) : (
+          limits.length > 0 && <PlanUsage windows={limits} />
+        )}
       </SettingsRow>
       <ChangeAnnouncement text={planAnnouncement(plan)} />
     </div>
