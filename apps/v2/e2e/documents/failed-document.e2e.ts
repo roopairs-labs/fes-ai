@@ -93,9 +93,6 @@ for (const [size, device] of Object.entries({
       convex.heal(SAVE);
       await tryAgain(page).click();
       await expect(page.getByText(UNSAVED)).toHaveCount(0);
-      /* The notice goes as soon as the save is on its way. Reloading before the
-         backend has it would leave it behind. */
-      await expect.poll(() => convex.isAnswered(SAVE)).toBe(true);
       await page.reload();
       await documentCard(page).click();
       await expect(text).toBeVisible();

@@ -93,8 +93,8 @@ jobs:
   browser:
     name: browser (${{ matrix.engine }}, ${{ matrix.part }})
     runs-on: ubuntu-latest
-    # WebKit's system packages come from the runner's mirror, which can be slow.
-    timeout-minutes: ${{ matrix.engine == 'webkit' && 30 || 20 }}
+    # A good run has taken 19 minutes, and more when the package mirror is slow.
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -141,9 +141,12 @@ jobs:
             libsoup-3.0-0 libwayland-server0 libwoff1 libx264-165
         run: |
           kept="$HOME/webkit-packages"
+          # With the image's package lists in view, apt fetches from the mirror
+          # what it already has on disk, so they are hidden from it here.
           from_kept() {
+            mkdir -p /tmp/no-lists/partial
             ls "$kept"/*.deb >/dev/null 2>&1 &&
-              sudo apt-get install -y --no-install-recommends "$kept"/*.deb
+              sudo apt-get install -y --no-install-recommends -o Dir::State::Lists=/tmp/no-lists "$kept"/*.deb
           }
           from_mirror() {
             mkdir -p /tmp/debs/partial
