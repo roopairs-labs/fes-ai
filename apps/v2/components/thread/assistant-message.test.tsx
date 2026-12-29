@@ -4,6 +4,8 @@ import { AppRouterContext, type AppRouterInstance } from "next/dist/shared/lib/a
 import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import { renderToStaticMarkup } from "react-dom/server";
 
+import { planSentinel } from "@whirl/backend/convex/aiPlans/problems";
+
 import type { ChatMessage } from "@/lib/messages";
 
 /** The status of the reader's own OpenRouter key, when they saved one. */
@@ -127,4 +129,14 @@ test("a reply that met an app with AI turned off says so, and has no retry", () 
   expect(reply("AI_OFF")).not.toContain("Retry message");
   expect(reply("TIMEOUT")).not.toContain(notice);
   expect(reply("TIMEOUT")).toContain("Retry message");
+});
+
+test("a plan that couldn't answer keeps its words and its retry, also after an app with AI turned off", () => {
+  const banner = bannerAt(REFUSED_AT, {
+    content: planSentinel("chatgpt", "no_answer"),
+    phases: [{ kind: "mcp", server: "Acme Jobs", tool: "find_jobs", ok: false, error: JSON.stringify({ error: { code: "AI_OFF" } }) }],
+  });
+  expect(banner).toContain("We couldn't reach ChatGPT.");
+  expect(banner).toContain("Try again");
+  expect(banner).toContain("AI is turned off in Acme Jobs.");
 });

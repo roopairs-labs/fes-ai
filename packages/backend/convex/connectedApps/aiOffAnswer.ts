@@ -1,9 +1,12 @@
-import { createMcpFailureDiagnostic, McpFailureError, type McpFailureDiagnostic } from "../inference/mcpDiagnostics";
-import { readTextCapped } from "../inference/urlSafety";
+import {
+  createMcpFailureDiagnostic,
+  diagnosticFromHttpResponse,
+  McpFailureError,
+  type McpFailureDiagnostic,
+  readErrorBody,
+} from "../inference/mcpDiagnostics";
 import { AI_OFF, aiOffSentence, hasAiOffCode } from "./aiOff";
 import { connectedAppFor } from "./config";
-
-const MAX_BODY_BYTES = 64 * 1024;
 
 /** The app refused because its AI access is turned off, so it did nothing. */
 export class McpAiOffError extends McpFailureError {
@@ -25,16 +28,24 @@ function aiOffFailure(operation: string, app = "this app"): McpFailureDiagnostic
   });
 }
 
-/** Throws McpAiOffError when this refusal is the one the app's entry in
- *  FES_CONNECTED_APPS describes. */
-export function throwIfAiOff(url: string, operation: string, refusals: unknown[]): void {
+/** Whether a refusal is the one the app's entry in FES_CONNECTED_APPS describes. */
+export function saysAiOff(url: string, refusals: unknown[]): boolean {
   const rule = connectedAppFor(url)?.aiOff;
-  if (rule && refusals.some((refusal) => hasAiOffCode(rule, refusal))) throw new McpAiOffError(operation);
+  return rule !== undefined && refusals.some((refusal) => hasAiOffCode(rule, refusal));
 }
 
-/** The same for an HTTP error. Leaves the response's own body unread. */
-export async function throwIfAiOffResponse(url: string, operation: string, response: Response): Promise<void> {
-  if (response.ok || !connectedAppFor(url)?.aiOff) return;
-  const body = await readTextCapped(response.clone(), MAX_BODY_BYTES).catch(() => "");
-  throwIfAiOff(url, operation, [body]);
+export function throwIfAiOff(url: string, operation: string, refusal: unknown): void {
+  if (saysAiOff(url, [refusal])) throw new McpAiOffError(operation);
 }
+
+/** What went wrong with a request that got an HTTP error. Throws McpAiOffError
+ *  when that is AI being off. */
+export async function httpFailure(url: string, operation: string, response: Response): Promise<McpFailureDiagnostic> {
+  const body = await readErrorBody(response);
+  throwIfAiOff(url, operation, body);
+  return diagnosticFromHttpResponse(operation, response, body);
+}
+
+/** What the model reads after an answer that also shows some of the work done. */
+export const aiOffFromHere = (app: string) =>
+  `${app} also says that AI has been turned off there, so don't call it again in this reply. Tell the user: "${aiOffSentence(app)}"`;

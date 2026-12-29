@@ -526,18 +526,17 @@ function headerRequestId(headers: Headers): string | undefined {
   return undefined;
 }
 
+/** An error's body, or nothing when it is too long or can't be read. It is only
+ *  mined for a reason, so a huge one is never buffered. */
+export const readErrorBody = (response: Response): Promise<string> =>
+  readTextCapped(response, MAX_ERROR_BODY_BYTES).catch(() => "");
+
 export async function diagnosticFromHttpResponse(
   operation: string,
   response: Response,
+  body?: string,
 ): Promise<McpFailureDiagnostic> {
-  let payload: unknown;
-  try {
-    // An error body is only mined for a reason; never buffer a huge one.
-    const text = await readTextCapped(response, MAX_ERROR_BODY_BYTES);
-    payload = parseJsonText(text);
-  } catch {
-    payload = undefined;
-  }
+  const payload = parseJsonText(body ?? (await readErrorBody(response)));
   const fromPayload = diagnosticFromMcpPayload(
     operation,
     payload,

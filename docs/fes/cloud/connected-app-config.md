@@ -40,9 +40,11 @@ error. Any of these works, for `initialize`, `tools/list` and `tools/call`:
 - a tool result with `isError: true`, in `structuredContent` or as JSON in its text
 
 The code has to be the whole value of `code`, `error_code`, `errorCode` or
-`error`, or of `aiOff.field` when that is set. The same word inside a sentence, inside a list, or in an answer that
-isn't an error doesn't count. The app may only use the code for a request it
-did nothing for, because FES AI then tells the person that nothing ran.
+`error`, or of `aiOff.field` when that is set. The same word inside a sentence,
+inside a list, or in an answer that isn't an error doesn't count. The app may
+only use the code for a request it did nothing for, because FES AI then tells
+the person that nothing ran. The one exception is a batch whose answer shows
+that some of its actions worked: the card and the reply keep that result.
 
 **What FES AI does.**
 

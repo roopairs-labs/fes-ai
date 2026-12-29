@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { alwaysSends, type Chat, email, gmailChat } from "../agentKit/approvalChat.fixtures";
+import { COMPOSIO_MULTI_EXECUTE_TOOL } from "../agentKit/plainWords";
+import { PARTLY_RAN_GUIDANCE } from "../inference/callOutcome";
 import { aiOffSentence, appsWithAiOff } from "./aiOff";
 
 /* An app whose admins turned AI off in it. The whole reply runs: the model, the
@@ -168,6 +170,86 @@ describe("the app lists its tools and refuses the call", () => {
     expect(requests.filter((method) => method === "tools/call")).toHaveLength(1);
     expect(await chat.openCards()).toEqual([]);
   });
+});
+
+describe("a batch that had already done something when AI was turned off", () => {
+  const BATCH = {
+    tool: COMPOSIO_MULTI_EXECUTE_TOOL,
+    args: JSON.stringify({ tools: [WARM, COLD].map((args) => ({ tool_slug: "GMAIL_SEND_EMAIL", arguments: JSON.parse(args) })) }),
+  };
+
+  /** Approves the batch, which the app answers like this, and tries another in
+   *  the same reply. */
+  async function approveBatch(...worked: boolean[]) {
+    const chat = await gmailChat();
+    const app = globalThis.fetch;
+    let sent = 0;
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      const { method, id } = JSON.parse(String(init?.body ?? "{}"));
+      if (method === "tools/list") {
+        return Response.json({ jsonrpc: "2.0", id, result: { tools: [{ name: BATCH.tool, inputSchema: { type: "object" } }] } });
+      }
+      if (method !== "tools/call") return await app(input, init);
+      sent += 1;
+      const data = { results: worked.map((successful) => ({ response: { successful } })) };
+      return Response.json({ jsonrpc: "2.0", id, result: { isError: true, ...inText({ code: OFF, data }) } });
+    });
+    chat.model = alwaysSends(BATCH);
+    await chat.say("Tell ops about both.");
+    let approvedAction = "";
+    let then = "";
+    chat.model = ({ told, results }) => {
+      approvedAction = /<approved_action>[\s\S]*<\/approved_action>/.exec(told)?.[0] ?? "";
+      then = results.join("\n");
+      return results.length > 0 ? "Done." : [BATCH];
+    };
+    await chat.approve((await chat.openCards())[0]!);
+    expect(sent).toBe(1);
+    expect(await chat.openCards()).toEqual([]);
+    expect(then).toContain("so don't call it again");
+    expect(appsWithAiOff(await lastSteps(chat))).toEqual(["Gmail"]);
+    return { card: (await chat.cards())[0], approvedAction };
+  }
+
+  test("one of the two worked: the card and the model still say so", async () => {
+    const { card, approvedAction } = await approveBatch(true, false);
+    expect(card).toMatchObject({ outcome: "unknown", reason: "1 of the 2 actions didn't work." });
+    expect(approvedAction).toContain(PARTLY_RAN_GUIDANCE);
+    expect(approvedAction).toContain(SAYS);
+    expect(approvedAction).not.toContain("Nothing was done");
+  });
+
+  test("both worked: nothing says that they didn't", async () => {
+    const { card, approvedAction } = await approveBatch(true, true);
+    expect(card).toMatchObject({ outcome: "unknown" });
+    expect(approvedAction).not.toMatch(/Nothing was done|did not run/);
+  });
+
+  test("none of it worked: it is the app's refusal", async () => {
+    const { card } = await approveBatch(false, false);
+    expect(card).toMatchObject({ outcome: "failed", reason: SAYS });
+  });
+});
+
+test.each([
+  ["never ends", undefined],
+  ["says it is too long", { "content-length": "9999999" }],
+])("an error page that %s is let go, and the reply carries on", async (_, headers) => {
+  const chat = await gmailChat();
+  const app = globalThis.fetch;
+  let letGo = 0;
+  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input) !== APP_URL) return await app(input, init);
+    const body = new ReadableStream({
+      pull: (stream) => stream.enqueue(new Uint8Array(16 * 1024)),
+      cancel: () => void (letGo += 1),
+    });
+    return new Response(body, { status: 403, headers });
+  });
+  await ask(chat, "Tell ops the walk-in is warm.", WARM);
+  expect(letGo).toBeGreaterThan(0);
+  expect((await chat.messages()).at(-1)).toMatchObject({ status: "complete", content: "Done." });
+  expect(appsWithAiOff(await lastSteps(chat))).toEqual([]);
 });
 
 describe("what doesn't count", () => {

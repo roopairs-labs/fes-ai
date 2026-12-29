@@ -3,7 +3,7 @@ import { jsonSchema, tool, type Tool } from "ai";
 import { approvalToolMeta, type ApprovalToolMeta } from "../agentKit/approvalCurrentValues";
 import { ACCESS_ENDED_TOOL_RESULT } from "./accessGuard";
 import { AccessEndedError, isAccessDenial } from "../membership/accessGate";
-import { isAiOff, McpAiOffError, throwIfAiOff, throwIfAiOffResponse } from "../connectedApps/aiOffAnswer";
+import { aiOffFromHere, httpFailure, isAiOff, McpAiOffError, saysAiOff, throwIfAiOff } from "../connectedApps/aiOffAnswer";
 import { isComposioMcpUrl } from "../connectors/composioApi";
 import {
   approvedCallFailure,
@@ -18,7 +18,6 @@ import { checkedSchema } from "./checkedSchema";
 import { frameIntegrationData, frameIntegrationTools } from "./dataFrame";
 import {
   createMcpFailureDiagnostic,
-  diagnosticFromHttpResponse,
   diagnosticFromMcpPayload,
   diagnosticFromThrownError,
   explainExpiredSignIn,
@@ -333,16 +332,15 @@ async function handshake(
       },
     }),
   }, beforeRequest);
-  await throwIfAiOffResponse(url, "initialize", initRes);
   if (!initRes.ok) {
     throw new McpFailureError(
-      await diagnosticFromHttpResponse("initialize", initRes),
+      await httpFailure(url, "initialize", initRes),
     );
   }
   const sessionId = initRes.headers.get("mcp-session-id") ?? undefined;
   const msg = await readRpcMessage(initRes, 1);
   if (msg?.error) {
-    throwIfAiOff(url, "initialize", [msg.error]);
+    throwIfAiOff(url, "initialize", msg.error);
     throw new McpFailureError(
       diagnosticFromMcpPayload(
         "initialize",
@@ -498,17 +496,16 @@ export async function mcpListTools(
           ...(cursor ? { params: { cursor } } : {}),
         }),
       }, beforeRequest);
-      await throwIfAiOffResponse(url, "tools/list", res);
       if (!res.ok) {
         throw new McpFailureError(
-          await diagnosticFromHttpResponse("tools/list", res),
+          await httpFailure(url, "tools/list", res),
         );
       }
       const msg = await readRpcMessage(res, id);
       // A server without tools may not know the method at all.
       if (msg?.error?.code === METHOD_NOT_FOUND) break;
       if (msg?.error) {
-        throwIfAiOff(url, "tools/list", [msg.error]);
+        throwIfAiOff(url, "tools/list", msg.error);
         throw new McpFailureError(
           diagnosticFromMcpPayload(
             "tools/list",
@@ -627,6 +624,8 @@ export type McpCallResult = {
   /** The answer was longer than the caller's cap and has been clipped. */
   truncated: boolean;
   failure?: McpFailureDiagnostic;
+  /** The app says that AI is turned off in it, after some of a batch worked. */
+  aiOff: boolean;
 };
 
 /**
@@ -699,9 +698,8 @@ export async function mcpCallTool(
         }),
       );
     }
-    await throwIfAiOffResponse(url, toolName, res);
     if (!res.ok) {
-      const diagnostic = await diagnosticFromHttpResponse(toolName, res);
+      const diagnostic = await httpFailure(url, toolName, res);
       // A 5xx (a gateway's 502/503/504 included) can come from a proxy after
       // the server already ran the call, so it proves nothing about the
       // outcome. Only a 4xx is the server's own answer.
@@ -716,7 +714,7 @@ export async function mcpCallTool(
     }
     answered = true;
     if (msg?.error) {
-      throwIfAiOff(url, toolName, [msg.error]);
+      throwIfAiOff(url, toolName, msg.error);
       const Failure = isNotAccepted(msg.error.code) ? McpCallTurnedDownError : McpCallAnsweredError;
       throw new Failure(
         explainExpiredSignIn(
@@ -741,7 +739,9 @@ export async function mcpCallTool(
     // isError.
     const refused =
       Boolean((result as { isError?: boolean })?.isError) || saysUnsuccessful(raw) || Boolean(batch?.failed);
-    if (refused) throwIfAiOff(url, toolName, [raw, (result as { structuredContent?: unknown }).structuredContent]);
+    const aiOff = refused && saysAiOff(url, [raw, (result as { structuredContent?: unknown }).structuredContent]);
+    // Actions in a batch that worked were done all the same.
+    if (aiOff && !batch?.worked) throw new McpAiOffError(toolName);
     const failure = refused && !partly
       ? explainExpiredSignIn(
           explainRefusal(diagnosticFromMcpPayload(toolName, result, text), { fromComposio, answer: raw }),
@@ -753,6 +753,7 @@ export async function mcpCallTool(
         isError: true,
         truncated: false,
         failure,
+        aiOff,
       };
     }
     return {
@@ -760,6 +761,7 @@ export async function mcpCallTool(
       isError: false,
       ...(partly ? { partly } : {}),
       truncated,
+      aiOff,
     };
   } catch (error) {
     if (error instanceof AccessEndedError) throw error;
@@ -1311,6 +1313,8 @@ export function createMcpGatewayTools({
           },
         );
         const { failure, partly } = result;
+        if (result.aiOff) aiOff.add(keyOf(server));
+        const withAiOff = (answer: string) => (result.aiOff ? `${answer}\n${aiOffFromHere(server.name)}` : answer);
         const approved = settle && failure ? approvedCallFailure(server.name, failure, "answered") : undefined;
         const batch = partly ? batchOutcome(partly) : undefined;
         await settle?.(approved?.outcome ?? batch ?? { ok: true });
@@ -1329,11 +1333,11 @@ export function createMcpGatewayTools({
           ...(answeredError ? { answeredError } : {}),
           ...(failure ? reconnecting(failure, server.id) : {}),
         });
-        if (failure) return failureForModel(server.name, approved?.forModel ?? failure);
+        if (failure) return withAiOff(failureForModel(server.name, approved?.forModel ?? failure));
         const framed = frameIntegrationData(server.name, result.text);
         const note = settle ? CUT_APPROVED_ANSWER_NOTE : CUT_ANSWER_NOTE;
         const answer = result.truncated ? `${framed}\n${note}` : framed;
-        return partly && settle ? `${answer}\n${PARTLY_RAN_GUIDANCE}` : answer;
+        return withAiOff(partly && settle ? `${answer}\n${PARTLY_RAN_GUIDANCE}` : answer);
       } catch (caught) {
         const error = caught instanceof McpAiOffError ? nowAiOff(server, toolName) : caught;
         if (isAccessDenial(error)) return endedForAccess();
