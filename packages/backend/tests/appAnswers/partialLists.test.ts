@@ -19,6 +19,23 @@ const PARTIAL: [string, unknown, object?][] = [
   ["a list that isn't done", { totalSize: 320, done: false, records: page(0, 87) }],
   ["its last page flag", { values: page(0, 87), isLast: false }],
   ["a cut", { data: { orders: page(0, 87), truncated: true } }],
+  ["only a cursor", { orders: page(0, 87), cursor: "abc" }],
+  ["only a cursor, on a short page", { orders: page(0, 15), cursor: "abc" }],
+  ["a cursor under paging", { orders: page(0, 87), paging: { cursor: "abc" } }],
+  ["a place to go on after", { data: page(0, 87), paging: { cursors: { before: "a", after: "b" } } }],
+  ["an end cursor alone", { orders: page(0, 87), end_cursor: "abc" }],
+  ["an end cursor and no word on a next page", { orders: page(0, 87), pageInfo: { endCursor: "abc" } }],
+  ["a key to go on from", { orders: page(0, 87), LastEvaluatedKey: "wo-87" }],
+  ["more pages, in one word", { orders: page(0, 87), hasMorePages: true }],
+  ["more pages, in three", { orders: page(0, 87), has_more_pages: true }],
+  ["one word", { orders: page(0, 87), more: true }],
+  ["a number for a flag", { orders: page(0, 87), has_more: 1 }],
+  ["the number of the last page", { data: page(0, 87), current_page: 1, last_page: 4 }],
+  ["a total by the list's name", { orders: page(0, 87), total_orders: 320 }],
+  ["a count by the list's name", { orders: page(0, 87), order_count: 320 }],
+  ["a total with a value of its own", { hits: { total: { value: 320 }, orders: page(0, 87) } }],
+  ["how many are left", { orders: page(0, 87), remaining: 233 }],
+  ["an unfinished list", { orders: page(0, 87), complete: false }],
   ["a call for a later page", { orders: page(200, 287) }, { page: 3 }],
   ["pages in one answer, the last with a next", { pages: [{ orders: page(0, 50), next_cursor: "a" }, { orders: page(50, 99), next_cursor: "b" }] }],
 ];
@@ -57,6 +74,8 @@ test("the numbers say how much is missing", async () => {
 
 test.each([
   ["a round number of rows", { orders: page(0, 100) }, {}],
+  ["as many rows as the app sends at once", { orders: page(0, 87), limit: 87 }, {}],
+  ["a word about pages that nobody here knows", { orders: page(0, 87), pageHandle: "abc" }, {}],
   ["as many rows as the call asked for", { orders: page(0, 87) }, { max: 87 }],
 ])("%s may not be all of them", async (_name, answer, args) => {
   const app = connect([answer]);
@@ -70,6 +89,10 @@ test.each([
   ["no word about more", { orders: page(0, 87) }],
   ["a flag that says so", { orders: page(0, 100), has_more: false }],
   ["no next page", { orders: page(0, 100), next_cursor: null }],
+  ["an end cursor on the last page", { orders: page(0, 87), pageInfo: { endCursor: "abc", hasNextPage: false } }],
+  ["a cursor for where it starts", { orders: page(0, 87), pageInfo: { startCursor: "abc" } }],
+  ["room for more on its page", { orders: page(0, 87), page: 1, per_page: 100 }],
+  ["nothing more to give", { orders: page(0, 87), more: false, cursor: "abc" }],
   ["the same total", { orders: page(0, 100), total: 100, limit: 100 }],
   ["a money total that is higher", { orders: page(0, 87), total: 4821 }],
   ["rows with a next of their own", { orders: page(0, 87).map((row) => ({ ...row, next: "wo-9", done: false })) }],
