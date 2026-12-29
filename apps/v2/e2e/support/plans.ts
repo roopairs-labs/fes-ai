@@ -1,0 +1,87 @@
+/* The made-up provider of AI plans (packages/backend/convex/aiPlans/standIn.ts).
+   Someone signs in with a code, and it waits until a test says what they did
+   with it. It keeps what was asked with each code, for a test to read. */
+
+export const PLANS_HOST = "plans.e2e.invalid";
+export const PLANS_URL = `https://${PLANS_HOST}`;
+
+export type PlanSignIn = {
+  code: string;
+  /** What the person did on the provider's page, or what the provider says. */
+  says: "approved" | "access_denied" | "expired_token" | "slow_down";
+  /** How long each token works. An hour if left out. */
+  lifetimeSeconds?: number;
+};
+
+type SignIn = Partial<PlanSignIn> & { asked: string[]; tokens: number };
+
+const signIns = new Map<string, SignIn>();
+
+/** Every request made for a code, in order. */
+export const askedOfPlans = (code: string | null): string[] => signIns.get(code ?? "")?.asked ?? [];
+
+/** Decides a sign-in that is waiting. */
+export function decidePlanSignIn({ code, says, lifetimeSeconds }: PlanSignIn) {
+  const signIn = signIns.get(code);
+  if (!signIn) throw new Error(`Nobody is signing in with ${code}.`);
+  Object.assign(signIn, { says, lifetimeSeconds });
+}
+
+export async function answerPlans(request: Request): Promise<Response> {
+  const [, , path] = new URL(request.url).pathname.split("/");
+  if (path === "device") return start();
+
+  const form = new URLSearchParams(await request.text());
+  const secret =
+    form.get("device_code") ??
+    form.get("refresh_token") ??
+    form.get("token") ??
+    (request.headers.get("Authorization") ?? "").replace("Bearer ", "");
+  /* Every secret ends with the code it came from. */
+  const code = secret.slice(-9);
+  const signIn = signIns.get(code);
+  if (!signIn) return refusal("invalid_grant");
+
+  switch (path) {
+    case "token": {
+      if (form.has("refresh_token")) {
+        signIn.asked.push("refresh");
+        return secret === `refresh-${signIn.tokens}-${code}` ? tokensFor(code, signIn) : refusal("invalid_grant");
+      }
+      signIn.asked.push("poll");
+      return signIn.says === "approved" ? tokensFor(code, signIn) : refusal(signIn.says ?? "authorization_pending");
+    }
+    case "revoke":
+      signIn.asked.push("revoke");
+      return new Response(null, { status: 200 });
+    default:
+      signIn.asked.push("model");
+      return Response.json({ ok: secret === `access-${signIn.tokens}-${code}` });
+  }
+}
+
+function start(): Response {
+  const letters = crypto.randomUUID().slice(0, 8).toUpperCase();
+  const code = `${letters.slice(0, 4)}-${letters.slice(4)}`;
+  signIns.set(code, { asked: [], tokens: 0 });
+  return Response.json({
+    device_code: `device-${code}`,
+    user_code: code,
+    verification_uri: `${PLANS_URL}/activate`,
+    interval: 5,
+    expires_in: 900,
+  });
+}
+
+/** Each refresh token works once, as real ones do. */
+function tokensFor(code: string, signIn: SignIn): Response {
+  signIn.tokens += 1;
+  return Response.json({
+    access_token: `access-${signIn.tokens}-${code}`,
+    refresh_token: `refresh-${signIn.tokens}-${code}`,
+    expires_in: signIn.lifetimeSeconds ?? 3600,
+    plan: "Plus",
+  });
+}
+
+const refusal = (error: string) => Response.json({ error }, { status: 400 });

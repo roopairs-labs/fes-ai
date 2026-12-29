@@ -15,6 +15,7 @@ import {
   type MemberContext,
   type Role,
 } from "./guard";
+import { endPlans } from "../aiPlans/end";
 import { endConnections } from "../connectors/seatEnd";
 import { deactivateTeamMembershipsFor } from "../sharing/teams";
 import { recordWorkspaceEvent } from "../workspaceEvents/record";
@@ -96,6 +97,7 @@ export async function endSeat(
     removedBy: endedBy,
   });
   await endConnections(ctx, seat.userId);
+  await endPlans(ctx, seat.userId);
   await ctx.db.patch(seat._id, { status: "removed", updatedAt: Date.now() });
   if (await hasPeople(ctx, seat.workspaceId, {})) return;
   // We can hear late of a deleted account, and have let someone in by then.

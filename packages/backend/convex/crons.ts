@@ -86,6 +86,15 @@ crons.interval(
   {},
 );
 
+// Clear expired sign-ins to people's own AI plans, and pick up revokes that
+// died (aiPlans/sweep.ts).
+crons.interval(
+  "sweep ai plan sign-ins",
+  { minutes: 10 },
+  internal.aiPlans.sweep.run,
+  {},
+);
+
 // Forget applied Composio webhook ids after a day (see connectors/webhooks.ts).
 crons.interval(
   "sweep composio webhook ids",
