@@ -5,14 +5,14 @@ import type { Doc } from "../_generated/dataModel";
 import { mutation, type MutationCtx, type QueryCtx } from "../_generated/server";
 import { membershipError } from "../membership/guard";
 import { hostApps } from "./config";
-import { hostPerson, hostSessionOf, isOver, isUnknown } from "./sessionState";
+import { hostPerson, hostSessionOf, isOver, isOwn, isUnknown } from "./sessionState";
 
 /* Tells a session that a pass opened from the person's own. Clerk doesn't say how
    a session was made, so from their first ticket on, each one has to be known:
 
    - The ones they had before the ticket are their own (expectTicket).
    - The one the ticket made is tied to it by the page, at once (begin).
-   - Clerk's webhook tells us of every other one (noticeNew).
+   - Clerk's webhook tells us of the others (noticeNew).
 
    Until then it is refused (sessionState.ts), so a page that keeps quiet about
    its session gains nothing. */
@@ -60,7 +60,8 @@ export const begin = mutation({
     if (arrival.ticketAt === undefined || (await isOver(ctx, arrival))) return "refused";
 
     const current = await hostSessionOf(ctx, identity);
-    if (fresh && !current) {
+    const own = !current && isOwn(await hostPerson(ctx, arrival.userId), sid);
+    if (fresh && !current && !own) {
       if (arrival.sessionId !== undefined) return "refused";
       await ctx.db.patch(arrivalId, { sessionId: sid });
       return "ready";
@@ -92,19 +93,24 @@ export async function hostSessionProblem(
   return { endedHostApp: app?.name ?? "the app you came from" };
 }
 
-/** Clerk says that this person has a new session. One made while a ticket of
- *  theirs could still be used counts as opened by it, which also takes in a
- *  sign-in of their own during those minutes. Any other is their own. */
+/** Clerk says that this person has a new session. One made while no ticket of
+ *  theirs could be used is their own. One made while a single ticket could be
+ *  used counts as opened by it, which also takes in a sign-in of their own during
+ *  those minutes. With more than one it could be from any of them, so it stays
+ *  unknown, and refused, until its page has said which (begin). */
 export async function noticeNew(
   ctx: MutationCtx,
   { sessionId, userId, createdAt }: { sessionId: string; userId: string; createdAt: number },
 ): Promise<void> {
+  const person = await hostPerson(ctx, userId);
+  /* Nobody without one has had a ticket. */
+  if (!person || isOwn(person, sessionId)) return;
   const known = await ctx.db
     .query("hostSessions")
     .withIndex("by_sessionId", (q) => q.eq("sessionId", sessionId))
     .first();
   if (known) return;
-  const arrival = await ctx.db
+  const arrivals = await ctx.db
     .query("hostSessions")
     .withIndex("by_userId_and_ticketAt", (q) =>
       q
@@ -112,19 +118,20 @@ export async function noticeNew(
         .gte("ticketAt", createdAt - TICKET_MS - CLOCK_MS)
         .lte("ticketAt", createdAt + CLOCK_MS),
     )
-    .order("desc")
-    .first();
-  if (!arrival) return await keepAsOwn(ctx, userId, sessionId);
+    .collect();
+  const [arrival] = arrivals;
+  if (!arrival) {
+    const ownSessions = [...person.ownSessions, sessionId].slice(-MAX_SESSIONS);
+    return await ctx.db.patch(person._id, { ownSessions });
+  }
+  if (arrivals.some((other) => !isSameTicket(arrival, other))) return;
   if (arrival.sessionId === undefined) await ctx.db.patch(arrival._id, { sessionId });
   else await openAnother(ctx, arrival, sessionId);
 }
 
-/** Only someone who has had a ticket needs this. */
-async function keepAsOwn(ctx: MutationCtx, userId: string, sessionId: string): Promise<void> {
-  const person = await hostPerson(ctx, userId);
-  if (!person || person.ownSessions.includes(sessionId)) return;
-  await ctx.db.patch(person._id, { ownSessions: [...person.ownSessions, sessionId].slice(-MAX_SESSIONS) });
-}
+/** openAnother copies a row, and the copy is about the same ticket. */
+const isSameTicket = (one: Doc<"hostSessions">, other: Doc<"hostSessions">): boolean =>
+  one.ticketAt === other.ticketAt && one.issuer === other.issuer && one.company === other.company;
 
 async function openAnother(
   ctx: MutationCtx,

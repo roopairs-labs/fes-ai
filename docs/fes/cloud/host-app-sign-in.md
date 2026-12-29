@@ -191,3 +191,7 @@ says that AI is off in the app each time it is asked.
 Clerk doesn't say how a session was made. So when the person signs in by
 themselves within about three minutes of a pass, that session counts as the
 app's too, and ends with it. They can sign in again after that.
+
+With two passes in those minutes, for two apps or two companies, it can't tell
+which one a session came from. The page says so for the one it opens. Any other
+session from then stays refused, and signing in again later works.

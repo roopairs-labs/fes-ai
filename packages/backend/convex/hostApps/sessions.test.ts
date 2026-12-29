@@ -358,7 +358,6 @@ describe("which session a pass opened", () => {
 
   test("a page that never says so gains nothing: Clerk tells us", async () => {
     const { chat } = await hostChat();
-    await getTicket(chat, { at: Date.now() - 4 * SECOND });
     for (const sid of ["sess_quiet", "sess_quieter"]) {
       expect(await isIn(chat, sid)).toBe(false);
       expect(await as(chat, sid).query(api.membership.access.me, {})).toMatchObject({ signedIn: false, checkingSession: true });
@@ -368,6 +367,30 @@ describe("which session a pass opened", () => {
     await tell(chat, "off");
     expect(await isIn(chat, "sess_quiet")).toBe(false);
     expect(await isIn(chat, "sess_quieter")).toBe(false);
+  });
+
+  test("with two tickets at a time, only the page can say which one it was", async () => {
+    const { chat } = await hostChat();
+    const other = await getTicket(chat, { company: "43" });
+    await created(chat, "sess_new");
+    expect(await isIn(chat, "sess_new")).toBe(false);
+    expect(await as(chat, "sess_new").mutation(api.hostApps.sessions.begin, { arrival: other, fresh: true })).toBe("ready");
+    await created(chat, "sess_new");
+    await tell(chat, "off");
+    expect(await isIn(chat, "sess_new")).toBe(true);
+    await tell(chat, "off", { company: "43" });
+    expect(await isIn(chat, "sess_new")).toBe(false);
+  });
+
+  test("a session that is known to be their own stays so, whatever comes in late", async () => {
+    const { chat, arrival } = await hostChat();
+    await created(chat, "sess_own");
+    const another = await getTicket(chat);
+    expect(await as(chat, "sess_own").mutation(api.hostApps.sessions.begin, { arrival: another, fresh: true })).toBe("ready");
+    expect((await rowOf(chat, another))!.sessionId).toBeUndefined();
+    expect((await rowOf(chat, arrival))!.sessionId).toBe("sess_acme");
+    await tell(chat, "off");
+    expect(await isIn(chat, "sess_own")).toBe(true);
   });
 
   test("their own sign-in at another time stays their own", async () => {

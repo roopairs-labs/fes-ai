@@ -53,8 +53,13 @@ export async function isOver(ctx: Ctx, session: Doc<"hostSessions">): Promise<bo
  *  which one it is. Also so for a token that doesn't say which session it's for. */
 export async function isUnknown(ctx: Ctx, { sid, subject }: UserIdentity): Promise<boolean> {
   const person = await hostPerson(ctx, subject);
-  return person !== null && !(typeof sid === "string" && person.ownSessions.includes(sid));
+  return person !== null && !(typeof sid === "string" && isOwn(person, sid));
 }
+
+/** Whether Clerk has shown that this session isn't from a ticket. That never
+ *  changes. */
+export const isOwn = (person: Doc<"hostPeople"> | null, sessionId: string): boolean =>
+  person !== null && person.ownSessions.includes(sessionId);
 
 export async function isCallerOver(ctx: Ctx, identity: UserIdentity): Promise<boolean> {
   const session = await hostSessionOf(ctx, identity);
