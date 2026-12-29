@@ -10,6 +10,7 @@ import { chargeUsage, FREE_MESSAGES_FEATURE_ID } from "../usageLedger";
 import { accessGateFor, type AccessGate } from "../membership/accessGate";
 import { bestEffort } from "./bestEffort";
 import { AI_COST_FEATURE_ID, MODEL_IDS, type ModelKey } from "./billing";
+import { replyModelAnalytics } from "./modelRoute";
 import { turnTelemetry } from "./turnTelemetry";
 import { wholeText } from "./wholeText";
 
@@ -155,6 +156,9 @@ export const finalizeAssistantTurnArgs = {
   // tier default when an admin override is active. Optional for scheduled
   // finalizes already in flight across a deploy.
   modelSlug: v.optional(v.string()),
+  planProvider: v.optional(
+    v.union(v.literal("chatgpt"), v.literal("grok"), v.literal("claude")),
+  ),
   isPaid: v.boolean(),
   // Platinum's Fast tier is on the house: the turn reports its real cost to
   // analytics but never touches the usage pool or the message's usageCost.
@@ -239,6 +243,8 @@ export async function finalizeAssistantTurn(
   args: FinalizeAssistantTurnArgs,
 ): Promise<void> {
   const modelKey = args.model as ModelKey;
+  const modelAnalytics = replyModelAnalytics(args.planProvider);
+  const cost = args.planProvider ? 0 : args.cost;
   const { captureAiGeneration, captureServerEvent, updateBraintrustSpan } =
     turnTelemetry(args.incognito);
 
@@ -248,17 +254,17 @@ export async function finalizeAssistantTurn(
       distinctId: args.customerId,
       traceId: args.assistantId,
       model: args.modelSlug ?? MODEL_IDS[modelKey],
-      provider: "openrouter",
-      baseUrl: "https://openrouter.ai/api/v1",
+      ...modelAnalytics.identity,
       spanName: "chat",
       input: args.analyticsInput,
       outputChoices: [{ role: "assistant", content: args.text }],
       inputTokens: args.inputTokens,
       outputTokens: args.outputTokens,
-      totalCostUsd: args.cost,
+      totalCostUsd: cost,
       latencySeconds: args.latencyMs / 1000,
       isError: false,
       properties: {
+        ...modelAnalytics.properties,
         thread_id: args.threadId,
         tier: modelKey,
         thinking: args.thinking,
@@ -280,12 +286,13 @@ export async function finalizeAssistantTurn(
       input: args.analyticsInput,
       output: args.text,
       metrics: {
-        cost_usd: args.cost,
+        cost_usd: cost,
         prompt_tokens: args.inputTokens,
         completion_tokens: args.outputTokens,
         latency_ms: args.latencyMs,
       },
       metadata: {
+        ...modelAnalytics.properties,
         model: args.modelSlug ?? MODEL_IDS[modelKey],
         tier: modelKey,
         paid: args.isPaid,
@@ -309,6 +316,7 @@ export async function finalizeAssistantTurn(
         distinctId: args.customerId,
         properties: {
           ...args.performance,
+          ...modelAnalytics.properties,
           provider_duration_ms: args.latencyMs,
           model: args.modelSlug ?? MODEL_IDS[modelKey],
           tier: modelKey,
@@ -323,13 +331,13 @@ export async function finalizeAssistantTurn(
   // usage cost — the usage tab should show the user what they were charged,
   // and they weren't charged anything. The analytics above already carry the
   // real number, so our books stay honest either way.
-  const billable = args.unmetered !== true;
-  const turnCost = billable && typeof args.cost === "number" ? args.cost : 0;
+  const billable = !args.planProvider && args.unmetered !== true;
+  const turnCost = billable && typeof cost === "number" ? cost : 0;
 
   // Billing is NOT best-effort. Every charge is written to the usage ledger
   // first and retried by its sweeper until Autumn confirms it, so a slow API,
   // a 500, or this isolate going away can only delay a charge — never drop it.
-  if (args.isPaid) {
+  if (!args.planProvider && args.isPaid) {
     await chargeUsage(ctx, {
       customerId: args.customerId,
       idempotencyKey: `${args.assistantId}:${args.streamId}:ai`,
@@ -339,7 +347,7 @@ export async function finalizeAssistantTurn(
       assistantId: args.assistantId,
       messageCost: turnCost,
     });
-  } else {
+  } else if (!args.planProvider) {
     // Free customers are metered by message count, not dollars — but the
     // message still carries what it cost so the usage tab can show it.
     // An image pass unlocks the model, not extra allowance: every successful
