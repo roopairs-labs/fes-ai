@@ -49,7 +49,10 @@ export function buildSheet(
 ): FesDataSheet {
   if (reply.kind === "found") {
     const inputs = (definition(`${tool}_input`).properties ?? {}) as Record<string, unknown>;
-    const body = askOrList(FOUND[tool](reply.output as never), (field) => field in inputs);
+    const body = askOrList(FOUND[tool](reply.output as never), {
+      takes: (field) => field in inputs,
+      lists: tool !== "get_replacements",
+    });
     const empty = body.offers.length === 0 && body.sections.every((section) => section.rows.length === 0);
     return { tool, ...body, ...(empty ? { sections: [{ rows: [row("On file", unknown(NOTHING_LISTED))] }] } : {}) };
   }

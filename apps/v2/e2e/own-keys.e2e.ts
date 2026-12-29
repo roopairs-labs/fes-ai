@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 
+import { sendKey } from "./settings/helpers";
 import { expect, test } from "./support/fixtures";
 
 /* "Your API keys" in Settings > Models. What each provider says about a key is
@@ -98,7 +99,7 @@ for (const { name } of PROVIDERS) {
 
     await button(page, `Add ${name} key`).click();
     await field(page, name).fill(`outage-refused-${crypto.randomUUID()}`);
-    await button(page, "Save key").click();
+    await sendKey(page);
     await expect(page.getByText("Not checked yet")).toBeVisible();
     await expect(field(page, name)).toBeVisible();
 
@@ -112,7 +113,7 @@ test("a key is still there after a reload", async ({ page, signIn }) => {
   await open(page);
   await button(page, "Add OpenAI key").click();
   await field(page, "OpenAI").fill("good-key-0001");
-  await button(page, "Save key").click();
+  await sendKey(page);
   await expect(page.getByText("Ends in 0001 · Working")).toBeVisible();
 
   await page.reload();

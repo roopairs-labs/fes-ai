@@ -3,13 +3,14 @@ import { v } from "convex/values";
 import { balanceHoldValidator } from "./billing/balanceLocks";
 import { personalUsageSource, usageAssistantAttempt } from "./billing/usageFunding";
 import { freeTierTables } from "./freeTier/tables";
-import { modelKeyTables } from "./modelKeys/tables";
+import { directKeyProvider, modelKeyTables } from "./modelKeys/tables";
 import { workspaceModelKeyTables } from "./workspaceModelKeys/tables";
 import { aiPlanTables } from "./aiPlans/tables";
 import { slotTables } from "./slots/tables";
 import { connectorTables } from "./connectors/tables";
 import { procurementTables } from "./procurement/tables";
 import { agentTables } from "./agentKit/tables";
+import { messageAppRecordFields, threadAppRecordFields } from "./appRecords/value";
 import { membershipTables } from "./membership/tables";
 import { sharingTables } from "./sharing/tables";
 import { guestTables } from "./guests/tables";
@@ -63,6 +64,7 @@ export default defineSchema({
   ...modulePreferenceTables,
   ...workspaceModuleTables,
   threads: defineTable({
+    ...threadAppRecordFields,
     userId: v.string(),
     title: v.string(),
     titleStatus: v.optional(
@@ -198,6 +200,7 @@ export default defineSchema({
 
   messages: defineTable({
     threadId: v.id("threads"),
+    ...messageAppRecordFields,
     userId: v.string(),
     role: v.union(v.literal("user"), v.literal("assistant")),
     content: v.string(),
@@ -245,6 +248,9 @@ export default defineSchema({
     search: v.optional(v.boolean()),
     usageCost: v.optional(v.number()),
     personalUsageSource: v.optional(personalUsageSource),
+    /** The provider whose saved key it was sent to run on, or null for none
+     *  (modelKeys/sentOn.ts). */
+    ownKey: v.optional(v.union(directKeyProvider, v.null())),
     includedUsageCost: v.optional(v.number()),
     freeUsageUnits: v.optional(v.number()),
     // Of usageCost, the portion billed to the purchased extra-usage bucket
@@ -323,6 +329,7 @@ export default defineSchema({
   // Same payload sendUserMessage takes, held until it's this message's go.
   queuedMessages: defineTable({
     threadId: v.id("threads"),
+    ...messageAppRecordFields,
     userId: v.string(),
     content: v.string(),
     attachments: v.optional(v.array(attachmentValidator)),
@@ -336,6 +343,9 @@ export default defineSchema({
     clientSendId: v.optional(v.string()),
     // Becomes messages.typed when this is sent.
     typed: v.optional(v.boolean()),
+    /** The provider whose saved key it was sent to run on, or null for none
+     *  (modelKeys/sentOn.ts). */
+    ownKey: v.optional(v.union(directKeyProvider, v.null())),
     createdAt: v.number(),
   })
     .index("by_thread_created_at", ["threadId", "createdAt"])

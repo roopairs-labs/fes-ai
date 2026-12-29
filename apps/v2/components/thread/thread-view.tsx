@@ -18,6 +18,7 @@ import {
   type ChatMessage,
   type OlderMessages,
 } from "@/lib/messages";
+import type { DefaultModel } from "@/lib/models";
 import { EASE_OUT } from "@/lib/motion";
 import { onDemand, useOnDemand } from "@/lib/on-demand";
 import { MASK_TEXT } from "@/lib/replay-guard";
@@ -89,7 +90,7 @@ export function ThreadView({
 }: {
   /** `undefined` while the thread is still loading — draws the spinner. */
   messages: ChatMessage[] | undefined;
-  onRetryMessage?: (message: ChatMessage) => void;
+  onRetryMessage?: (message: ChatMessage, onDefaultModel?: DefaultModel) => void;
   /** Save an edited user prompt (and regenerate the reply after it).
    *  `opened` is what onEditStart returned when the editor opened. A
    *  returned promise that rejects reopens the editor with the typed text. */
