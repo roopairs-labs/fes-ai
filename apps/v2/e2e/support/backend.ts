@@ -5,6 +5,7 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 
+import { ACME_JOBS_CONFIG } from "./acme-jobs";
 import { ISSUER } from "./clerk";
 import { FES_DATA_ENV } from "./fes-data";
 import { PLATFORM_ADMIN_ID, WEBHOOK_SECRET } from "./people";
@@ -37,6 +38,7 @@ const FUNCTION_ENV = {
   COMPOSIO_API_KEY: "e2e",
   FES_ACCESS_MODE: "invite_only",
   FES_CONNECTED_APPS: JSON.stringify([
+    ...ACME_JOBS_CONFIG,
     { mcpUrl: `${TRACKER_URL}/mcp`, aiOff: { codes: [AI_OFF_CODE] } },
     { mcpUrl: CHECKED_TRACKER_URL, checkSignIn: true },
   ]),

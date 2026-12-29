@@ -2,6 +2,8 @@ import type { UserContent } from "ai";
 
 import { MCP_LIST_TOOLS_NAME } from "./mcpToolListing";
 import type { Id } from "../_generated/dataModel";
+import type { PartialApprovalCard } from "../agentKit/partialApproval";
+import { partialApprovalSummary } from "../agentKit/partialApprovalOutcome";
 import { appsWithAiOff, isAiOffStep } from "../connectedApps/aiOff";
 import { isFesPhaseKind } from "../fes/kinds";
 import { summarizeLocatorForModel } from "../fes/locatorSummary";
@@ -239,6 +241,8 @@ export type AssistantHistoryPhase = {
   answered?: boolean;
   arguments?: string;
   approvalId?: string;
+  approvalReceipt?: true;
+  partialApproval?: PartialApprovalCard;
   decision?: string;
   outcome?: string;
   reason?: string;
@@ -413,7 +417,7 @@ export function assistantHistoryEvents(
     );
   }
   for (const phase of message.phases ?? []) {
-    if (phase.kind !== "mcp" || phase.pending || isAiOffStep(phase)) continue;
+    if (phase.kind !== "mcp" || phase.pending || phase.approvalReceipt || isAiOffStep(phase)) continue;
     if (phase.tool === MCP_LIST_TOOLS_NAME) continue;
     const label = [phase.server, phase.tool].filter(Boolean).join(" · ");
     if (!label) continue;
@@ -458,6 +462,14 @@ export function assistantHistoryEvents(
       phase.expiresAt < now;
     const mine = options?.runNow === undefined || options.runNow === phase.approvalId;
     const dead = options?.deadCards?.get(phase.approvalId ?? "");
+    if (phase.partialApproval?.approved?.length && phase.arguments) {
+      const outcome = phase.outcome ?? (dead ? "cancelled" : unconfirmed ? "unknown" : undefined);
+      const summary = partialApprovalSummary(phase.arguments, phase.partialApproval, outcome, phase.reason);
+      events.push(
+        `Approval card for "${phase.tool}" on ${phase.server ?? "an integration"}: ${summary}`,
+      );
+      continue;
+    }
     if (dead && !phase.outcome) {
       events.push(
         `whirl asked to run ${call}; it did not run, and its approval card can't run it any more. The reason, as the user would read it: "${dead}" If the user says yes or still wants it, call it again, which puts up a new card. If you can't call it, tell them what to do first.`,

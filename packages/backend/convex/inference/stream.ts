@@ -7,6 +7,7 @@ import { bestEffort } from "./bestEffort";
 import {
   AccessEndedError,
   accessGateFor,
+  createAccessGate,
   gatedFetch,
   isAccessDenial,
 } from "../membership/accessGate";
@@ -27,7 +28,7 @@ import { EMPTY_REPLY_FAILURE, repairFinalReply } from "./replyRepair";
 import { createTurnUsageMeter } from "./turnUsage";
 import { OutboundTimeoutError } from "../outbound/call";
 import { chargeUsage } from "../usageLedger";
-import { createReplyBilling, usesSharedReplyBalance } from "../billing/replyHolds";
+import { createReplyBilling } from "../billing/replyHolds";
 import { WORKSPACE_BILLING_UNAVAILABLE, workspaceBillingEnabled, workspaceBillingTarget } from "../billing/workspace";
 import { readCapabilityGates } from "./capabilityGates";
 import { buildSystemPrompt } from "../prompts";
@@ -79,7 +80,8 @@ import { planSentinel } from "../aiPlans/problems";
 import { resolveDirectRoute } from "../modelKeys/direct";
 import { plainRefusalMessage } from "../modelKeys/plainRefusals";
 import { rejectedKeyProblem } from "../modelKeys/rejection";
-import { modelKeySentinel, resolveOpenRouterKey } from "../modelKeys/resolve";
+import { modelKeySentinel } from "../modelKeys/resolve";
+import { authorizeBoundSpend, resolveReplyKey, sharedReplyBalance, workspaceKeyRefused } from "../workspaceModelKeys/reply";
 import {
   chatTurnModel,
   freeCapSentinel,
@@ -423,6 +425,10 @@ export async function runAssistantTurn(
   // first denial is final and ends the turn (onTurnAccessEnded, wired to
   // the abort controller once the stream writer starts).
   let onTurnAccessEnded: () => void = () => {};
+  // Set when a company-key dispatch is refused because the original workspace
+  // no longer authorizes this person. The per-step gate otherwise only checks
+  // FES AI entitlement, including the captured billing workspace.
+  let workspaceStop: string | null = null;
 
   // Retried on Convex's 1 s timeout: losing this read used to end the turn
   // before anything could mark the reply as failed (QA prompt 27).
@@ -433,7 +439,7 @@ export async function runAssistantTurn(
       userName,
     }),
   );
-  const access = accessGateFor(ctx, userId, {
+  let access = accessGateFor(ctx, userId, {
     onDenied: () => onTurnAccessEnded(),
     billingWorkspaceId: requestInfo.billingWorkspaceId,
   });
@@ -477,8 +483,10 @@ export async function runAssistantTurn(
   // A model on the user's own AI plan runs on that plan (aiPlans/chat.ts). One
   // from a provider they have their own key with runs on that key
   // (modelKeys/direct.ts). Everything else goes to OpenRouter on the user's
-  // own key, else the deployment's (modelKeys/resolve.ts). With neither, the
-  // message becomes the add-a-key prompt instead of being left to the watchdog.
+  // own key, else the company's, else the deployment's
+  // (workspaceModelKeys/reply.ts). A failed own key does not move to the
+  // company key. A failed company key stops, and does not move to credits or
+  // free. With none of those, the message becomes the add-a-key prompt.
   let route: ModelRoute;
   const picked = givenPlan
     ? null
@@ -515,24 +523,43 @@ export async function runAssistantTurn(
     });
     return;
   } else {
-    const key = await resolveOpenRouterKey(ctx, userId);
-    if (!key.ok) {
-      console.warn("assistant_turn_needs_model_key", { streamId, problem: key.problem });
+    const key = await resolveReplyKey(ctx, userId, requestInfo.companyKey);
+    if (key.outcome === "stop") {
+      console.warn("assistant_turn_needs_model_key", { streamId });
       await ctx.runMutation(internal.inference.setAssistantStatus, {
         ...attempt,
         status: "error",
-        content: modelKeySentinel(key.problem),
+        content: key.content,
       });
       return;
     }
-    route = { kind: "openrouter", apiKey: key.apiKey, source: key.source };
+    route = key.route;
+  }
+  const companyRoute = route.kind === "openrouter" && route.source === "workspace" ? route : null;
+  if (companyRoute) {
+    const entitlement = access;
+    access = createAccessGate(
+      async () => {
+        if (!(await entitlement.allowed())) return false;
+        const spend = await authorizeBoundSpend(ctx, {
+          userId,
+          workspaceId: companyRoute.workspaceId,
+          keyId: companyRoute.keyId,
+          keyCipher: companyRoute.keyCipher,
+        });
+        if (spend.ok) return true;
+        workspaceStop = spend.content;
+        return false;
+      },
+      { onDenied: () => onTurnAccessEnded() },
+    );
   }
   const planProvider = route.kind === "plan" ? route.provider : undefined;
   const keyProvider = route.kind === "key" ? route.model.provider : undefined;
   // The provider bills the user itself, so no plan of ours covers the model and
   // no price comes back.
   const billedElsewhere = route.kind !== "openrouter";
-  const sharedBalance = usesSharedReplyBalance(route);
+  const sharedBalance = sharedReplyBalance(route);
   const personalUsageSource = route.kind === "plan" ? "plan" : sharedBalance ? undefined : "key";
   // What a failed reply says: the add-a-key prompt when the provider refused the
   // user's own key partway (modelKeys/rejection.ts), else what went wrong.
@@ -541,9 +568,26 @@ export async function runAssistantTurn(
       const problem = planProblemOf(error);
       return problem ? planSentinel(route.provider, problem) : turnErrorMessage(error, privacy);
     }
-    const key = route.kind === "key"
-      ? { apiKey: route.apiKey, source: "user" as const, provider: route.model.provider }
-      : route;
+    if (route.kind === "openrouter") {
+      if (route.source === "workspace") {
+        const refused = companyRoute
+          ? await workspaceKeyRefused(ctx, { error, binding: companyRoute })
+          : null;
+        return refused ?? turnErrorMessage(error, privacy);
+      }
+      const problem = await rejectedKeyProblem(ctx, {
+        error,
+        userId,
+        key: { apiKey: route.apiKey, source: route.source },
+      });
+      if (problem) return modelKeySentinel(problem);
+      return turnErrorMessage(error, privacy);
+    }
+    const key = {
+      apiKey: route.apiKey,
+      source: "user" as const,
+      provider: route.model.provider,
+    };
     const problem = await rejectedKeyProblem(ctx, { error, userId, key });
     if (problem) return modelKeySentinel(problem, keyProvider);
     const said = turnErrorMessage(error, privacy);
@@ -555,7 +599,8 @@ export async function runAssistantTurn(
   // this only catches a stale tab.
   const searchEnabled = requestInfo.search && exaApiKey !== undefined;
   // Billing is optional (see createBillingClient): without it every gate
-  // below stays open and nothing is deducted.
+  // below stays open and nothing is deducted. A company key is not the shared
+  // balance, so readsCompanyPlan stays false and Autumn is not opened.
   const billing = createBillingClient();
   const billingTarget = workspaceBillingEnabled() && requestInfo.billingWorkspaceId
     ? workspaceBillingTarget(requestInfo.billingWorkspaceId)
@@ -983,7 +1028,7 @@ export async function runAssistantTurn(
           await runMutation(internal.inference.setAssistantStatus, {
             ...attempt,
             status: "complete",
-            content: [text.trimEnd(), ACCESS_ENDED_NOTICE].filter(Boolean).join("\n\n"),
+            content: [text.trimEnd(), workspaceStop ?? ACCESS_ENDED_NOTICE].filter(Boolean).join("\n\n"),
           });
         }
         terminalStatusWritten = true;
@@ -2897,6 +2942,7 @@ export async function runAssistantTurn(
                 pending: true,
                 server: integration,
                 tool,
+                ...(approvedCall.partialApproval ? { approvalReceipt: true } : {}),
                 ...resolveMcpLifecycleMetadata(requestInfo.mcpServers, integration, tool),
               },
               idempotencyKey: `approved:${approvalId}`,
