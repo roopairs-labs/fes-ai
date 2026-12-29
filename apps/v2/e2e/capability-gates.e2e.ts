@@ -27,14 +27,15 @@ test("search and context tools keep their place and only ask free users to upgra
     await expect(search).toContainText("Upgrade");
     await expect(compact).toContainText("Upgrade");
     await search.click();
-    await expect(page.getByRole("dialog", { name: "Choose a plan" })).toBeVisible();
+    await expect(page).toHaveURL(/\/pricing$/);
+    await expect(page.getByRole("heading", { name: "Pick your gear" })).toBeVisible();
   } else {
     await expect(search).not.toContainText("Upgrade");
     await expect(compact).not.toContainText("Upgrade");
   }
 
   await account.set({ plan: "mini", balances: { usage: 1 } });
-  await page.reload();
+  await page.goto("/");
   await expect(page.getByRole("img", { name: "mini plan" })).toBeVisible();
   await composer.fill("/");
   await expect(search).not.toContainText("Upgrade");
