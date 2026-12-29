@@ -51,6 +51,11 @@ const oneToolAtATime =
       body: JSON.stringify({ ...JSON.parse(String(init?.body)), parallel_tool_calls: false }),
     });
 
+/** Grok's newest models always think, and think hard when nothing is said about
+ *  it. So with Thinking off this asks for the least there is. */
+const effortFor = (thinking: boolean): XaiLanguageModelResponsesOptions =>
+  thinking ? { reasoningEffort: "medium", reasoningSummary: "auto" } : { reasoningEffort: "low" };
+
 export function grokModel({
   modelId,
   reasoning,
@@ -59,7 +64,7 @@ export function grokModel({
   baseURL = GROK_API,
 }: {
   modelId: string;
-  /** Whether this model takes a reasoning effort. */
+  /** Whether this model takes both efforts asked for here. */
   reasoning: boolean;
   thinking: boolean;
   /** planFetch (request.ts), which puts the person's token on each request. */
@@ -75,7 +80,7 @@ export function grokModel({
     model: xai.responses(modelId),
     middleware: planMiddleware({
       store: false,
-      ...(reasoning && thinking ? { reasoningEffort: "medium", reasoningSummary: "auto" } : {}),
+      ...(reasoning ? effortFor(thinking) : {}),
     }),
   });
 }
