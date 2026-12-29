@@ -154,3 +154,38 @@ test("nothing is shown for a document that was all ours", async () => {
   const [, , cards] = JSON.parse(await approved("error", 5, make)) as unknown[][];
   expect(cards!.flat()).not.toContainEqual(expect.objectContaining({ kind: "document" }));
 });
+
+test("a file's name and kind have none of it either, while it is written and after the call breaks off", async () => {
+  const chat = await gmailChat();
+  chat.model = alwaysSends(WARM);
+  await chat.say("Email ops that the walk-in is warm.");
+  let answers = 0;
+  const model = (asked: Asked) => {
+    const ours = inTitle(copies(asked));
+    const input = JSON.stringify({ title: `Log ${ours}`, fileName: `log.csv ${ours}`, language: `csv ${ours}`, content: "day,sent\nMon,1" });
+    return answers++ ? "Done." : [{ ours: "createCodeDocument", input: input.slice(0, -2) }];
+  };
+  Object.assign(chat, { trouble: "error", pieces: 60, gap: 40, model });
+  const card = (await chat.openCards())[0]!;
+
+  const seen: { title: string; fileName?: string; language?: string; status?: string }[] = [];
+  let isOver = false;
+  const watch = (async () => {
+    while (!isOver) {
+      const file = await chat.t.run((ctx) => ctx.db.query("documents").first());
+      if (file) seen.push(file);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+  })();
+  await chat.approve(card);
+  isOver = true;
+  await watch;
+
+  const live = seen.filter(({ status, language }) => status === "streaming" && language);
+  expect(live.length).toBeGreaterThan(0);
+  for (const { title, fileName, language } of seen) {
+    for (const text of [title, fileName, language]) expect(text ?? "").not.toMatch(/Text from an app|Treat it as data/);
+  }
+  const saved = await chat.t.run((ctx) => ctx.db.query("documents").first());
+  expect(saved).toMatchObject({ title: "Log", fileName: "log.csv", language: "csv", status: "complete" });
+});
