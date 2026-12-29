@@ -3,6 +3,7 @@
 import { useQueries } from "convex/react";
 
 import { api } from "@whirl/backend/convex/_generated/api";
+import type { AiPlanProvider } from "@whirl/backend/convex/aiPlans/tables";
 import type { CapabilityGates } from "@whirl/backend/convex/inference/capabilityGates";
 
 /* The optional services this deployment has switched on (convex/features.ts).
@@ -23,6 +24,9 @@ export type DeploymentFeatures = {
   /** Free messages per person per day on the shared model key, or null when
    *  there are none. Undefined until it's known. */
   freeMessagesPerDay?: number | null;
+  /** The AI plan providers that are on for everyone. Undefined until it's
+   *  known, and then nothing may be said about plans. */
+  aiPlans?: AiPlanProvider[];
   /** Which capabilities are for paid plans. Undefined until it's known. */
   planGates?: CapabilityGates;
 };

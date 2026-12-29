@@ -11,6 +11,9 @@ export const metadata: Metadata = {
   description: DEFAULT_DESCRIPTION,
 };
 
+/* The menu has a link that follows a switch on the server. */
+export const revalidate = 60;
+
 export default function AboutLayout({
   children,
 }: {

@@ -5,6 +5,7 @@ import { IconX } from "@tabler/icons-react";
 
 import { Dialog, DialogClose, DialogContent } from "@/components/ui/dialog";
 import { FesLogo } from "@/components/fes-logo";
+import { useDeploymentFeatures } from "@/lib/deployment-features";
 import { AuthPanels, type AuthMode } from "./auth-panels";
 
 /* Where focus goes when the dialog closes: whatever had it when the dialog
@@ -43,6 +44,8 @@ export function AuthModal({
 }) {
   const [mode, setMode] = useState<AuthMode>(initialMode);
   const opener = useOpener(open);
+  /* Asked for before the dialog opens, so the sign-up form comes up with it. */
+  useDeploymentFeatures();
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>

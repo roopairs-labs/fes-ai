@@ -3,6 +3,8 @@ import { ConvexError } from "convex/values";
 import { PHASE_PRODUCTION_BUILD } from "next/constants";
 
 import { api } from "@whirl/backend/convex/_generated/api";
+import type { AiPlanProvider } from "@whirl/backend/convex/aiPlans/tables";
+import type { ModelKeyProvider } from "@whirl/backend/convex/modelKeys/tables";
 
 import { monthlyPlanPrice, type PlanPrices } from "./plan-price";
 
@@ -20,6 +22,16 @@ export type PublicOffer = {
   freeMessagesPerDay?: number | null;
 };
 
+/* What the pages may say about people's own AI plans and keys. */
+export type OwnWaysToPay = {
+  /** The AI plan providers that are on for everyone. */
+  aiPlans: AiPlanProvider[];
+  /** Whose API keys can be saved. */
+  keyProviders: ModelKeyProvider[];
+  /** Billing is on, so there are credits too. */
+  credits: boolean;
+};
+
 const TIMEOUT_MS = 5_000;
 
 const fetchWithTimeout = ((input, init) =>
@@ -28,11 +40,22 @@ const fetchWithTimeout = ((input, init) =>
     signal: AbortSignal.timeout(TIMEOUT_MS),
   })) as typeof fetch;
 
+function backend() {
+  const url = process.env.NEXT_PUBLIC_CONVEX_URL;
+  if (!url) throw new Error("NEXT_PUBLIC_CONVEX_URL is not set");
+  return new ConvexHttpClient(url, { fetch: fetchWithTimeout });
+}
+
+/** Without the prices, which the billing provider is asked for: no page about
+ *  plans, and no menu, waits for those. */
+export async function readOwnWaysToPay(): Promise<OwnWaysToPay> {
+  const { aiPlans = [], keyProviders = [], billing } = await backend().query(api.features.get, {});
+  return { aiPlans, keyProviders, credits: billing };
+}
+
 export async function readPublicOffer(): Promise<PublicOffer> {
   try {
-    const url = process.env.NEXT_PUBLIC_CONVEX_URL;
-    if (!url) throw new Error("NEXT_PUBLIC_CONVEX_URL is not set");
-    const client = new ConvexHttpClient(url, { fetch: fetchWithTimeout });
+    const client = backend();
     const features = await client.query(api.features.get, {});
     const prices: PlanPrices = {};
     if (features.billing) {
