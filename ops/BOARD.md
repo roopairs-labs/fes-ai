@@ -2,9 +2,9 @@
 
 Kept by the release owner (FESA-53) and updated with each release. Assignments come from the Captain's roster.
 
-Last change: 2026-12-29 06:50 PT.
+Last change: 2026-12-29 07:34 PT.
 
-67 threads: 44 working, 23 stopped. PRs into `fes/cloud-integration`: 11 open, 557 merged, 4 closed.
+67 threads: 44 working, 23 stopped. PRs into `fes/cloud-integration`: 10 open, 561 merged, 4 closed.
 
 ## Releases to production
 
@@ -109,6 +109,8 @@ Last change: 2026-12-29 06:50 PT.
 | 93 | Dec 29, 05:28 | fes-ai#648 chat says plainly when an app's admins turned AI off in it, for apps named in a setting that is still empty | `7fb4e4b` | Live. All 42 smoke checks pass with nothing new against release 92, and the live styles match a clean build. No real app was asked. No schema change; it can simply be reverted. |
 | 94 | Dec 29, 05:45 | fes-ai#650 replies on the shared key are paid for by the sender's workspace, once billing is on (billing is off) | `72007da` | Live. All 42 smoke checks pass with nothing new against release 93, and the live styles match a clean build. Billing is off in production and FES_WORKSPACE_BILLING is unset. No real payment was made. Once billing has been on, keep `billingWorkspaceId` on messages and waiting messages, and `workspaceId` on usageCharges. |
 | 95 | Dec 29, 06:22 | fes-ai#652 chat can ask FES Data about machines, parts, manuals and offers (switched off) | `1351db6` | Live. All 42 smoke checks pass with nothing new against release 94, and the live styles match a clean build. Off while FES_DATA_ENABLED is unset, and the service isn't live. Once it has been on, keep the new `fes_data` card kind in the schema. |
+| 96 | Dec 29, 06:44 | fes-ai#663 a connected app can let people approve only some of its proposed changes (no app is set up for it); fes-ai#653 replies can run on a company's own OpenRouter key (switched off) | `a4ac477` | Live. All 42 smoke checks pass with nothing new against release 95, and the live styles match a clean build. No real app or provider key was tried. Nothing new is stored while both are off. Once used, keep `partialApproval`, `approvalReceipt` and `companyKey` in the schema. |
+| 97 | Dec 29, 07:11 | fes-ai#666 six features get their own paid-only switch (all off); fes-ai#664 the sign-up line and page about ways to pay for AI (switched off); fes-ai#668 connected-app settings for a registered sign-in client and answer blocks (nothing uses the client yet) | `9fe0b28` | Live. All 42 smoke checks pass with nothing new against release 96, and the live styles match a clean build. Billing is off and no plan is on for everyone, so nothing changes for people. No schema change; it can simply be reverted. |
 
 ## Threads
 
