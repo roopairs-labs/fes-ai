@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useUser } from "@clerk/nextjs";
 import { IconCoinFilled, IconLogin2 } from "@tabler/icons-react";
 
@@ -8,6 +8,7 @@ import { AuthModal } from "@/components/auth/auth-modal";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useCustomer } from "@/lib/billing";
+import { CREDITS_NAME } from "@/lib/credits-name";
 import { useBillingState } from "@/lib/deployment-features";
 import { readExtraUsage } from "@/lib/extra-usage";
 import { NO_PAID_PLANS } from "@/lib/free-tier";
@@ -16,6 +17,7 @@ import { useRecentUsage } from "@/lib/usage-data";
 import { UsageMeter } from "../../usage-meter";
 import { SettingsCard, SettingsHeader, SettingsRow } from "../settings-rows";
 import { ExtraUsageActivity } from "./extra-usage-activity";
+import { CreditsCheckoutReturn } from "./credits-checkout-return";
 import { TopUpCard } from "./topup-card";
 
 /* The extra-usage tab, ported from v1's settings modal: balance at the top,
@@ -23,14 +25,19 @@ import { TopUpCard } from "./topup-card";
 export function ExtraUsageSection() {
   const billing = useBillingState();
   const { user, isLoaded } = useUser();
-  const { customer, isLoading } = useCustomer();
+  const { customer, isLoading, error, refetch } = useCustomer();
   const rows = useRecentUsage(200);
   const [authOpen, setAuthOpen] = useState(false);
+  const [returnedFromCheckout, setReturnedFromCheckout] = useState(false);
+
+  useEffect(() => {
+    setReturnedFromCheckout(new URLSearchParams(window.location.search).get("checkout") === "credits");
+  }, []);
 
   const header = (
     <SettingsHeader
-      title="Extra usage"
-      description="A prepaid balance for when your plan's usage runs out."
+      title="Credits"
+      description={`Purchase ${CREDITS_NAME} for when your plan’s included usage runs out.`}
     />
   );
 
@@ -39,14 +46,14 @@ export function ExtraUsageSection() {
   const loading =
     !isLoaded ||
     billing === "unknown" ||
-    (billing === "on" && !customer && (isLoading || !!user));
+    (billing === "on" && !customer && isLoading && !error);
   if (loading) {
     return (
       <>
         {header}
         <SettingsCard>
           <div className="p-4">
-            <Skeleton className="h-3.5 w-24" />
+            <span role="status" className="text-sm text-muted-foreground">Loading your credit balance…</span>
             <Skeleton className="mt-3 h-7 w-28" />
             <Skeleton className="mt-3 h-1.5 w-full rounded-full" />
           </div>
@@ -63,7 +70,7 @@ export function ExtraUsageSection() {
           <SettingsRow
             icon={IconLogin2}
             title="You're signed out"
-            description="Sign in to see and top up your extra usage."
+            description="Sign in to see or buy credits."
             control={
               <Button variant="secondary" onClick={() => setAuthOpen(true)}>
                 Sign in
@@ -85,6 +92,22 @@ export function ExtraUsageSection() {
             icon={IconCoinFilled}
             title="Nothing to top up"
             description={NO_PAID_PLANS}
+          />
+        </SettingsCard>
+      </>
+    );
+  }
+
+  if (error || !customer) {
+    return (
+      <>
+        {header}
+        <SettingsCard>
+          <SettingsRow
+            icon={IconCoinFilled}
+            title="We couldn’t load your credit balance."
+            description="Try again before opening checkout."
+            control={<Button variant="secondary" onClick={() => void refetch().catch(() => null)}>Try again</Button>}
           />
         </SettingsCard>
       </>
@@ -130,6 +153,7 @@ export function ExtraUsageSection() {
     <>
       {header}
       <div className="flex flex-col gap-4">
+        {returnedFromCheckout && <CreditsCheckoutReturn buyer={user.id} refetch={refetch} />}
         <SettingsCard>
           <div className="p-4">
             <span className="text-sm font-medium">Balance</span>
@@ -143,6 +167,9 @@ export function ExtraUsageSection() {
                   {formatUsd(extra.used)} spent of {formatUsd(extra.included)}{" "}
                   added all-time. It never expires.
                 </p>
+                {extra.balance === 0 && (
+                  <p className="mt-2 text-sm text-muted-foreground">You’re out of credits. Add more if you need them.</p>
+                )}
               </>
             ) : (
               <p className="mt-1 text-[13px]/[18px] text-muted-foreground">
@@ -152,7 +179,7 @@ export function ExtraUsageSection() {
           </div>
         </SettingsCard>
 
-        <TopUpCard />
+        <TopUpCard buyer={user.id} granted={extra.included} />
 
         <ExtraUsageActivity rows={rows} />
       </div>

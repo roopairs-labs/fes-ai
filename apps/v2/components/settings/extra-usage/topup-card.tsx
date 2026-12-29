@@ -1,114 +1,51 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { IconPlus } from "@tabler/icons-react";
+import { useAction } from "convex/react";
+import { ConvexError } from "convex/values";
+import { api } from "@whirl/backend/convex/_generated/api";
 
 import { Button } from "@/components/ui/button";
-import { useCustomer } from "@/lib/billing";
-import { billingAnswer, chargeCard, UnconfirmedError } from "@/lib/billing-answer";
+import { CREDITS_NAME } from "@/lib/credits-name";
 import {
-  clampTopupAmount,
-  EXTRA_USAGE_FEATURE_ID,
-  EXTRA_USAGE_PRODUCT_ID,
   MAX_TOPUP_USD,
   MIN_TOPUP_USD,
   TOPUP_PRESETS,
 } from "@/lib/extra-usage";
 import { formatUsd } from "@/lib/money";
-import { showToast } from "@/lib/toasts";
-import { ConfirmDialog } from "../../confirm-dialog";
 import { SettingsCard } from "../settings-rows";
-
-type AmountSelection = { mode: "preset" | "custom"; amount: number };
+import { rememberCreditsCheckout } from "./credits-checkout-return";
 
 const WELL_SHADOW =
   "shadow-[inset_0_0_0_1px_var(--well-outline),inset_0_1px_0_0_var(--well-highlight)]";
 
-/**
- * Lets a paid customer top up their separate extra-usage bucket by buying the
- * one-off `extra_usage` product ($1 per credit) — spent only after their
- * plan's included usage runs out. Ported from v1: try `checkout` (redirect to
- * Stripe when a URL comes back), otherwise confirm and `attach` against the
- * card on file — never a silent charge.
- */
-export function TopUpCard() {
-  const { checkout, attach, refetch } = useCustomer();
-  const [selection, setSelection] = useState<AmountSelection>({
-    mode: "preset",
-    amount: TOPUP_PRESETS[1],
-  });
+export function TopUpCard({ buyer, granted }: { buyer: string; granted: number }) {
+  const checkout = useAction(api.billing.creditsCheckout.start);
+  const [preset, setPreset] = useState<number | null>(TOPUP_PRESETS[1]);
   const [customText, setCustomText] = useState("");
   const [busy, setBusy] = useState(false);
-  // Set when checkout completes without a redirect URL (card on file): we
-  // confirm the charge before attaching.
-  const [confirmAmount, setConfirmAmount] = useState<number | null>(null);
-
-  const amount =
-    selection.mode === "custom"
-      ? clampTopupAmount(Number(customText))
-      : selection.amount;
-  const customValid =
-    selection.mode === "preset" ||
-    (customText.trim() !== "" &&
-      Number.isFinite(Number(customText)) &&
-      Number(customText) >= MIN_TOPUP_USD);
-
-  const finishAttach = async (value: number) => {
-    setBusy(true);
-    let charge: "done" | "paying";
-    try {
-      charge = await chargeCard(
-        attach({
-          productId: EXTRA_USAGE_PRODUCT_ID,
-          options: [{ featureId: EXTRA_USAGE_FEATURE_ID, quantity: value }],
-        }),
-      );
-    } catch (error) {
-      showToast(
-        error instanceof UnconfirmedError
-          ? "Payment unconfirmed. Check your balance."
-          : "Couldn't add extra usage. Try again.",
-      );
-      await refetch();
-      setBusy(false);
-      return;
-    }
-    if (charge === "paying") {
-      setBusy(false);
-      return;
-    }
-
-    // The card was charged; the balance refetch below is a best-effort UI
-    // refresh and must never read as a purchase failure.
-    showToast(`Added ${formatUsd(value)} to your balance.`);
-    try {
-      await refetch();
-    } catch {
-      // Balance will catch up on the next load.
-    }
-    setBusy(false);
-  };
+  const [problem, setProblem] = useState<string | null>(null);
+  const inFlight = useRef(false);
+  const amount = preset ?? Number(customText);
+  const valid = Number.isSafeInteger(amount) && amount >= MIN_TOPUP_USD && amount <= MAX_TOPUP_USD;
 
   const handleBuy = async () => {
-    if (busy || !customValid) return;
+    if (inFlight.current || !valid) return;
+    inFlight.current = true;
     setBusy(true);
+    setProblem(null);
     try {
-      const { url } = await billingAnswer(
-        checkout({
-          productId: EXTRA_USAGE_PRODUCT_ID,
-          options: [{ featureId: EXTRA_USAGE_FEATURE_ID, quantity: amount }],
-        }),
-      );
-      if (url) {
-        window.location.href = url;
-        return;
-      }
-      // No hosted-checkout URL means Autumn can charge the saved card
-      // directly; confirm the amount before we attach.
-      setConfirmAmount(amount);
-    } catch {
-      showToast("Couldn't start the top-up. Try again.");
-    } finally {
+      const { url } = await checkout({ amount });
+      rememberCreditsCheckout(buyer, granted, amount);
+      window.location.assign(url);
+    } catch (error) {
+      const data: unknown = error instanceof ConvexError ? error.data : null;
+      const message = data && typeof data === "object" && "message" in data && typeof data.message === "string"
+        ? data.message
+        : "We couldn’t open secure checkout. Try again.";
+      setProblem(message);
+      inFlight.current = false;
       setBusy(false);
     }
   };
@@ -116,37 +53,35 @@ export function TopUpCard() {
   return (
     <SettingsCard>
       <div className="p-4">
-        <span className="text-sm font-medium">Add extra usage</span>
+        <span className="text-sm font-medium">Buy {CREDITS_NAME}</span>
         <p className="mt-0.5 text-[13px]/[18px] text-muted-foreground">
-          Spent only after your plan&apos;s usage runs out. $1 = $1 of usage,
-          never expires.
+          Pay by card in Stripe Checkout. Credits kick in when your plan&apos;s included usage runs out and never expire.
         </p>
 
         <div className="mt-3 flex flex-wrap items-center gap-2">
-          {TOPUP_PRESETS.map((preset) => {
-            const active =
-              selection.mode === "preset" && selection.amount === preset;
+          {TOPUP_PRESETS.map((value) => {
+            const active = preset === value;
             return (
               <button
-                key={preset}
+                key={value}
                 type="button"
-                onClick={() =>
-                  setSelection({ mode: "preset", amount: preset })
-                }
+                aria-pressed={active}
+                disabled={busy}
+                onClick={() => setPreset(value)}
                 className={`h-9 min-w-14 cursor-pointer rounded-full px-3 text-[13.5px]/4 font-medium tabular-nums transition-[background-color,color] duration-150 ${
                   active
                     ? "bg-primary text-primary-foreground"
                     : `bg-well text-muted-foreground ${WELL_SHADOW} hover:bg-[color-mix(in_oklch,var(--well),var(--foreground)_5%)] hover:text-foreground`
                 }`}
               >
-                ${preset}
+                ${value}
               </button>
             );
           })}
 
           <label
             className={`flex h-9 items-center rounded-full bg-well px-3 transition-shadow duration-150 ${
-              selection.mode === "custom"
+              preset === null
                 ? "shadow-[inset_0_0_0_1.5px_var(--foreground)]"
                 : WELL_SHADOW
             }`}
@@ -155,58 +90,41 @@ export function TopUpCard() {
             <input
               type="number"
               inputMode="numeric"
+              aria-label="Custom amount in dollars"
               min={MIN_TOPUP_USD}
               max={MAX_TOPUP_USD}
+              step={1}
               placeholder="Custom"
               value={customText}
-              onFocus={() =>
-                setSelection((prev) =>
-                  prev.mode === "custom" ? prev : { mode: "custom", amount },
-                )
-              }
+              disabled={busy}
+              onFocus={() => setPreset(null)}
               onChange={(event) => {
                 setCustomText(event.target.value);
-                setSelection({
-                  mode: "custom",
-                  amount: clampTopupAmount(Number(event.target.value)),
-                });
+                setPreset(null);
               }}
               className="h-full w-18 bg-transparent px-1 text-[13px] font-medium tabular-nums outline-none placeholder:font-normal placeholder:text-muted-foreground"
             />
           </label>
         </div>
 
-        {selection.mode === "custom" && !customValid && (
+        {preset === null && customText !== "" && !valid && (
           <p className="mt-2 text-[12px] text-destructive">
-            Enter at least ${MIN_TOPUP_USD}.
+            Enter a whole-dollar amount from ${MIN_TOPUP_USD} to ${MAX_TOPUP_USD}.
           </p>
         )}
+        {problem && <p role="alert" className="mt-2 text-sm text-destructive">{problem}</p>}
 
         <Button
           size="lg"
           className="mt-4 w-full"
-          disabled={busy || !customValid}
+          disabled={busy || !valid}
           onClick={() => void handleBuy()}
         >
           <IconPlus size={15} />
-          {busy ? "Working on it…" : `Add ${formatUsd(amount)} to balance`}
+          {busy ? "Opening checkout…" : valid ? `Continue to checkout · ${formatUsd(amount)}` : "Continue to checkout"}
         </Button>
       </div>
 
-      <ConfirmDialog
-        open={confirmAmount != null}
-        onOpenChange={(open) => {
-          if (!open) setConfirmAmount(null);
-        }}
-        title="Confirm the top-up?"
-        message={`We'll charge ${formatUsd(confirmAmount ?? 0)} to your card on file and add it to your usage balance.`}
-        confirmLabel={`Charge ${formatUsd(confirmAmount ?? 0)}`}
-        onConfirm={() => {
-          const value = confirmAmount;
-          setConfirmAmount(null);
-          if (value != null) void finishAttach(value);
-        }}
-      />
     </SettingsCard>
   );
 }

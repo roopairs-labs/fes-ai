@@ -28,6 +28,7 @@ import type * as artifactParent from "../artifactParent.js";
 import type * as attachmentMarkdown from "../attachmentMarkdown.js";
 import type * as autumn from "../autumn.js";
 import type * as axiom from "../axiom.js";
+import type * as billing_creditsCheckout from "../billing/creditsCheckout.js";
 import type * as braintrust from "../braintrust.js";
 import type * as braintrustContext from "../braintrustContext.js";
 import type * as builtinSkills_brandResources from "../builtinSkills/brandResources.js";
@@ -337,6 +338,7 @@ declare const fullApi: ApiFromModules<{
   attachmentMarkdown: typeof attachmentMarkdown;
   autumn: typeof autumn;
   axiom: typeof axiom;
+  "billing/creditsCheckout": typeof billing_creditsCheckout;
   braintrust: typeof braintrust;
   braintrustContext: typeof braintrustContext;
   "builtinSkills/brandResources": typeof builtinSkills_brandResources;
