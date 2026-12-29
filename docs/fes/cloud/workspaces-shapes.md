@@ -64,12 +64,24 @@ Personal sidebar choices never grant anything. The role list is `Role` in `membe
   - Still open, for the email-guests thread's options doc: who may invite (the plan is the chat's owner only), and whether an accepted guest's access also ends on a date (section 4, rule 8 of the design says it does).
   - One address can have two accepted rows for a chat, for example when someone recreates their account. The check compares `acceptedSubject` and never assumes a single row.
   - The row logic will live in `guests/access.ts` as a helper. The chat-sharing thread will call it from `decideThreadAccess` (`via: "guest"`, read only).
-- Writing `threads.workspaceId` is what makes a chat admin readable. Nothing writes it until the admin read notice ships.
+### Which company a chat belongs to
+
+`threads.workspaceId` records it. The server writes it from the person's active seat when the chat is made (`newChatCompany`, `sharing/chatCompany.ts`), and never takes it from the browser.
+
+- A new chat, a branch and a copy of a shared chat get the company of whoever makes them, not the source's.
+- Someone with no seat gets none. So do incognito chats and chats that start locked. Locking a chat takes it out of its company for good: unlocking doesn't put it back.
+- Chats made before this have none and stay personal. There is no backfill, and nothing adds the field to an existing chat.
+- Anyone but the chat's own person needs a seat in that company to read it through an audience (`decideThreadAccess`).
+- Share links are the exception. A link is something the person chose to hand out, so the company on a chat doesn't change who opens one.
+- `tests/threadCompanyCoverage.test.ts` lists every place that makes a chat, and fails on a new one that isn't listed.
+
+The company is recorded before any admin read notice. What keeps those chats unreadable is the rule in section 6.
 
 ## 6. Admin read (item 9)
 
 - A separate function, never a branch of `decideThreadAccess`. Read only, own workspace only, never personal, locked or incognito chats, no platform admin exception.
 - `adminReadAudit` in `sharing/tables.ts` is unchanged. Queries can't write, so an open mutation writes one row with a short window, and the read queries require a live row for that admin and chat.
+- Which chats it may ever cover is one function, `adminReadMayCover` (`adminRead/coverage.ts`): that company's chats made after its announcement date, holding no message written before it, so a later branch or copy of an older chat stays out. No announcement, no chats. Admin read must ask it.
 - The notice: `adminReadAnnouncements` holds one date per workspace, `adminReadNotices` holds one row per person and workspace once they acknowledge it. The tables don't enforce "one", so the code that writes them looks for an existing row first.
 
 ## 7. The audit log

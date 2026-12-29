@@ -10,6 +10,7 @@
 
 import type * as admin from "../admin.js";
 import type * as adminIdentity from "../adminIdentity.js";
+import type * as adminRead_coverage from "../adminRead/coverage.js";
 import type * as adminRead_tables from "../adminRead/tables.js";
 import type * as agentApprovals from "../agentApprovals.js";
 import type * as agentKit_binding from "../agentKit/binding.js";
@@ -269,6 +270,7 @@ import type * as serviceRequests_requests from "../serviceRequests/requests.js";
 import type * as serviceRequests_tables from "../serviceRequests/tables.js";
 import type * as serviceRequests_validators from "../serviceRequests/validators.js";
 import type * as shareLinks from "../shareLinks.js";
+import type * as sharing_chatCompany from "../sharing/chatCompany.js";
 import type * as sharing_hiddenFiles from "../sharing/hiddenFiles.js";
 import type * as sharing_leftOutCards from "../sharing/leftOutCards.js";
 import type * as sharing_ownFiles from "../sharing/ownFiles.js";
@@ -347,6 +349,7 @@ import type {
 declare const fullApi: ApiFromModules<{
   admin: typeof admin;
   adminIdentity: typeof adminIdentity;
+  "adminRead/coverage": typeof adminRead_coverage;
   "adminRead/tables": typeof adminRead_tables;
   agentApprovals: typeof agentApprovals;
   "agentKit/binding": typeof agentKit_binding;
@@ -606,6 +609,7 @@ declare const fullApi: ApiFromModules<{
   "serviceRequests/tables": typeof serviceRequests_tables;
   "serviceRequests/validators": typeof serviceRequests_validators;
   shareLinks: typeof shareLinks;
+  "sharing/chatCompany": typeof sharing_chatCompany;
   "sharing/hiddenFiles": typeof sharing_hiddenFiles;
   "sharing/leftOutCards": typeof sharing_leftOutCards;
   "sharing/ownFiles": typeof sharing_ownFiles;

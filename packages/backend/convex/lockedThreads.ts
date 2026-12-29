@@ -400,6 +400,8 @@ export const lockThread = mutationGeneric({
       shareId: undefined,
       audience: undefined,
       teamId: undefined,
+      // A locked chat belongs to no company, and unlocking doesn't bring it back.
+      workspaceId: undefined,
       // The summary is a plaintext retelling of the conversation.
       compactionBoundary: undefined,
       compactionMarkers: undefined,
