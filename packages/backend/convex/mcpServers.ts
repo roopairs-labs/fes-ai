@@ -1,4 +1,3 @@
-import { Autumn } from "autumn-js";
 import { ConvexError, v } from "convex/values";
 
 import { internal } from "./_generated/api";
@@ -6,7 +5,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { internalMutation, internalQuery } from "./_generated/server";
 import { mcpServerRevision } from "./agentKit/binding";
 import { decryptSecret, encryptSecret } from "./inference/crypto";
-import { isPaidCustomer } from "./inference/billing";
+import { hasWorkspacePaidPlan } from "./billing/entitlements";
 import { McpCallRefusedError, mcpListTools, type McpHeader } from "./inference/mcp";
 import {
   describeMcpFailure,
@@ -616,22 +615,18 @@ export const testConnection = action({
     const customerId = identity.subject;
     await refuseWhenTurnedOff(ctx, customerId, "integrations");
 
-    const autumnSecretKey = process.env.AUTUMN_SECRET_KEY;
-    if (autumnSecretKey) {
-      const autumn = new Autumn({ secretKey: autumnSecretKey });
-      const paid = await isPaidCustomer({ autumn, customerId });
-      if (!paid) throw new ConvexError("MCP servers are a paid feature.");
-    }
-
     let row: Doc<"mcpServers"> | null = null;
     if (id) {
       row = await ctx.runQuery(internal.mcpServers.getServerInternal, { id });
       if (!row || row.userId !== customerId) {
         throw new ConvexError(SERVER_GONE_MESSAGE);
       }
-      if (row.composio !== undefined) {
-        return { ok: false, toolCount: 0, tools: [], error: CONNECTOR_MESSAGE };
-      }
+    }
+    if (!(await hasWorkspacePaidPlan(ctx, customerId))) {
+      throw new ConvexError("MCP servers are a paid feature.");
+    }
+    if (row?.composio !== undefined) {
+      return { ok: false, toolCount: 0, tools: [], error: CONNECTOR_MESSAGE };
     }
 
     const normalizedUrl = url.trim() === row?.url ? row.url : normalizeUrl(url);

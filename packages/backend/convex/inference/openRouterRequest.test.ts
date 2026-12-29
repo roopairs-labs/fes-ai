@@ -1,6 +1,7 @@
 /// <reference types="vite/client" />
 import streaming from "@convex-dev/persistent-text-streaming/test";
 import { convexTest } from "convex-test";
+import { seedBillingWorkspace } from "../../tests/fixtures/autumn";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { api } from "../_generated/api";
@@ -34,6 +35,7 @@ beforeEach(() => {
   vi.stubEnv("FES_ACCESS_MODE", "public");
   vi.stubEnv("OPENROUTER_API_KEY", "test-deployment");
   vi.stubEnv("AUTUMN_SECRET_KEY", "test-billing");
+  vi.stubEnv("FES_WORKSPACE_BILLING", "on");
   vi.stubEnv("EXA_API_KEY", "");
 });
 
@@ -87,6 +89,7 @@ async function requestsFor(
   const t = convexTest(schema, modules);
   streaming.register(t);
   const { threadId, storageId, imageUrl } = await t.run(async (ctx) => {
+    await seedBillingWorkspace(ctx, userId);
     if (!canReason) {
       await ctx.db.insert("models", {
         slug: model, displayName: "Test model", company: "Test", modelName: "Test model",
@@ -189,6 +192,7 @@ test.each(["Basic", "Image"])("a personal-key %s reply records no app spend when
   const t = convexTest(schema, modules);
   streaming.register(t);
   const user = t.withIdentity({ subject: userId });
+  await t.run((ctx) => seedBillingWorkspace(ctx, userId));
   await user.action(api.modelKeys.manage.save, { provider: "openrouter", apiKey: "personal-fixture-key" });
   const threadId = await t.run((ctx) => ctx.db.insert("threads", {
     userId, title: "Cooler", titleStatus: "ready", createdAt: 1, updatedAt: 1,

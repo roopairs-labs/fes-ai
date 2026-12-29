@@ -70,6 +70,22 @@ const COMPANY_KEY_ENV = {
   FES_COMPANY_KEY: "on",
 };
 
+/** Turns billing on, against the Autumn stand-in (autumn.ts), with one
+ *  customer for each workspace. */
+const BILLING_ENV = {
+  AUTUMN_SECRET_KEY: "browser-fixture-only",
+  FES_WORKSPACE_BILLING: "on",
+};
+
+const GATE_ENV = {
+  FES_GATE_THINKING: "on",
+  FES_GATE_SEARCH: "on",
+  FES_GATE_IMAGES: "on",
+  FES_GATE_LARGE_MODELS: "on",
+  FES_GATE_LARGE_UPLOADS: "on",
+  FES_GATE_COMPACTION: "on",
+};
+
 /** Starts an empty backend and gives it the functions in this checkout. */
 export async function startBackend({ folder, certificate }: { folder: string; certificate: string }) {
   const binary = await download();
@@ -122,7 +138,9 @@ export async function startBackend({ folder, certificate }: { folder: string; ce
   const settings = {
     ...FUNCTION_ENV,
     ...(process.env.E2E_INVITE_EMAIL === "on" ? INVITE_EMAIL_ENV : {}),
-    ...(process.env.E2E_BILLING === "on" ? { AUTUMN_SECRET_KEY: "browser-fixture-only" } : {}),
+    ...(process.env.E2E_BILLING === "on" ? BILLING_ENV : {}),
+    ...(process.env.E2E_CAPABILITY_GATES ? { EXA_API_KEY: "e2e" } : {}),
+    ...(process.env.E2E_CAPABILITY_GATES === "on" ? GATE_ENV : {}),
     ...(process.env.E2E_AI_PLANS === "on" ? AI_PLANS_ENV : {}),
     ...(process.env.E2E_OWN_KEYS === "on" ? OWN_KEYS_ENV : {}),
     ...(process.env.E2E_COMPANY_KEY === "on" ? COMPANY_KEY_ENV : {}),

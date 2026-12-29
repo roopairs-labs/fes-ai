@@ -4,8 +4,10 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
+import { WORKSPACE_BILLING_UNAVAILABLE } from "../billing/workspace";
 import { GATE_SENTINEL_PREFIX, MODEL_IDS, REPLY_BALANCE_UNAVAILABLE, USAGE_GATE } from "../inference/billing";
 import schema from "../schema";
+import { addBillingSeat, seedBillingWorkspace } from "../../tests/fixtures/autumn";
 
 /* Every paid model request is charged once: each time the model writes a
    reply in a locked chat, and each dictation. OpenRouter and Autumn answer
@@ -24,6 +26,7 @@ let paid = 0;
 let busy = 0;
 /** Every deduction sent to Autumn, repeats included. */
 let sent: { feature: string; value: number; key: string }[] = [];
+let billingRequests: { path: string; customerId: string | undefined }[] = [];
 const holds = new Map<string, { feature: string; value: number }>();
 let customer = { plan: "turbo", usage: 5, extra: 0 };
 /** Whether Autumn answers customer reads, and whether it confirms charges. */
@@ -49,6 +52,12 @@ function modelReply(): Response {
 
 const down = () => Response.json({ message: "unavailable", code: "unavailable" }, { status: 503 });
 
+function latch() {
+  let resolve!: () => void;
+  const promise = new Promise<void>((done) => { resolve = done; });
+  return { promise, resolve };
+}
+
 async function openRouter(path: string): Promise<Response> {
   if (path.endsWith("/key")) return Response.json({ data: { label: "test" } });
   if (busy > 0) {
@@ -64,9 +73,11 @@ async function openRouter(path: string): Promise<Response> {
 
 async function autumnApi(path: string, request: Request): Promise<Response> {
   if (path.startsWith("/v1/customers")) {
+    const customerId = path.split("/").at(-1);
+    billingRequests.push({ path, customerId });
     if (!autumn.reads) return down();
     return Response.json({
-      id: "bob",
+      id: customerId,
       products: [{ id: customer.plan, status: "active" }],
       features: {
         usage: { type: "metered", balance: customer.usage },
@@ -75,6 +86,7 @@ async function autumnApi(path: string, request: Request): Promise<Response> {
     });
   }
   const body = await request.json() as {
+    customer_id?: string;
     product_id?: string;
     feature_id?: string;
     required_balance?: number;
@@ -85,11 +97,13 @@ async function autumnApi(path: string, request: Request): Promise<Response> {
     value?: number;
     idempotency_key?: string;
   };
+  billingRequests.push({ path, customerId: body.customer_id });
   if (path === "/v1/check") {
     const left: Record<string, number> = { ai_cost: customer.usage, usage: customer.usage, extra_usage: customer.extra };
     const feature = body.feature_id!;
     const amount = body.required_balance ?? 1;
-    const allowed = body.product_id ? body.product_id === customer.plan : (left[feature] ?? 0) >= amount;
+    const reserved = [...holds.values()].filter((hold) => hold.feature === feature).reduce((sum, hold) => sum + hold.value, 0);
+    const allowed = body.product_id ? body.product_id === customer.plan : (left[feature] ?? 0) - reserved >= amount;
     if (body.lock && allowed) holds.set(body.lock.lock_id, { feature, value: amount });
     return Response.json({ allowed });
   }
@@ -116,10 +130,12 @@ async function autumnApi(path: string, request: Request): Promise<Response> {
 beforeEach(() => {
   vi.stubEnv("FES_ACCESS_MODE", "invite_only");
   vi.stubEnv("AUTUMN_SECRET_KEY", "test-placeholder");
+  vi.stubEnv("FES_WORKSPACE_BILLING", "on");
   vi.stubEnv("OPENROUTER_API_KEY", "test-placeholder");
   paid = 0;
   busy = 0;
   sent = [];
+  billingRequests = [];
   holds.clear();
   customer = { plan: "turbo", usage: 5, extra: 0 };
   autumn = { reads: true, confirms: true };
@@ -193,11 +209,12 @@ describe("a reply in a locked chat", () => {
     promptId: Id<"messages">;
     assistantId: Id<"messages">;
     attemptId?: string;
+    who: string;
   };
 
   /** Send a prompt. `attempts: false` is a tab that sends no attempt ids. */
-  async function send(t: T, { model = "Fast", attempts = true } = {}): Promise<Reply> {
-    const bob = t.withIdentity(BOB);
+  async function send(t: T, { model = "Fast", attempts = true, who = BOB.subject } = {}): Promise<Reply> {
+    const bob = t.withIdentity({ subject: who });
     const { threadId } = await bob.mutation(api.lockedThreads.createLockedThread, {
       lock: {
         version: 1,
@@ -215,12 +232,12 @@ describe("a reply in a locked chat", () => {
       thinking: false,
       ...(attempts ? { attempts } : {}),
     });
-    return { threadId, promptId: userMessageId, assistantId, attemptId };
+    return { threadId, promptId: userMessageId, assistantId, attemptId, who };
   }
 
   /** Have the model write the reply, as the tab does. */
-  const ask = (t: T, { threadId, assistantId, attemptId }: Reply, model = "Fast") =>
-    t.withIdentity(BOB).fetch("/locked-stream", {
+  const ask = (t: T, { threadId, assistantId, attemptId, who }: Reply, model = "Fast") =>
+    t.withIdentity({ subject: who }).fetch("/locked-stream", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
@@ -304,6 +321,92 @@ describe("a reply in a locked chat", () => {
       const seat = await ctx.db.query("memberships").first();
       await ctx.db.patch(seat!._id, { status: "removed" });
     });
+
+  test("two overlapping locked replies hold and settle through the same company", async () => {
+    const t = await setup();
+    const workspaceId = await t.run(async (ctx) => {
+      const workspace = (await ctx.db.query("workspaces").first())!;
+      await addBillingSeat(ctx, "ann", workspace._id);
+      return workspace._id;
+    });
+    const a = await send(t);
+    const b = await send(t, { who: "ann" });
+    const bothStarted = latch();
+    meanwhile = async () => {
+      if (paid === 2) bothStarted.resolve();
+      await bothStarted.promise;
+    };
+
+    const results = await Promise.all([write(t, a), write(t, b)]);
+    expect(results.map(({ status }) => status)).toEqual([200, 200]);
+    expect(paid).toBe(2);
+    expectEachCharged(REPLY_COST);
+    expect(await ledger(t)).toMatchObject([
+      { workspaceId, customerId: `workspace_${workspaceId}`, status: "settled" },
+      { workspaceId, customerId: `workspace_${workspaceId}`, status: "settled" },
+    ]);
+    expect(new Set(billingRequests.map(({ customerId }) => customerId))).toEqual(new Set([`workspace_${workspaceId}`]));
+  });
+
+  test("two members cannot both reserve the company’s last cent", async () => {
+    const t = await setup();
+    await t.run(async (ctx) => {
+      const workspace = (await ctx.db.query("workspaces").first())!;
+      await addBillingSeat(ctx, "ann", workspace._id);
+    });
+    customer.usage = 0.01;
+    const a = await send(t);
+    const b = await send(t, { who: "ann" });
+    const providerStarted = latch();
+    const finishProvider = latch();
+    meanwhile = async () => {
+      providerStarted.resolve();
+      await finishProvider.promise;
+    };
+    const first = write(t, a);
+    try {
+      await providerStarted.promise;
+      expect(await write(t, b)).toMatchObject({ status: 402 });
+      expect(paid).toBe(1);
+    } finally {
+      finishProvider.resolve();
+    }
+    expect((await first).status).toBe(200);
+    expect((await ledger(t))).toHaveLength(1);
+  });
+
+  test("a seat move after a locked reply starts settles the original company and the next send uses the new company", async () => {
+    const t = await setup();
+    const reply = await send(t);
+    const original = (await chat(t, reply)).answer!.billingWorkspaceId!;
+    let moved: Id<"workspaces"> | undefined;
+    meanwhile = async () => {
+      if (moved) return;
+      await endSeat(t);
+      moved = await t.run((ctx) => seedBillingWorkspace(ctx, BOB.subject));
+    };
+    expect((await write(t, reply)).events.at(-1)?.t).toBe("error");
+    expect(await ledger(t)).toMatchObject([{ workspaceId: original, customerId: `workspace_${original}`, status: "settled" }]);
+    expect(new Set(billingRequests.map(({ customerId }) => customerId))).toEqual(new Set([`workspace_${original}`]));
+
+    const next = await send(t);
+    expect((await write(t, next)).status).toBe(200);
+    expect(await ledger(t)).toMatchObject([
+      { workspaceId: original, status: "settled" },
+      { workspaceId: moved, customerId: `workspace_${moved}`, status: "settled" },
+    ]);
+  });
+
+  test("configured billing without workspace support refuses before any provider request", async () => {
+    vi.stubEnv("FES_WORKSPACE_BILLING", "");
+    const t = await setup();
+    expect(await write(t, await send(t))).toEqual({
+      status: 503, events: [{ t: "error", message: WORKSPACE_BILLING_UNAVAILABLE }],
+    });
+    expect(paid).toBe(0);
+    expect(billingRequests).toEqual([]);
+    expect(await ledger(t)).toEqual([]);
+  });
 
   test.each([
     ["it finished", "done", async () => {}],

@@ -1,14 +1,15 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useUser } from "@clerk/nextjs";
 import { useConvexAuth } from "convex/react";
 
 import { api } from "@whirl/backend/convex/_generated/api";
 import { useCustomer } from "@/lib/billing";
 import { useDeploymentFeatures } from "@/lib/deployment-features";
+import { useComposerModels } from "@/lib/model-catalog";
 import { isCustomModelKey } from "@/lib/models";
 import { useCachedPlan } from "@/lib/plan-cache";
+import { isModelLocked, planLocks, type PlanLocks } from "@/lib/plan-locks";
 import { useMemberQuery } from "@/lib/use-member-query";
 
 /* Who may use which model, for the composer's picker. The restriction list
@@ -41,10 +42,11 @@ export type ModelAccess = {
   isPaid: boolean | null;
   /** Whether this model key is off-limits on the current plan. */
   locked: (key: string) => boolean;
+  /** The capabilities the current plan leaves out (lib/plan-locks.ts). */
+  locks: PlanLocks;
 };
 
 export function useModelAccess(): ModelAccess {
-  const { user } = useUser();
   const { isAuthenticated } = useConvexAuth();
   const imageUntil = useMemberQuery(api.slots.imageAccess, {}, "image pass");
   const [expiredImageUntil, setExpiredImageUntil] = useState<number | null>(
@@ -65,12 +67,12 @@ export function useModelAccess(): ModelAccess {
       clearTimeout(timer);
     };
   }, [imageUntil]);
-  const { customer, isLoading: customerLoading, error } = useCustomer();
+  const { buyer, customer, isLoading: customerLoading, error } = useCustomer();
   /* An errored fetch (the pre-auth window on reload) is "unsettled", not
      "free" — a false Free reading here downgrades the picker's stored
      model out from under the user. */
   const plan = useCachedPlan(
-    user?.id,
+    buyer,
     customer,
     customerLoading || error != null,
   );
@@ -105,23 +107,31 @@ export function useModelAccess(): ModelAccess {
 
   /* A deployment without billing has no plans to sell — everyone gets
      everything, the same way the server treats them. */
-  const { billing } = useDeploymentFeatures();
+  const { billing, planGates } = useDeploymentFeatures();
   const isPaid = !billing ? true : plan ? plan.planId !== null : null;
+  const locks = planLocks(planGates, isPaid);
+  const models = useComposerModels();
 
-  /* Free users get exactly the unrestricted tiers; admin catalog models
-     are a paid perk wholesale. Paid (and unknown) plans see no locks —
-     the server re-checks everything anyway. */
+  /* Where models are for paid plans, free users get exactly the unrestricted
+     tiers and admin catalog models are a paid perk wholesale. Paid (and
+     unknown) plans see no locks — the server re-checks everything anyway. */
   const locked = useCallback(
     (key: string): boolean =>
-      isPaid === false &&
       // Wait for the pass query before downgrading a persisted Image selection.
       !(
         key === "Image" &&
         (imagePass || (isAuthenticated && imageUntil === undefined))
       ) &&
-      (isCustomModelKey(key) || restricted.has(key)),
-    [isPaid, restricted, imagePass, isAuthenticated, imageUntil],
+      isModelLocked(key, {
+        locks,
+        restricted,
+        paints:
+          key === "Image" ||
+          (isCustomModelKey(key) &&
+            models.some((model) => model.key === key && model.imageOutput)),
+      }),
+    [locks, models, restricted, imagePass, isAuthenticated, imageUntil],
   );
 
-  return { isPaid, locked };
+  return { isPaid, locked, locks };
 }

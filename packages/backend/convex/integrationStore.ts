@@ -1,4 +1,3 @@
-import { Autumn } from "autumn-js";
 import { ConvexError, v } from "convex/values";
 
 import { internal } from "./_generated/api";
@@ -12,7 +11,7 @@ import {
 } from "./_generated/server";
 import { startConnect } from "./connectors/flow";
 import { composioStatus } from "./connectors/state";
-import { isPaidCustomer } from "./inference/billing";
+import { hasWorkspacePaidPlan } from "./billing/entitlements";
 import { encryptSecret } from "./inference/crypto";
 import { mcpListTools, type McpHeader } from "./inference/mcp";
 import { diagnosticFromThrownError, isAuthFailure } from "./inference/mcpDiagnostics";
@@ -417,14 +416,8 @@ export const install = action({
 
     // Same gate as mcpServers.testConnection / mcpOAuthFlow.startOAuth: skip
     // only when Autumn isn't configured (local dev without billing).
-    const autumnSecretKey = process.env.AUTUMN_SECRET_KEY;
-    if (autumnSecretKey) {
-      const autumn = new Autumn({ secretKey: autumnSecretKey });
-      const paid = await isPaidCustomer({
-        autumn,
-        customerId: identity.subject,
-      });
-      if (!paid) throw new ConvexError("Integrations are a paid feature.");
+    if (!(await hasWorkspacePaidPlan(ctx, identity.subject))) {
+      throw new ConvexError("Integrations are a paid feature.");
     }
 
     const listing: Doc<"integrations"> = await ctx.runQuery(

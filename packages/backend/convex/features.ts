@@ -1,6 +1,7 @@
 import { query as publicQuery } from "./_generated/server";
 import { plansOnForEveryone } from "./aiPlans/switches";
 import { readFreeTierConfig } from "./freeTier/policy";
+import { readCapabilityGates } from "./inference/capabilityGates";
 import { inviteEmailReady } from "./membership/invites";
 import { providersOn } from "./modelKeys/switches";
 import { isSupermemoryConfigured } from "./supermemory";
@@ -26,6 +27,8 @@ export const get = publicQuery({
     /* Whose API keys can be saved here: OpenRouter's, and those FES_OWN_KEYS
        names. */
     keyProviders: providersOn(),
+    /* Which capabilities ask for a paid plan when billing is on. */
+    planGates: readCapabilityGates(),
     /* What the pricing pages may promise: free messages per person per day,
        or null when there are none (no shared model key, or a limit of 0). */
     freeMessagesPerDay:

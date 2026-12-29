@@ -4,6 +4,7 @@ import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { httpAction as publicHttpAction } from "./_generated/server";
 import { createReplyBilling } from "./billing/replyHolds";
+import { WORKSPACE_BILLING_UNAVAILABLE, workspaceBillingEnabled, workspaceBillingTarget } from "./billing/workspace";
 import { untracedStreamText } from "./braintrust";
 import {
   AI_COST_FEATURE_ID,
@@ -367,8 +368,9 @@ export const streamLockedTurn = httpAction(async (ctx, request) => {
   // database before a single token is spent — never against the request.
   let userName: string | undefined;
   let attemptId: string | null;
+  let billingWorkspaceId: Id<"workspaces"> | undefined;
   try {
-    ({ userName, attemptId } = await ctx.runQuery(internal.lockedThreads.turnPreflight, {
+    ({ userName, attemptId, billingWorkspaceId } = await ctx.runQuery(internal.lockedThreads.turnPreflight, {
       userId: identity.subject,
       threadId,
       assistantId,
@@ -427,18 +429,27 @@ export const streamLockedTurn = httpAction(async (ctx, request) => {
   // Billing is optional (see createBillingClient): without it everyone
   // counts as paid and nothing is deducted.
   const customerId = identity.subject;
-  const autumn = createBillingClient();
+  const billing = createBillingClient();
+  const billingTarget = workspaceBillingEnabled() && billingWorkspaceId
+    ? workspaceBillingTarget(billingWorkspaceId)
+    : null;
   const sharedBalance = openRouterKey.source === "deployment";
+  if (billing && sharedBalance && !billingTarget) return fail(WORKSPACE_BILLING_UNAVAILABLE, 503);
+  if (billingTarget && !(await retryTransient(() =>
+    ctx.runQuery(internal.membership.turnAccess.stillAllowed, { userId: customerId, billingWorkspaceId }),
+  ).catch(() => false))) return fail(ACCESS_ENDED_NOTICE, 403);
+  const autumn = billingTarget ? billing : null;
+  const billingCustomerId = billingTarget?.customerId ?? customerId;
   const [promotion, customer] = await Promise.all([
     autumn && sharedBalance ? ctx.runQuery(internal.admin.getActiveMultiplierInternal, {}) : null,
-    autumn && sharedBalance ? readReplyBalanceCustomer(autumn, customerId) : null,
+    autumn && sharedBalance ? readReplyBalanceCustomer(autumn, billingCustomerId) : null,
   ]);
   if (customer === undefined) return fail(REPLY_BALANCE_UNAVAILABLE, 503);
   const { isPaid, isPlatinum } = !autumn
     ? UNBILLED_PLAN_STATE
     : customer
       ? snapshotPlanState(customer)
-      : await readPlanState({ autumn, customerId });
+      : await readPlanState({ autumn, customerId: billingCustomerId });
   if (!isPaid) {
     return fail(
       "A locked chat needs a paid plan. Upgrade to use it.",
@@ -502,6 +513,7 @@ export const streamLockedTurn = httpAction(async (ctx, request) => {
           threadId,
           assistantId,
           attemptId,
+          billingWorkspaceId,
         }),
       );
       if (state === "settled") turnSettled = true;
@@ -526,8 +538,9 @@ export const streamLockedTurn = httpAction(async (ctx, request) => {
   });
   const markup = isCatalogModel ? customModelMarkupFor(isPlatinum) : 1;
 
-  const replyBilling = createReplyBilling(ctx, customerId, {
-    shared: sharedBalance, isPaid, unmetered, customer,
+  const replyBilling = createReplyBilling(ctx, billingCustomerId, {
+    shared: sharedBalance, isPaid, unmetered, customer, workspaceId: billingTarget?.workspaceId,
+    allowed: () => access.allowed(),
   });
   const balanceProblem = await replyBilling.reserve();
   if (balanceProblem) {

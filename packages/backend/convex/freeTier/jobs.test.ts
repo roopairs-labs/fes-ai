@@ -1,6 +1,7 @@
 /// <reference types="vite/client" />
 import streaming from "@convex-dev/persistent-text-streaming/test";
 import { convexTest } from "convex-test";
+import { seedBillingWorkspace } from "../../tests/fixtures/autumn";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { api, internal } from "../_generated/api";
@@ -47,7 +48,12 @@ function outside({ paid = false } = {}) {
   const used: string[] = [];
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
-    if (url.startsWith("https://api.useautumn.com/")) return Response.json({ allowed: paid });
+    if (url.startsWith("https://api.useautumn.com/")) {
+      return Response.json(url.includes("/customers/") ? {
+        products: [{ id: paid ? "mini" : "free", status: "active" }],
+        features: { usage: { balance: paid ? 1 : 0 } },
+      } : { allowed: paid });
+    }
     const voice = url.endsWith("/audio/transcriptions");
     if (!voice && !url.endsWith("/chat/completions")) return Response.json({ data: { label: "test" } });
     used.push((new Headers(init?.headers).get("authorization") ?? "").replace("Bearer ", ""));
@@ -108,7 +114,9 @@ const status = async (t: T, threadId: Id<"threads">) =>
  *  was given back without one. */
 async function summarize(t: T, options: Parameters<typeof chat>[1] = {}) {
   const threadId = await chat(t, options);
-  await t.action(internal.compaction.runCompaction, { threadId, customerId: options.who ?? "bob" });
+  const customerId = options.who ?? "bob";
+  const workspace = await t.query(internal.billing.workspace.current, { userId: customerId });
+  await t.action(internal.compaction.runCompaction, { threadId, customerId, billingWorkspaceId: workspace?.workspaceId });
   return await status(t, threadId);
 }
 
@@ -132,8 +140,9 @@ async function nameMany(t: T, times: number) {
 async function longChat(t: T) {
   const threadId = await chat(t, { said: ["walk-in cooler readings ".repeat(20_000)] });
   await t.run((ctx) => ctx.db.patch(threadId, { compactionStatus: "idle" }));
+  const workspace = await t.query(internal.billing.workspace.current, { userId: "bob" });
   const afterReply = () =>
-    t.mutation(internal.compaction.maybeScheduleCompaction, { threadId, customerId: "bob" });
+    t.mutation(internal.compaction.maybeScheduleCompaction, { threadId, customerId: "bob", billingWorkspaceId: workspace?.workspaceId });
   return { threadId, afterReply };
 }
 
@@ -148,6 +157,7 @@ beforeEach(() => {
   vi.stubEnv("FES_ACCESS_MODE", "public");
   vi.stubEnv("OPENROUTER_API_KEY", SHARED_KEY);
   vi.stubEnv("AUTUMN_SECRET_KEY", "");
+  vi.stubEnv("FES_WORKSPACE_BILLING", "on");
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -175,6 +185,7 @@ describe("voice input", () => {
   test("with billing on, only the free plan has a limit", async () => {
     vi.stubEnv("AUTUMN_SECRET_KEY", AUTUMN_KEY);
     const t = setup();
+    await t.run((ctx) => seedBillingWorkspace(ctx, "bob"));
     outside();
     await dictateMany(t, VOICE_A_DAY);
     expect((await dictate(t)).heard).toEqual(NO_MORE_VOICE);
@@ -231,6 +242,7 @@ describe("chat summaries", () => {
   test("with billing on, a paid plan goes on past the limit", async () => {
     vi.stubEnv("AUTUMN_SECRET_KEY", AUTUMN_KEY);
     const t = setup();
+    await t.run((ctx) => seedBillingWorkspace(ctx, "bob"));
     outside({ paid: true });
     await summarizeMany(t, SUMMARIES_A_DAY);
     const { threadId, afterReply } = await longChat(t);
@@ -280,6 +292,7 @@ describe("chat titles", () => {
   test("with billing on, every plan gets titles, and a paid one goes on past the limit", async () => {
     vi.stubEnv("AUTUMN_SECRET_KEY", AUTUMN_KEY);
     const t = setup();
+    await t.run((ctx) => seedBillingWorkspace(ctx, "bob"));
     outside();
     await nameMany(t, TITLES_A_DAY);
     expect(await nameChat(t)).toBe(FROM_FIRST_MESSAGE);
