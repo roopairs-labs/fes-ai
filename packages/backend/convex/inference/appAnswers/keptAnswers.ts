@@ -6,6 +6,8 @@ import {
   BROKEN_NOTE,
   cutTextNote,
   doubtNotes,
+  LISTS_IN_ANSWER,
+  NOT_WORKED_OUT,
   shortenedListNote,
   wholeListNote,
 } from "./notes";
@@ -51,7 +53,7 @@ function namesOf({ lists }: ReadShape): string {
     const fields = fieldNames(rows).slice(0, MAX_FIELDS_NAMED).join(", ");
     return `- ${path}: ${rows.length} rows. Fields: ${fields}`;
   });
-  return `Lists in the whole answer:\n${named.join("\n")}`.slice(0, MAX_NAMES_CHARS);
+  return `${LISTS_IN_ANSWER}\n${named.join("\n")}`.slice(0, MAX_NAMES_CHARS);
 }
 
 export function createKeptAnswers<Server extends { name: string }>({
@@ -161,7 +163,7 @@ export function createKeptAnswers<Server extends { name: string }>({
         return [frameIntegrationData(found.server.name, data), ...notes].join("\n");
       } catch (error) {
         if (!(error instanceof QueryError)) throw error;
-        return `${frameIntegrationData(found.server.name, error.message)}\nNothing was worked out. Correct the input and try again.`;
+        return `${frameIntegrationData(found.server.name, error.message)}\n${NOT_WORKED_OUT} Correct the input and try again.`;
       }
     },
   });

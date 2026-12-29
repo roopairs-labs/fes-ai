@@ -5,6 +5,10 @@ import type { DistinctRows } from "./query";
    Only our own words and numbers: names and values from the app stay inside. */
 
 export const READ_APP_ANSWER_NAME = "read_app_answer";
+/** Above the names of the lists, inside the app's block. */
+export const LISTS_IN_ANSWER = "Lists in the whole answer:";
+export const NO_CONTENT = "(the tool returned no content)";
+export const NOT_WORKED_OUT = "Nothing was worked out.";
 
 const amount = (count: number) => count.toLocaleString("en-US");
 const rows = (count: number) => (count === 1 ? "1 row" : `${amount(count)} rows`);
