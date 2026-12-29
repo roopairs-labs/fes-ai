@@ -1,3 +1,4 @@
+import { retryTiming } from "../inference/turnErrors";
 import { planName } from "./providers";
 import type { AiPlanProvider } from "./tables";
 
@@ -29,10 +30,6 @@ export function withoutWords(provider: AiPlanProvider, said: unknown) {
 
 /** A failed response without its words. It keeps what a retry goes by. */
 export function plainFailure(provider: AiPlanProvider, response: Response, body: unknown): Response {
-  const headers = new Headers();
-  for (const name of ["retry-after", "retry-after-ms"]) {
-    const value = response.headers.get(name);
-    if (value && /^[\d.]{1,12}$/.test(value)) headers.set(name, value);
-  }
+  const headers = retryTiming((name) => response.headers.get(name));
   return Response.json(withoutWords(provider, body), { status: response.status, headers });
 }
