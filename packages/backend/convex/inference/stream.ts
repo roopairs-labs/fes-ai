@@ -166,6 +166,7 @@ import { LOCATOR_TOOL_NAME } from "../fes/locatorTypes";
 import { convexLocatorDeps } from "../fes/locatorStore";
 import { productAskedFor } from "../storeSearch/askedFor";
 import { chatStoreSearch } from "../storeSearch/tool";
+import { createFesDataTurn } from "../fesData/turn";
 import { STORE_SEARCH_TOOL_NAME } from "../storeSearch/types";
 import {
   ASK_QUESTION_WRAPUP_INSTRUCTION,
@@ -1171,6 +1172,16 @@ export async function runAssistantTurn(
         userId: customerId,
         runMutation,
         contentOffset: () => text.length,
+      });
+
+      // FES Data (convex/fesData): empty while its switch is off.
+      const fesData = await createFesDataTurn({
+        isAgent: Boolean(requestInfo.agent),
+        attempt,
+        runMutation,
+        said: requestInfo.said,
+        contentOffset: () => text.length,
+        isStopped: () => stopped,
       });
 
       // Write a validated chart spec onto the message's chart phase, filling
@@ -2566,7 +2577,7 @@ export async function runAssistantTurn(
           ? `${baseSystemPrompt}\n\nZIP ${localService.zip} is already known for this service request. Do not ask for a ZIP, city, or location confirmation, even as an optional follow-up, unless a tool reports a conflict with another location the user gave. When there are service cards, finish with what to ask the Service Company when calling.`
           : baseSystemPrompt,
         requestInfo.agent,
-      );
+      ) + fesData.instructions;
       const product = activeAgent ? null : productAskedFor(requestInfo.imageRequest.prompt);
       const canForceFirstTool =
         route.kind === "openrouter" && useFirstPartyRouting &&
@@ -2836,6 +2847,7 @@ export async function runAssistantTurn(
             ...fesTools,
             [LOCATOR_TOOL_NAME]: locatorTool,
             ...storeSearchTool,
+            ...fesData.tools,
             // Charts. Always on: the model writes a spec, the client draws
             // it, so a chart costs a few hundred tokens instead of a
             // hand-authored SVG — and comes out in the app's own palette,
@@ -3412,7 +3424,7 @@ export async function runAssistantTurn(
                                     contentOffset: text.length,
                                     pending: true,
                                   })
-                                : null;
+                                : fesData.pendingPhase(part.toolName, part.id, text.length);
               if (toolPhase) {
                 openedPhases.set(part.id, toolPhase);
                 await runMutation(internal.inference.addAssistantPhase, {

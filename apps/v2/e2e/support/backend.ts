@@ -6,6 +6,7 @@ import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 
 import { ISSUER } from "./clerk";
+import { FES_DATA_ENV } from "./fes-data";
 import { PLATFORM_ADMIN_ID, WEBHOOK_SECRET } from "./people";
 import { PLANS_URL } from "./plans";
 import { baseURL, CONVEX_SITE_URL, CONVEX_URL, OUTSIDE_URL } from "./server";
@@ -117,6 +118,7 @@ export async function startBackend({ folder, certificate }: { folder: string; ce
     ...(process.env.E2E_BILLING === "on" ? { AUTUMN_SECRET_KEY: "browser-fixture-only" } : {}),
     ...(process.env.E2E_AI_PLANS === "on" ? AI_PLANS_ENV : {}),
     ...(process.env.E2E_OWN_KEYS === "on" ? OWN_KEYS_ENV : {}),
+    ...(process.env.E2E_FES_DATA === "on" ? FES_DATA_ENV : {}),
   };
   writeFileSync(functionEnv, envFile(settings), { mode: 0o600 });
 

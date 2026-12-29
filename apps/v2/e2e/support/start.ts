@@ -5,8 +5,9 @@
    Set E2E_SKIP_BUILD to serve the build that is already there,
    E2E_INVITE_EMAIL=on to have invites emailed, to a stand-in for Resend,
    E2E_AI_PLANS=on to let people connect an AI plan, from a made-up provider,
-   and E2E_OWN_KEYS=on to let people save OpenAI and Anthropic keys, checked by
-   stand-ins. */
+   E2E_OWN_KEYS=on to let people save OpenAI and Anthropic keys, checked by
+   stand-ins, and E2E_FES_DATA=on to switch FES Data on, answered from the
+   contract's made-up examples. */
 
 import { spawn } from "node:child_process";
 import { mkdtempSync } from "node:fs";
