@@ -50,13 +50,19 @@ const hasOwnFirstLine = (text: string) =>
   hasEmergencySearchTerms(text.replace(/\balarm\b/gi, "")) ||
   INJURY_OR_GAS.test(text);
 
+/** A message that reads out what the one beside it was about: "it's at 50". */
+const POINTS_BACK = /^\W*(?:it(?:'?s| is| says| reads| shows)?|now|at|reading|reads|temp)\b/i;
+
 /** Whether the warm cooler is in the latest message, in the one before it, or in neither. */
 export function warmCoolerTurn(said: readonly string[]): "latest" | "before" | null {
   const [latest = "", before = ""] = said.slice(-2).reverse();
   if (said.slice(-2).some(hasOwnFirstLine)) return null;
   if (reportsWarmCooler(latest)) return "latest";
   // A follow-up with no reading of its own is still about that cooler.
-  return reportsWarmCooler(before) && !/\d/.test(latest) ? "before" : null;
+  if (reportsWarmCooler(before)) return /\d/.test(latest) ? null : "before";
+  // The cooler can be named in one message and read out in the other.
+  const split = [latest, before].some((text) => POINTS_BACK.test(text));
+  return split && reportsWarmCooler(`${before}\n${latest}`) ? "latest" : null;
 }
 
 const spanish = (text: string) =>

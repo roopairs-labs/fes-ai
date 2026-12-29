@@ -8,7 +8,7 @@ import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import schema from "../schema";
 import { FOOD_SAFETY_LINE, opensWithFoodSafety, warmCoolerTurn } from "./foodSafetyFirst";
-import { reportsWarmCooler } from "./warmCooler";
+import { mentionsWarmCooler, reportsWarmCooler } from "./warmCooler";
 
 /* A warm cooler leads with food safety, also on a reply a person's skill
    shaped. Whole production turns, with a model that says only what the test scripts.
@@ -224,7 +224,38 @@ describe("reading a warm cooler", () => {
     "my fridge says 50",
     "el cuarto frío está caliente",
     "la nevera no enfría, está a 55",
-  ])("%j is one", (text) => expect(reportsWarmCooler(text)).toBe(true));
+    "the fridge is hot",
+    "walk-in 55F, note it",
+    "the walk-in is at 100 degrees",
+    "freezer is at 10 degrees",
+    "my freezer reads 15",
+    "el refrigerador está a 50 grados",
+    "el congelador está a 10 grados",
+    "the walk-in is at 8C",
+    "walkin temp is fifty degrees",
+    "fridge isn't getting cold",
+    "the cooler died overnight",
+    "walk-in is down",
+    "power went out and the walk-in is full",
+    "el refrigerador no está enfriando",
+    "its 48 in the walk-in",
+    "walk-in temp check 6am: 48",
+  ])("%j is one, and keeps the reminder back too", (text) => {
+    expect(reportsWarmCooler(text)).toBe(true);
+    expect(mentionsWarmCooler(text)).toBe(true);
+  });
+
+  test.each([
+    ["check the walk-in", "it's at 50, write a note"],
+    ["about the freezer", "it says 12, note it"],
+    ["it's reading 52", "that's the reach-in, write it up"],
+  ])("%j then %j is one", (first, second) => expect(warmCoolerTurn([first, second])).toBe("latest"));
+
+  test.each([
+    ["the walk-in read 38", "set the oven to 350"],
+    ["check the walk-in", "we had 50 covers, write the handover"],
+    ["clean the walk-in shelves", "it's 50 covers tonight"],
+  ])("%j then %j is not", (first, second) => expect(warmCoolerTurn([first, second])).toBeNull());
 
   test.each([
     "a cooler note",
@@ -242,6 +273,10 @@ describe("reading a warm cooler", () => {
     "the walk-in is not warm anymore, log it at 37",
     "the food warmer by the walk-in needs a new knob",
     "descongelar el pollo en la nevera",
+    "hot sauce is in the walk-in",
+    "the freezer is 2 doors",
+    "0 degrees in the freezer, all good",
+    "how do I cut down on running out of produce midweek?",
   ])("%j is not", (text) => expect(reportsWarmCooler(text)).toBe(false));
 
   test("leaves a message with its own first line alone, and lets a temperature alarm through", () => {

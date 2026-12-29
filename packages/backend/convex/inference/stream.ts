@@ -154,7 +154,7 @@ import { findMcpServer, resolveMcpServerConfigs, type SkippedMcpServer } from ".
 import { createExaAnswerTool } from "./search";
 import { findBuiltinSkill, withBuiltinSkills } from "../builtinSkills";
 import { createLoadSkillTool, LOAD_SKILL_NAME } from "./skills";
-import { OWN_SKILLS_INTRO, oneLine, ownSkillsNote, withOwnSkillsNote } from "./ownSkillsNote";
+import { OWN_SKILLS_INTRO, ownSkillsNote, safeLine, withOwnSkillsNote } from "./ownSkillsNote";
 import { createWebFetchTool } from "./webFetch";
 import { createWeatherTool, type WeatherPhasePayload } from "./weather";
 import { resolveWeatherUnits } from "./openMeteo";
@@ -2643,7 +2643,7 @@ export async function runAssistantTurn(
       const userSkills = isPaid || !paidOnly.skills ? requestInfo.installedSkills : [];
       const installedSkills: { name: string; description?: string }[] =
         withBuiltinSkills(
-          userSkills.map(({ name, description }) => ({ name, description: description && oneLine(description) })),
+          userSkills.map(({ name, description }) => ({ name, description: description && safeLine(description) })),
         );
       const mentionedSkills: { name: string; instructions: string }[] =
         userSkills.flatMap((skill) =>
