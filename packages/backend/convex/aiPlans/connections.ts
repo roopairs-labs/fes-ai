@@ -5,6 +5,7 @@ import type { QueryCtx } from "../_generated/server";
 import type { Id } from "../_generated/dataModel";
 import { mutation, query, requireUserId } from "../membership/guard";
 import type { PlanProblem } from "./problems";
+import type { PlanModel } from "./providers";
 import { findConnection, findSignIn, removeConnection } from "./rows";
 import { canConnect } from "./switches";
 import {
@@ -81,6 +82,21 @@ export const limited = internalMutation({
     const row = await findConnection(ctx, owner);
     if (row?.state.kind === "connected") await ctx.db.patch(row._id, { limitedUntil: until });
     return null;
+  },
+});
+
+/** Server only, when a reply starts: what the plan can use, as last heard. */
+export const models = internalQuery({
+  args: ownerFields,
+  handler: async (
+    ctx,
+    owner,
+  ): Promise<{ list: PlanModel[]; checkedAt: number } | { problem: PlanProblem }> => {
+    if (!canConnect(owner)) return { problem: "off" };
+    const row = await findConnection(ctx, owner);
+    if (!row) return { problem: "not_connected" };
+    if (row.state.kind === "needs_reconnect") return { problem: "needs_reconnect" };
+    return row.models ?? { list: [], checkedAt: 0 };
   },
 });
 

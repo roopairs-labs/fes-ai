@@ -70,6 +70,8 @@ import {
 import { flushBraintrust } from "../braintrust";
 import { turnTelemetry } from "./turnTelemetry";
 import { captureBackendPerformance } from "../performance";
+import { planProblemOf, resolvePlanTurn } from "../aiPlans/chat";
+import { planSentinel } from "../aiPlans/problems";
 import { resolveDirectRoute } from "../modelKeys/direct";
 import { directRefusalMessage } from "../modelKeys/refusals";
 import { rejectedKeyProblem } from "../modelKeys/rejection";
@@ -388,7 +390,7 @@ export async function runAssistantTurn(
     userId,
     userName,
   }: { streamId: string; userId: string; userName?: string },
-  plan?: {
+  givenPlan?: {
     route: Extract<ModelRoute, { kind: "plan" }>;
     buildPlanModel?: PlanModelBuilder;
   },
@@ -466,11 +468,30 @@ export async function runAssistantTurn(
 
   const requestedModelKey = resolveModelKey(requestInfo.model);
   const exaApiKey = process.env.EXA_API_KEY || undefined;
-  // A model picked from a provider the user has their own key with runs on that
-  // key (modelKeys/direct.ts). Everything else goes to OpenRouter on the user's
+  // A model on the user's own AI plan runs on that plan (aiPlans/chat.ts). One
+  // from a provider they have their own key with runs on that key
+  // (modelKeys/direct.ts). Everything else goes to OpenRouter on the user's
   // own key, else the deployment's (modelKeys/resolve.ts). With neither, the
   // message becomes the add-a-key prompt instead of being left to the watchdog.
   let route: ModelRoute;
+  const picked = givenPlan
+    ? null
+    : await resolvePlanTurn(ctx, {
+        userId,
+        model: requestInfo.model,
+        thinking: requestInfo.thinking,
+      });
+  if (picked && !picked.ok) {
+    const { provider, problem } = picked;
+    console.warn("assistant_turn_plan_problem", { streamId, provider, problem });
+    await ctx.runMutation(internal.inference.setAssistantStatus, {
+      ...attempt,
+      status: "error",
+      content: planSentinel(provider, problem),
+    });
+    return;
+  }
+  const plan = givenPlan ?? picked;
   const direct = plan
     ? null
     : await resolveDirectRoute(ctx, { userId, slug: requestInfo.model });
@@ -509,7 +530,10 @@ export async function runAssistantTurn(
   // What a failed reply says: the add-a-key prompt when the provider refused the
   // user's own key partway (modelKeys/rejection.ts), else what went wrong.
   const failureReply = async (error: unknown) => {
-    if (route.kind === "plan") return turnErrorMessage(error, privacy);
+    if (route.kind === "plan") {
+      const problem = planProblemOf(error);
+      return problem ? planSentinel(route.provider, problem) : turnErrorMessage(error, privacy);
+    }
     const key = route.kind === "key"
       ? { apiKey: route.apiKey, source: "user" as const, provider: route.model.provider }
       : route;

@@ -16,6 +16,7 @@ import {
   IconRefresh,
 } from "@tabler/icons-react";
 import { api } from "@whirl/backend/convex/_generated/api";
+import { planProblemMessage, type PlanProblem } from "@whirl/backend/convex/aiPlans/problems";
 import { KEY_PROVIDERS } from "@whirl/backend/convex/modelKeys/providers";
 
 import { PaywallView } from "@/components/analytics/paywall-view";
@@ -104,6 +105,16 @@ const MODEL_KEY_COPY: Record<
   },
 };
 
+/* What to do about a plan that can't answer. Its headline says what's wrong. */
+const PLAN_ADVICE: Record<PlanProblem, string> = {
+  off: "Pick another model to keep going.",
+  not_connected: "Connect it in Settings > Models, or pick another model.",
+  needs_reconnect: "Then try again, or pick another model.",
+  limit_reached: "Try again later, or pick another model.",
+  not_included: "Pick another model to keep going.",
+  no_answer: "You can also pick another model.",
+};
+
 function errorCopy(
   error: MessageError,
   freeCapResets: string | null,
@@ -126,6 +137,11 @@ function errorCopy(
         subline,
       };
     }
+    case "ai_plan":
+      return {
+        headline: planProblemMessage(error.provider, error.problem),
+        subline: PLAN_ADVICE[error.problem],
+      };
     case "free_cap":
       return freeCapCopy(error.reason, freeCapResets, hasKey);
     case "overload":
@@ -460,10 +476,15 @@ function ErrorBanner({
   const { openPricing, openModelKey, openSettings } = useView();
   const gate = error.kind === "gate";
   const modelKey = error.kind === "model_key";
-  /* Only OpenRouter's key has a link of its own. The others are in the same
-     list of keys, near the top of the page. */
+  const signInToPlan =
+    error.kind === "ai_plan" &&
+    (error.problem === "not_connected" || error.problem === "needs_reconnect");
+  /* Only OpenRouter's key has a link of its own. The other keys and the plans
+     are near the top of the page. */
   const goToKey = () =>
-    modelKey && error.provider !== "openrouter" ? openSettings("models") : openModelKey();
+    signInToPlan || (modelKey && error.provider !== "openrouter")
+      ? openSettings("models")
+      : openModelKey();
   const freeCapResets = useClock((now) => {
     if (error.kind !== "free_cap") return null;
     const resetsAt = freeResetAt(failedAt);
@@ -493,7 +514,7 @@ function ErrorBanner({
         </div>
       </div>
       <div className="flex items-center gap-2 pl-[27.5px]">
-        {(modelKey || freeCapped) && (
+        {(modelKey || signInToPlan || freeCapped) && (
           <button
             type="button"
             onClick={goToKey}
@@ -502,7 +523,7 @@ function ErrorBanner({
             {!freeCapped ? "Open Settings" : hasKey ? "Check my key" : "Add my key"}
           </button>
         )}
-        {modelKey &&
+        {(modelKey || signInToPlan) &&
           onRetry &&
           (error.problem === "locked_no_key" ? (
             <RetryWithKey onRetry={onRetry} />
@@ -511,7 +532,7 @@ function ErrorBanner({
               Try again
             </button>
           ))}
-        {modelKey || freeCapped ? null : gate ? (
+        {modelKey || signInToPlan || freeCapped ? null : gate ? (
           <button
             type="button"
             onClick={openPricing}
