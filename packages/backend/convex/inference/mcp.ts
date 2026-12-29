@@ -11,7 +11,8 @@ import {
 import { ACCESS_ENDED_TOOL_RESULT } from "./accessGuard";
 import { recordHttpsUrl } from "../appRecords/value";
 import { AccessEndedError, isAccessDenial } from "../membership/accessGate";
-import { aiOffFromHere, httpFailure, isAiOff, McpAiOffError, saysAiOff, throwIfAiOff } from "../connectedApps/aiOffAnswer";
+import { checksSignIn } from "../connectedApps/signInCheck";
+import { aiOffFromHere, httpFailure, isAiOff, mayHaveRun, McpAiOffError, saysAiOff, throwIfAiOff } from "../connectedApps/aiOffAnswer";
 import { isComposioMcpUrl } from "../connectors/composioApi";
 import { blockIn } from "./appAnswers/blockAnswer";
 import { createKeptAnswers } from "./appAnswers/keptAnswers";
@@ -46,6 +47,7 @@ import {
   explainRefusal,
   formatMcpFailureDiagnostic,
   isAuthFailure,
+  isRefusedSignIn,
   isExplained,
   isPlanUsedUp,
   isSignInExpired,
@@ -790,7 +792,7 @@ export async function mcpCallTool(
     }
     answered = true;
     if (msg?.error) {
-      throwIfAiOff(url, toolName, msg.error);
+      if (!mayHaveRun(msg.error)) throwIfAiOff(url, toolName, msg.error);
       const Failure = isNotAccepted(msg.error.code) ? McpCallTurnedDownError : McpCallAnsweredError;
       throw new Failure(
         explainExpiredSignIn(
@@ -1010,6 +1012,9 @@ export function createMcpGatewayTools({
   preloadTools: (
     integration: string,
   ) => Promise<{ server: string; toolLines: string[] } | null>;
+  /** Whether this server turns the person's sign-in down. Any other failure is
+   *  a no. */
+  refusesSignIn: (serverId: string) => Promise<boolean>;
   /** What to add to a finished reply when an app's list was only part of it, or
    *  nothing. */
   partialListLine: (reply: string) => string;
@@ -1084,7 +1089,9 @@ export function createMcpGatewayTools({
             error: formatMcpFailureDiagnostic(failure),
             authExpired: isComposioMcpUrl(server.url)
               ? isSignInExpired(failure)
-              : isAuthFailure(failure),
+              : checksSignIn(server.url)
+                ? isRefusedSignIn(failure)
+                : isAuthFailure(failure),
           }
         : { toolRan }),
     });
@@ -1656,6 +1663,21 @@ export function createMcpGatewayTools({
     }
   };
 
+  /** Lists the server's tools, which the model's own calls then reuse. */
+  const refusesSignIn = async (serverId: string): Promise<boolean> => {
+    if (!(await accessAllowed())) return false;
+    const server = (await resolveServers()).find(({ id }) => id === serverId);
+    if (!server) {
+      return skippedServers.some((skipped) => skipped.id === serverId && "signIn" in skipped && skipped.signIn === "expired");
+    }
+    try {
+      await listServerTools(server);
+      return false;
+    } catch (error) {
+      return error instanceof McpFailureError && isRefusedSignIn(error.diagnostic);
+    }
+  };
+
   return {
     tools: {
       [MCP_LIST_TOOLS_NAME]: reported(listTool),
@@ -1663,6 +1685,7 @@ export function createMcpGatewayTools({
       [READ_APP_ANSWER_NAME]: reportedRead(keptAnswers.readTool),
     },
     preloadTools,
+    refusesSignIn,
     partialListLine: keptAnswers.missingFrom,
   };
 }

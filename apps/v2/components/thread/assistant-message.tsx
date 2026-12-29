@@ -53,6 +53,7 @@ import { AiOffNotice } from "./ai-off-notice";
 import { ArtifactActivityScope } from "./artifacts/artifact-activity";
 import { CheckpointMenu } from "./checkpoint-menu";
 import { GeneratedImageSlot } from "./generated-image";
+import { HeldReply } from "./held-reply";
 import { Markdown } from "./markdown";
 import { MessageActionButton } from "./message-action-button";
 import { MessageStats } from "./message-stats";
@@ -136,8 +137,11 @@ const PLAN_ADVICE: Record<PlanProblem, string> = {
   workspace_off: "Pick another model to keep going.",
 };
 
+/** A held reply isn't a failure, and has its own cards. */
+type Failure = Exclude<MessageError, { kind: "sign_in_first" }>;
+
 function errorCopy(
-  error: MessageError,
+  error: Failure,
   freeCapResets: string | null,
   hasKey: boolean,
 ): {
@@ -459,7 +463,9 @@ export function AssistantMessage({
       )}
       {terminal && aiOffIn.length > 0 && <AiOffNotice apps={aiOffIn} animate={sawLive} />}
       {imageTurn && <GeneratedImageSlot message={message} />}
-      {error && (
+      {error?.kind === "sign_in_first" ? (
+        <HeldReply apps={error.apps} animate={sawLive} onAnswer={onRetry} />
+      ) : error && (
         <ErrorBanner
           error={error}
           failedAt={message.updatedAt ?? message.createdAt}
@@ -500,7 +506,7 @@ function ErrorBanner({
   onRetry,
   onUseDefault,
 }: {
-  error: MessageError;
+  error: Failure;
   /** When the reply failed: a free cap lifts at the first reset after it. */
   failedAt: number;
   onRetry?: () => void;

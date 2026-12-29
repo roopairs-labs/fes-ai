@@ -231,6 +231,10 @@ export default defineSchema({
     // Retry keys of phases already added to this (assistant) message, so a
     // retried addAssistantPhase can't add the same phase twice. Capped.
     phaseKeys: v.optional(v.array(v.string())),
+    // The apps this reply waited for because the person had to sign in to them
+    // again (connectedApps/holdReply.ts). Kept when the reply starts over, so
+    // it is held only once.
+    signInOffered: v.optional(v.array(v.id("mcpServers"))),
     // Skills the user @mentioned in this (user) message. The stream handler
     // preloads these skills' full instructions for the turn.
     skills: v.optional(v.array(skillMentionValidator)),

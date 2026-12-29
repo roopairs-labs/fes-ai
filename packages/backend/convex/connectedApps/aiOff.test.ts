@@ -161,6 +161,18 @@ describe("the app lists its tools and refuses the call", () => {
     expect((await chat.cards())[0]).toMatchObject({ outcome: "failed", reason: SAYS });
   });
 
+  test("a call it cut off, and can't say whether it ran, isn't shown as one that did nothing", async () => {
+    const chat = await gmailChat();
+    const { requests } = appRefuses({ error: { code: -32001, message: "Cut off.", data: { code: OFF, outcome: "unknown" } } }, ["tools/call"]);
+    const { heard } = await ask(chat, "Tell ops the walk-in is warm.", WARM);
+    await chat.approve((await chat.openCards())[0]!);
+    const [card] = await chat.cards();
+    expect(card).toMatchObject({ decision: "approved", outcome: "unknown" });
+    expect(card!.reason).not.toBe(SAYS);
+    expect(heard()).not.toContain("This request did nothing");
+    expect(requests.filter((method) => method === "tools/call")).toHaveLength(1);
+  });
+
   test("after that, the same reply puts up no card for it", async () => {
     const chat = await gmailChat();
     await ask(chat, "Tell ops the walk-in is warm.", WARM);
@@ -169,6 +181,33 @@ describe("the app lists its tools and refuses the call", () => {
     await chat.approve((await chat.openCards())[0]!);
     expect(requests.filter((method) => method === "tools/call")).toHaveLength(1);
     expect(await chat.openCards()).toEqual([]);
+  });
+});
+
+describe("a connection the app has closed: HTTP 503, with the code in a field of its own", () => {
+  const CLOSED: Refusal = { status: 503, body: { kind: OFF, message: "Closed" } };
+  beforeEach(() => configure({ mcpUrl: APP_URL, aiOff: { codes: [OFF], field: "kind" } }));
+
+  test.each(["initialize", "tools/list"])("on %s: the reply says AI is off, and asks once", async (method) => {
+    const chat = await gmailChat();
+    const { requests } = appRefuses(CLOSED, [method]);
+    const { heard } = await ask(chat, "Tell ops the walk-in is warm.", WARM);
+    expect(appsWithAiOff(await lastSteps(chat))).toEqual(["Gmail"]);
+    expect(heard()).not.toMatch(/Couldn't reach|Retry once/);
+    expect(requests.filter((asked) => asked === method)).toHaveLength(1);
+    const { lastError, authExpiredAt } = (await row(chat))!;
+    expect({ lastError, authExpiredAt }).toEqual({});
+  });
+
+  test("on tools/call: the card says AI is off, and the call isn't sent again", async () => {
+    const chat = await gmailChat();
+    const { requests } = appRefuses(CLOSED, ["tools/call"]);
+    const { heard } = await ask(chat, "Tell ops the walk-in is warm.", WARM);
+    await chat.approve((await chat.openCards())[0]!);
+    expect((await chat.cards())[0]).toMatchObject({ outcome: "failed", reason: SAYS });
+    expect(appsWithAiOff(await lastSteps(chat))).toEqual(["Gmail"]);
+    expect(heard()).not.toMatch(/Couldn't reach|Retry once/);
+    expect(requests.filter((asked) => asked === "tools/call")).toHaveLength(1);
   });
 });
 

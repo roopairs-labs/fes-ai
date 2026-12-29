@@ -84,6 +84,7 @@ async function chatWith(reply: Reply) {
       name: "Gmail",
       url: "https://mail.example.com/mcp",
       enabled: true,
+      authExpiredAt: 1,
       ...at,
     });
     const serverRevision = await mcpServerRevision((await ctx.db.get(serverId))!);
@@ -116,6 +117,9 @@ const SAVES: Record<string, (ids: Ids) => Record<string, unknown>> = {
     integration: "Gmail",
     tool: "GMAIL_SEND_EMAIL",
     arguments: "{}",
+  }),
+  "connectedApps/holdReply:holdForSignIn": ({ serverId }) => ({
+    apps: [{ serverId, name: "Gmail", askedNow: true }],
   }),
   "documents:applyDocumentEdits": ({ threadId, documentId }) => ({ threadId, userId: "bob", documentId, edits: EDITS }),
   "documents:openStreamingDocument": ({ threadId }) => ({ threadId, userId: "bob", format: "markdown" }),

@@ -6,6 +6,9 @@ import { createHash } from "node:crypto";
 
 export const TRACKER_HOST = "tracker.e2e.invalid";
 export const TRACKER_URL = `https://${TRACKER_HOST}`;
+/** The same server at a second address. The backend checks the sign-in there
+ *  before each reply (backend.ts). */
+export const CHECKED_TRACKER_URL = `${TRACKER_URL}/checked`;
 /** Works as it is, and with anything added to it. */
 export const TRACKER_KEY = "a-good-key";
 export const OPENED_RECORD_META = "tracker.example/opened-record";
@@ -28,6 +31,9 @@ const down = new Set<string>();
 
 /** From now on it is out of order for whoever has this key. */
 export const takeTrackerDown = (secret: string) => void down.add(secret);
+
+/** Ends a sign-in for good, as an app does when access is turned off and on. */
+export const endTrackerSignIn = (token: string) => void revoked.add(token);
 
 const aiOff = new Set<string>();
 /** The code it refuses with once its AI access is turned off. The backend's
@@ -108,11 +114,14 @@ export async function answerTracker(request: Request): Promise<Response> {
     case "/":
       return new Response("<h1>Tracker</h1>", { headers: { "Content-Type": "text/html" } });
     case "/mcp":
+    case "/checked":
       return await answerMcp(request);
     case MARKED_PATH:
       return await answerMcp(request, marked);
     case "/.well-known/oauth-protected-resource/mcp":
       return Response.json({ resource: `${TRACKER_URL}/mcp`, authorization_servers: [TRACKER_URL] });
+    case "/.well-known/oauth-protected-resource/checked":
+      return Response.json({ resource: CHECKED_TRACKER_URL, authorization_servers: [TRACKER_URL] });
     case "/.well-known/oauth-authorization-server":
       return Response.json({
         issuer: TRACKER_URL,
