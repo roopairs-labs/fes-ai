@@ -8,6 +8,7 @@ import { ConvexProviderWithClerk } from "convex/react-clerk";
 import { hasUnsavedRequests } from "@/lib/background-requests";
 import { answered } from "@/lib/convex-answers";
 import { useAuthForConvex } from "@/lib/convex-auth";
+import { hasUnsavedText } from "@/lib/unsaved-documents";
 
 function newClient(): ConvexReactClient {
   const url = process.env.NEXT_PUBLIC_CONVEX_URL;
@@ -47,7 +48,7 @@ export function ConvexConnection({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (signingOut) return;
     const warn = (event: BeforeUnloadEvent) => {
-      if (hasUnsavedRequests(client.connectionState())) event.preventDefault();
+      if (hasUnsavedText() || hasUnsavedRequests(client.connectionState())) event.preventDefault();
     };
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);

@@ -265,6 +265,7 @@ function DocumentPanelBody({
     edit,
     failed,
     retry,
+    retrying,
     bothKept,
     dismissBothKept,
   } = useDocumentText({
@@ -379,7 +380,12 @@ function DocumentPanelBody({
         )}
       </div>
       {failed && doc ? (
-        <DocumentNotice text="Your last changes aren't saved." action="Try again" onAction={retry} />
+        <DocumentNotice
+          text="Your last changes aren't saved."
+          action={retrying ? "Saving…" : "Try again"}
+          disabled={retrying}
+          onAction={retry}
+        />
       ) : isUnreadable && doc ? (
         <DocumentNotice
           text="Changes made somewhere else can't show here right now."

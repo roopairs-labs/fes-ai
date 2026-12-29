@@ -100,6 +100,54 @@ for (const [size, device] of Object.entries({
   });
 }
 
+test("what was typed is called unsaved, and the browser asks before the page goes, until the server has it", async ({
+  page,
+  setReply,
+  signIn,
+}) => {
+  const convex = await interceptConvex(page);
+  const questions: string[] = [];
+  page.on("dialog", async (dialog) => {
+    questions.push(dialog.type());
+    await dialog.dismiss();
+  });
+  /** Tries to load the page again. The browser asks, and the answer is to stay. */
+  const staysOnReload = async () => {
+    const before = questions.length;
+    await page.evaluate(() => void setTimeout(() => window.location.reload()));
+    await expect.poll(() => questions.slice(before)).toEqual(["beforeunload"]);
+  };
+  const text = editorOf(page).getByText("Fan is loud. Belt ordered.");
+  await openDocument(page, setReply, (await signIn()).id);
+  convex.fail(SAVE);
+  await type(page, " Belt ordered.");
+  await expect(page.getByText(UNSAVED)).toBeVisible();
+  await staysOnReload();
+
+  await closeButton(page).click();
+  await expect(page.getByText("Couldn't save your last changes. Open the document again to keep them.")).toBeVisible();
+  await staysOnReload();
+  await documentCard(page).click();
+  await expect(text).toBeVisible();
+  await expect(page.getByText(UNSAVED)).toBeVisible();
+
+  convex.heal(SAVE);
+  convex.hold(SAVE);
+  await tryAgain(page).click();
+  await expect.poll(() => convex.isHeld(SAVE)).toBe(true);
+  await expect(page.getByRole("button", { name: "Saving…" })).toBeVisible();
+  await expect(page.getByText(UNSAVED)).toBeVisible();
+  await staysOnReload();
+
+  convex.release(SAVE);
+  await expect(page.getByText(UNSAVED)).toHaveCount(0);
+  const before = questions.length;
+  await page.reload();
+  await documentCard(page).click();
+  await expect(text).toBeVisible();
+  expect(questions).toHaveLength(before);
+});
+
 test("a document that can't be read again stays open, and says that newer changes don't show", async ({
   page,
   setReply,

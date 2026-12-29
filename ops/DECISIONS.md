@@ -916,3 +916,6 @@ One line each: when, who, what, why.
 - 2026-12-29 FESA-28 (fes-ai#683): On the free plan, "Use my credits" uses a free message, as "Use FES AI for this chat" does.
 - 2026-12-29 FESA-28 (fes-ai#683): An OpenRouter key that runs out doesn't move a reply. It can be one to move to.
 - 2026-12-29 FESA-28 (fes-ai#683): An OpenAI or Anthropic key has no list of its own models, so "its first" is that maker's first model in our menu.
+- 2026-12-29 18:19 UTC, Captain: re-run only the cancelled browser (chromium, 1/2) job of release 101's CI run on main (a496daf8), once: it passed the 20-minute limit and no test failed. Standing from now: one re-run per release without asking, only when the commit is still main's tip, no test failed (a time limit or a broken runner stopped the job), nothing else is merging, and the release note says so. A failed test still goes to the Captain; an older commit's job is never re-run.
+- 2026-12-29 crew (fes-ai#686): "In case part of it went through" also shows for a lookup. Whether a tool only reads is the app's own claim, and FES AI doesn't rely on it for approvals.
+- 2026-12-29 crew (fes-ai#686): A request turned down whole keeps "it didn't run". There we know that nothing happened.
