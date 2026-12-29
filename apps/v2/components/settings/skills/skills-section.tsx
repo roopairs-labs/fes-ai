@@ -17,7 +17,7 @@ import { SkillsCard } from "./skills-card";
 
 export function SkillsSection() {
   const { user, isLoaded } = useUser();
-  const { isPaid } = useModelAccess();
+  const { locks } = useModelAccess();
   const { openPricing } = useView();
   const [authOpen, setAuthOpen] = useState(false);
   const signedOut = isLoaded && !user;
@@ -42,7 +42,7 @@ export function SkillsSection() {
               }
             />
           </SettingsCard>
-        ) : isPaid === false ? (
+        ) : locks.skills ? (
           <SettingsCard>
             <SettingsRow
               icon={IconBulbFilled}

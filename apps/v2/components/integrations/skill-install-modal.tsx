@@ -36,7 +36,7 @@ export function SkillInstallModal({
   onRequireAuth?: () => void;
 }) {
   const install = useAction(api.skillStore.install);
-  const { isPaid } = useModelAccess();
+  const { locks } = useModelAccess();
   const { openPricing } = useView();
 
   const [step, setStep] = useState<Step>("details");
@@ -82,7 +82,7 @@ export function SkillInstallModal({
 
   if (!listing) return null;
 
-  const locked = isPaid === false && !listing.installed;
+  const locked = locks.skills && !listing.installed;
 
   return (
     <StoreModal

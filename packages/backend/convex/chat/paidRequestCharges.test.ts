@@ -316,6 +316,31 @@ describe("a reply in a locked chat", () => {
     expectEachCharged(REPLY_COST);
   });
 
+  test("a free member can read a locked chat with the gate on and reply with their own key when it is off", async () => {
+    const t = await setup();
+    customer = { plan: "free", usage: 0, extra: 0 };
+    vi.stubEnv("MODEL_KEY_ENCRYPTION_KEY", btoa("k".repeat(32)));
+    await t.withIdentity(BOB).action(api.modelKeys.manage.save, {
+      provider: "openrouter",
+      apiKey: "sk-or-" + "test-bob-0001",
+    });
+
+    const first = await send(t);
+    expect(await write(t, first)).toMatchObject({ status: 200 });
+    await finish(t, first);
+    vi.stubEnv("FES_GATE_LOCKED_CHATS", "on");
+    expect(await t.withIdentity(BOB).query(api.lockedThreads.lockFor, { threadId: first.threadId }))
+      .toMatchObject({ lockedTitle: SEALED });
+    expect((await chat(t, first)).answer).toMatchObject({ status: "complete", content: SEALED });
+
+    expect(await write(t, await retry(t, first))).toEqual({
+      status: 402,
+      events: [{ t: "error", message: "A locked chat needs a paid plan. Upgrade to use it." }],
+    });
+    expect(paid).toBe(1);
+    expect(await ledger(t)).toEqual([]);
+  });
+
   const endSeat = (t: T) =>
     t.run(async (ctx) => {
       const seat = await ctx.db.query("memberships").first();

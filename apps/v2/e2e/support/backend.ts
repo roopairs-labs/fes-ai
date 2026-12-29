@@ -92,6 +92,15 @@ const GATE_ENV = {
   FES_GATE_COMPACTION: "on",
 };
 
+const REMAINING_GATE_ENV = {
+  FES_GATE_CONNECTED_APPS: "on",
+  FES_GATE_CUSTOM_SERVERS: "on",
+  FES_GATE_SKILLS: "on",
+  FES_GATE_ARTIFACTS: "on",
+  FES_GATE_MEMORY: "on",
+  FES_GATE_LOCKED_CHATS: "on",
+};
+
 /** Starts an empty backend and gives it the functions in this checkout. */
 export async function startBackend({ folder, certificate }: { folder: string; certificate: string }) {
   const binary = await download();
@@ -147,6 +156,7 @@ export async function startBackend({ folder, certificate }: { folder: string; ce
     ...(process.env.E2E_BILLING === "on" ? BILLING_ENV : {}),
     ...(process.env.E2E_CAPABILITY_GATES ? { EXA_API_KEY: "e2e" } : {}),
     ...(process.env.E2E_CAPABILITY_GATES === "on" ? GATE_ENV : {}),
+    ...(process.env.E2E_REMAINING_GATES === "on" ? REMAINING_GATE_ENV : {}),
     ...(process.env.E2E_AI_PLANS === "on" ? AI_PLANS_ENV : {}),
     ...(process.env.E2E_OWN_KEYS === "on" ? OWN_KEYS_ENV : {}),
     ...(process.env.E2E_COMPANY_KEY === "on" ? COMPANY_KEY_ENV : {}),

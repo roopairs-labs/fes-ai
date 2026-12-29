@@ -20,7 +20,6 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import type { MentionTarget } from "@/lib/integrations";
-import { useMentionableSkills } from "@/lib/skills-data";
 import { IntegrationLogo } from "./integration-logo";
 
 const ITEM = "gap-2 px-2 py-1.5";
@@ -75,19 +74,20 @@ function MentionSubmenu({
    same trick as v1. */
 export function AttachMenu({
   integrations,
+  skills,
   onMention,
   onFiles,
   onVoice,
 }: {
   /** The apps this chat can use: none in a locked one. */
   integrations: MentionTarget[];
+  skills: MentionTarget[];
   onMention: (name: string) => void;
   onFiles: (files: FileList) => void;
   /** Absent where dictation isn't offered (no recorder, signed out, or a
    *  locked chat). */
   onVoice?: () => void;
 }) {
-  const skills = useMentionableSkills();
   const inputRef = useRef<HTMLInputElement>(null);
   const hasMentions = integrations.length > 0 || skills.length > 0;
 
