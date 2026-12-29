@@ -81,28 +81,6 @@ const listsTwice = (to: Replacement): boolean => {
   return new Set(ids).size !== ids.length;
 };
 
-/** An option goes on from where the chain stops. What lies past that isn't in
- *  the chain to check, but an option can't take back what the chain says. */
-function takesBack(
-  { value, checkedAt }: Confirmed,
-  order: Order,
-  chain: GetReplacementsOutput["chain"],
-): string | null {
-  if (chain.length === 0) return null;
-  const replaced = new Set(chain.map((step) => step.from.id).filter((id) => !order.has(id)));
-  const again =
-    value.kind === "none" ? value.why === "still_supplied" : ordered(value).some(({ part }) => replaced.has(part.id));
-  if (again) return "an option that orders a number the chain already replaced";
-  if (value.kind !== "none") {
-    const named = new Set(value.rework);
-    if (!chain.flatMap((step) => rework(step.to)).every((item) => named.has(item))) {
-      return "an option without rework its chain names";
-    }
-    if (twoWay(value) && !chain.every((step) => twoWay(step.to))) return "an option with a better swap than its chain";
-  }
-  return checkedAt <= oldestDay(chain)! ? null : "an option newer than its chain";
-}
-
 /** Its parts and quantities, every step's rework, the weakest step's swap, the
  *  last step's source and the oldest step's date. */
 function differs(
@@ -121,6 +99,30 @@ function differs(
   if (twoWay(value) !== chain.every((step) => twoWay(step.to))) return "not the swap its weakest step allows";
   if (!sameSource(source, last.source)) return "not the last step's source";
   return checkedAt === oldestDay(chain) ? null : "not the oldest step's date";
+}
+
+/** An option that orders nothing past where the chain stops is the chain's own
+ *  answer, and is held like a confirmed one. What lies further isn't in the
+ *  chain to check, but it can't take back what the chain says. */
+function takesBack(answer: Confirmed, order: Order, chain: GetReplacementsOutput["chain"]): string | null {
+  if (chain.length === 0) return null;
+  const { value, checkedAt } = answer;
+  const parts = ordered(value);
+  const further = order.size > 0 && parts.some(({ part }) => !order.has(part.id));
+  if (value.kind === "none" || !further) return differs(answer, order, chain);
+
+  if (parts.some(({ part }) => chain.some((step) => step.from.id === part.id) && !order.has(part.id))) {
+    return "an option that orders a number the chain already replaced";
+  }
+  if (parts.some(({ part, quantity }) => order.has(part.id) && order.get(part.id) !== quantity)) {
+    return "an option with another quantity than its chain";
+  }
+  const named = new Set(value.rework);
+  if (!chain.flatMap((step) => rework(step.to)).every((item) => named.has(item))) {
+    return "an option without rework its chain names";
+  }
+  if (twoWay(value) && !chain.every((step) => twoWay(step.to))) return "an option with a better swap than its chain";
+  return checkedAt <= oldestDay(chain)! ? null : "an option newer than its chain";
 }
 
 /** Null when a replacement answer keeps the rules. */

@@ -66,6 +66,16 @@ describe("a replacement answer against its chain", () => {
   });
 });
 
+/** A set that goes past the chain's end: its part, so many of them, and one the chain never reached. */
+function furtherSet({ part, interchange, rework }: Part, kept: number): Part {
+  const added = { ...part, id: "pt_0000000000000004", partNumber: "FQP-7004" };
+  const parts = [
+    { part, quantity: kept },
+    { part: added, quantity: 1 },
+  ];
+  return { kind: "set", parts, interchange, rework } as never;
+}
+
 /* The published chain with its order turned into a question no lookup takes,
    one option answering it. An option goes on from where the chain stops, so it
    can't take back anything the chain says. */
@@ -92,8 +102,16 @@ describe("a replacement option against its chain", () => {
     ["claims a better swap than a step has", (answer) => (answer.value.interchange = "two_way")],
     ["carries a date newer than the oldest step", (answer) => (answer.checkedAt = "2026-12-14")],
     ["shows one part under two numbers", (answer) => (answer.value.part.partNumber = "FQP-7999")],
+    ["says nothing replaces it", (answer) => (answer.value = { kind: "none", why: "no_replacement" } as never)],
+    ["orders the chain's part in another quantity", (answer) => (answer.value.quantity = 99)],
+    ["adds rework no step names to the same order", (answer) => answer.value.rework.push("Fit a new harness.")],
+    ["goes further and changes what it keeps", (answer) => (answer.value = furtherSet(answer.value, 99))],
   ])("one that %s", (_why, change) => {
     expect(offering(change)).toMatch(/^replacement: /);
+  });
+
+  test("one that goes a step further", () => {
+    expect(offering((answer) => (answer.value = furtherSet(answer.value, 1)))).toBeNull();
   });
 
   test("with no chain, each option is what its own source says", () => {
