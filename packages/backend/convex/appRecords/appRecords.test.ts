@@ -45,7 +45,7 @@ test("preview is a read; another person's connection cannot be used even with it
     ok: true,
     serverId,
     serverName: "Acme Jobs",
-    record: { kind: "job", id: "1042", label: "Job 1042", url: record.url },
+    record: { kind: "job", id: "1042", label: "Job 1042", endpoint, url: record.url },
   });
   expect(await bob.query(api.appRecords.preview, { record })).toMatchObject({ ok: false });
   await expect(bob.mutation(api.appRecords.openFromRecord, { record, serverId }))
@@ -75,7 +75,7 @@ test("a paused connection cannot be used after preview", async () => {
 
 test("turning off integrations stops new attachments without removing records from existing chats", async () => {
   const { t, alice, serverId } = await setup();
-  await t.run(async (ctx) => {
+  const workspaceId = await t.run(async (ctx) => {
     const workspaceId = await ctx.db.insert("workspaces", {
       name: "Acme Jobs", ownerUserId: "owner", createdAt: 1,
     });
@@ -83,13 +83,14 @@ test("turning off integrations stops new attachments without removing records fr
       workspaceId, userId: "alice", email: "alice@example.com", role: "member",
       status: "active", createdAt: 1, updatedAt: 1,
     });
+    return workspaceId;
   });
   expect(await alice.query(api.appRecords.preview, { record })).toMatchObject({ ok: true });
   const { threadId } = await alice.mutation(api.appRecords.openFromRecord, { record, serverId });
+  expect((await t.run((ctx) => ctx.db.get(threadId)))?.workspaceId).toBe(workspaceId);
   await t.run(async (ctx) => {
-    const seat = await ctx.db.query("memberships").unique();
     await ctx.db.insert("workspaceModules", {
-      workspaceId: seat!.workspaceId, userId: "alice", ...ALL_MODULES,
+      workspaceId, userId: "alice", ...ALL_MODULES,
       integrations: false, updatedAt: 2, updatedBy: "owner",
     });
   });
@@ -102,9 +103,33 @@ test("turning off integrations stops new attachments without removing records fr
   });
 });
 
+test("a private record follows its chat's optional workspace leaver rule", async () => {
+  const { t, alice, serverId } = await setup();
+  const membershipId = await t.run(async (ctx) => {
+    const workspaceId = await ctx.db.insert("workspaces", {
+      name: "Acme Jobs", ownerUserId: "owner", createdAt: 1,
+    });
+    return await ctx.db.insert("memberships", {
+      workspaceId, userId: "alice", email: "alice@example.com", role: "member",
+      status: "active", createdAt: 1, updatedAt: 1,
+    });
+  });
+  const { threadId } = await alice.mutation(api.appRecords.openFromRecord, { record, serverId });
+  await t.run((ctx) => ctx.db.patch(membershipId, { status: "removed" }));
+  try {
+    vi.stubEnv("FES_CHAT_OWNER_NEEDS_SEAT", "on");
+    expect(await alice.query(api.appRecords.attachment.forOwner, { threadId })).toBeNull();
+    vi.stubEnv("FES_CHAT_OWNER_NEEDS_SEAT", "off");
+    expect(await alice.query(api.appRecords.attachment.forOwner, { threadId })).toMatchObject({ kind: "record" });
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
 test("a lock stores only the sealed record and restores the same attachment", async () => {
   const { t, alice, bob, serverId } = await setup();
   const { threadId } = await alice.mutation(api.appRecords.openFromRecord, { record, serverId });
+  expect((await t.run((ctx) => ctx.db.get(threadId)))?.workspaceId).toBeUndefined();
   const appRecord = await alice.query(api.appRecords.attachment.forOwner, { threadId });
   if (appRecord?.kind !== "record") throw new Error("Missing record fixture");
   const lock = { version: 1, salt: "salt", iterations: 1, passwordWrapped: "a.b", recoveryWrapped: "a.b" };
@@ -125,6 +150,10 @@ test("a lock stores only the sealed record and restores the same attachment", as
   await expect(alice.mutation(api.lockedThreads.removeLock, {
     ...openingArgs,
     openedAppRecord: { sealed, opening, value: { ...appRecord.value, id: "1043" } },
+  })).rejects.toThrow("couldn't be opened");
+  await expect(alice.mutation(api.lockedThreads.removeLock, {
+    ...openingArgs,
+    openedAppRecord: { sealed, opening, value: { ...appRecord.value, endpoint: `${endpoint}-other` } },
   })).rejects.toThrow("couldn't be opened");
   expect((await t.run((ctx) => ctx.db.get(threadId)))?.lock).toEqual(lock);
   await alice.mutation(api.lockedThreads.removeLock, {
@@ -164,6 +193,9 @@ test("record context never contains the display label or link and survives a new
       streamId: retry!.streamId, userId: "alice",
     });
     expect(retried.appRecord).toEqual(turn.appRecord);
+    await t.run((ctx) => ctx.db.patch(serverId, { url: `${endpoint}-other` }));
+    expect((await t.query(internal.inference.getRequestForStream, { streamId: retry!.streamId, userId: "alice" })).appRecord)
+      .toBeUndefined();
     const { threadId: branchId } = await alice.mutation(api.threads.branchThread, {
       threadId, messageId: userMessageId,
     });

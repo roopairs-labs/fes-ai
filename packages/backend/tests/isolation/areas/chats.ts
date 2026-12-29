@@ -29,7 +29,7 @@ export const chats = defineArea({
     });
     const quiet = await addChat("compressor", {
       folderId: folder,
-      appRecord: { kind: "record", value: { ...record, serverId: recordServer } },
+      appRecord: { kind: "record", value: { ...record, endpoint, serverId: recordServer } },
     });
     const incognito = await addChat("lease", { incognito: true });
     const deleted = await addChat("invoice", { deletedAt: NOW });

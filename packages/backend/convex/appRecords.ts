@@ -46,7 +46,7 @@ async function reviewRecord(ctx: QueryCtx, userId: string, input: AppRecordInput
         : "You don't have an active connection to this app. Check your integrations and try again.",
     };
   }
-  return { ok: true, serverId: server._id, serverName: server.name, record };
+  return { ok: true, serverId: server._id, serverName: server.name, record: { ...record, endpoint: endpoint.href } };
 }
 
 export const preview = query({

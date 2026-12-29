@@ -10,6 +10,7 @@ const recordFields = {
 
 export const appRecordValue = v.object({
   serverId: v.id("mcpServers"),
+  endpoint: v.string(),
   ...recordFields,
 });
 
@@ -31,6 +32,7 @@ export function recordPageOf(thread: Pick<Doc<"threads">, "_id" | "appRecord">) 
 }
 
 export type AppRecord = Infer<typeof appRecordValue>;
+export type AppRecordDetails = Omit<AppRecord, "serverId" | "endpoint">;
 export type AppRecordInput = Infer<typeof appRecordInput>;
 export type StoredAppRecord = Infer<typeof storedAppRecord>;
 
@@ -51,7 +53,7 @@ export function recordHttpsUrl(value: string): URL | null {
 
 export function normalizeRecordDetails({
   kind, id, label, url: rawUrl,
-}: Omit<AppRecord, "serverId">): Omit<AppRecord, "serverId"> | null {
+}: AppRecordDetails): AppRecordDetails | null {
   if (
     !/^[a-z][a-z\d_-]{0,39}$/i.test(kind) ||
     !/^[a-z\d][a-z\d._:@/-]{0,127}$/i.test(id) ||

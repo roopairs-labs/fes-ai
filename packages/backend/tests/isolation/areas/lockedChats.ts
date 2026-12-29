@@ -58,7 +58,9 @@ export const lockedChats = defineArea({
     const recordServer = await ctx.db.insert("mcpServers", {
       ...own, name: `${tag} record app`, url: `${origin}/mcp`, enabled: true,
     });
-    const record = { serverId: recordServer, kind: "job", id: "1042", label: `${tag} Job 1042`, url: `${origin}/jobs/1042` };
+    const record = {
+      serverId: recordServer, endpoint: `${origin}/mcp`, kind: "job", id: "1042", label: `${tag} Job 1042`, url: `${origin}/jobs/1042`,
+    };
     const recordThread = await ctx.db.insert("threads", {
       ...own, title: "New chat", workspaceId, appRecord: { kind: "record", value: record },
     });

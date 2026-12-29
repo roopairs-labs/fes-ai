@@ -1,7 +1,7 @@
 "use client";
 
 import type { AppRecord, StoredAppRecord } from "@whirl/backend/convex/appRecords/value";
-import { normalizeRecordDetails } from "@whirl/backend/convex/appRecords/value";
+import { normalizeRecordDetails, recordHttpsUrl } from "@whirl/backend/convex/appRecords/value";
 import { open, seal } from "@/lib/locked/crypto";
 
 type VisibleRecord = { kind: "record"; value: AppRecord } | Pick<Extract<StoredAppRecord, { kind: "sealed" }>, "kind" | "value">;
@@ -20,14 +20,15 @@ export async function openAttachedRecord(key: CryptoKey, sealed: string) {
   try {
     const payload = JSON.parse(await open(key, sealed)) as { opening: string; record: AppRecord };
     const details = normalizeRecordDetails(payload.record);
-    if (!details || typeof payload.record.serverId !== "string" || !/^[\da-f]{32}$/.test(payload.opening)) {
+    const endpoint = typeof payload.record.endpoint === "string" ? recordHttpsUrl(payload.record.endpoint) : null;
+    if (!details || !endpoint || typeof payload.record.serverId !== "string" || !/^[\da-f]{32}$/.test(payload.opening)) {
       throw new Error();
     }
     return {
       openedAppRecord: {
         sealed,
         opening: payload.opening,
-        value: { serverId: payload.record.serverId, ...details },
+        value: { serverId: payload.record.serverId, endpoint: endpoint.href, ...details },
       },
     };
   } catch {

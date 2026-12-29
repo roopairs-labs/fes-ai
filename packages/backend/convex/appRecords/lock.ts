@@ -16,8 +16,8 @@ export const openedAppRecordArg = v.optional(v.object({
 type RecordFields = Pick<Doc<"threads">, "appRecord">;
 
 function commitment(record: AppRecord, opening: string) {
-  const { serverId, kind, id, label, url } = record;
-  return sha256Hex(JSON.stringify(["app-record", opening, serverId, kind, id, label, url]));
+  const { serverId, endpoint, kind, id, label, url } = record;
+  return sha256Hex(JSON.stringify(["app-record", opening, serverId, endpoint, kind, id, label, url]));
 }
 
 const validOpening = (opening: string) => /^[\da-f]{32}$/.test(opening);

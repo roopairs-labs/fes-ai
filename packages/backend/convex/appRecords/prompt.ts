@@ -1,5 +1,6 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
+import { closedToOwner } from "../sharing/chatCompany";
 import { canUseThread } from "../sharing/threadAccess";
 import { isRecordConnection } from "./connection";
 import { recordHttpsUrl } from "./value";
@@ -19,12 +20,11 @@ export async function recordContextForTurn(
 ): Promise<RecordContext | undefined> {
   if (
     appRecordThreadId !== thread._id || thread.lock || thread.appRecord?.kind !== "record" ||
-    !(await canUseThread(ctx, thread, userId, "manage"))
+    !(await canUseThread(ctx, thread, userId, "manage")) || await closedToOwner(ctx, thread, userId)
   ) return;
   const record = thread.appRecord.value;
   const server = servers.find((candidate) => candidate._id === record.serverId);
-  const origin = recordHttpsUrl(record.url)?.origin;
-  if (!server || !origin || !isRecordConnection(server) || recordHttpsUrl(server.url)?.origin !== origin) return;
+  if (!server || !isRecordConnection(server) || recordHttpsUrl(server.url)?.href !== record.endpoint) return;
   return { integration: server.name, kind: record.kind, id: record.id };
 }
 
