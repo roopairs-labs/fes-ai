@@ -234,7 +234,7 @@ export function unusableIntegration({
   /** Every connected integration, those left out included. */
   connected: string[];
   /** The one the model named, if it was left out. */
-  skipped?: SkippedMcpServer;
+  skipped?: Exclude<SkippedMcpServer, { aiOff: true }>;
 }): McpFailureDiagnostic {
   if (!skipped) {
     return createMcpFailureDiagnostic({

@@ -1158,15 +1158,18 @@ export function createMcpGatewayTools({
   };
 
   /** What the model reads about an integration that isn't among `servers`. */
-  const whyUnusable = (operation: string, integration: string, servers: McpServerConfig[]) =>
-    unusableIntegration({
+  const whyUnusable = (operation: string, integration: string, servers: McpServerConfig[]) => {
+    const skipped = findServer(skippedServers, integration);
+    if (skipped && "aiOff" in skipped) return new McpAiOffError(operation, skipped.name).diagnostic;
+    return unusableIntegration({
       operation,
       integration,
       connected: [...servers, ...skippedServers.filter((server) => !("gone" in server))].map(
         (server) => server.name,
       ),
-      skipped: findServer(skippedServers, integration),
+      skipped,
     });
+  };
 
   const keptAnswers = createKeptAnswers<McpServerConfig>({
     maxChars: MAX_TOOL_RESULT_CHARS,
@@ -1245,12 +1248,14 @@ export function createMcpGatewayTools({
       const server = findServer(servers, integration);
       if (!server) {
         const unusable = whyUnusable("tools/list", integration, servers);
-        const error = formatMcpFailureDiagnostic(withMcpIntegration(unusable, integration));
+        const skipped = findServer(skippedServers, integration);
+        const name = skipped?.name ?? integration;
+        const error = formatMcpFailureDiagnostic(withMcpIntegration(unusable, name));
         await onToolsListResult({
-          server: integration,
+          server: name,
           ok: false,
           error,
-          ...reconnecting(unusable, findServer(skippedServers, integration)?.id),
+          ...reconnecting(unusable, skipped?.id),
         });
         return error;
       }
@@ -1360,10 +1365,11 @@ export function createMcpGatewayTools({
       }
       const server = findServer(servers, input.integration);
       if (!server) {
+        const skipped = findServer(skippedServers, input.integration);
         return fail(
-          input.integration,
+          skipped?.name ?? input.integration,
           whyUnusable(toolName, input.integration, servers),
-          findServer(skippedServers, input.integration)?.id,
+          skipped?.id,
         );
       }
       let args: unknown = {};

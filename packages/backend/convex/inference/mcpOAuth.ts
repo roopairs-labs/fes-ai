@@ -532,6 +532,21 @@ export function answerIsFrom(
  *  gatedFetch) and the caller's abort signal, when there is a user to gate. */
 export type TokenTransport = { fetch?: typeof fetch; signal?: AbortSignal };
 
+/** A token request that got no token. `answer` is the JSON that came back, if
+ *  any. It is private so that a logged error doesn't show it. */
+export abstract class TokenRequestError extends Error {
+  readonly #answer: unknown;
+
+  constructor(message: string, { answer, cause }: { answer?: unknown; cause?: unknown } = {}) {
+    super(message, cause === undefined ? undefined : { cause });
+    this.#answer = answer;
+  }
+
+  get answer(): unknown {
+    return this.#answer;
+  }
+}
+
 /**
  * A token request whose outcome we can't know: it was lost in flight (a
  * network error or abort after it was handed to fetch, so the provider may
@@ -541,8 +556,8 @@ export type TokenTransport = { fetch?: typeof fetch; signal?: AbortSignal };
  * expired; they skip this use and revalidate next time. Only
  * TokenRequestRejectedError means the grant is gone.
  */
-export class TokenRequestUnknownError extends Error {
-  constructor(message: string, options?: { cause?: unknown }) {
+export class TokenRequestUnknownError extends TokenRequestError {
+  constructor(message: string, options?: { answer?: unknown; cause?: unknown }) {
     super(message, options);
     this.name = "TokenRequestUnknownError";
   }
@@ -554,16 +569,18 @@ export class TokenRequestUnknownError extends Error {
  * such as `invalid_grant`. The only answer that proves the grant is dead, so
  * the only one callers may treat as an expired sign-in.
  */
-export class TokenRequestRejectedError extends Error {
+export class TokenRequestRejectedError extends TokenRequestError {
   constructor(
     readonly error: string,
     readonly status: number,
     description?: string,
+    answer?: unknown,
   ) {
     super(
       `Token request was rejected (HTTP ${status}): ${error}${
         description ? `: ${description.slice(0, 200)}` : ""
       }`,
+      { answer },
     );
     this.name = "TokenRequestRejectedError";
   }
@@ -721,12 +738,13 @@ async function requestToken(
       res.ok ||
       (res.status >= 400 && res.status < 500 && res.status !== 408 && res.status !== 429);
     if (oauthError && refusal) {
-      throw new TokenRequestRejectedError(oauthError.error, res.status, oauthError.description);
+      throw new TokenRequestRejectedError(oauthError.error, res.status, oauthError.description, record);
     }
     throw new TokenRequestUnknownError(
       res.ok
         ? "Token response had no access_token."
         : `Token request failed (HTTP ${res.status}) without an OAuth error answer.`,
+      { answer: record },
     );
   }
   const expiresIn =

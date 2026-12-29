@@ -5,6 +5,8 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { internalMutation, internalQuery } from "./_generated/server";
 import { mcpServerRevision } from "./agentKit/binding";
 import { decryptSecret, encryptSecret } from "./inference/crypto";
+import { aiOffSentence } from "./connectedApps/aiOff";
+import { renewalSaysAiOff } from "./connectedApps/aiOffAnswer";
 import { hasCapabilityAccess } from "./billing/entitlements";
 import { reviewedListing } from "./integrationListing";
 import { serverCapability, type ServerCapability } from "./integrationRegistry/serverIdentity";
@@ -713,6 +715,9 @@ export const testConnection = action({
         if (bearer) resolved.push({ key: "Authorization", value: `Bearer ${bearer}` });
       } catch (error) {
         if (isAccessDenial(error)) return accessEnded;
+        if (renewalSaysAiOff(row.url, error)) {
+          return { ok: false, toolCount: 0, tools: [], error: aiOffSentence(row.name) };
+        }
         if (error instanceof TokenRequestUnknownError) {
           return {
             ok: false,
