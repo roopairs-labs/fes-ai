@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type { ModelKeySettings } from "@whirl/backend/convex/modelKeys/manage";
 import { KEY_PROVIDERS } from "@whirl/backend/convex/modelKeys/providers";
@@ -8,7 +8,6 @@ import type { ModelKeyProvider } from "@whirl/backend/convex/modelKeys/tables";
 
 import { SectionErrorFallback } from "@/components/errors/section-error-boundary";
 import { Button } from "@/components/ui/button";
-import { useCachedList } from "@/lib/cached-list";
 import { errorText } from "@/lib/integrations-data";
 import { useModelKey } from "@/lib/model-key";
 import { SITE_NAME } from "@/lib/site";
@@ -21,6 +20,7 @@ import { KeyStatus } from "./key-status";
 import { PauseButton } from "./pause-button";
 import { SettingsRow } from "./settings-rows";
 import { useKeyCardShown } from "./use-key-card-shown";
+import { useRoomForPause } from "./use-room-for-pause";
 
 const CANT_STORE = "Saving a key isn't set up here yet.";
 const WORKSPACE_OFF = "Your workspace turned off using your own keys.";
@@ -101,13 +101,10 @@ export function ModelKeyCard({
   const opener = useRef<HTMLButtonElement>(null);
   const cursorToOpener = useRef(false);
   const { isAnyShown } = useKeyCardShown();
-  /* Whether this row had a key that could be paused last time, so it keeps its
-     room while the answer is on its way. */
-  const pausable = useMemo(
-    () => (settings ? [Boolean(settings.canPause && settings.key)] : undefined),
-    [settings],
+  const roomForPause = useRoomForPause(
+    provider,
+    settings ? Boolean(settings.canPause && settings.key) : undefined,
   );
-  const roomForPause = useCachedList(`model-key-pausable-${provider}`, pausable)?.[0] === true;
   const { name, keysPage } = KEY_PROVIDERS[provider];
   const key = settings?.key ?? null;
   const hasKey = key !== null;
