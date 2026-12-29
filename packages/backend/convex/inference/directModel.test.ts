@@ -2,7 +2,7 @@ import { generateText, stepCountIs, tool } from "ai";
 import { expect, test, vi } from "vitest";
 import { z } from "zod";
 
-import { directModelFor } from "./directModel";
+import { directModelFor } from "./directNames";
 import { buildReplyModel } from "./modelRoute";
 
 const apiKey = "made-up-key";
