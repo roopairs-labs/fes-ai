@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import streaming from "@convex-dev/persistent-text-streaming/test";
 import { APICallError } from "ai";
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -416,6 +417,50 @@ describe("a reply keeps the company key it was sent on", () => {
     await seat(other, elsewhere);
     await companyKey(other, elsewhere, "valid");
     expect(await other.run((ctx) => companyKeyChoiceForSend(ctx, "ann"))).toBeNull();
+  });
+
+  test("moving a failed reply to FES AI drops the company key it was sent on", async () => {
+    const t = convexTest(schema, modules);
+    streaming.register(t);
+    const acme = await workspace(t);
+    await seat(t, acme);
+    const keyId = await companyKey(t, acme, "valid");
+    const funding = { workspaceId: acme, keyId };
+    const threadId = await t.run((ctx) =>
+      ctx.db.insert("threads", {
+        userId: "ann",
+        title: "Cooler",
+        titleStatus: "ready",
+        createdAt: 1,
+        updatedAt: 1,
+      }),
+    );
+    const insertFailed = (createdAt: number) =>
+      t.run((ctx) =>
+        ctx.db.insert("messages", {
+          threadId,
+          userId: "ann",
+          role: "assistant",
+          content: "The workspace key was removed, so this reply was not sent.",
+          status: "error",
+          companyKey: funding,
+          createdAt,
+          updatedAt: createdAt,
+        }),
+      );
+    const failed = await insertFailed(2);
+    const again = await insertFailed(3);
+    const as = t.withIdentity({ subject: "ann", issuer: ISSUER, tokenIdentifier: `${ISSUER}|ann` });
+
+    await as.mutation(api.messages.resetAssistantMessage, { threadId, messageId: again });
+    expect((await t.run((ctx) => ctx.db.get(again)))?.companyKey).toEqual(funding);
+
+    await as.mutation(api.messages.resetAssistantMessage, { threadId, messageId: failed, onDefaultModel: "Auto" });
+
+    const moved = await t.run((ctx) => ctx.db.get(failed));
+    expect(moved?.companyKey).toBeUndefined();
+    expect(moved?.model).toBe("Auto");
+    expect(moved?.status).toBe("streaming");
   });
 });
 
