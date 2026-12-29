@@ -9,6 +9,7 @@ import { releaseThreadFiles, threadFilesOf } from "./uploads/ownership";
 import { deleteDocumentBody, deleteHtmlBody } from "./artifactContent";
 import { deleteApprovalsForThread } from "./agentApprovals";
 import { clearCompactionSummary } from "./threadCompaction";
+import { closedToOwner } from "./sharing/chatCompany";
 import { isBeingDeleted } from "./sharing/threadAccess";
 import { threadLockValidator } from "./validators";
 import {
@@ -223,10 +224,13 @@ async function getCurrentUserId(ctx: any) {
   return identity.subject;
 }
 
+// The company check also keeps a closed company chat from being locked, which would make it personal.
 async function getOwnedThread(ctx: any, threadId: string) {
   const userId = await getCurrentUserId(ctx);
   const thread = await ctx.db.get(threadId);
-  if (!thread || thread.userId !== userId) throw new Error("Thread not found");
+  if (!thread || thread.userId !== userId || (await closedToOwner(ctx, thread, userId))) {
+    throw new Error("Thread not found");
+  }
   return { thread, userId };
 }
 
@@ -400,6 +404,8 @@ export const lockThread = mutationGeneric({
       shareId: undefined,
       audience: undefined,
       teamId: undefined,
+      // A locked chat belongs to no company, and unlocking doesn't bring it back.
+      workspaceId: undefined,
       // The summary is a plaintext retelling of the conversation.
       compactionBoundary: undefined,
       compactionMarkers: undefined,

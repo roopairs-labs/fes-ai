@@ -89,6 +89,7 @@ Provided by the platform, do not set: `NODE_ENV`, `VERCEL_ENV`,
 | `FES_INVITE_EMAIL` | Optional | Unset | `on` emails workspace invites. Needs the Resend key and sender first: [Invite emails](cloud/invite-email-settings.md) |
 | `CLERK_WEBHOOK_SECRET` | Required for enrollment, secret | Separate development endpoint | Production Clerk signing secret for `/api/clerk-webhook`; independent of Resend. Never put the Clerk backend API key on Convex. |
 | `FES_ACCESS_MODE` | Required operationally | `invite_only` for access tests | `invite_only`; do not use public as a rollback |
+| `FES_CHAT_OWNER_NEEDS_SEAT` | Leave unset | Unset | Unset (people who leave a company, or move, keep opening the chats they made there). `on` closes those chats to them; not decided yet ([sharing design](workspaces-sharing-onboarding.md), section 10, item 1) |
 | `FES_UPLOAD_REFERENCE_DELETES` | Leave unset | Unset | Unset. `off` only while files people still need are being deleted: [Upload fallback](convex-standard.md#upload-fallback-turn-file-deletes-off) |
 | `FES_PLATFORM_ADMIN_USER_IDS` | Required for approval | Dedicated test subjects | Verified operator Clerk subject IDs, comma separated. Not emails. |
 | `VERCEL_WEBHOOK_SECRET` | Optional, secret | Unset | Vercel deploy webhook to `https://<prod-name>.convex.site/api/deploy-hook` (tells open tabs a new version shipped) |
