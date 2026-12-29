@@ -7,6 +7,7 @@ import {
 } from "@convex-dev/persistent-text-streaming";
 
 import { components, internal } from "./_generated/api";
+import { resetUsageFunding } from "./billing/usageFunding";
 import { voidUnusedContinuation } from "./agentApprovals";
 import { readableMessage } from "./agentKit/plainWords";
 import { requireAgentForUser } from "./agents";
@@ -376,16 +377,20 @@ export const recentUsage = queryGeneric({
       )
       .order("desc")) {
       scanned += 1;
-      if (message.usageCost !== undefined) {
+      if (
+        (message.usageCost ?? 0) > 0 ||
+        (message.extraUsageCost ?? 0) > 0 ||
+        (message.includedUsageCost ?? 0) > 0 ||
+        (message.freeUsageUnits ?? 0) > 0 ||
+        message.personalUsageSource
+      ) {
         rows.push(message);
         if (rows.length >= cap) break;
       }
       if (scanned >= cap * USAGE_SCAN_FACTOR) break;
     }
 
-    const messageUsage = rows
-      .filter((m: any) => typeof m.usageCost === "number" && m.usageCost > 0)
-      .map((m: any) => {
+    const messageUsage = rows.map((m: any) => {
         const phases = (m.phases ?? []) as any[];
         let searchSources = 0;
         let thoughtMs = 0;
@@ -407,7 +412,10 @@ export const recentUsage = queryGeneric({
           model: m.model ?? "Auto",
           thinking: !!m.thinking,
           search: !!m.search,
-          usageCost: m.usageCost as number,
+          usageCost: (m.usageCost as number | undefined) ?? 0,
+          personalUsageSource: (m.personalUsageSource as "plan" | "key" | undefined) ?? null,
+          includedUsageCost: tokens(m.includedUsageCost),
+          freeUsageUnits: tokens(m.freeUsageUnits),
           extraUsageCost:
             typeof m.extraUsageCost === "number" ? m.extraUsageCost : 0,
           searchSources,
@@ -1012,6 +1020,7 @@ export const prepareAssistantRetryFromUser = mutationGeneric({
         thinking: existingAssistant.thinking ?? false,
         search: existingAssistant.search ?? false,
         usageCost: 0,
+        ...resetUsageFunding,
         addedMemoryIds: [],
         fromSharedChat: undefined,
         heartbeatAt: now,
@@ -1093,6 +1102,7 @@ export const resetAssistantMessage = mutationGeneric({
       thinking: message.thinking ?? false,
       search: message.search ?? false,
       usageCost: 0,
+      ...resetUsageFunding,
       addedMemoryIds: [],
       fromSharedChat: undefined,
       heartbeatAt: now,

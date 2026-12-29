@@ -3,6 +3,7 @@ import type { UserContent } from "ai";
 import { ConvexError, v } from "convex/values";
 
 import { internal } from "./_generated/api";
+import { personalUsageSource } from "./billing/usageFunding";
 import {
   markAttached,
   recordFileThreads,
@@ -895,6 +896,7 @@ export const setAssistantStats = internalMutation({
     promptContentTokens: v.optional(v.number()),
     // Only for a reply that is never charged. A charge saves its own cost.
     usageCost: v.optional(v.number()),
+    personalUsageSource: v.optional(personalUsageSource),
   },
   handler: async (
     ctx,
@@ -909,6 +911,7 @@ export const setAssistantStats = internalMutation({
       totalTokens,
       promptContentTokens,
       usageCost,
+      personalUsageSource,
     },
   ) => {
     const reply = await ctx.db.get(assistantId);
@@ -926,6 +929,7 @@ export const setAssistantStats = internalMutation({
       patch.promptContentTokens = promptContentTokens;
     if (typeof usageCost === "number")
       patch.usageCost = (reply.usageCost ?? 0) + usageCost;
+    if (personalUsageSource) patch.personalUsageSource = personalUsageSource;
     await ctx.db.patch(assistantId, patch);
   },
 });

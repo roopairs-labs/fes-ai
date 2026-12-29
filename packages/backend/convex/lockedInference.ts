@@ -769,6 +769,7 @@ export const streamLockedTurn = httpAction(async (ctx, request) => {
               amount: cost * (promotion?.multiplier ?? 1),
               source: "locked_turn",
               assistantId,
+              assistantAttempt: { kind: "locked", id: attemptId },
               messageCost: cost,
             })
           : null;
@@ -777,6 +778,8 @@ export const streamLockedTurn = httpAction(async (ctx, request) => {
         await ctx
           .runMutation(internal.lockedThreads.recordTurnCost, {
             assistantId,
+            attemptId,
+            personalUsageSource: sharedBalance ? undefined : "key",
             usageCost: cost,
             inputTokens: usage.inputTokens,
             outputTokens: usage.outputTokens,

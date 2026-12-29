@@ -91,6 +91,7 @@ export function createReplyBilling(
       const charge = await recordCharge(ctx, {
         customerId,
         assistantId,
+        assistantAttempt: { kind: "standard", id: streamId },
         idempotencyKey: `${assistantId}:${streamId}:${isPaid ? "ai" : "message"}`,
         feature,
         source: isPaid ? "assistant_turn" : "assistant_turn_free",

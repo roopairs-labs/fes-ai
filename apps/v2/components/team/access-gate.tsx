@@ -26,11 +26,12 @@ export function GateFrame({ children }: { children: ReactNode }) {
   );
 }
 
-export function GateLoading() {
+export function GateLoading({ message }: { message?: string } = {}) {
   return (
     <GateFrame>
-      <div className="flex justify-center" aria-label="Loading">
+      <div className="flex items-center justify-center gap-2" role={message ? "status" : undefined} aria-label={message ? undefined : "Loading"}>
         <IconLoader2 size={20} className="animate-spin text-muted-foreground" />
+        {message && <span className="text-sm text-muted-foreground">{message}</span>}
       </div>
     </GateFrame>
   );
@@ -328,19 +329,21 @@ export function RequestAccessScreen({
 /** Picks the face for a gate state. `open` renders the app as it is. */
 export function AccessGateView({
   state,
+  loadingMessage,
   children,
   landing,
   requestAccess,
   onRetry,
 }: {
   state: GateState;
+  loadingMessage?: string;
   children: ReactNode;
   landing: ReactNode;
   /** For someone signed in without a seat, invited or not. */
   requestAccess: ReactNode;
   onRetry?: () => void;
 }) {
-  if (state === "loading") return <GateLoading />;
+  if (state === "loading") return <GateLoading message={loadingMessage} />;
   if (state === "error") return <GateError {...(onRetry ? { onRetry } : {})} />;
   if (state === "sign_in") return <>{landing}</>;
   if (state === "invited" || state === "ended" || state === "request_access") return <>{requestAccess}</>;

@@ -24,6 +24,9 @@ export type UsageRow = {
   search: boolean;
   usageCost: number;
   extraUsageCost: number;
+  personalUsageSource?: "plan" | "key" | null;
+  includedUsageCost?: number | null;
+  freeUsageUnits?: number | null;
   searchSources: number;
   thoughtMs: number;
   inputTokens: number | null;
@@ -83,7 +86,32 @@ export function formatPlanPct(pct: number): string {
 
 /** The slice of a row that was billed to the plan pool (not extra usage). */
 export function rowPlanCost(row: UsageRow): number {
-  return Math.max(0, row.usageCost - row.extraUsageCost);
+  return row.includedUsageCost ?? 0;
+}
+
+const MESSAGE_UNITS = new Intl.NumberFormat(undefined, { maximumFractionDigits: 4 });
+
+export function formatRecordedMessageUnits(units: number) {
+  return units > 0 && units < 0.0001 ? "<0.0001" : MESSAGE_UNITS.format(units);
+}
+
+type UsageFundingPart = { label: string; amount?: number; unit?: "usd" | "messages" };
+
+export function rowFunding(row: UsageRow): UsageFundingPart[] {
+  const parts: UsageFundingPart[] = [];
+  if (row.personalUsageSource) {
+    return [{ label: row.personalUsageSource === "plan" ? "Own plan" : "Own key" }];
+  }
+  if (row.freeUsageUnits && row.freeUsageUnits > 0) {
+    parts.push({ label: "Free", amount: row.freeUsageUnits, unit: "messages" });
+  }
+  if (rowPlanCost(row) > 0) {
+    parts.push({ label: "Included plan", amount: rowPlanCost(row), unit: "usd" });
+  }
+  if (row.extraUsageCost > 0) {
+    parts.push({ label: "Credits", amount: row.extraUsageCost, unit: "usd" });
+  }
+  return parts.length > 0 ? parts : [{ label: "Not recorded" }];
 }
 
 export type UsageModelInfo = Pick<ComposerModel, "icon" | "iconSvg"> & {
