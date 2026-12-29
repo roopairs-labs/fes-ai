@@ -2553,6 +2553,7 @@ export async function runAssistantTurn(
           resolveServers: resolveMcpConfigs,
           skippedServers,
           authorize: approvalGate,
+          openedRecord: requestInfo.appRecord,
           // Including the @mention preload, which runs outside any tool call.
           beforeDispatch: mayUse,
           // A stop or ended access aborts requests already in flight.

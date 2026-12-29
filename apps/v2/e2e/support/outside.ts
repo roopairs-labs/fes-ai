@@ -25,7 +25,7 @@ import { answerPlans, askedOfPlans, decidePlanSignIn, PLANS_HOST, slowPlanStart 
 import { answerResend, emailsTo } from "./resend";
 import { CLERK_HOST, OUTSIDE_URL } from "./server";
 import { answerStores } from "./stores";
-import { answerTracker, askedOfTracker, setTrackerAi, takeTrackerDown, TRACKER_HOST } from "./tracker";
+import { answerTracker, askedOfTracker, lastRecordCall, setTrackerAi, takeTrackerDown, TRACKER_HOST } from "./tracker";
 import { answerWeather } from "./weather";
 
 /* Everything outside this machine, as far as the app can tell. The backend
@@ -136,6 +136,7 @@ async function answerPageOrTest(request: Request): Promise<Response> {
         composio: askedOfComposio(url.searchParams.get("person")),
         plans: askedOfPlans(url.searchParams.get("code")),
         tracker: askedOfTracker(url.searchParams.get("secret")),
+        trackerRecordCall: lastRecordCall(url.searchParams.get("secret")),
       });
     case "PUT /acme-job-receipt":
       holdAcmeJobReceipt(await request.json());
