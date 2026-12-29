@@ -1479,10 +1479,10 @@ export function createMcpGatewayTools({
           },
         );
         const { failure, partly } = result;
-        became.set(input, { app: server.name, outcome: failure ? "unknown" : "worked" });
         if (result.aiOff) aiOff.add(keyOf(server));
         const withAiOff = (answer: string) => (result.aiOff ? `${answer}\n${aiOffFromHere(server.name)}` : answer);
         if (result.openedRecordRefused && failure) {
+          became.set(input, { app: server.name, outcome: "nothing ran" });
           refusedOpenedRecord = true;
           await settle?.({ ok: false, reason: OPENED_RECORD_REFUSAL_REASON });
           await onToolResult({
@@ -1490,6 +1490,7 @@ export function createMcpGatewayTools({
           });
           return failureForModel(server.name, failure);
         }
+        became.set(input, { app: server.name, outcome: failure ? "unknown" : "worked" });
         const approved = settle && failure ? approvedCallFailure(server.name, failure, "answered") : undefined;
         const batch = partly ? batchOutcome(partly) : undefined;
         let projectedOutcome: McpCallOutcome | undefined;

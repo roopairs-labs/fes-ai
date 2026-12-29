@@ -13,6 +13,7 @@ import {
   type McpCallOutcome,
   type McpServerConfig,
 } from "../convex/inference/mcp";
+import { createTurnWords } from "../convex/inference/ownWords/turn";
 
 const ENDPOINT = "https://jobs.example/mcp";
 const KEY = "example.com/opened-record";
@@ -60,11 +61,13 @@ function gateway(
   const settled: McpCallOutcome[] = [];
   const shown: { ok: boolean; error?: string; answeredError?: boolean }[] = [];
   let approved = 0;
+  const words = createTurnWords();
   const { tools } = createMcpGatewayTools({
     resolveServers: async () => [on],
     openedRecord,
     onToolsListed: async () => {},
     onToolsListResult: async () => {},
+    onModelRead: words.hearCall,
     onToolResult: async ({ ok, error, answeredError }) => {
       shown.push({ ok, error, answeredError });
     },
@@ -90,6 +93,7 @@ function gateway(
     ),
     settled,
     shown,
+    words,
     approved: () => approved,
   };
 }
@@ -229,6 +233,20 @@ describe("MCP opened record metadata", () => {
       method: "tools/call",
       params: { name: TOOL, arguments: { id: "2098", status: "ready" }, _meta: { [KEY]: { kind: "job", id: "1042" } } },
     }]);
+  });
+
+  test("a repeated model diagnostic for a definite record refusal tells the person nothing changed", async () => {
+    configure();
+    fakeMcp({
+      isError: true,
+      content: [{ type: "text", text: '{"ok":false,"kind":"different_record"}' }],
+    });
+    const turn = gateway(record);
+    const modelText = await turn.call("2098");
+    let shown = "";
+    for (const part of modelText) shown += turn.words.reply.push(part);
+    shown += turn.words.reply.end();
+    expect(shown.trim()).toBe("Acme Jobs couldn't do that. Nothing was changed.");
   });
 
   test("a similar error code or an unrelated reply cannot prove nothing changed", async () => {
