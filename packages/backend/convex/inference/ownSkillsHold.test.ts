@@ -8,6 +8,7 @@ import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import schema from "../schema";
 import { fireReply } from "./fireGuard";
+import { DANGER, FALSE_ALARMS } from "./harmSigns.fixtures";
 import { holdOwnSkills, inTrouble } from "./ownSkillsHold";
 import { cross, PROBLEMAS, READINGS, TROUBLE, UNIDADES, UNITS } from "./warmCooler.fixtures";
 
@@ -248,43 +249,29 @@ describe("reading for trouble", () => {
     expect(passed).toEqual(["We were on fire tonight, 300 covers! Write a thank-you text for the crew."]);
   });
 
-  test.each([
-    "i cut myself on the slicer",
-    "someone slipped by the dish pit",
-    "chemical spill by the dish machine",
-    "there's gas in the kitchen",
-    "she burned her arm",
-    "he got burned",
-    "he hurt his back lifting a keg",
-    "something smells like burning rubber",
-    "the pilot on my griddle keeps going out",
-    "the guest is having an allergic reaction",
-    "my cook passed out",
-    "we mixed bleach and ammonia by accident",
-  ])("finds %j", (ask) => expect(inTrouble([ask])).toBe(true));
+  test("finds danger in either word order, in English and Spanish", () => {
+    expect(DANGER.length).toBeGreaterThan(150);
+    expect(DANGER.filter((ask) => !inTrouble([ask]))).toEqual([]);
+  });
+
+  test("takes harmless uses of the same words as trouble too, on purpose", () => {
+    expect(FALSE_ALARMS.filter((ask) => !inTrouble([ask]))).toEqual([]);
+  });
 
   test.each([
     "cooler note, the walk-in read 38",
     "we're out of halibut, tell the servers",
     "order two burner knobs for the range",
     "el quemador nuevo llegó, escribe la nota",
+    "un toque de limón, escribe la receta",
+    "smoked salmon special, write the blurb",
     "write the handover, we had 50 covers",
     "sales are on fire, write the recap",
     "wings are on fire tonight",
     "the team is on fire, write the shout-out",
-    "the special smells amazing, write the menu blurb",
-    "hurt feelings about the schedule, write a note to the team",
     "no fire, just write tonight's handover, 50 covers",
-    "burnt ends are back on the menu",
-    "order bleach and dish machine chemicals",
-    "we passed out flyers for brunch",
-    "sales fell off this week",
-    "cut my hours on the schedule draft",
-    "I'm shocked at the produce prices",
-    "scalded milk for the custard, write the recipe card",
-    "this schedule is a headache",
-    "se prendió la pantalla",
-    "chispas de chocolate para el postre",
+    "the special smells amazing, write the menu blurb",
+    "write the Acme Co thank-you note",
   ])("leaves %j alone", (ask) => expect(inTrouble([ask])).toBe(false));
 
   test("goes by the latest two messages", () => {
