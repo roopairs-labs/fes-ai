@@ -31,10 +31,14 @@ const streamingDir = join(
 );
 const streamingModules = moduleMap(streamingDir, "/component");
 const { default: streamingSchema } = await import(join(streamingDir, "schema.ts"));
+const autumnDir = dirname(Bun.resolveSync("@useautumn/convex/convex.config", import.meta.dir));
+const autumnModules = moduleMap(autumnDir, "/component");
+const { default: autumnSchema } = await import(join(autumnDir, "schema.js"));
 
 export function newBackend() {
   const t = convexTest(schema, modules);
   t.registerComponent(STREAMING, streamingSchema, streamingModules);
+  t.registerComponent("autumn", autumnSchema, autumnModules);
   return t;
 }
 
@@ -129,6 +133,7 @@ const CONFIGURED: Record<string, string> = {
   FES_DIRECTORY_MCP_URL: "https://directory.authz.test/mcp",
   FES_DIRECTORY_MCP_TOKEN: "authz-placeholder",
   FES_OWN_KEYS: "openai,anthropic",
+  FES_WORKSPACE_BILLING: "on",
   FES_AI_PLANS: "chatgpt,grok,claude",
   FES_AI_PLANS_STAND_IN: "https://plans.authz.invalid",
   MCP_ENCRYPTION_KEY: placeholderKey("m"),
@@ -181,6 +186,9 @@ export function useAuthzEnv(mode: AccessMode, extra: Record<string, string | und
       const request = new Request(input, init);
       sent.text = [url, ...request.headers, await request.text()].join("\n");
       if (url === PLAN_CHECK) return Response.json({ allowed: true });
+      if (url.startsWith("https://api.useautumn.com/v1/customers/") && request.method === "GET") {
+        return Response.json({ products: [{ id: "mini", status: "active" }], features: {} });
+      }
       throw new Error(`authz harness: outbound request blocked (${url})`);
     }) as unknown as typeof fetch;
   });

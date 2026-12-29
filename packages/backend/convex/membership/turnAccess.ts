@@ -1,6 +1,7 @@
 import { v } from "convex/values";
 
 import { internalMutation, internalQuery, type MutationCtx } from "../_generated/server";
+import { holdsBillingSeat } from "../billing/workspace";
 import { drainQueuedMessages } from "../messageQueue";
 import { chatIdClosedToOwner } from "../sharing/chatCompany";
 import { settledPhases } from "../validators";
@@ -16,9 +17,12 @@ const LIVE = new Set(["thinking", "searching", "streaming"]);
 
 /** Internal: isStillAllowed for actions. */
 export const stillAllowed = internalQuery({
-  args: { userId: v.string() },
+  args: { userId: v.string(), billingWorkspaceId: v.optional(v.id("workspaces")) },
   returns: v.boolean(),
-  handler: async (ctx, { userId }) => await isStillAllowed(ctx, userId),
+  handler: async (ctx, { userId, billingWorkspaceId }) => {
+    if (!(await isStillAllowed(ctx, userId))) return false;
+    return !billingWorkspaceId || await holdsBillingSeat(ctx, userId, billingWorkspaceId);
+  },
 });
 
 /** Internal: isStillAllowed for the owner of a thread (title actions). */

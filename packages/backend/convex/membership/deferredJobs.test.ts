@@ -3,8 +3,10 @@ import streaming from "@convex-dev/persistent-text-streaming/test";
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
+import { autumnFixture } from "../../tests/fixtures/autumn";
 import { internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
+import { workspaceBillingTarget } from "../billing/workspace";
 import schema from "../schema";
 
 /* Background jobs that call a provider for one user re-check that user's
@@ -25,9 +27,16 @@ function setup() {
 }
 type T = ReturnType<typeof setup>;
 
+function providerResponse(input: RequestInfo | URL, init?: RequestInit) {
+  if (new URL(String(input)).hostname === "api.useautumn.com") {
+    return autumnFixture(new Request(input, init), { features: { usage: { balance: 1 } } });
+  }
+  return Response.json({ id: "ok" });
+}
+
 function recordFetches() {
-  const fetch = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) =>
-    Response.json({ id: "ok" }),
+  const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) =>
+    providerResponse(input, init),
   );
   vi.stubGlobal("fetch", fetch);
   return fetch;
@@ -78,9 +87,10 @@ async function seed(t: T, opts: { removed?: boolean; longThread?: boolean } = {}
       updatedAt: now - 4_000,
       status: "complete",
       streamId: "stream_1",
+      billingWorkspaceId: workspaceId,
       phases: [{ kind: "image", prompt: "a cooler", pending: true }],
     });
-    return { seat, threadId, assistantId };
+    return { seat, threadId, assistantId, workspaceId };
   });
 }
 
@@ -159,13 +169,13 @@ function revokeDuringSettingsCall(t: T, seat: Id<"memberships">) {
   const sent: string[] = [];
   vi.stubGlobal(
     "fetch",
-    vi.fn(async (input: RequestInfo | URL) => {
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       sent.push(url);
       if (url.includes("/v3/settings")) {
         await t.run((ctx) => ctx.db.patch(seat, { status: "removed" }));
       }
-      return Response.json({ id: "ok" });
+      return providerResponse(input, init);
     }),
   );
   return sent;
@@ -267,6 +277,18 @@ describe("memory sync", () => {
 });
 
 describe("post-turn finalize", () => {
+  async function openReceipt(t: T, assistantId: Id<"messages">, workspaceId?: Id<"workspaces">) {
+    const chargeId = await t.mutation(internal.usageLedger.openCharge, {
+      ...(workspaceId ? workspaceBillingTarget(workspaceId) : { customerId: "bob" }),
+      idempotencyKey: `${assistantId}:stream_1:ai`,
+      feature: "ai_cost",
+      amount: 0.02,
+      source: "assistant_turn",
+    });
+    expect(chargeId).not.toBeNull();
+    return { chargeId };
+  }
+
   function finalizeArgs(threadId: Id<"threads">, assistantId: Id<"messages">) {
     return {
       assistantId,
@@ -292,26 +314,44 @@ describe("post-turn finalize", () => {
 
   test("after revocation: no memory upload, no compaction, but the turn still bills", async () => {
     const t = setup();
-    const { threadId, assistantId } = await seed(t, { removed: true, longThread: true });
+    const { seat, threadId, assistantId, workspaceId } = await seed(t, { longThread: true });
+    vi.stubEnv("AUTUMN_SECRET_KEY", "test-only-placeholder");
+    const chargeReceipt = await openReceipt(t, assistantId, workspaceId);
+    await t.run((ctx) => ctx.db.patch(seat, { status: "removed" }));
     const fetch = recordFetches();
-    await t.action(internal.inference.finalizeAssistantTurn, finalizeArgs(threadId, assistantId));
+    await t.action(internal.inference.finalizeAssistantTurn, {
+      ...finalizeArgs(threadId, assistantId), billingWorkspaceId: workspaceId, chargeReceipt,
+    });
     expect(urls(fetch).filter((url) => url.includes("supermemory"))).toEqual([]);
     expect((await t.run((ctx) => ctx.db.get(threadId)))?.compactionStatus).toBeUndefined();
     const charges = await t.run((ctx) => ctx.db.query("usageCharges").collect());
     expect(charges).toHaveLength(1);
-    expect(charges[0]).toMatchObject({ customerId: "bob", source: "assistant_turn" });
+    expect(charges[0]).toMatchObject({
+      ...workspaceBillingTarget(workspaceId), source: "assistant_turn", status: "settled",
+    });
+    const track = fetch.mock.calls.find(([url]) => String(url).endsWith("/v1/track"));
+    expect(JSON.parse(String(track?.[1]?.body))).toMatchObject({
+      customer_id: workspaceBillingTarget(workspaceId).customerId,
+      value: 0.02,
+    });
   });
 
-  test("removed during the memory write's settings call: no document POST, billing still settles", async () => {
+  test("removed during the memory write's settings call: no document POST, legacy receipt settles as saved", async () => {
     const t = setup();
-    const { seat, threadId, assistantId } = await seed(t);
+    const { seat, threadId, assistantId, workspaceId } = await seed(t);
+    vi.stubEnv("AUTUMN_SECRET_KEY", "test-only-placeholder");
+    const chargeReceipt = await openReceipt(t, assistantId);
     const sent = revokeDuringSettingsCall(t, seat);
-    await t.action(internal.inference.finalizeAssistantTurn, finalizeArgs(threadId, assistantId));
+    await t.action(internal.inference.finalizeAssistantTurn, {
+      ...finalizeArgs(threadId, assistantId), billingWorkspaceId: workspaceId, chargeReceipt,
+    });
     expect(sent.some((url) => url.includes("/v3/settings"))).toBe(true);
     expect(sent.filter((url) => url.includes("/v3/documents"))).toEqual([]);
     const charges = await t.run((ctx) => ctx.db.query("usageCharges").collect());
     expect(charges).toHaveLength(1);
-    expect(charges[0]).toMatchObject({ customerId: "bob", source: "assistant_turn" });
+    expect(charges[0]).toMatchObject({ customerId: "bob", source: "assistant_turn", status: "settled" });
+    expect(charges[0]?.workspaceId).toBeUndefined();
+    expect(sent.some((url) => new URL(url).pathname.endsWith("/customers/bob"))).toBe(true);
   });
 
   test("still a member: memory upload and compaction both happen", async () => {

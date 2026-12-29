@@ -1,4 +1,3 @@
-import { Autumn } from "autumn-js";
 import { ConvexError, v } from "convex/values";
 
 import { internal } from "./_generated/api";
@@ -10,7 +9,7 @@ import {
   type QueryCtx,
 } from "./_generated/server";
 import { findRuntimeCustomSkill } from "./customSkills";
-import { isPaidCustomer } from "./inference/billing";
+import { hasWorkspacePaidPlan } from "./billing/entitlements";
 import { isApproved } from "./integrationListing";
 import { action, assertStillAllowed, mutation, query, signedInIdentity } from "./membership/guard";
 import { isListable, MAX_LISTED_INSTALLS } from "./runtimeSkills";
@@ -140,14 +139,8 @@ export const install = action({
 
     // Same gate as integrationStore.install: skip only when Autumn isn't
     // configured (local dev without billing).
-    const autumnSecretKey = process.env.AUTUMN_SECRET_KEY;
-    if (autumnSecretKey) {
-      const autumn = new Autumn({ secretKey: autumnSecretKey });
-      const paid = await isPaidCustomer({
-        autumn,
-        customerId: identity.subject,
-      });
-      if (!paid) throw new Error("Skills are a paid feature.");
+    if (!(await hasWorkspacePaidPlan(ctx, identity.subject))) {
+      throw new Error("Skills are a paid feature.");
     }
 
     return ctx.runMutation(internal.skillStore.installInternal, args);

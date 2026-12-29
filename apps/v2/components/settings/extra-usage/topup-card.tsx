@@ -5,9 +5,9 @@ import { IconPlus } from "@tabler/icons-react";
 import { useAction } from "convex/react";
 import { ConvexError } from "convex/values";
 import { api } from "@whirl/backend/convex/_generated/api";
+import type { Id } from "@whirl/backend/convex/_generated/dataModel";
 
 import { Button } from "@/components/ui/button";
-import { CREDITS_NAME } from "@/lib/credits-name";
 import {
   MAX_TOPUP_USD,
   MIN_TOPUP_USD,
@@ -20,7 +20,11 @@ import { rememberCreditsCheckout } from "./credits-checkout-return";
 const WELL_SHADOW =
   "shadow-[inset_0_0_0_1px_var(--well-outline),inset_0_1px_0_0_var(--well-highlight)]";
 
-export function TopUpCard({ buyer, granted }: { buyer: string; granted: number }) {
+export function TopUpCard({ buyer, granted, workspaceId }: {
+  buyer: string;
+  granted: number;
+  workspaceId: Id<"workspaces">;
+}) {
   const checkout = useAction(api.billing.creditsCheckout.start);
   const [preset, setPreset] = useState<number | null>(TOPUP_PRESETS[1]);
   const [customText, setCustomText] = useState("");
@@ -46,7 +50,7 @@ export function TopUpCard({ buyer, granted }: { buyer: string; granted: number }
     setBusy(true);
     setProblem(null);
     try {
-      const { url } = await checkout({ amount });
+      const { url } = await checkout({ amount, expectedWorkspaceId: workspaceId });
       rememberCreditsCheckout(buyer, granted, amount);
       window.location.assign(url);
     } catch (error) {
@@ -63,7 +67,7 @@ export function TopUpCard({ buyer, granted }: { buyer: string; granted: number }
   return (
     <SettingsCard>
       <div className="p-4">
-        <span className="text-sm font-medium">Buy {CREDITS_NAME}</span>
+        <span className="text-sm font-medium">Buy credits</span>
         <p className="mt-0.5 text-[13px]/[18px] text-muted-foreground">
           Pay by card in Stripe Checkout. Credits kick in when your plan&apos;s included usage runs out and never expire.
         </p>

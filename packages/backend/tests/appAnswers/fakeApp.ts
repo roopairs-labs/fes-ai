@@ -61,7 +61,7 @@ export function connect(
     return reply({ content: texts.map((text) => ({ type: "text", text })) });
   }) as typeof fetch;
 
-  const { tools } = createMcpGatewayTools({
+  const { tools, partialListLine } = createMcpGatewayTools({
     resolveServers: async () => [
       { id: "s1", revision: "r1", name: "Work Orders", url: "https://orders.example.com/mcp", headers: [] },
     ],
@@ -85,6 +85,8 @@ export function connect(
   return {
     calls,
     outcomes,
+    /** What FES AI adds under a finished reply. */
+    lineUnder: partialListLine,
     call: async (args: object = {}) =>
       split(
         String(

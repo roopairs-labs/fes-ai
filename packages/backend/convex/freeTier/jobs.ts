@@ -3,6 +3,7 @@ import { Autumn } from "autumn-js";
 
 import { internal } from "../_generated/api";
 import { internalMutation, type ActionCtx, type MutationCtx } from "../_generated/server";
+import { activeBillingTarget } from "../billing/workspace";
 import { isPaidCustomer } from "../inference/billing";
 import type { ResolvedModelKey } from "../modelKeys/resolve";
 import { readFreeTierConfig, utcDay } from "./policy";
@@ -47,21 +48,33 @@ export async function mayRunFreeJob(
   ctx: ActionCtx,
   {
     keySource,
+    billingCustomerId,
     ...free
-  }: FreeJob & { keySource: Extract<ResolvedModelKey, { ok: true }>["source"] },
+  }: FreeJob & {
+    keySource: Extract<ResolvedModelKey, { ok: true }>["source"];
+    billingCustomerId?: string | null;
+  },
 ): Promise<boolean> {
   if (keySource === "user") return true;
-  if (await ctx.runMutation(internal.freeTier.jobs.claimFreeJob, free)) return true;
-  // Only now, so that a paid plan's jobs don't all wait for the billing service.
   const secretKey = process.env.AUTUMN_SECRET_KEY;
-  if (!secretKey) return false;
-  return await isPaidCustomer({ autumn: new Autumn({ secretKey }), customerId: free.userId });
+  const customerId = secretKey && (billingCustomerId === undefined
+    ? (await activeBillingTarget(ctx, free.userId))?.customerId
+    : billingCustomerId);
+  if (secretKey && !customerId && billingCustomerId === undefined) return false;
+  if (await ctx.runMutation(internal.freeTier.jobs.claimFreeJob, free)) return true;
+  return secretKey && customerId
+    ? await isPaidCustomer({ autumn: new Autumn({ secretKey }), customerId })
+    : false;
 }
 
 /** Whether a job started now would be refused, so it needn't start. Counts
  *  nothing. With billing on only the job itself can ask about the plan. */
-export async function freeJobsUsedUp(ctx: MutationCtx, free: FreeJob): Promise<boolean> {
-  if (process.env.AUTUMN_SECRET_KEY) return false;
+export async function freeJobsUsedUp(
+  ctx: MutationCtx,
+  free: FreeJob,
+  { unpaid = false }: { unpaid?: boolean } = {},
+): Promise<boolean> {
+  if (process.env.AUTUMN_SECRET_KEY && !unpaid) return false;
   if (await hasLeft(ctx, free, utcDay(Date.now()))) return false;
   const ownKey = await ctx.db
     .query("userModelKeys")

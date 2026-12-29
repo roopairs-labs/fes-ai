@@ -1,6 +1,6 @@
 import { addTracker } from "./support/add-tracker";
 import { expect, test } from "./support/fixtures";
-import { LONG_LIST, LONG_SITE, PAGED_SITE } from "./support/tracker";
+import { LONG_LIST, LONG_SITE, PAGED_SITE, ROUND_SITE } from "./support/tracker";
 
 /* An app can send more than fits in front of the model. What the reply says
    about it is worked out on every row, from the one call someone approved. */
@@ -26,6 +26,15 @@ const CASES = [
     shown: "There are 34 boilers.",
     added: `This is only part of the list: ${APP} has 320 rows and sent 100.`,
   },
+  {
+    site: ROUND_SITE,
+    told: "The app sent exactly 100 rows",
+    work: { work: "count" },
+    /* A count without a digit in it. */
+    text: "That's everything.",
+    shown: "That's everything.",
+    added: `There may be more than this: ${APP} sent exactly 100 rows and doesn't say whether that's all.`,
+  },
 ];
 
 test("a long list from an app is added up in full, and one page of a list is called that", async ({ page, signIn, setReply }, { project }) => {
@@ -42,7 +51,7 @@ test("a long list from an app is added up in full, and one page of a list is cal
     await page.getByPlaceholder("Ask anything").press("Enter");
     await page.getByRole("button", { name: "Approve", exact: true }).click();
     await expect(page.getByText(shown, { exact: true })).toBeVisible();
-    await expect(page.getByText(/only part of the list/)).toHaveText(added ? [added] : []);
+    await expect(page.getByText(/only part of the list|may be more than this/)).toHaveText(added ? [added] : []);
     await expect(page.getByText("You approved this. It ran.")).toBeVisible();
     await expect(page.getByRole("button", { name: "Approve", exact: true })).toHaveCount(0);
   }

@@ -1,7 +1,7 @@
 import { ConvexError, v } from "convex/values";
 
 import { internal } from "./_generated/api";
-import { type ActionCtx } from "./_generated/server";
+import { activeBillingTarget } from "./billing/workspace";
 import { AI_COST_FEATURE_ID } from "./inference/billing";
 import { readJsonCapped, readTextCapped } from "./inference/urlSafety";
 import { mayRunFreeJob } from "./freeTier/jobs";
@@ -12,7 +12,8 @@ import {
   resolveOpenRouterKey,
   type ResolvedModelKey,
 } from "./modelKeys/resolve";
-import { action } from "./membership/guard";
+import { accessGateFor } from "./membership/accessGate";
+import { action, appError } from "./membership/guard";
 import { callOutbound, OutboundTimeoutError } from "./outbound/call";
 
 /* Dictation. The composer records a clip, drops it in storage, and hands the
@@ -120,10 +121,16 @@ export const transcribe = action({
         );
       }
 
+      const metered = openRouterKey.source === "deployment" && Boolean(process.env.AUTUMN_SECRET_KEY);
+      const target = metered ? await activeBillingTarget(ctx, identity.subject) : null;
+      if (metered && !target) {
+        throw appError("WORKSPACE_BILLING_UNAVAILABLE", "Company billing is not available for voice input. Try your own OpenRouter key.");
+      }
       const allowed = await mayRunFreeJob(ctx, {
         userId: identity.subject,
         job: "voice",
         keySource: openRouterKey.source,
+        billingCustomerId: target?.customerId ?? null,
       });
       if (!allowed) throw new ConvexError(VOICE_LIMIT);
 
@@ -148,6 +155,10 @@ export const transcribe = action({
          come from; at zero it at least stops embellishing. */
       form.append("temperature", "0");
 
+      const access = accessGateFor(ctx, identity.subject, { billingWorkspaceId: target?.workspaceId });
+      if (!(await access.allowed())) {
+        throw appError("NOT_A_MEMBER", "Your access changed. Reopen the chat and try again.");
+      }
       const payload = await callOutbound(
         "OpenRouter transcription",
         async (signal) => {
@@ -191,12 +202,16 @@ export const transcribe = action({
          overflows into the purchased bucket. Best-effort on purpose: the words
          are already transcribed and paid for upstream, and losing a fraction
          of a cent is worth less than throwing away what the user just said. */
-      if (openRouterKey.source === "deployment") {
-        await billTranscription({
-          ctx,
-          userId: identity.subject,
-          cost: payload.usage?.cost,
-          clip,
+      const cost = payload.usage?.cost;
+      if (target && typeof cost === "number" && cost > 0) {
+        await chargeUsage(ctx, {
+          customerId: target.customerId,
+          workspaceId: target.workspaceId,
+          idempotencyKey: `transcription:${clip}:${crypto.randomUUID()}`,
+          feature: AI_COST_FEATURE_ID,
+          amount: cost,
+          scaleUsage: true,
+          source: "transcription",
         });
       }
 
@@ -217,27 +232,3 @@ export const transcribe = action({
     }
   },
 });
-
-async function billTranscription({
-  ctx,
-  userId,
-  cost,
-  clip,
-}: {
-  ctx: ActionCtx;
-  userId: string;
-  cost: number | undefined;
-  clip: string;
-}) {
-  if (typeof cost !== "number" || !(cost > 0)) return;
-
-  await chargeUsage(ctx, {
-    customerId: userId,
-    // One key per request: the same clip sent again is paid for again.
-    idempotencyKey: `transcription:${clip}:${crypto.randomUUID()}`,
-    feature: AI_COST_FEATURE_ID,
-    amount: cost,
-    scaleUsage: true,
-    source: "transcription",
-  });
-}

@@ -21,7 +21,6 @@ export type PlanFeature = {
 export type PlanDefinition = {
   id: PricingPlanId;
   name: string;
-  price: number;
   tagline: string;
   description: string;
   features: PlanFeature[];
@@ -31,19 +30,17 @@ export const PLAN_DEFINITIONS: readonly PlanDefinition[] = [
   {
     id: "free",
     name: "Free",
-    price: 0,
     tagline: "Kick the tires, no card required.",
     description: "A gentle way to see if FES AI fits.",
     features: [
       { icon: IconSparkles, label: "Free messages every day" },
       { icon: IconFeather, label: "The Free model" },
-      { icon: IconPaperclip, label: "File uploads up to 1 MB" },
+      { icon: IconPaperclip, label: "File uploads" },
     ],
   },
   {
     id: "mini",
     name: "Mini",
-    price: 5,
     tagline: "A daily-driver budget.",
     description: "More room for everyday questions and quick work.",
     features: [
@@ -57,11 +54,10 @@ export const PLAN_DEFINITIONS: readonly PlanDefinition[] = [
   {
     id: "turbo",
     name: "Turbo",
-    price: 12,
     tagline: "More room. Smarter answers.",
     description: "The sweet spot for people who use FES AI every day.",
     features: [
-      { icon: IconCpu, label: "About 2.5× Mini's weekly usage" },
+      { icon: IconCpu, label: "More weekly usage than Mini" },
       { icon: IconBarbell, label: "Every model, with room to lean on Heavy" },
       { icon: IconBrain, label: "Thinking mode for hard problems" },
       { icon: IconPaperclip, label: "Larger file uploads" },
@@ -71,11 +67,10 @@ export const PLAN_DEFINITIONS: readonly PlanDefinition[] = [
   {
     id: "mega",
     name: "Mega",
-    price: 30,
     tagline: "The whole toolbox.",
     description: "Heavy-duty headroom for the truly curious.",
     features: [
-      { icon: IconCpu, label: "About 7× Mini's weekly usage" },
+      { icon: IconCpu, label: "More weekly usage than Turbo" },
       { icon: IconBarbell, label: "Every model, all week, no flinching" },
       { icon: IconBrain, label: "Thinking mode" },
       { icon: IconPaperclip, label: "Larger file uploads" },

@@ -69,6 +69,7 @@ Provided by the platform, do not set: `NODE_ENV`, `VERCEL_ENV`,
 | `OPENROUTER_API_KEY` | Optional, secret (needed so users without their own key can chat) | Key `fes-ai-local-dev` ($10 limit) | New key `fes-ai-prod` with a daily budget and model allowlist (LAUNCH.md step 6) |
 | `MCP_ENCRYPTION_KEY` | Required if integrations store credentials, secret | `~/.config/fes-ai/generated.env` | New: `openssl rand -base64 32`, store in vault. Rotating forces every user to reconnect |
 | `FES_OWN_KEYS` | Leave unset | Unset | Unset, until the model menu offers the models these keys are for. A comma list of `openai`, `anthropic` lets people save their own key for each ([Model keys](../configuration.md#model-keys)) |
+| `FES_CONNECTED_APPS` | Leave unset | Unset | Unset. A JSON list of what FES AI can't learn from a connected app itself, like the code it refuses with while its AI access is off ([Connected apps](./cloud/connected-app-config.md)) |
 | `FES_AI_PLANS` | Leave unset | Unset | Unset (nobody can connect an AI plan). A comma list of `chatgpt`, `grok`, `claude` turns each one on, and taking it off the list turns it off without a deploy |
 | `AI_PLAN_ENCRYPTION_KEY` | Only with `FES_AI_PLANS`, secret | Unset | New when the first plan is turned on: `openssl rand -base64 32`, store in vault. To change it, put the new key in front of the old one with a comma ([AI plans](../configuration.md#ai-plans)) |
 | `FES_AI_PLANS_TESTERS` | Optional | Unset | While set, a comma list of Clerk user ids: only they can see, connect or use an AI plan |
@@ -81,6 +82,8 @@ Provided by the platform, do not set: `NODE_ENV`, `VERCEL_ENV`,
 | `OPEN_METEO_API_KEY` | Optional, secret | Unset: weather and the city against ZIP check use Open-Meteo's free servers | On since December 27, 2026: the key of our commercial plan, which has its own servers. Open-Meteo takes it in the link, so a link must never be logged |
 | `SUPERMEMORY_API_KEY` | Optional, secret | Unset | Only if long-term memory is wanted |
 | `AUTUMN_SECRET_KEY` | Leave unset | Unset | Unset (billing off) |
+| `FES_WORKSPACE_BILLING` | Leave unset | Unset | Set to `on` only when workspace billing is approved and ready. With a key and no workspace support, shared paid routes refuse to spend |
+| `FES_GATE_THINKING`, `FES_GATE_SEARCH`, `FES_GATE_IMAGES`, `FES_GATE_LARGE_MODELS`, `FES_GATE_LARGE_UPLOADS`, `FES_GATE_COMPACTION` | Leave unset | Unset | Unset. With billing configured, `on` makes that one capability paid-only: [Billing](../configuration.md#billing) |
 | `POSTHOG_PROJECT_TOKEN`, `POSTHOG_HOST` | Optional | Unset | Same token and host as the web app |
 | `POSTHOG_LLM_PRIVACY_MODE` | Optional | Unset | `true` to keep prompt and reply text out of PostHog |
 | `POSTHOG_PERSONAL_API_KEY`, `POSTHOG_FREE_COST_ENDPOINT` | Optional | Unset | Only used by the free-tier throttle, which needs billing on. Leave unset |

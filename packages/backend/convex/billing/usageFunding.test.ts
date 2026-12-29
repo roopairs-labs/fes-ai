@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { api, internal } from "../_generated/api";
 import schema from "../schema";
-import { autumnFixture } from "../../tests/fixtures/autumn";
+import { autumnFixture, seedBillingWorkspace } from "../../tests/fixtures/autumn";
 
 const modules = import.meta.glob("/convex/**/*.ts");
 
@@ -89,13 +89,16 @@ test.each(["standard", "locked", "unlinked", "legacy-locked"] as const)("a late 
 
 test.each([false, true])("a background paint bills the attempt that started it (retried: %s)", async (retried) => {
   vi.stubEnv("AUTUMN_SECRET_KEY", "fixture-only");
+  vi.stubEnv("FES_WORKSPACE_BILLING", "on");
   vi.stubEnv("OPENROUTER_API_KEY", "fixture-deployment-key");
   const t = convexTest(schema, modules);
   const { threadId, assistantId } = await t.run(async (ctx) => {
+    const billingWorkspaceId = await seedBillingWorkspace(ctx, "buyer");
     const threadId = await ctx.db.insert("threads", { userId: "buyer", title: "Usage", createdAt: 1, updatedAt: 1 });
     const assistantId = await ctx.db.insert("messages", {
       threadId, userId: "buyer", role: "assistant", content: "", createdAt: 1, updatedAt: 1,
       status: "streaming", streamId: "previous",
+      billingWorkspaceId,
       phases: [{ kind: "image", prompt: "Cooler", callIdx: 0, contentOffset: 0, pending: true }],
     });
     return { threadId, assistantId };

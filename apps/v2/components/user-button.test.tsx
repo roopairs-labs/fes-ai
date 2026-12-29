@@ -7,7 +7,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 /* The account row must never wait on billing: whoever is signed in gets their
    name and menu, and a plan label only once the plan is known. */
 
-type Billing = { customer: object | null; isLoading: boolean; error: Error | null };
+type Billing = { buyer: string | null; customer: object | null; isLoading: boolean; error: Error | null };
 
 const OLIVIA = { id: "user_olivia", fullName: "Olivia Owner", imageUrl: "" };
 let billing: Billing;
@@ -33,7 +33,7 @@ const { UserButton } = await import("./user-button");
 
 function row(on: boolean, state: Partial<Billing>) {
   billingOn = on;
-  billing = { customer: null, isLoading: false, error: null, ...state };
+  billing = { buyer: on ? `${OLIVIA.id}:example-workspace` : null, customer: null, isLoading: false, error: null, ...state };
   const html = renderToStaticMarkup(
     <AppRouterContext.Provider value={{} as AppRouterInstance}>
       <PathnameContext.Provider value="/">

@@ -1,9 +1,8 @@
-import { Autumn } from "autumn-js";
 import { ConvexError, v } from "convex/values";
 
 import { internal } from "./_generated/api";
 import { internalQuery, type ActionCtx } from "./_generated/server";
-import { isPaidCustomer } from "./inference/billing";
+import { hasWorkspacePaidPlan } from "./billing/entitlements";
 import { LOCKED_THREAD_TITLE } from "./lockedThreads";
 import {
   isSupermemoryConfigured,
@@ -62,16 +61,8 @@ async function requireMemoryAccess(ctx: ActionCtx): Promise<{
     throw new ConvexError("Memory isn't configured on this deployment.");
   }
 
-  const autumnSecretKey = process.env.AUTUMN_SECRET_KEY;
-  if (autumnSecretKey) {
-    const autumn = new Autumn({ secretKey: autumnSecretKey });
-    const paid = await isPaidCustomer({
-      autumn,
-      customerId: identity.subject,
-    });
-    if (!paid) {
-      throw new ConvexError("Memory is available on paid plans.");
-    }
+  if (!(await hasWorkspacePaidPlan(ctx, identity.subject))) {
+    throw new ConvexError("Memory is available on paid plans.");
   }
 
   return {

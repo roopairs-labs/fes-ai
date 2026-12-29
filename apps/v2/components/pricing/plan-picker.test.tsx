@@ -11,6 +11,7 @@ const FAILED = { message: "Something went wrong.", code: "internal_error" };
 let person: { isLoaded: boolean; user: object | null };
 let prices: { products: object[]; isLoading: boolean; error: object | null };
 let customer: object | null;
+let canManage: boolean;
 
 const realClerk = await import("@clerk/nextjs");
 const realBilling = await import("@/lib/billing");
@@ -18,17 +19,22 @@ mock.module("@clerk/nextjs", () => ({ ...realClerk, useUser: () => person }));
 mock.module("@/lib/billing", () => ({
   ...realBilling,
   usePricingTable: () => ({ ...prices, refetch: () => {} }),
-  useCustomer: () => ({ customer }),
+  useCustomer: () => ({
+    customer,
+    buyer: person.user ? "user_mina:fixture-company" : null,
+    workspace: person.user ? { name: "Fixture company", canManage } : null,
+  }),
 }));
 mock.module("@/components/auth/auth-modal", () => ({ AuthModal: () => null }));
 
 const { PlanPicker } = await import("./plan-picker");
 
 /** The words on each card's button, Free first, and whether it can be pressed. */
-function buttons(state: { person?: typeof person; prices?: Partial<typeof prices>; customer?: object }) {
+function buttons(state: { person?: typeof person; prices?: Partial<typeof prices>; customer?: object; canManage?: boolean }) {
   person = state.person ?? { isLoaded: true, user: MINA };
   prices = { products: [], isLoading: false, error: null, ...state.prices };
   customer = state.customer ?? null;
+  canManage = state.canManage ?? true;
   const html = renderToStaticMarkup(<PlanPicker />);
   const cards = [...html.matchAll(/<article\b[\s\S]*?<\/article>/g)].map(([card]) => card).join("");
   return [...cards.matchAll(/<button([^>]*)>([^<]*)</g)].map(([, attributes, words]) =>
@@ -57,6 +63,11 @@ test("until billing answers, no button is on and no plan is marked as theirs", (
 test("then theirs is marked, and the others say what they do", () => {
   expect(buttons(onMini)).toEqual(["Move to Free", "(Current plan)", "Upgrade", "Upgrade"]);
   expect(buttons({ customer: { products: [] } })).toEqual(["(Current plan)", "Choose plan", "Choose plan", "Choose plan"]);
+});
+
+test("a member sees the current plan but can't choose another", () => {
+  expect(buttons({ ...onMini, canManage: false })).toEqual(["(Current plan)"]);
+  expect(renderToStaticMarkup(<PlanPicker />)).toContain("Only workspace owners and admins can change the plan.");
 });
 
 test("someone signed out can press at once: it opens the sign-in", () => {

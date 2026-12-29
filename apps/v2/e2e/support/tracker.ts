@@ -20,6 +20,12 @@ const down = new Set<string>();
 /** From now on it is out of order for whoever has this key. */
 export const takeTrackerDown = (secret: string) => void down.add(secret);
 
+const aiOff = new Set<string>();
+/** The code it refuses with once its AI access is turned off. The backend's
+ *  FES_CONNECTED_APPS says so (backend.ts). */
+export const AI_OFF_CODE = "AI_DISABLED";
+export const setTrackerAi = (secret: string, on: boolean) => void (on ? aiOff.delete(secret) : aiOff.add(secret));
+
 /** Every request made with this key or token, in order. */
 export const askedOfTracker = (secret: string | null): string[] => asked.get(secret ?? "") ?? [];
 
@@ -51,10 +57,12 @@ const ERRORS: Record<string, object> = {
   },
 };
 
-/** A site with more equipment than fits in front of the model, and one where
- *  Tracker sends the first page of its list. */
+/** A site with more equipment than fits in front of the model, one where Tracker
+ *  sends the first page of its list, and one where it stops at a round number
+ *  and doesn't say whether that's all. */
 export const LONG_SITE = "Long site";
 export const PAGED_SITE = "Paged site";
+export const ROUND_SITE = "Round site";
 export const LONG_LIST = 1_203;
 const assets = (count: number) =>
   Array.from({ length: count }, (_, index) => ({
@@ -66,6 +74,7 @@ const assets = (count: number) =>
 const LISTS: Record<string, () => object> = {
   [LONG_SITE]: () => ({ assets: assets(LONG_LIST), has_more: false }),
   [PAGED_SITE]: () => ({ assets: assets(100), total_count: 320 }),
+  [ROUND_SITE]: () => ({ assets: assets(100) }),
 };
 const listed = (list: object) => ({ result: { content: [{ type: "text", text: JSON.stringify(list) }] } });
 
@@ -108,6 +117,9 @@ async function answerMcp(request: Request): Promise<Response> {
   const { id, method, params }: Message = await request.json();
   note(secret, method);
   if (!good || revoked.has(secret)) return new Response("Unauthorized", { status: 401 });
+  if (aiOff.has(secret)) {
+    return Response.json({ error: { code: AI_OFF_CODE, message: "AI access is turned off." } }, { status: 403 });
+  }
   if (id === undefined) return new Response(null, { status: 202 });
   const site = method === "tools/call" ? (params?.arguments?.site ?? "") : "";
   const list = LISTS[site]?.();

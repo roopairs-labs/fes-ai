@@ -27,12 +27,19 @@ import { TopUpCard } from "./topup-card";
 export function ExtraUsageSection() {
   const billing = useBillingState();
   const { user, isLoaded } = useUser();
-  const { customer, isLoading, error, refetch } = useCustomer();
+  const { buyer, workspace, customer, isLoading, error, refetch } = useCustomer();
+  const canManage = workspace?.canManage === true;
   const rows = useRecentUsage(200);
   const [authOpen, setAuthOpen] = useState(false);
   const [returnedFromCheckout, setReturnedFromCheckout] = useState(false);
-  const [checkoutConfirmed, setCheckoutConfirmed] = useState(false);
-  const confirmCheckout = useCallback(() => setCheckoutConfirmed(true), []);
+  const [checkoutConfirmedFor, setCheckoutConfirmedFor] = useState<string | null>(null);
+  const confirmCheckout = useCallback(() => setCheckoutConfirmedFor(buyer), [buyer]);
+  const dismissCheckout = useCallback(() => {
+    const url = new URL(window.location.href);
+    url.searchParams.delete("checkout");
+    window.history.replaceState(null, "", url);
+    setReturnedFromCheckout(false);
+  }, []);
 
   useEffect(() => {
     setReturnedFromCheckout(new URLSearchParams(window.location.search).get("checkout") === "credits");
@@ -40,8 +47,10 @@ export function ExtraUsageSection() {
 
   const header = (
     <SettingsHeader
-      title="Credits"
-      description={`Purchase ${CREDITS_NAME} for when your plan’s included usage runs out.`}
+      title={CREDITS_NAME}
+      description={workspace
+        ? `Use credits when ${workspace.name} runs out of included usage.`
+        : "Use credits after the workspace plan’s allowance runs out."}
     />
   );
 
@@ -107,8 +116,8 @@ export function ExtraUsageSection() {
       <>
         {header}
         <BillingReadNotice
-          message="We couldn’t load your credit balance."
-          onRetry={() => void refetch().catch(() => null)}
+          message={error?.code === "billing_workspace_unavailable" ? error.message : "We couldn’t load your workspace credit balance."}
+          onRetry={buyer ? () => void refetch().catch(() => null) : undefined}
         />
       </>
     );
@@ -139,7 +148,9 @@ export function ExtraUsageSection() {
           <SettingsRow
             icon={IconCoinFilled}
             title="Available on paid plans"
-            description="Choose a plan first. Then you can add a balance here that never expires."
+            description={canManage
+              ? "Choose a workspace plan first. Then you can add credits that never expire."
+              : "A workspace owner or admin can choose a paid plan and buy credits."}
           />
         </SettingsCard>
       </>
@@ -153,8 +164,14 @@ export function ExtraUsageSection() {
     <>
       {header}
       <div className="flex flex-col gap-4">
-        {returnedFromCheckout && (
-          <CreditsCheckoutReturn buyer={user.id} refetch={refetch} onConfirmed={confirmCheckout} />
+        {returnedFromCheckout && canManage && buyer && (
+          <CreditsCheckoutReturn
+            key={buyer}
+            buyer={buyer}
+            refetch={refetch}
+            onConfirmed={confirmCheckout}
+            onDismiss={dismissCheckout}
+          />
         )}
         <SettingsCard>
           <div className="p-4">
@@ -162,7 +179,7 @@ export function ExtraUsageSection() {
             <div className="mt-2 text-2xl/8 font-semibold tabular-nums tracking-tight">
               {formatUsd(extra.balance)}
             </div>
-            {extra.included > 0 ? (
+            {canManage && (extra.included > 0 ? (
               <>
                 <UsageMeter remainingPct={meterPct} className="mt-3" />
                 <p className="mt-2 text-[13px]/[18px] text-muted-foreground">
@@ -171,24 +188,29 @@ export function ExtraUsageSection() {
                 {meterPct <= 20 && (
                   <p className="mt-2 text-sm font-medium">
                     {extra.balance === 0
-                      ? "You’re out of credits. Add more if you need them."
-                      : "You have 20% or less of your purchased credits left."}
+                      ? canManage ? "Your workspace is out of credits. Add more if you need them." : "Your workspace is out of credits."
+                      : "Your workspace has 20% or less of its purchased credits left."}
                   </p>
                 )}
               </>
             ) : (
               <p className="mt-1 text-[13px]/[18px] text-muted-foreground">
-                No balance yet. Add some below.
+                {canManage ? "No balance yet. Add some below." : "Your workspace has no credit balance yet."}
               </p>
-            )}
+            ))}
           </div>
         </SettingsCard>
 
-        {(!returnedFromCheckout || checkoutConfirmed) && (
-          <TopUpCard buyer={user.id} granted={extra.included} />
+        {workspace && buyer && canManage && (!returnedFromCheckout || checkoutConfirmedFor === buyer) && (
+          <TopUpCard key={buyer} buyer={buyer} workspaceId={workspace.workspaceId} granted={extra.included} />
+        )}
+        {!canManage && (
+          <SettingsCard>
+            <SettingsRow icon={IconCoinFilled} title="Workspace credits" description="Only workspace owners and admins can buy credits." />
+          </SettingsCard>
         )}
 
-        <ExtraUsageActivity rows={rows} />
+        {canManage && <ExtraUsageActivity rows={rows} />}
       </div>
     </>
   );

@@ -28,7 +28,8 @@ describe("a signed-out caller (public mode)", () => {
         const line = summarize(result);
         const { outcome } = result;
         const didSomething = entry.kind !== "query" && outcome.kind === "ok" && !outcome.empty;
-        const right = SAYS[entry.key] ? line === SAYS[entry.key] : !line.includes(" | ") && !didSomething;
+        const expected = full && entry.key === "autumn:listProducts" ? "error SIGNED_OUT" : SAYS[entry.key];
+        const right = expected ? line === expected : !line.includes(" | ") && !didSomething;
         if (!right) wrong.push(`${entry.key}: ${line}`);
       }
       expect(wrong).toEqual([]);
