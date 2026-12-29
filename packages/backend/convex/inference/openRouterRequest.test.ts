@@ -159,3 +159,48 @@ test("an attached picture is passed as its storage URL, not downloaded", async (
     image_url: { url: imageUrl },
   });
 });
+
+test.each(["Basic", "Image"])("a personal-key %s reply records no app spend when billing is on", async (model) => {
+  vi.stubEnv("MODEL_KEY_ENCRYPTION_KEY", btoa("k".repeat(32)));
+  const modelPath = model === "Image" ? "/api/v1/images" : "/api/v1/chat/completions";
+  const modelRequests: string[] = [];
+  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+    const request = new Request(input, init);
+    const { hostname, pathname } = new URL(request.url);
+    if (hostname === "api.useautumn.com") {
+      expect(pathname).toBe("/v1/check");
+      const check = await request.json();
+      expect(check).not.toHaveProperty("lock");
+      expect(check).not.toHaveProperty("required_balance");
+      return Response.json({ allowed: (check.product_id ?? check.feature_id) === "turbo" });
+    }
+    if (hostname === "openrouter.ai" && pathname === "/api/v1/key") {
+      return Response.json({ data: { label: "fixture" } });
+    }
+    if (hostname === "openrouter.ai" && pathname === modelPath) {
+      modelRequests.push(request.headers.get("Authorization") ?? "");
+      return model === "Image"
+        ? Response.json({ data: [{ b64_json: btoa("image fixture") }], usage: { cost: 0.01 } })
+        : completion({ content: "Check the fan." }, "stop");
+    }
+    throw new Error(`Unexpected request to ${hostname}${pathname}`);
+  });
+
+  const t = convexTest(schema, modules);
+  streaming.register(t);
+  const user = t.withIdentity({ subject: userId });
+  await user.action(api.modelKeys.manage.save, { provider: "openrouter", apiKey: "personal-fixture-key" });
+  const threadId = await t.run((ctx) => ctx.db.insert("threads", {
+    userId, title: "Cooler", titleStatus: "ready", createdAt: 1, updatedAt: 1,
+  }));
+  const { assistantId } = await user.mutation(api.messages.sendUserMessage, {
+    threadId, content: "Check the fan.", options: { model, thinking: false, search: false },
+  });
+  await t.finishAllScheduledFunctions(() => vi.advanceTimersByTime(1));
+
+  expect(modelRequests).toEqual(["Bearer personal-fixture-key"]);
+  expect(await t.run((ctx) => ctx.db.get(assistantId))).toMatchObject({ status: "complete" });
+  expect(await t.run((ctx) => ctx.db.query("usageCharges").collect())).toEqual([]);
+  const usage = await user.query(api.messages.recentUsage, {});
+  expect(usage.filter((row) => row.usageCost > 0)).toEqual([]);
+});

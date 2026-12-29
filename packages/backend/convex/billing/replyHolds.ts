@@ -37,7 +37,8 @@ export function createReplyBilling(
     customer?: BillingCustomer | null;
   },
 ) {
-  const secretKey = shared ? process.env.AUTUMN_SECRET_KEY : undefined;
+  const billingSecret = process.env.AUTUMN_SECRET_KEY;
+  const secretKey = shared ? billingSecret : undefined;
   let hold: BalanceHold | undefined;
 
   async function release() {
@@ -85,7 +86,7 @@ export function createReplyBilling(
       usageFactor: number;
       worked: boolean;
     }) {
-      if (!worked || unmetered) return null;
+      if (!worked || unmetered || (billingSecret && !hold)) return null;
       const feature = isPaid ? AI_COST_FEATURE_ID : FREE_MESSAGES_FEATURE_ID;
       const charge = await recordCharge(ctx, {
         customerId,
