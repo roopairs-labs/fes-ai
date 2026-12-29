@@ -11,7 +11,7 @@ type Said = Named & { error?: unknown; response?: { error?: unknown } | null };
 
 const isObject = (value: unknown): value is object => typeof value === "object" && value !== null;
 const nameIn = (value: unknown) =>
-  typeof value === "string" && /^[\w.-]{1,64}$/.test(value) ? value : undefined;
+  typeof value === "string" && /^[\w.:-]{1,64}$/.test(value) ? value : undefined;
 
 /** The failure in the shape model clients read, from a response's body or an
  *  event in its stream. */

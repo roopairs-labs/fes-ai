@@ -52,8 +52,10 @@ export type PlanProvider = {
   revoke?(token: string, secret: Revocable): Promise<boolean>;
   /** What a model request needs besides the token. */
   requestHeaders?(accessToken: string): Record<string, string>;
-  /** Reads a failed model request's body. Null when it isn't about the plan. */
-  readRefusal?(status: number, body: unknown): PlanRefusal | null;
+  /** Whether a failed model request turned the token down without saying 401. */
+  refusesToken?(status: number, body: unknown): boolean;
+  /** Reads a failed model request. Null when it isn't about the plan. */
+  readRefusal?(status: number, body: unknown, headers: Headers): PlanRefusal | null;
   /** What the plan can use, best first. Null without a usable answer. */
   listModels?(send: typeof fetch): Promise<PlanModel[] | null>;
 };

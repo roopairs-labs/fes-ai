@@ -8,6 +8,14 @@ import { dropToken, usableToken } from "./refresh";
 import { providerFor } from "./switches";
 import type { PlanOwner } from "./tables";
 
+/** A response, what it says when that had to be read, and whether it turned the
+ *  token down. */
+type Answer = { response: Response; body?: unknown; tokenRefused: boolean };
+
+/** Whether a page came back, where data should be. */
+const isPage = (response: Response) =>
+  response.headers.get("Content-Type")?.includes("text/html") ?? false;
+
 /**
  * A fetch for a model client that puts the person's token on every request.
  * Each one first reads the switch and the connection again, so a reply that is
@@ -41,29 +49,42 @@ export function planFetch(
     return await send(input, { ...init, headers, redirect: "manual" });
   };
 
+  /* What a failure says is read once, from the response itself: letting go of a
+     copy would wait for the original. */
+  const attempt = async (
+    input: RequestInfo | URL,
+    init: RequestInit | undefined,
+    token: string,
+  ): Promise<Answer> => {
+    const response = await ask(input, init, token);
+    if (response.ok) return { response, tokenRefused: false };
+    if (response.status === 401 || isPage(response)) {
+      await response.body?.cancel();
+      return { response, tokenRefused: response.status === 401 };
+    }
+    const body = await readJsonCapped(response).catch(() => null);
+    const tokenRefused = providerFor(provider)?.refusesToken?.(response.status, body) ?? false;
+    return { response, body, tokenRefused };
+  };
+
   return (async (input: RequestInfo | URL, init?: RequestInit) => {
     const first = await usableToken(ctx, owner, { id });
     id ??= first.id;
-    let response = await ask(input, init, first.token);
-    if (response.status === 401) {
-      await response.body?.cancel();
+    let answer = await attempt(input, init, first.token);
+    if (answer.tokenRefused) {
       const newer = await usableToken(ctx, owner, { id, refused: first.token });
-      response = await ask(input, init, newer.token);
-      if (response.status === 401) {
-        await response.body?.cancel();
+      answer = await attempt(input, init, newer.token);
+      if (answer.tokenRefused) {
         await dropToken(ctx, owner, newer);
         throw new PlanError(provider, "needs_reconnect");
       }
     }
+    const { response, body } = answer;
     if (response.ok) return response;
 
     /* A page where data should be is a bot check, or the provider being down. */
-    if (response.headers.get("Content-Type")?.includes("text/html")) {
-      await response.body?.cancel();
-      throw new PlanError(provider, "no_answer");
-    }
-    const body = await readJsonCapped(response).catch(() => null);
-    const refusal = providerFor(provider)?.readRefusal?.(response.status, body);
+    if (isPage(response)) throw new PlanError(provider, "no_answer");
+    const refusal = providerFor(provider)?.readRefusal?.(response.status, body, response.headers);
     if (!refusal) return plainFailure(provider, response, body);
     if (refusal.kind === "limit_reached" && refusal.until) {
       await ctx.runMutation(internal.aiPlans.connections.limited, { id, until: refusal.until });
