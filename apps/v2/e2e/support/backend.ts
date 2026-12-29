@@ -57,6 +57,11 @@ const AI_PLANS_ENV = {
   FES_AI_PLANS_STAND_IN: PLANS_URL,
 };
 
+/** Lets people save OpenAI and Anthropic keys. Off in production, and it moves
+ *  the keys on the Models page, so the tests that need it get a run of their
+ *  own. */
+const OWN_KEYS_ENV = { FES_OWN_KEYS: "openai,anthropic" };
+
 /** Starts an empty backend and gives it the functions in this checkout. */
 export async function startBackend({ folder, certificate }: { folder: string; certificate: string }) {
   const binary = await download();
@@ -110,6 +115,7 @@ export async function startBackend({ folder, certificate }: { folder: string; ce
     ...FUNCTION_ENV,
     ...(process.env.E2E_INVITE_EMAIL === "on" ? INVITE_EMAIL_ENV : {}),
     ...(process.env.E2E_AI_PLANS === "on" ? AI_PLANS_ENV : {}),
+    ...(process.env.E2E_OWN_KEYS === "on" ? OWN_KEYS_ENV : {}),
   };
   writeFileSync(functionEnv, envFile(settings), { mode: 0o600 });
 
