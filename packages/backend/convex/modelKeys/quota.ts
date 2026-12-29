@@ -2,6 +2,7 @@ import { ConvexError, v } from "convex/values";
 
 import { internal } from "../_generated/api";
 import { internalMutation, type ActionCtx } from "../_generated/server";
+import { assertStillHere } from "./access";
 
 /* Saving a key and Check again both ask OpenRouter about it, so each person
    gets so many a minute for the two together. What a chat asks on its own
@@ -14,6 +15,7 @@ const MAX_CHECKS = 12;
 export const take = internalMutation({
   args: { userId: v.string() },
   handler: async (ctx, { userId }): Promise<boolean> => {
+    await assertStillHere(ctx, userId);
     const last = await ctx.db
       .query("modelKeyQuota")
       .withIndex("by_userId", (q) => q.eq("userId", userId))

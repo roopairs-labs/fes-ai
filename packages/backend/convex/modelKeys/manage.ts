@@ -5,6 +5,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import {
   internalMutation,
   internalQuery,
+  type MutationCtx,
   type QueryCtx,
 } from "../_generated/server";
 import {
@@ -19,6 +20,7 @@ import {
   encryptSecret,
   isKeyringConfigured,
 } from "../inference/crypto";
+import { assertStillHere } from "./access";
 import { checkKey, refusalMessage } from "./check";
 import { KEY_PROVIDERS } from "./providers";
 import { takeOrRefuse } from "./quota";
@@ -29,7 +31,7 @@ import {
   type ModelKeyProvider,
   type ModelKeyStatus,
 } from "./tables";
-import { action, mutation, query } from "../membership/guard";
+import { action, actionAfterReading, mutation, query } from "../membership/guard";
 
 const MAX_KEY_LENGTH = 512;
 
@@ -99,6 +101,13 @@ function findRemovals(ctx: QueryCtx, userId: string, provider: ModelKeyProvider)
     .unique();
 }
 
+/** Makes a save that is still being checked end without a key. */
+export async function countRemoval(ctx: MutationCtx, userId: string, provider: ModelKeyProvider) {
+  const removals = await findRemovals(ctx, userId, provider);
+  if (removals) await ctx.db.patch(removals._id, { count: removals.count + 1 });
+  else await ctx.db.insert("modelKeyRemovals", { userId, provider, count: 1 });
+}
+
 /* Parse what the user pasted. Copying from a dashboard often drags along
    whitespace or a stray line break, so trim the ends and reject the rest. */
 function parsePastedKey(provider: ModelKeyProvider, raw: string): string {
@@ -151,10 +160,15 @@ export const settings = query({
 /** Check a pasted key with its provider, then save it encrypted. A key the
  *  provider turns down is never saved, so a typo can't replace a working key.
  *  If the provider can't be reached the key is saved as unverified, unless
- *  there's a working key to keep. A Remove during the check wins. */
-export const save = action({
+ *  there's a working key to keep. A Remove during the check wins,
+ *  and so does losing their seat, also when they've been let back in since. */
+export const save = actionAfterReading({
   args: { provider: modelKeyProvider, apiKey: v.string() },
-  handler: async (ctx, { provider, apiKey }): Promise<ModelKeyView> => {
+  read: async (ctx, { provider }): Promise<number> => {
+    const userId = (await ctx.auth.getUserIdentity())?.subject;
+    return userId ? await ctx.runQuery(internal.modelKeys.manage.removals, { userId, provider }) : 0;
+  },
+  handler: async (ctx, { provider, apiKey }, removals): Promise<ModelKeyView> => {
     const userId = await requireUserId(ctx);
     requireSwitchedOn(provider);
     requireKeyring();
@@ -162,10 +176,6 @@ export const save = action({
     if (!allowed) throw new ConvexError(WORKSPACE_OFF_MESSAGE);
     const key = parsePastedKey(provider, apiKey);
 
-    const removals: number = await ctx.runQuery(internal.modelKeys.manage.removals, {
-      userId,
-      provider,
-    });
     await takeOrRefuse(ctx, userId);
     const check = await checkKey(provider, key);
     if (check === "invalid" || check === "not_allowed") {
@@ -255,16 +265,13 @@ export const remove = mutation({
     const userId = await requireUserId(ctx);
     const row = await findKey(ctx, userId, provider);
     if (row) await ctx.db.delete(row._id);
-    if (provider !== "openrouter") {
-      const removals = await findRemovals(ctx, userId, provider);
-      if (removals) await ctx.db.patch(removals._id, { count: removals.count + 1 });
-      else await ctx.db.insert("modelKeyRemovals", { userId, provider, count: 1 });
-    }
+    if (provider !== "openrouter") await countRemoval(ctx, userId, provider);
     return null;
   },
 });
 
-/** How many times this person has removed a key for this provider. */
+/** How many times this person has removed a key for this provider, or lost it
+ *  with their seat. */
 export const removals = internalQuery({
   args: { userId: v.string(), provider: modelKeyProvider },
   handler: async (ctx, { userId, provider }): Promise<number> =>
@@ -300,8 +307,8 @@ export const keyForResolver = internalQuery({
 /** Insert or replace the user's key for a provider (one row per pair). Nothing
  *  is saved when an unverified key would replace a working one ("kept"), when
  *  they removed theirs since `removals` was read ("removed"), or when their
- *  workspace stopped allowing it ("workspace_off"). A paused key that is
- *  replaced stays paused. */
+ *  workspace stopped allowing it ("workspace_off"). Refused once they've left.
+ *  A paused key that is replaced stays paused. */
 export const storeKey = internalMutation({
   args: {
     userId: v.string(),
@@ -312,6 +319,7 @@ export const storeKey = internalMutation({
     removals: v.number(),
   },
   handler: async (ctx, { removals, ...args }): Promise<ModelKeyView | "kept" | "removed" | "workspace_off"> => {
+    await assertStillHere(ctx, args.userId);
     if (!(await workspaceAllows(ctx, args.userId))) return "workspace_off";
     const removed = await findRemovals(ctx, args.userId, args.provider);
     if ((removed?.count ?? 0) !== removals) return "removed";

@@ -147,22 +147,21 @@ describe("when a seat ends or an account is deleted", () => {
     for (const provider of Object.keys(KEYS) as (keyof typeof KEYS)[]) {
       await keysOf(t, "bob", provider).save();
     }
+    expect(await held(t)).toEqual(["anthropic", "openai", "openrouter"]);
     return { t, seats };
   }
 
   const held = async (t: T) => (await storedKeys(t)).map((row) => row.provider).sort();
-  const ALL = ["anthropic", "openai", "openrouter"];
 
-  /* What happens to the OpenRouter key today, so the new ones get the same. */
-  test("removing a member keeps all their keys, as it keeps the OpenRouter one", async () => {
+  test("removing a member deletes all their keys", async () => {
     const { t, seats } = await team();
     await as(t, "ann").mutation(api.membership.members.remove, { membershipId: seats.bob });
-    expect(await held(t)).toEqual(ALL);
+    expect(await held(t)).toEqual([]);
   });
 
   test("so does deleting their account", async () => {
     const { t } = await team();
     expect((await deliver(t, userDeleted("bob", Date.now()), { id: "msg_1" })).status).toBe(200);
-    expect(await held(t)).toEqual(ALL);
+    expect(await held(t)).toEqual([]);
   });
 });
