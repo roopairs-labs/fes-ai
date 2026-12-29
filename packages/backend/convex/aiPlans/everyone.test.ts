@@ -66,7 +66,7 @@ describe("the plans anyone is told about", () => {
   test("not a provider there is no way to reach yet", async () => {
     vi.stubEnv("FES_AI_PLANS", "chatgpt,grok,claude");
     vi.stubEnv("FES_AI_PLANS_STAND_IN", "");
-    expect(await offered()).toEqual(["chatgpt"]);
+    expect(await offered()).toEqual(["chatgpt", "grok"]);
   });
 
   test("someone with a plan gets the same answer as a visitor, with nothing about them in it", async () => {

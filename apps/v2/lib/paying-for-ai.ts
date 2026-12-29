@@ -42,7 +42,7 @@ export const ownPlan = (providers: AiPlanProvider[]) => ({
   title: "Your own AI plan",
   paragraphs: [
     `If you already pay for ${eitherPlan(providers)}, you can connect that plan in Settings > Models. You sign in on the provider's own page with a short code.`,
-    "A reply from one of your plan's models comes out of your plan.",
+    "Then pick one of its models in the model menu, and the reply comes out of your plan. If your plan can't answer, the reply tells you. Nothing else pays for it unless you choose Use FES AI for this chat.",
     "Chat titles, summaries, voice typing, pictures and locked chats don't use it. Nobody else can use your plan, your team included.",
   ],
 });
@@ -55,7 +55,7 @@ export function ownKey(providers: ModelKeyProvider[]) {
   if (others.length) {
     const names = either(others.map((provider) => KEY_PROVIDERS[provider].name));
     paragraphs.push(
-      `You can add your own ${names} key too. When you pick one of that provider's models, the reply runs on your key, and the provider bills you for what you use. Locked chats don't use that key.`,
+      `You can add your own ${names} key too. In the model menu, the models marked Your key run on it, and the provider bills you for what you use. Locked chats don't use it. If that key can't answer, the reply tells you, and nothing else pays for it unless you choose Use FES AI for this chat.`,
     );
   }
   return { title: "Your own API key", paragraphs };
@@ -85,6 +85,7 @@ export const HOW_TO_DISCONNECT = {
   paragraphs: [
     "Open Settings > Models and choose Disconnect next to your plan. We delete the connection right away and, where the provider allows it, ask them to end the sign-in. We keep one encrypted token just long enough to ask, and delete it after a few tries even if that fails.",
     "If you leave your workspace, are removed from it or delete your account, your plans are disconnected too. The record of what you agreed to stays until you delete your account.",
-    "A saved API key stays until you remove it. To do that, choose Remove next to it in Settings > Models. That deletes our copy.",
+    "A saved API key stays until you remove it.",
+    "To remove one, choose Remove next to it in Settings > Models. That deletes our copy.",
   ],
 };
