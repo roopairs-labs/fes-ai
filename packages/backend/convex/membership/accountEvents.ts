@@ -1,6 +1,7 @@
 import { v } from "convex/values";
 
 import type { Id } from "../_generated/dataModel";
+import { forgetAgreements } from "../aiPlans/agreements";
 import { endPlans } from "../aiPlans/end";
 import { internalMutation, type MutationCtx } from "../_generated/server";
 import { recordWorkspaceEvent } from "../workspaceEvents/record";
@@ -33,11 +34,12 @@ async function closeRequests(ctx: MutationCtx, userId: string): Promise<void> {
   }
 }
 
-/** Closes the requests of a deleted account, lets go of its AI plans, and ends
- *  its seat if it had one. */
+/** Closes the requests of a deleted account, lets go of its AI plans and what
+ *  it agreed to about them, and ends its seat if it had one. */
 export async function onClerkAccountDeleted(ctx: MutationCtx, subject: string): Promise<void> {
   await closeRequests(ctx, subject);
   await endPlans(ctx, subject);
+  await forgetAgreements(ctx, subject);
   const seat = await activeMembershipFor(ctx, subject);
   if (!seat) return;
   await endSeat(ctx, seat, subject, { accountDeleted: true });

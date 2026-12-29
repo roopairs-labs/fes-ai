@@ -1,6 +1,8 @@
 import { vi } from "vitest";
 
 import type { ActionCtx } from "../_generated/server";
+import { planNotice } from "./notice";
+import type { AiPlanProvider } from "./tables";
 
 /* The other side of standIn.ts: a provider that answers as a test tells it to,
    and remembers what it was asked. Its tokens say "secret", so a test can look
@@ -75,6 +77,9 @@ export function startStandIn() {
   }));
   return state;
 }
+
+/** What `connect` takes from someone who has just agreed to the notice. */
+export const agreed = (provider: AiPlanProvider) => ({ provider, wording: planNotice(provider).version });
 
 export function randomKeyB64(): string {
   return btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))));

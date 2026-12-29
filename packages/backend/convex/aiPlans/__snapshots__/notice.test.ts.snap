@@ -1,0 +1,34 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`chatgpt: the notice and its version 1`] = `
+{
+  "agreement": "I've read this and want to connect my ChatGPT plan.",
+  "paragraphs": [
+    "This is a gray area. FES AI isn't an official partner of ChatGPT, and OpenAI could block this or limit your account. It uses your own plan, and you can disconnect any time.",
+    "Your messages go to ChatGPT under your own account's privacy settings.",
+  ],
+  "version": "36b00a03",
+}
+`;
+
+exports[`claude: the notice and its version 1`] = `
+{
+  "agreement": "I've read this and want to connect my Claude plan.",
+  "paragraphs": [
+    "Anthropic's terms don't allow apps like FES AI to use your Claude plan, so Anthropic could block this or limit your account. It uses your own plan, and you can disconnect any time.",
+    "Your messages go to Claude under your own account's privacy settings.",
+  ],
+  "version": "d3568add",
+}
+`;
+
+exports[`grok: the notice and its version 1`] = `
+{
+  "agreement": "I've read this and want to connect my Grok plan.",
+  "paragraphs": [
+    "This is a gray area. FES AI isn't an official partner of Grok, and xAI could block this or limit your account. It uses your own plan, and you can disconnect any time.",
+    "Your messages go to Grok under your own account's privacy settings.",
+  ],
+  "version": "015a7159",
+}
+`;

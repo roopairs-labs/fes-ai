@@ -14,6 +14,7 @@ import {
   mutation,
   requireUserId,
 } from "../membership/guard";
+import { hasAgreed, requireCurrentWording, saveAgreement } from "./agreements";
 import { MIN_POLL_INTERVAL_MS, planName, type PlanProvider } from "./providers";
 import { findConnection, findSignIn } from "./rows";
 import { canConnect, providerFor } from "./switches";
@@ -38,11 +39,13 @@ function requireProvider(owner: PlanOwner): PlanProvider {
   return plan;
 }
 
+/** `wording` is the version of the notice the person agreed to (notice.ts). */
 export const connect = action({
-  args: { provider: aiPlanProvider },
-  handler: async (ctx, { provider }): Promise<null> => {
+  args: { provider: aiPlanProvider, wording: v.string() },
+  handler: async (ctx, { provider, wording }): Promise<null> => {
     const userId = await requireUserId(ctx);
     const plan = requireProvider({ userId, provider });
+    requireCurrentWording({ userId, provider }, wording);
     const taken: boolean = await ctx.runMutation(internal.modelKeys.quota.take, { userId });
     if (!taken) throw new ConvexError("Too many tries. Please wait a minute.");
 
@@ -52,7 +55,7 @@ export const connect = action({
     }
     const { deviceCode, ...shown } = code;
     const deviceCodeCipher = await seal({ userId, provider }, "device", deviceCode);
-    await ctx.runMutation(internal.aiPlans.signIn.begin, { userId, provider, deviceCodeCipher, ...shown });
+    await ctx.runMutation(internal.aiPlans.signIn.begin, { userId, provider, wording, deviceCodeCipher, ...shown });
     return null;
   },
 });
@@ -75,15 +78,17 @@ export const cancel = mutation({
 export const begin = internalMutation({
   args: {
     ...ownerFields,
+    wording: v.string(),
     deviceCodeCipher: v.string(),
     userCode: v.string(),
     verificationUrl: v.string(),
     intervalMs: v.number(),
     expiresAt: v.number(),
   },
-  handler: async (ctx, { userId, provider, expiresAt, ...code }): Promise<null> => {
+  handler: async (ctx, { userId, provider, wording, expiresAt, ...code }): Promise<null> => {
     await assertStillAllowed(ctx, userId);
     const owner = { userId, provider };
+    await saveAgreement(ctx, owner, wording);
     const connection = await findConnection(ctx, owner);
     if (connection?.state.kind === "connected") {
       throw new ConvexError(`Your ${planName(provider)} plan is already connected.`);
@@ -191,7 +196,8 @@ export const fail = internalMutation({
 });
 
 /** Turns an approved sign-in into the person's connection. False when it was
- *  cancelled, replaced or switched off, or they no longer have access. */
+ *  cancelled, replaced or switched off, they no longer have access, or the
+ *  notice has changed since they agreed to it. */
 export const finish = internalMutation({
   args: {
     id: v.id("aiPlanSignIns"),
@@ -202,7 +208,7 @@ export const finish = internalMutation({
     const row = await ctx.db.get(id);
     if (row?.state.kind !== "waiting") return false;
     const { userId, provider } = row;
-    if (!canConnect(row) || !(await isStillAllowed(ctx, userId))) {
+    if (!canConnect(row) || !(await isStillAllowed(ctx, userId)) || !(await hasAgreed(ctx, row))) {
       await ctx.db.delete(id);
       return false;
     }

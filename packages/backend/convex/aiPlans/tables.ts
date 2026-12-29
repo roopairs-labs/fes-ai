@@ -75,6 +75,14 @@ export const aiPlanTables = {
     .index("by_userId_and_provider", ["userId", "provider"])
     .index("by_expiresAt", ["expiresAt"]),
 
+  /* What each person agreed to before connecting, and when (agreements.ts).
+     One row per person, provider and version of the notice. */
+  aiPlanAgreements: defineTable({
+    ...ownerFields,
+    wording: v.string(),
+    agreedAt: v.number(),
+  }).index("by_userId_and_provider_and_wording", ["userId", "provider", "wording"]),
+
   /* Tokens whose connection is gone, until the provider has revoked them
      (revoke.ts). Nothing else reads this table, so they can't be used. */
   aiPlanRevocations: defineTable({
