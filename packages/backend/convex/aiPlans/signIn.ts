@@ -225,6 +225,9 @@ export const finish = internalMutation({
       state: { kind: "connected", ...tokens },
       createdAt: Date.now(),
     });
+    if (providerFor(provider)?.listModels) {
+      await ctx.scheduler.runAfter(0, internal.aiPlans.models.refresh, owner);
+    }
     return null;
   },
 });

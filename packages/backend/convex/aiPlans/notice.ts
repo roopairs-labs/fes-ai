@@ -16,6 +16,11 @@ const WARNINGS: Record<AiPlanProvider, string> = {
     "Anthropic's terms don't allow apps like FES AI to use your Claude plan, so Anthropic could block this or limit your account. It uses your own plan, and you can disconnect any time.",
 };
 
+/** Where the page people sign in on doesn't name FES AI, they hear that first. */
+const PAGE_NAMES: Partial<Record<AiPlanProvider, string>> = {
+  chatgpt: "OpenAI's page will name Codex, its own tool, instead of FES AI.",
+};
+
 /** FNV-1a: short and the same everywhere. It tells versions apart, nothing more. */
 function fingerprint(text: string): string {
   let hash = 0x811c9dc5;
@@ -25,7 +30,12 @@ function fingerprint(text: string): string {
 
 export function planNotice(provider: AiPlanProvider) {
   const name = planName(provider);
-  const paragraphs = [WARNINGS[provider], `Your messages go to ${name} under your own account's privacy settings.`];
+  const pageNames = PAGE_NAMES[provider];
+  const paragraphs = [
+    WARNINGS[provider],
+    ...(pageNames ? [pageNames] : []),
+    `Your messages go to ${name} under your own account's privacy settings.`,
+  ];
   const agreement = `I've read this and want to connect my ${name} plan.`;
   return { version: fingerprint([...paragraphs, agreement].join("\n")), paragraphs, agreement };
 }

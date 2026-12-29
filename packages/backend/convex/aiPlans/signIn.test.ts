@@ -251,7 +251,7 @@ describe("switched off", () => {
     const t = setup();
     startStandIn();
     await team(t, ["ann"]);
-    for (const [name, value] of [["FES_AI_PLANS", ""], ["FES_AI_PLANS_STAND_IN", ""], ["AI_PLAN_ENCRYPTION_KEY", ""]]) {
+    for (const [name, value] of [["FES_AI_PLANS", ""], ["FES_AI_PLANS_STAND_IN", "https://example.com"], ["AI_PLAN_ENCRYPTION_KEY", ""]]) {
       stubPlanEnv();
       vi.stubEnv(name, value);
       expect(await as(t, "ann").query(plans.connections.list, {})).toEqual([]);
