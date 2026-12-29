@@ -25,7 +25,7 @@ export function ThreadToolbar({
   if (locked) return <AppRecordChip key={threadId} threadId={threadId} locked />;
   return (
     <div className="flex items-center gap-1.5">
-      <AppRecordChip key={threadId} threadId={threadId} locked={false} />
+      <AppRecordChip key={`record:${threadId}`} threadId={threadId} locked={false} />
       <AgentBadge threadId={threadId} />
       <ThreadFilesMenu threadId={threadId} />
       <ThreadShare key={threadId} threadId={threadId} />
