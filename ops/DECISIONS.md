@@ -908,3 +908,7 @@ One line each: when, who, what, why.
 - 2026-12-29 crew (fes-ai#670): Queued messages go on. A message typed ahead is sent after the held one, which still waits.
 - 2026-12-29 crew (fes-ai#670): Replies started by an approval aren't checked. Their card already says when a new sign-in is needed.
 - 2026-12-29 crew (fes-ai#670): For an app with `checkSignIn`, a 403 on connecting no longer marks the connection as signed out. Other apps keep today's rule.
+- 2026-12-29 crew (fes-ai#680): A page has to write `<` as `&lt;`, and an app can write `"` as `\"`. There the text is also compared the way a person will read it. Code files are only compared as written.
+- 2026-12-29 crew (fes-ai#680): A tail of our failure JSON such as `"retry":{"safe":false}`, with nothing else of ours in front of it, now stays, because it can be anyone's.
+- 2026-12-29 crew (fes-ai#677): Folded, not removed. A model that ignores "one short sentence" could put a real answer after the card (say, from a read it made in the same step). Folding keeps it one click away.
+- 2026-12-29 crew (fes-ai#677): Skip list, not "mutations only". Actions also save things here (keys, memory), so a new one warns unless someone marks it.

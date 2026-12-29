@@ -120,10 +120,13 @@ describe("what a card shows without its details", () => {
       server: "Acme Jobs",
       actions: undefined,
       wording: undefined,
-      currentValues: JSON.stringify([
-        { path: ["status"], value: "Scheduled" },
-        { path: ["changes", 0, "startsAt"], value: null },
-      ]),
+      currentValues: JSON.stringify({
+        readAt: 1798545600000,
+        fields: [
+          { path: ["status"], value: "Scheduled" },
+          { path: ["changes", 0, "startsAt"], value: null },
+        ],
+      }),
     };
     const [{ fields } = { fields: [] }] = approvalRequest(phase(input, extra)).actions;
     expect(fields.find(({ label }) => label === "Status")).toEqual({

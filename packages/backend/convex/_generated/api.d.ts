@@ -243,6 +243,7 @@ import type * as inference_ownWords_guard from "../inference/ownWords/guard.js";
 import type * as inference_ownWords_heard from "../inference/ownWords/heard.js";
 import type * as inference_ownWords_match from "../inference/ownWords/match.js";
 import type * as inference_ownWords_turn from "../inference/ownWords/turn.js";
+import type * as inference_ownWords_written from "../inference/ownWords/written.js";
 import type * as inference_plainDashes from "../inference/plainDashes.js";
 import type * as inference_reactArtifact from "../inference/reactArtifact.js";
 import type * as inference_reasoningReplay from "../inference/reasoningReplay.js";
@@ -672,6 +673,7 @@ declare const fullApi: ApiFromModules<{
   "inference/ownWords/heard": typeof inference_ownWords_heard;
   "inference/ownWords/match": typeof inference_ownWords_match;
   "inference/ownWords/turn": typeof inference_ownWords_turn;
+  "inference/ownWords/written": typeof inference_ownWords_written;
   "inference/plainDashes": typeof inference_plainDashes;
   "inference/reactArtifact": typeof inference_reactArtifact;
   "inference/reasoningReplay": typeof inference_reasoningReplay;

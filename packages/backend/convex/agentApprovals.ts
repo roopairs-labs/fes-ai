@@ -7,7 +7,7 @@ import {
   type QueryCtx,
 } from "./_generated/server";
 import { cardOf, patchCard } from "./agentKit/approvalCardState";
-import { MAX_CURRENT_VALUES_CHARS } from "./agentKit/approvalCurrentValues";
+import { approvedReadFields, approvedReadSnapshot } from "./agentKit/approvedReadLedger";
 import { asSent } from "./aiPlans/moved";
 import { mcpServerRevision, sha256Hex } from "./agentKit/binding";
 import {
@@ -338,11 +338,10 @@ export const requestApproval = internalMutation({
         `This action's arguments are too long to approve (over ${MAX_GATED_ARGUMENTS_CHARS.toLocaleString("en-US")} characters).`,
       );
     }
-    if (args.currentValues && args.currentValues.length > MAX_CURRENT_VALUES_CHARS) {
-      throw new ConvexError("The app reported too much information about the current values to show it all.");
-    }
     const connectedServer = await ctx.db.get(args.serverId);
     const server = connectedServer?.userId === args.userId ? connectedServer : null;
+    const thread = await ctx.db.get(args.threadId);
+    if (!thread || thread.userId !== args.userId) throw new Error("Thread not found");
     const partialApproval = server
       ? partialSnapshotFor(server.url, args.tool, canonical, args.inputSchema)
       : undefined;
@@ -350,7 +349,7 @@ export const requestApproval = internalMutation({
       serverId: args.serverId,
       tool: args.tool,
       arguments: canonical,
-      currentValues: args.currentValues,
+      currentValues: server ? await approvedReadSnapshot(ctx, thread, server, { ...args, arguments: canonical }, Date.now()) : undefined,
       ...(partialApproval ? { partialApproval } : {}),
     };
     // A retried call returns the card it already raised. Some models number
@@ -388,10 +387,6 @@ export const requestApproval = internalMutation({
       throw new Error("Assistant message not found");
     }
     assertOpenAttempt(assistant, args.streamId);
-    const thread = await ctx.db.get(args.threadId);
-    if (!thread || thread.userId !== args.userId) {
-      throw new Error("Thread not found");
-    }
     if (thread.incognito) {
       throw new ConvexError("Actions that need approval are off in incognito chats.");
     }
@@ -537,7 +532,6 @@ export const consumeApproval = internalMutation({
       row.serverRevision !== args.serverRevision ||
       row.tool !== args.tool ||
       row.arguments !== canonical ||
-      row.currentValues !== args.currentValues ||
       row.argsHash !== (await sha256Hex(canonical))
     ) {
       return null;
@@ -547,6 +541,7 @@ export const consumeApproval = internalMutation({
       await revoke(ctx, row, "cancelled", problem);
       return null;
     }
+    if (row.currentValues !== await currentSnapshotFor(ctx, row, now)) return null;
     const partial = row.partialApproval;
     if (partial && (!partial.selection || !partial.inputSchema || partial.inputSchema !== args.inputSchema)) {
       await revoke(ctx, row, "cancelled", SCHEMA_CHANGED);
@@ -603,9 +598,19 @@ export const approvalStillBound = internalMutation({
     if (!cardOf(await ctx.db.get(row.assistantId), row._id)) {
       return "The reply that asked for it was started over.";
     }
-    return await approvalBindingProblem(ctx, row);
+    const problem = await approvalBindingProblem(ctx, row);
+    if (problem) return problem;
+    return row.currentValues === await currentSnapshotFor(ctx, row, Date.now())
+      ? null
+      : "The record values last read in this chat changed. Ask again to review the updated request.";
   },
 });
+
+async function currentSnapshotFor(ctx: MutationCtx, row: Doc<"agentApprovals">, now: number) {
+  if (!row.serverId) return;
+  const [thread, server] = await Promise.all([ctx.db.get(row.threadId), ctx.db.get(row.serverId)]);
+  return thread && server ? approvedReadSnapshot(ctx, thread, server, row, now) : undefined;
+}
 
 /** A reply is being redone (retry, or an edit of the message before it), or
  *  Stop ended it. An approval its continuation turn hasn't used yet is voided,
@@ -683,8 +688,9 @@ export const recordApprovalOutcome = internalMutation({
     delivery: v.optional(v.union(v.literal("not_sent"), v.literal("unknown"))),
     reason: v.optional(v.string()),
     confirmedFields: v.optional(v.array(v.string())),
+    approvedRead: v.optional(v.object({ key: v.string(), values: v.string() })),
   },
-  handler: async (ctx, { approvalId, ok, delivery, reason, confirmedFields }) => {
+  handler: async (ctx, { approvalId, ok, delivery, reason, confirmedFields, approvedRead }) => {
     const row = await ctx.db.get(approvalId);
     // The first answer stays. A second one comes from the reply failing
     // afterwards, and says nothing about the action.
@@ -700,7 +706,11 @@ export const recordApprovalOutcome = internalMutation({
     const unconfirmed = ok && approved && confirmed?.length !== approved.length;
     const outcome = delivery === "unknown" || unconfirmed ? "unknown" : ok ? "executed" : "failed";
     const settledReason = reason ?? (unconfirmed ? UNCONFIRMED_CHANGES : undefined);
-    await ctx.db.patch(approvalId, { outcome });
+    const readFields = approvedRead && outcome === "executed" && await isStillAllowed(ctx, row.userId) &&
+      !await approvalBindingProblem(ctx, row)
+      ? await approvedReadFields(ctx, row, approvedRead, Date.now())
+      : {};
+    await ctx.db.patch(approvalId, { outcome, ...readFields });
     await patchCard(ctx, row, {
       outcome,
       ...(settledReason ? { reason: settledReason } : {}),
