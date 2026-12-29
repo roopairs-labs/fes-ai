@@ -640,12 +640,12 @@ function flattenContent(result: unknown): string {
 
 /** Everything in a result that can be read, uncut. Some apps write a sentence in
  *  the text and put the list itself in `structuredContent`. */
-function wholeAnswer(url: string, result: unknown): AppAnswer {
+function wholeAnswer(url: string, tool: string, result: unknown): AppAnswer {
   const { content, structuredContent } = (result ?? {}) as { content?: unknown; structuredContent?: unknown };
   const blocks = (Array.isArray(content) ? content : []) as ({ type?: string; text?: unknown } | null)[];
   const texts = blocks.flatMap((block) => (block?.type === "text" && typeof block.text === "string" ? [block.text] : []));
   if (structuredContent && !texts.some((text) => /^\s*[[{]/.test(text))) texts.push(JSON.stringify(structuredContent));
-  const block = blockIn(url, texts);
+  const block = blockIn(url, tool, texts);
   return { texts, ...(block ? { block } : {}), unreadable: blocks.filter((block) => block?.type && block.type !== "text").length };
 }
 
@@ -856,7 +856,7 @@ export async function mcpCallTool(
       ...(partly ? { partly } : {}),
       ...(partialApproval ? { structuredContent: (result as { structuredContent?: unknown } | null)?.structuredContent } : {}),
       truncated,
-      answer: wholeAnswer(url, result),
+      answer: wholeAnswer(url, toolName, result),
       aiOff,
     };
   } catch (error) {

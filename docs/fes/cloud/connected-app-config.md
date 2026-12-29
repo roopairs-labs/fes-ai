@@ -58,6 +58,10 @@ The JSON can also stand in a Markdown code fence between the markers.
   isn't closed, isn't JSON or is there twice, FES AI says that the answer
   couldn't be read. The model gets none of it, so nothing is counted from it.
 - An answer whose first line has `"ok": false` needs no block.
+- `"toolsWithout": ["whoami"]` next to `start` and `end` names the tools that
+  can answer without a block, by their exact names. Such an answer is read as if
+  the app had no `answerBlock`. If one of them does send a block, the block is
+  read, and it has to be whole. Any other tool still needs one.
 
 ## AI turned off in the app
 
