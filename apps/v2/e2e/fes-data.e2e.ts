@@ -37,6 +37,12 @@ const CASES = [
     shows: ["It may have changed.", "Price on Aug 2, 2026"],
   },
   {
+    name: "depends on what no lookup can take, so it lists what each answer would be",
+    question: "What current does the condenser fan motor draw?",
+    call: { tool: "get_part", input: { part: "pt_ffg7s47sm7ekg5bt" } },
+    shows: ["Is the label on the motor white or yellow?", "0.4 A", "0.7 A"],
+  },
+  {
     name: "a failure says the data isn't available",
     question: "Offers for the example part that fails?",
     call: { tool: "get_offers", input: { part: "EXAMPLE-INTERNAL" } },
