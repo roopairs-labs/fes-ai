@@ -345,7 +345,7 @@ export async function readReplyBalanceCustomer(autumn: Autumn, customerId: strin
       if (provisioned.statusCode !== 200 || provisioned.error) return undefined;
       ({ data, error, statusCode } = await autumn.customers.get(customerId));
     }
-    if (statusCode === 200 && data && !error) return data;
+    if (statusCode === 200 && data && !error && Array.isArray(data.products) && data.features) return data;
   } catch {
     return undefined;
   }

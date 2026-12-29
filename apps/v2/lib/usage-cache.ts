@@ -11,17 +11,14 @@ import {
 } from "@/lib/plan";
 import { useStoredString } from "@/lib/use-stored-string";
 
-/* Same trick as lib/plan-cache.ts, one level up: the user menu's usage
-   meter used to skeleton on every open until Autumn answered. Cache the
-   whole last-known summary per user in localStorage — repeat opens paint
-   it immediately and the live answer replaces it silently. */
+const CACHE_KEY = "billing-usage-summary";
 
-const cacheKey = (userId: string) => `usage-summary:${userId}`;
-
-function parseUsage(raw: string | null): UsageSummary | null {
-  if (!raw) return null;
+export function readCachedUsage(raw: string | null, buyer: string | null): UsageSummary | null {
+  if (!raw || !buyer) return null;
   try {
-    const parsed = JSON.parse(raw) as Partial<UsageSummary>;
+    const { scope, usage } = JSON.parse(raw) as { scope?: unknown; usage?: Partial<UsageSummary> };
+    if (scope !== buyer || !usage) return null;
+    const parsed = usage;
     if (typeof parsed.planName !== "string") return null;
     if (typeof parsed.unlimited !== "boolean") return null;
     if (typeof parsed.remainingPct !== "number") return null;
@@ -53,33 +50,30 @@ function parseUsage(raw: string | null): UsageSummary | null {
 }
 
 /**
- * Last known usage for `userId`, or null while it's genuinely unknown
- * (first-ever open, Autumn pending). Resolution order matches
- * useCachedPlan: live answer, then the cache, then the Free defaults once
- * the fetch has settled without a customer. `customerUnsettled` must cover
- * errors as well as loading — a failed fetch means UNKNOWN, not "Free".
+ * Last known usage for the verified buyer. One slot is replaced on each
+ * successful read, so changing workspace does not retain a growing history.
+ * A failed fetch means unknown, not "Free".
  */
 export function useCachedUsage(
-  userId: string | undefined,
+  buyer: string | null,
   customer: CustomerLike,
   customerUnsettled: boolean,
 ): UsageSummary | null {
-  const stored = useStoredString(userId ? cacheKey(userId) : null);
-  const cached = useMemo(() => parseUsage(stored), [stored]);
+  const stored = useStoredString(buyer ? CACHE_KEY : null);
+  const cached = useMemo(() => readCachedUsage(stored, buyer), [stored, buyer]);
+  const live = useMemo(() => customer && readUsageSummary(customer), [customer]);
 
   useEffect(() => {
-    if (!userId || !customer) return;
+    if (!buyer || !live) return;
     try {
-      localStorage.setItem(
-        cacheKey(userId),
-        JSON.stringify(readUsageSummary(customer)),
-      );
+      localStorage.setItem(CACHE_KEY, JSON.stringify({ scope: buyer, usage: live }));
     } catch {
       // private mode etc. — next open just loads the slow way
     }
-  }, [userId, customer]);
+  }, [buyer, live]);
 
-  if (customer) return readUsageSummary(customer);
+  if (!buyer) return null;
+  if (live) return live;
   if (cached) return cached;
   if (!customerUnsettled) return readUsageSummary(null);
   return null;

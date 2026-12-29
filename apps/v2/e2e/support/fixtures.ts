@@ -1,4 +1,4 @@
-import { expect as baseExpect, test as base } from "@playwright/test";
+import { type BrowserContext, type Page, expect as baseExpect, test as base } from "@playwright/test";
 
 import { PERSON_COOKIE, personCookie } from "./clerk-browser";
 import type { Reply } from "./model";
@@ -16,11 +16,26 @@ type Fixtures = {
   /** Makes a new person and signs this browser in as them. Without options
    *  they own a new, empty workspace. Call it before `page.goto`. */
   signIn: (person?: NewPerson) => Promise<Person>;
+  /** Like `signIn`, in a second browser of its own, for someone who uses the
+   *  app at the same time. */
+  signInElsewhere: (person?: NewPerson) => Promise<{ person: Person; page: Page }>;
   /** Sets what the model answers to one message. Both browsers share the
    *  model, so a message whose reply changes needs its own words in each. */
   setReply: (reply: Reply) => Promise<void>;
   staysOnThisMachine: void;
 };
+
+const signInto = (context: BrowserContext, person: Person) =>
+  context.addCookies([{ name: PERSON_COOKIE, value: personCookie(person), url: baseURL }]);
+
+const keepOnThisMachine = (context: BrowserContext) =>
+  context.route(
+    /* Only addresses with a host. WebKit also asks about blob: ones,
+       like the preview of a picture someone attaches. */
+    ({ protocol, hostname }) =>
+      protocol.startsWith("http") && hostname !== "localhost" && hostname !== "127.0.0.1",
+    (route) => route.abort(),
+  );
 
 export const test = base.extend<Fixtures>({
   addPerson: async ({ request }, provide) => {
@@ -33,9 +48,21 @@ export const test = base.extend<Fixtures>({
   signIn: async ({ addPerson, context }, provide) => {
     await provide(async (options) => {
       const person = await addPerson(options);
-      await context.addCookies([{ name: PERSON_COOKIE, value: personCookie(person), url: baseURL }]);
+      await signInto(context, person);
       return person;
     });
+  },
+  signInElsewhere: async ({ addPerson, browser }, provide) => {
+    const contexts: BrowserContext[] = [];
+    await provide(async (options) => {
+      const context = await browser.newContext({ baseURL });
+      contexts.push(context);
+      await keepOnThisMachine(context);
+      const person = await addPerson(options);
+      await signInto(context, person);
+      return { person, page: await context.newPage() };
+    });
+    await Promise.all(contexts.map((context) => context.close()));
   },
   setReply: async ({ request }, provide) => {
     await provide(async (reply) => {
@@ -45,13 +72,7 @@ export const test = base.extend<Fixtures>({
   },
   staysOnThisMachine: [
     async ({ context }, provide) => {
-      await context.route(
-        /* Only addresses with a host. WebKit also asks about blob: ones,
-           like the preview of a picture someone attaches. */
-        ({ protocol, hostname }) =>
-          protocol.startsWith("http") && hostname !== "localhost" && hostname !== "127.0.0.1",
-        (route) => route.abort(),
-      );
+      await keepOnThisMachine(context);
       await provide();
     },
     { auto: true },

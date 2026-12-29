@@ -5,6 +5,7 @@ import { useMutation } from "convex/react";
 
 import { api } from "@whirl/backend/convex/_generated/api";
 import type { ComposerModel, ThinkingLevel } from "@/lib/models";
+import type { PlanLocks } from "@/lib/plan-locks";
 import { showToast } from "@/lib/toasts";
 import { useHasSeat, useMemberQueryResult } from "@/lib/use-member-query";
 
@@ -208,19 +209,23 @@ export function clampThinking(
   return levels.includes(thinking) ? thinking : levels[0];
 }
 
-/** What a send actually carries — the picker-visible truth. Free plans lock
- * both gates outright (they're paid perks; sending the raw state would trip
- * the server's reasoning/search gates). Image models have no gates at all
- * (the chip reads "None"); Auto runs the gates itself, so the stored
- * choices pass through for the server to honor. Everything else sends the
- * level clamped to the model's wheel. */
+/** What a send actually carries — the picker-visible truth. A gate the plan
+ * leaves out stays off (sending the raw state would trip the server's
+ * reasoning/search gates). Image models have no gates at all (the chip reads
+ * "None"); Auto runs the gates itself, so the stored choices pass through for
+ * the server to honor. Everything else sends the level clamped to the model's
+ * wheel. */
 export function effectiveGates(
   model: ComposerModel | undefined,
   gates: ComposerGates,
-  isPaid: boolean | null | undefined,
+  locks: Pick<PlanLocks, "search" | "thinking">,
 ): ComposerGates {
-  if (isPaid === false) return { search: false, thinking: "none" };
   if (model?.imageOutput) return { search: false, thinking: "none" };
-  if (model?.autoGates) return gates;
-  return { search: gates.search, thinking: clampThinking(model, gates.thinking) };
+  const thinking = model?.autoGates
+    ? gates.thinking
+    : clampThinking(model, gates.thinking);
+  return {
+    search: !locks.search && gates.search,
+    thinking: locks.thinking ? "none" : thinking,
+  };
 }

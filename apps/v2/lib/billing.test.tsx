@@ -19,6 +19,7 @@ let active = false;
 let billing: "on" | "off" | "unknown";
 let auth: { isLoading: boolean; isAuthenticated: boolean };
 let person: string | null;
+let workspace: { workspaceId: string; name: string; canManage: boolean } | null;
 let asked: Asked[] = [];
 
 const convexClient = {
@@ -38,6 +39,8 @@ mock.module("convex/react", () => ({
   ...convex,
   useConvex: () => (active ? convexClient : convex.useConvex()),
   useConvexAuth: () => (active ? auth : convex.useConvexAuth()),
+  useQuery: (request: unknown, args: unknown) =>
+    active ? (args === "skip" ? undefined : workspace) : convex.useQuery(request as never, args as never),
   useQueries: (requests: unknown) =>
     active ? (billing === "unknown" ? {} : { features: { billing: billing === "on" } }) : convex.useQueries(requests as never),
 }));
@@ -73,6 +76,7 @@ const signedOut = () => {
 /** Each test has people of its own: what is saved outlives a test. */
 const signedIn = (id: string) => {
   person = id;
+  workspace = { workspaceId: `workspace-for-${id}`, name: "Test workspace", canManage: true };
   auth = { isLoading: false, isAuthenticated: true };
 };
 const names = () => asked.map(({ name }) => name).sort();
@@ -158,6 +162,39 @@ test("the next person on the tab never sees the last one's plan", async () => {
   expect(asked.map(({ by }) => by)).toEqual(["ben", "ben"]);
 });
 
+test("a moved or removed member never sees the old workspace's response", async () => {
+  signedIn("moved");
+  page = await mountInTest(app());
+  const previous = take("createCustomer");
+  expect(previous.args).toEqual({ expectedWorkspaceId: "workspace-for-moved" });
+  workspace = { workspaceId: "other-workspace", name: "Other workspace", canManage: true };
+  await page.render(app());
+  const current = take("createCustomer");
+  expect(current.args).toEqual({ expectedWorkspaceId: "other-workspace" });
+  await previous.answer(on("mega"));
+  expect(shown.mine.customer).toBeNull();
+  await current.answer(on("mini"));
+  expect(shown.mine.customer?.products).toMatchObject([{ id: "mini" }]);
+  expect(shown.mine.workspace?.canManage).toBe(true);
+  workspace = null;
+  await page.render(app());
+  expect(shown.mine).toMatchObject({ customer: null, isLoading: false, error: { code: "billing_workspace_unavailable" } });
+});
+
+test("demotion discards cached manager data before the member's balance arrives", async () => {
+  signedIn("demoted");
+  page = await mountInTest(app());
+  await take("createCustomer").answer(on("mega"));
+  await take("listProducts").answer(sold("mega"));
+  expect(shown.mine.workspace?.canManage).toBe(true);
+  workspace = { workspaceId: "workspace-for-demoted", name: "Same workspace", canManage: false };
+  await page.render(app());
+  expect(shown.mine).toMatchObject({ customer: null, isLoading: true, workspace: { canManage: false } });
+  expect(shown.plans.products).toEqual([]);
+  await take("createCustomer").answer(on("mini"));
+  expect(shown.mine.customer?.products).toMatchObject([{ id: "mini" }]);
+});
+
 test("a refusal is shown, and asking again clears it", async () => {
   signedIn("cat");
   page = await mountInTest(app());
@@ -192,14 +229,14 @@ describe("a purchase", () => {
     const answers = [
       shown.mine.checkout({ productId: "mega" }),
       shown.mine.cancel({ productId: "mini" }),
-      shown.mine.openBillingPortal({ returnUrl: "https://fes.test" }),
+      shown.mine.openBillingPortal(),
       shown.mine.attach({ productId: "mega" }),
     ];
     expect(asked.map(({ name, args }) => [name, args])).toEqual([
-      ["checkout", { productId: "mega" }],
-      ["cancel", { productId: "mini" }],
-      ["billingPortal", { returnUrl: "https://fes.test" }],
-      ["attach", { productId: "mega" }],
+      ["checkout", { productId: "mega", expectedWorkspaceId: "workspace-for-dee" }],
+      ["cancel", { productId: "mini", expectedWorkspaceId: "workspace-for-dee" }],
+      ["billingPortal", { expectedWorkspaceId: "workspace-for-dee" }],
+      ["attach", { productId: "mega", expectedWorkspaceId: "workspace-for-dee" }],
     ]);
     for (const call of asked.splice(0)) await call.answer(refused);
     expect(await Promise.all(answers)).toEqual([refused, refused, refused, refused]);

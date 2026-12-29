@@ -7,11 +7,14 @@ import { IconCheck } from "@tabler/icons-react";
 import { AuthModal } from "@/components/auth/auth-modal";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { BillingReadNotice } from "@/components/settings/billing-read-notice";
+import { rememberPlanCheckout } from "@/components/settings/use-checkout-confirmation";
 import { Button } from "@/components/ui/button";
 import { useCustomer, usePricingTable } from "@/lib/billing";
 import { billingAnswer, chargeCard, UnconfirmedError } from "@/lib/billing-answer";
 import { captureCheckoutStarted } from "@/lib/funnel";
+import { formatUsd } from "@/lib/money";
 import { findActivePlanProduct } from "@/lib/plan";
+import { monthlyPlanPrice, type PlanPrices } from "@/lib/plan-price";
 import { showToast } from "@/lib/toasts";
 import { cn } from "@/lib/utils";
 import {
@@ -31,6 +34,7 @@ type Scenario =
   | undefined;
 
 type PendingChange = {
+  buyer: string;
   plan: PlanDefinition;
   action: "upgrade" | "downgrade" | "renew" | "cancel";
 };
@@ -47,17 +51,21 @@ function actionLabel(scenario: Scenario, planId: PricingPlanId) {
 
 function PlanCard({
   plan,
+  price,
   scenario,
   busy,
   waiting,
+  readOnly,
   compact,
   onChoose,
 }: {
   plan: PlanDefinition;
+  price: number | undefined;
   scenario: Scenario;
   busy: boolean;
   /** Nothing is known about this person's plan yet. */
   waiting: boolean;
+  readOnly: boolean;
   compact: boolean;
   onChoose: () => void;
 }) {
@@ -86,14 +94,18 @@ function PlanCard({
       <p className="mt-1 text-[13px]/5 text-muted-foreground">
         {plan.description}
       </p>
-      <div className="mt-4 flex items-baseline gap-1">
-        <span className="text-3xl font-semibold tracking-tight">
-          ${plan.price}
-        </span>
-        <span className="text-[12px] text-muted-foreground">
-          {plan.price === 0 ? "forever" : "USD / month"}
-        </span>
-      </div>
+      {price === undefined ? (
+        <p className="mt-4 text-[13px] text-muted-foreground">
+          {waiting ? "Checking price…" : "Price unavailable"}
+        </p>
+      ) : (
+        <div className="mt-4 flex items-baseline gap-1">
+          <span className="text-3xl font-semibold tracking-tight">{formatUsd(price)}</span>
+          <span className="text-[12px] text-muted-foreground">
+            {plan.id === "free" ? "forever" : "USD / month"}
+          </span>
+        </div>
+      )}
       {!compact && (
         <ul className="mt-5 flex flex-1 flex-col gap-2.5">
           {plan.features.map(({ label }) => (
@@ -111,7 +123,7 @@ function PlanCard({
           ))}
         </ul>
       )}
-      <Button
+      {(!readOnly || scenario === "active") && <Button
         size="lg"
         variant={featured && !taken ? "default" : "secondary"}
         className="mt-5 w-full"
@@ -119,7 +131,7 @@ function PlanCard({
         onClick={onChoose}
       >
         {busy ? "Working on it…" : actionLabel(scenario, plan.id)}
-      </Button>
+      </Button>}
     </article>
   );
 }
@@ -128,10 +140,12 @@ export function PlanPicker({
   compact = false,
   includeFree = true,
   onComplete,
+  publicPrices,
 }: {
   compact?: boolean;
   includeFree?: boolean;
   onComplete?: () => void;
+  publicPrices?: PlanPrices;
 }) {
   const { user, isLoaded: userLoaded } = useUser();
   const {
@@ -141,6 +155,8 @@ export function PlanPicker({
     refetch: refetchPrices,
   } = usePricingTable();
   const {
+    buyer,
+    workspace,
     customer,
     checkout,
     attach,
@@ -153,6 +169,7 @@ export function PlanPicker({
     null,
   );
   const [authOpen, setAuthOpen] = useState(false);
+  const readOnly = Boolean(workspace && !workspace.canManage);
 
   const productById = useMemo(
     () => new Map((products ?? []).map((product) => [product.id, product])),
@@ -175,13 +192,14 @@ export function PlanPicker({
       setAuthOpen(true);
       return;
     }
+    if (!buyer || !workspace?.canManage) return;
     if (billingError) {
       retry();
       return;
     }
 
     const product = productById.get(plan.id);
-    if (!product) {
+    if (!product || (plan.id !== "free" && monthlyPlanPrice(product) === undefined)) {
       showToast("That plan isn't available right now. Try again shortly.");
       return;
     }
@@ -193,12 +211,14 @@ export function PlanPicker({
         // Capture before the page is handed to Stripe — after `assign` there's
         // no telling how much of this document still exists.
         captureCheckoutStarted(plan.id, "stripe");
+        rememberPlanCheckout(buyer, plan.id);
         window.location.assign(url);
         return;
       }
 
       const scenario = product.scenario as Scenario;
       setPendingChange({
+        buyer,
         plan,
         action:
           scenario === "downgrade"
@@ -217,7 +237,7 @@ export function PlanPicker({
   };
 
   const confirmChange = async () => {
-    if (!pendingChange) return;
+    if (!pendingChange || pendingChange.buyer !== buyer || !workspace?.canManage) return;
     const change = pendingChange;
     setBusyPlan(change.plan.id);
     if (change.action !== "cancel") {
@@ -250,11 +270,17 @@ export function PlanPicker({
       {user && (waiting || billingError) && (
         <div className="mb-4">
           {billingError ? (
-            <BillingReadNotice message="Pricing is temporarily unavailable." onRetry={retry} />
+            <BillingReadNotice
+              message={billingError.code === "billing_workspace_unavailable" ? billingError.message : "Pricing is temporarily unavailable."}
+              onRetry={buyer ? retry : undefined}
+            />
           ) : (
             <p role="status" className="text-sm text-muted-foreground">Loading your plan options…</p>
           )}
         </div>
+      )}
+      {readOnly && (
+        <p className="mb-4 text-sm text-muted-foreground">Only workspace owners and admins can change the plan.</p>
       )}
       <div
         className={cn(
@@ -263,7 +289,11 @@ export function PlanPicker({
         )}
       >
         {plans.map((plan) => {
-          const listedScenario = productById.get(plan.id)?.scenario as Scenario;
+          const product = productById.get(plan.id);
+          const listedScenario = product?.scenario as Scenario;
+          const price = plan.id === "free" ? 0 : user
+            ? monthlyPlanPrice(product)
+            : publicPrices?.[plan.id];
           const scenario = waiting || billingError
             ? undefined
             : activePlan === plan.id
@@ -275,9 +305,11 @@ export function PlanPicker({
             <PlanCard
               key={plan.id}
               plan={plan}
+              price={price}
               scenario={scenario}
               busy={busyPlan === plan.id}
               waiting={waiting}
+              readOnly={readOnly}
               compact={compact}
               onChoose={() => void choosePlan(plan)}
             />
@@ -286,7 +318,7 @@ export function PlanPicker({
       </div>
 
       <ConfirmDialog
-        open={pendingChange !== null}
+        open={pendingChange !== null && pendingChange.buyer === buyer && workspace?.canManage === true}
         onOpenChange={(open) => {
           if (!open && busyPlan === null) setPendingChange(null);
         }}

@@ -198,6 +198,7 @@ describe("gate on existing functions", () => {
   }, 30_000);
 
   test("Autumn billing treats a non-member as anonymous in invite_only", async () => {
+    vi.stubEnv("FES_WORKSPACE_BILLING", "on");
     const t = setup();
     await seedAcme(t);
     const asStranger = t.withIdentity(STRANGER);
@@ -205,14 +206,15 @@ describe("gate on existing functions", () => {
     // identifyCustomer is what the Autumn client API calls first.
     const fakeCtx = (who: typeof STRANGER) => ({
       auth: { getUserIdentity: async () => who },
-      runQuery: (_ref: unknown, _args: unknown) => (who === STRANGER ? asStranger : asMember).query(
-        internal.membership.guard.resolveForAction,
-        {},
+      runQuery: (ref: Parameters<T["query"]>[0], args: Record<string, unknown>) => (who === STRANGER ? asStranger : asMember).query(
+        ref,
+        args as never,
       ),
       runMutation: async () => null,
     });
     expect(await identifyCustomer(fakeCtx(STRANGER) as never)).toBeNull();
-    expect(await identifyCustomer(fakeCtx(ACME_MEMBER) as never)).toMatchObject({ customerId: "cat" });
+    const workspace = await t.query(internal.billing.workspace.current, { userId: ACME_MEMBER.subject });
+    expect(await identifyCustomer(fakeCtx(ACME_MEMBER) as never)).toMatchObject({ customerId: `workspace_${workspace!.workspaceId}` });
   });
 });
 

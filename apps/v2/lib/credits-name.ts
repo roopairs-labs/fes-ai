@@ -1,1 +1,1 @@
-export const CREDITS_NAME = "Roopairs credits";
+export const CREDITS_NAME = "Credits";

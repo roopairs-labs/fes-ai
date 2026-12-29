@@ -19,11 +19,14 @@ afterEach(() => {
   else process.env.NEXT_PUBLIC_CONVEX_URL = realUrl;
 });
 
-function backendSays(features: object | Error) {
+function backendSays(features: object | Error, products: object[] = []) {
   process.env.NEXT_PUBLIC_CONVEX_URL = "http://127.0.0.1:3210";
-  globalThis.fetch = (async () => {
+  globalThis.fetch = (async (url: string) => {
     if (features instanceof Error) throw features;
-    return Response.json({ status: "success", value: features, logLines: [] });
+    const value = url.endsWith("/action")
+      ? { data: { list: products }, error: null }
+      : features;
+    return Response.json({ status: "success", value, logLines: [] });
   }) as unknown as typeof fetch;
 }
 
@@ -39,11 +42,15 @@ test("billing off: the free offer with the server's number, and nothing to buy",
   expect(page).not.toMatch(/Mini|Turbo|Mega|Platinum|\$5|15 free|forever/);
 });
 
-test("billing on: the paid plans", async () => {
-  backendSays({ billing: true, search: true, memory: true, freeMessagesPerDay: 30 });
+test("billing on: publishes only the plan price read from the catalog", async () => {
+  backendSays({ billing: true, search: true, memory: true, freeMessagesPerDay: 30 }, [
+    { id: "turbo", items: [{ type: "price", interval: "month", price: 16.75 }] },
+    { id: "mini", items: [] },
+  ]);
   const page = words(await AboutPricing());
   expect(page).toContain("Get Turbo");
-  expect(page).not.toMatch(/no paid plans|15 free/);
+  expect(page).toContain("$16.75");
+  expect(page).not.toMatch(/Get Mini|no paid plans|15 free/);
 });
 
 test("a build that can't reach the backend still finishes, with no paid plans", async () => {
