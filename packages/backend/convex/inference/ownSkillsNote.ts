@@ -4,7 +4,7 @@ import { findBuiltinSkill } from "../builtinSkills";
 import { toContentParts } from "./attachments";
 import { fireTopic, speaksOfShock } from "./fireTalk";
 import { hasEmergencySearchTerms } from "./searchSafety";
-import { mentionsWarmCooler } from "./warmCooler";
+import { mayBeWarmFood } from "./warmCooler";
 
 /* A reminder of the person's own skills, sent beside their latest message.
    Listed only in the system prompt, under some 12,000 tokens of instructions,
@@ -51,8 +51,8 @@ const noteLine = ({ name, description }: TurnSkill) => safeLine(`- ${description
  */
 export function ownSkillsNote(skills: readonly TurnSkill[], said: readonly string[]): string | null {
   const recent = said.slice(-2);
-  // The cooler can be named in one message and read out in the next.
-  if (recent.some(mayBeUnsafe) || mentionsWarmCooler(recent.join("\n"))) return null;
+  // A cooler can be named in one message and read out in the next.
+  if (recent.some(mayBeUnsafe) || mayBeWarmFood(recent.join("\n"))) return null;
   const lines = skills.filter((skill) => !findBuiltinSkill(skill.name) && !(skill.mentioned && skill.instructions)).map(noteLine);
   return lines.length > 0 ? ["<my_skills>", OWN_SKILLS_INTRO, ...lines, "</my_skills>"].join("\n") : null;
 }
