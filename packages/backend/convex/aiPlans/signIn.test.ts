@@ -227,6 +227,50 @@ describe("signing in", () => {
     expect(provider.polls).toBe(1);
   });
 
+  test("cancelling one sign-in leaves the one that took its place", async () => {
+    const t = setup();
+    const provider = startStandIn();
+    await team(t, ["ann", "bob"]);
+    const start = (who: string) => as(t, who).action(plans.signIn.connect, agreed("chatgpt"));
+    const cancel = (who: string, id: Id<"aiPlanSignIns"> | null) =>
+      as(t, who).mutation(plans.signIn.cancel, { provider: "chatgpt", id: id! });
+    const first = await start("ann");
+    await wait(t, 1_000);
+    const second = await start("ann");
+    expect(second).not.toBe(first);
+
+    await cancel("ann", first);
+    await cancel("bob", second);
+    expect((await rows(t)).signIns.map((row) => row._id)).toEqual([second]);
+    provider.signIn = "approved";
+    await wait(t, 5_000);
+    expect(await status(t, "ann")).toMatchObject({ status: "connected" });
+
+    const bobs = await start("bob");
+    await cancel("bob", bobs);
+    expect((await rows(t)).signIns).toEqual([]);
+  });
+
+  test("one that was slow to start doesn't take the place of a later one", async () => {
+    const t = setup();
+    startStandIn();
+    await team(t, ["ann"]);
+    const begin = (startedAt: number, userCode: string) =>
+      t.mutation(internal.aiPlans.signIn.begin, {
+        userId: "ann", ...agreed("chatgpt"), startedAt, userCode, deviceCodeCipher: "x",
+        verificationUrl: "https://example.test", intervalMs: 5_000, expiresAt: Date.now() + 60_000,
+      });
+    const slowStart = Date.now();
+    await vi.advanceTimersByTimeAsync(2_000);
+    const later = await begin(Date.now() - 1, "LATER");
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(await begin(slowStart, "SLOW")).toBeNull();
+    expect(await status(t, "ann")).toMatchObject({ status: "waiting", userCode: "LATER" });
+
+    await t.mutation(internal.aiPlans.signIn.fail, { id: later!, reason: "denied" });
+    expect(await begin(slowStart, "SLOW")).not.toBeNull();
+  });
+
   test("a connected plan isn't replaced", async () => {
     const t = setup();
     const provider = startStandIn();

@@ -1,5 +1,8 @@
 import type { APIRequestContext, Page } from "@playwright/test";
 
+import { api } from "@whirl/backend/convex/_generated/api";
+
+import { interceptConvex } from "./support/convex-traffic";
 import { expect, test } from "./support/fixtures";
 import type { PlanSignIn } from "./support/plans";
 import { OUTSIDE_URL } from "./support/server";
@@ -193,6 +196,48 @@ test.describe("while the provider is slow to start", () => {
       await expect(plan(page, "Claude")).toContainText("Not connected");
     });
   }
+
+  test("Cancel leaves a sign-in that another tab started meanwhile", async ({ page, context, signIn, request }) => {
+    await signIn();
+    await open(page);
+    const other = await context.newPage();
+    await open(other);
+
+    await startSlowly(page, request);
+    await notice(page, "Claude").getByRole("button", { name: "Cancel" }).click();
+    const code = await start(other, "Claude");
+    /* By now the slow one has started too. */
+    await page.waitForTimeout(SLOW_MS + 1_000);
+    for (const tab of [page, other]) {
+      await tab.reload();
+      await expect(codeOf(tab, "Claude")).toHaveValue(code);
+    }
+  });
+
+  test("a Cancel that comes late doesn't end another tab's sign-in", async ({ page, context, signIn }) => {
+    const { connect, cancel } = api.aiPlans.signIn;
+    const convex = await interceptConvex(page);
+    await signIn();
+    await open(page);
+    const other = await context.newPage();
+    await open(other);
+
+    convex.hold(connect);
+    await plan(page, "Claude").getByRole("button", { name: "Connect Claude" }).click();
+    await notice(page, "Claude").getByRole("checkbox").check();
+    await notice(page, "Claude").getByRole("button", { name: "Continue" }).click();
+    await expect.poll(() => convex.isHeld(connect)).toBe(true);
+    const given = await codeOf(other, "Claude").inputValue();
+    await notice(page, "Claude").getByRole("button", { name: "Cancel" }).click();
+
+    await plan(other, "Claude").getByRole("button", { name: "Cancel" }).click();
+    const code = await start(other, "Claude");
+    expect(code).not.toBe(given);
+    convex.release(connect);
+    await expect.poll(() => convex.isAnswered(cancel)).toBe(true);
+    await other.reload();
+    await expect(codeOf(other, "Claude")).toHaveValue(code);
+  });
 
   test("starting again right after Cancel gives one code, and it stays", async ({ page, signIn, request }) => {
     await signIn();

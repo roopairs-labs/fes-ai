@@ -25,14 +25,16 @@ export function usePlanStarts() {
        take this one's code away. */
     await last?.over;
     if (attempt.isGivenUp) return;
+    let id: Awaited<ReturnType<typeof connect>>;
     try {
-      await connect({ provider, wording: planNotice(provider).version });
+      id = await connect({ provider, wording: planNotice(provider).version });
     } catch (cause) {
       if (attempt.isGivenUp) return;
       throw cause;
     }
-    if (!attempt.isGivenUp) return;
-    await cancel({ provider }).catch((cause: unknown) =>
+    /* Only this one: another tab may have started its own since. */
+    if (!attempt.isGivenUp || !id) return;
+    await cancel({ provider, id }).catch((cause: unknown) =>
       showToast(errorText(cause, "Couldn't cancel the sign-in. Try again?")),
     );
   };
