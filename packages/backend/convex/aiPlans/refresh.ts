@@ -26,8 +26,9 @@ const GIVE_UP_MS = LEASE_MS + REFRESH_TIMEOUT_MS;
 type Connection = Exclude<ConnectionInUse, { problem: unknown }>;
 
 /** A token that works for the next request, refreshed first if it's about to
- *  expire. Takes one new token at most. Throws a PlanError when there is none. */
-export async function usableToken(ctx: ActionCtx, owner: PlanOwner): Promise<string> {
+ *  expire or is the one the provider just `refused`. Takes one new token at
+ *  most. Throws a PlanError when there is none. */
+export async function usableToken(ctx: ActionCtx, owner: PlanOwner, refused?: string): Promise<string> {
   const { userId, provider } = owner;
   const giveUpAt = Date.now() + GIVE_UP_MS;
   let seen: string | undefined;
@@ -38,7 +39,10 @@ export async function usableToken(ctx: ActionCtx, owner: PlanOwner): Promise<str
     /* A token that came in just now is used however short it lasts. */
     const isNew = row.accessTokenCipher !== seen;
     const left = row.expiresAt - Date.now();
-    if (left > (row.refreshTokenCipher && !isNew ? EARLY_MS : 0)) return await read(ctx, owner, row);
+    if (left > (row.refreshTokenCipher && !isNew ? EARLY_MS : 0)) {
+      const token = await read(ctx, owner, row);
+      if (token !== refused) return token;
+    }
     if (isNew) break;
 
     switch (await refresh(ctx, owner, row)) {
@@ -48,11 +52,21 @@ export async function usableToken(ctx: ActionCtx, owner: PlanOwner): Promise<str
         await new Promise((resolve) => setTimeout(resolve, LOOK_AGAIN_MS));
         break;
       case "no_answer":
-        if (row.expiresAt > Date.now()) return await read(ctx, owner, row);
+        if (row.expiresAt > Date.now() && refused === undefined) return await read(ctx, owner, row);
         throw new PlanError(provider, "no_answer");
     }
   }
   throw new PlanError(provider, "no_answer");
+}
+
+/** The provider refused even a token it had just made, so only signing in again
+ *  helps. Leaves a newer token alone. */
+export async function dropToken(ctx: ActionCtx, owner: PlanOwner, token: string) {
+  const { userId, provider } = owner;
+  const row: ConnectionInUse = await ctx.runQuery(internal.aiPlans.connections.inUse, { userId, provider });
+  if ("problem" in row || (await read(ctx, owner, row)) !== token) return;
+  const { id, accessTokenCipher } = row;
+  await ctx.runMutation(internal.aiPlans.refresh.signedOut, { id, accessTokenCipher });
 }
 
 async function read(ctx: ActionCtx, owner: PlanOwner, { id, accessTokenCipher }: Connection) {

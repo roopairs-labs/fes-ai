@@ -5,9 +5,10 @@ exports[`chatgpt: the notice and its version 1`] = `
   "agreement": "I've read this and want to connect my ChatGPT plan.",
   "paragraphs": [
     "This is a gray area. FES AI isn't an official partner of ChatGPT, and OpenAI could block this or limit your account. It uses your own plan, and you can disconnect any time.",
+    "OpenAI's page will name Codex, its own tool, instead of FES AI.",
     "Your messages go to ChatGPT under your own account's privacy settings.",
   ],
-  "version": "36b00a03",
+  "version": "33de6497",
 }
 `;
 
