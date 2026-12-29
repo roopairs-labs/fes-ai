@@ -8,6 +8,7 @@ import { expect, test } from "./support/fixtures";
 import { KEY_ANSWER } from "./support/key-providers";
 import { CATALOG_MODEL } from "./support/model";
 import { OVER_THE_LIMIT, PLAN_ANSWER } from "./support/plans";
+import type { Person } from "./support/people";
 import { PROVIDER_WORDS } from "./support/responses";
 import { OUTSIDE_URL } from "./support/server";
 
@@ -55,16 +56,24 @@ async function saveKey(page: Page, key: string) {
   await expect(page.getByText(`Ends in ${key.slice(-4)} · Working`)).toBeVisible();
 }
 
-/** By keyboard, and still chosen after a reload. */
-async function choose(page: Page, name: string) {
+const CHOICES = { next: "Use my next plan or key", credits: "Use my credits" };
+
+/** By keyboard, and still chosen after a reload. The picker shows a choice
+ *  before it's saved, and a page that leaves then can take the save with it. */
+async function choose(page: Page, person: Person, value: keyof typeof CHOICES) {
+  const name = CHOICES[value];
   await page.goto("/settings/models");
+  await expect(setting(page)).toBeEnabled();
   await setting(page).focus();
   await page.keyboard.press("Enter");
   await choice(page, name).focus();
   await page.keyboard.press("Enter");
   await expect(setting(page)).toHaveText(name);
   await expect(setting(page)).toBeFocused();
+  const stored = await elsewhere(person);
+  await expect.poll(async () => (await stored.query(api.aiPlans.runOut.setting))?.choice).toBe(value);
   await page.reload();
+  await expect(setting(page)).toBeEnabled();
   await expect(setting(page)).toHaveText(name);
 }
 
@@ -89,7 +98,7 @@ test("it asks until told otherwise, then moves to the next one and keeps saying 
   addPerson, browserName, page, request, signIn,
 }) => {
   await listModel(await elsewhere(await addPerson({ seat: "platform-admin" })));
-  await signIn();
+  const person = await signIn();
   await connect(page, request, "ChatGPT");
   await saveKey(page, `good-key-${browserName}`);
   await expect(setting(page)).toHaveText("Ask me");
@@ -100,7 +109,7 @@ test("it asks until told otherwise, then moves to the next one and keeps saying 
   await expect(fesAiButton(page)).toBeVisible();
   await expect(page.getByText(/ran out, so this/)).toHaveCount(0);
 
-  await choose(page, "Use my next plan or key");
+  await choose(page, person, "next");
   await pickPlanModel(page);
   await send(page, overTheLimit());
   const note = page.getByText("Your ChatGPT plan ran out, so this used your OpenAI key.");
@@ -119,10 +128,10 @@ test("a key that's out of money hands the reply to a plan", async ({
   addPerson, browserName, page, request, signIn,
 }) => {
   await listModel(await elsewhere(await addPerson({ seat: "platform-admin" })));
-  await signIn();
+  const person = await signIn();
   await connect(page, request, "ChatGPT");
   await saveKey(page, `unpaid-key-${browserName}`);
-  await choose(page, "Use my next plan or key");
+  await choose(page, person, "next");
 
   await page.goto("/");
   await picker(page).click();
@@ -137,10 +146,10 @@ test("a key that's out of money hands the reply to a plan", async ({
 });
 
 test("with nothing left, it says which it tried and why that one didn't answer", async ({ page, request, signIn }) => {
-  await signIn();
+  const person = await signIn();
   await connect(page, request, "ChatGPT");
   await connect(page, request, "Grok");
-  await choose(page, "Use my next plan or key");
+  await choose(page, person, "next");
   await pickPlanModel(page);
   await send(page, overTheLimit());
 
@@ -163,10 +172,11 @@ test("with credits chosen, FES AI answers and says so", async ({ page, request, 
   const question = overTheLimit();
   const ours = "FES AI answered this one.";
   await setReply({ to: question, steps: [{ text: ours }] });
-  const account = billingAccount(request, billingCustomerId(await signIn()));
+  const person = await signIn();
+  const account = billingAccount(request, billingCustomerId(person));
   await account.set({ plan: "free", balances: { messages: 12 } });
   await connect(page, request, "ChatGPT");
-  await choose(page, "Use my credits");
+  await choose(page, person, "credits");
   await pickPlanModel(page);
   await send(page, question);
 
