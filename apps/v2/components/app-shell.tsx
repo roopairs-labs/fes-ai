@@ -6,6 +6,7 @@ import { IconLoader2 } from "@tabler/icons-react";
 import { useConvexAuth } from "convex/react";
 import { AnimatePresence, motion } from "motion/react";
 
+import { billingLoadingMessage } from "@/lib/billing-loading";
 import { useIncognitoState } from "@/lib/incognito";
 import { syncLockedIds } from "@/lib/locked/locked-ids";
 import { threadDisplayTitle } from "@/lib/locked/locked-title";
@@ -75,9 +76,11 @@ const RequestsView = awayView(() =>
    below has had a chance to run — every in-app trip finds the chunk already
    there. Same spinner the thread view waits behind. */
 function AwayFaceLoading() {
+  const message = billingLoadingMessage(usePathname());
   return (
-    <div className="flex min-h-0 flex-1 items-center justify-center">
-      <IconLoader2 size={20} className="animate-spin text-muted-foreground" />
+    <div className="flex min-h-0 flex-1 items-center justify-center gap-2 text-muted-foreground" role={message ? "status" : undefined}>
+      <IconLoader2 size={20} className="animate-spin" />
+      {message && <span className="text-sm">{message}</span>}
     </div>
   );
 }

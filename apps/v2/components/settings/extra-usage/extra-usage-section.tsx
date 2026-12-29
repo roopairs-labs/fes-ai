@@ -8,6 +8,7 @@ import { AuthModal } from "@/components/auth/auth-modal";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useCustomer } from "@/lib/billing";
+import { CREDITS_LOADING } from "@/lib/billing-loading";
 import { CREDITS_NAME } from "@/lib/credits-name";
 import { useBillingState } from "@/lib/deployment-features";
 import { readExtraUsage } from "@/lib/extra-usage";
@@ -56,7 +57,7 @@ export function ExtraUsageSection() {
         {header}
         <SettingsCard>
           <div className="p-4">
-            <span role="status" className="text-sm text-muted-foreground">Loading your credit balance…</span>
+            <span role="status" className="text-sm text-muted-foreground">{CREDITS_LOADING}</span>
             <Skeleton className="mt-3 h-7 w-28" />
             <Skeleton className="mt-3 h-1.5 w-full rounded-full" />
           </div>

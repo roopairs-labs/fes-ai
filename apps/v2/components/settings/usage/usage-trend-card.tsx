@@ -102,17 +102,22 @@ function buildTrend(
   let projection: Trend["projection"] = null;
   let verdict: string;
   if (used >= limit) {
-    verdict = "You've reached your limit for this period.";
+    verdict = isFree
+      ? "You've reached your message limit for this period."
+      : "You've used your included allowance for this period.";
   } else if (rate <= 0) {
     verdict = "Nothing used this period.";
   } else {
     const hitTime = now + (limit - used) / rate;
     if (hitTime <= domainEnd) {
       projection = { to: { t: hitTime, amount: limit } };
-      verdict = `Out around ${new Date(hitTime).toLocaleDateString(undefined, {
+      const day = new Date(hitTime).toLocaleDateString(undefined, {
         month: "short",
         day: "numeric",
-      })} at this pace.`;
+      });
+      verdict = isFree
+        ? `Out of free messages around ${day} at this pace.`
+        : `Included allowance runs out around ${day} at this pace.`;
     } else {
       const endAmount = Math.min(limit, used + rate * (domainEnd - now));
       projection = { to: { t: domainEnd, amount: endAmount } };
