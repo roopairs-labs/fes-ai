@@ -36,6 +36,14 @@ export const modelKeyTables = {
     verifiedAt: v.optional(v.number()),
     createdAt: v.number(),
   }).index("by_userId_and_provider", ["userId", "provider"]),
+  /* How many times each person has removed an OpenAI or Anthropic key. A save
+     that was still being checked then sees the number change, and doesn't put
+     a key back (manage.ts). One row for each (user, provider), used again. */
+  modelKeyRemovals: defineTable({
+    userId: v.string(),
+    provider: modelKeyProvider,
+    count: v.number(),
+  }).index("by_userId_and_provider", ["userId", "provider"]),
   /* How often each person has had a key checked in their current minute
      (quota.ts). One row a person, used again. */
   modelKeyQuota: defineTable({

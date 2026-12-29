@@ -29,7 +29,17 @@ const LISTING: Record<Direct, string> = {
 const NEW_KEY = "sk-" + "test-alice-9999";
 
 /** The answers that mean the provider couldn't be asked. */
-const NO_ANSWER: Answer[] = ["down", "rate_limited", "broken", "overloaded", "blocked_on_the_way", "bad_request"];
+const NO_ANSWER: Answer[] = [
+  "down",
+  "rate_limited",
+  "broken",
+  "overloaded",
+  "blocked_on_the_way",
+  "bad_request",
+  "page",
+  "no_list",
+  "endless",
+];
 
 let written: () => string;
 beforeEach(() => {
@@ -121,9 +131,14 @@ describe.each(DIRECT)("an %s key", (provider) => {
     expect((await alice.settings())?.key?.status).toBe("unverified");
   });
 
-  test("with no answer, a working key is kept", async () => {
+  test("a provider with no models to list accepted the key", async () => {
+    vi.stubGlobal("fetch", async () => Response.json({ data: [] }));
+    expect(await keysOf(setup(), "alice", provider).save()).toMatchObject({ status: "valid" });
+  });
+
+  test.each(["down", "page", "no_list", "endless"] as const)("with no answer (%s), a working key is kept", async (answer) => {
     const { t, alice } = await saved(provider);
-    providersSay("down");
+    providersSay(answer);
     const before = await storedKeys(t);
 
     const said = await refusal(alice.save(NEW_KEY));
@@ -163,6 +178,48 @@ describe.each(DIRECT)("an %s key", (provider) => {
     await alice.remove();
     expect(await storedKeys(t)).toEqual([]);
     expect(await refusal(alice.recheck())).toContain(`There's no saved key to check for ${name}.`);
+  });
+
+  /** Saves a key, and removes what's there while the provider is still asked. */
+  async function removedMeanwhile(alice: ReturnType<typeof keysOf>) {
+    let answer!: (response: Response) => void;
+    const asked = new Promise<void>((resolve) => {
+      vi.stubGlobal("fetch", () => {
+        resolve();
+        return new Promise<Response>((done) => (answer = done));
+      });
+    });
+    const said = refusal(alice.save(NEW_KEY));
+    await asked;
+    await alice.remove();
+    answer(Response.json({ data: [] }));
+    return await said;
+  }
+
+  test("a key removed while its replacement is checked stays removed, and can be added again", async () => {
+    const { t, alice } = await saved(provider);
+    expect(await removedMeanwhile(alice)).toContain(`You removed your ${name} key while we checked the new one, so we didn't save it.`);
+    expect(await storedKeys(t)).toEqual([]);
+
+    providersSay("valid");
+    expect(await alice.save(NEW_KEY)).toMatchObject({ last4: "9999", status: "valid" });
+  });
+
+  test("Remove also wins over a first key that another tab saved meanwhile", async () => {
+    const t = setup();
+    expect(await removedMeanwhile(keysOf(t, "alice", provider))).toContain("so we didn't save it.");
+    expect(await storedKeys(t)).toEqual([]);
+  });
+
+  test("somebody else's Remove, or one for another provider, doesn't stop it", async () => {
+    const { t, alice } = await saved(provider);
+    const other = DIRECT.find((one) => one !== provider)!;
+    vi.stubGlobal("fetch", async () => {
+      await keysOf(t, "bob", provider).remove();
+      await keysOf(t, "alice", other).remove();
+      return Response.json({ data: [] });
+    });
+    expect(await alice.save(NEW_KEY)).toMatchObject({ last4: "9999", status: "valid" });
   });
 
   test("what was pasted wrong is named for this provider, and nothing is asked", async () => {
