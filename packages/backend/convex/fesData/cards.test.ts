@@ -6,7 +6,7 @@ import { offerIsCurrent } from "./freshness";
 import { isFesDataToolName, type FesDataToolName } from "./names";
 import { buildSheet, NOT_ON_FILE } from "./sheet";
 import type { FesDataSheet } from "./sheet/types";
-import { example, examples, mockClient } from "./mock.fixtures";
+import { example, examples, mockClient, withBody } from "./mock.fixtures";
 
 beforeEach(() => {
   vi.stubEnv("FES_DATA_ENABLED", "on");
@@ -77,6 +77,42 @@ describe("the three kinds of answer", () => {
     const [later] = assistantHistoryEvents({ content: "", phases: [{ kind: "fes_data", sheet }] } as never, {} as never);
     expect(JSON.stringify(later)).toContain("Yellow label: CONFIRMED 0.7 A");
   });
+
+  test.each(["other", "model", "query", "quantity"])(
+    "a replacement never lists an option's order, which no chain backs (%s)",
+    async (askFor) => {
+      const { tool, input } = example("replacement-one-way-chain");
+      const { client } = mockClient((real) =>
+        withBody(real, (body) => ({
+          ...body,
+          replacement: {
+            certainty: "depends_on",
+            value: null,
+            question: "Is the label on the motor white or yellow?",
+            askFor,
+            options: [
+              {
+                label: "White label",
+                when: [{ field: "other", op: "is", value: "White label" }],
+                /* The number partway along the chain, which goes on to the next. */
+                answer: { ...body.replacement, value: body.chain[0].to },
+              },
+            ],
+            source: body.replacement.source,
+            checkedAt: body.replacement.checkedAt,
+          },
+        })),
+      );
+      const reply = await client.call(tool, input);
+      if (reply.kind === "invalid") throw new Error("the changed answer should fit the contract");
+      const sheet = buildSheet("get_replacements", reply);
+      const today = sheet.sections.flatMap((section) => section.rows).find((row) => row.label === "Order today")!;
+      expect(today.answer).toMatchObject({ certainty: "depends_on", options: [{ label: "White label" }] });
+      expect(JSON.stringify(today)).not.toMatch(/"answer":\{"certainty":"confirmed"|FQP-/);
+      expect(sheetForModel(sheet)).toContain("(no input takes the reply)");
+      expect(sheetForModel(sheet)).not.toContain("White label: CONFIRMED");
+    },
+  );
 
   test("offers never carry an option's figure, which would skip the age check", async () => {
     const response = structuredClone(example("offers-price-break").response) as {
