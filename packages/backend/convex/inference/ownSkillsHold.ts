@@ -1,5 +1,6 @@
 import { findBuiltinSkill } from "../builtinSkills";
-import { mayBeUnsafe, namesASubject, safeLine } from "./ownSkillsNote";
+import { showsHarm } from "./harmSigns";
+import { namesASubject, safeLine } from "./ownSkillsNote";
 import { reportsWarmFood } from "./warmCooler";
 
 /* On a message about trouble, a person's own skill is not used at all, so the
@@ -7,18 +8,11 @@ import { reportsWarmFood } from "./warmCooler";
    skill's words over the emergency rules, so those words never reach it.
    Built-in playbooks are not touched. */
 
-/** Chemicals, and burns and injuries the other checks don't read. Wide on
- *  purpose: a miss lets a skill shape the reply. */
-const ALSO_HARM =
-  /\b(?:chemicals?|bleach|degreaser|injur\p{L}*|burn(?:s|ed|t)?|scald\p{L}*|slipped|fell (?:down|off)|broke (?:my|his|her|their)|sprain\p{L}*|cut (?:myself|himself|herself|themselves)|allergic|there'?s gas|qu[ií]mic\p{L}*|cloro|amon[ií]aco|quem(?:[oóéa]|aron|ad[oa]s?|aduras?)|descarga el[eé]ctrica|se cort[oó])(?!\p{L})/iu;
-
-const mayBeHarm = (text: string) => mayBeUnsafe(text) || ALSO_HARM.test(text);
-
 /** Whether the latest two messages report a warm cooler or any sign of harm. */
 export function inTrouble(said: readonly string[]) {
   const recent = said.slice(-2);
   // A cooler can be named in one message and read out in the next.
-  return [...recent, recent.join("\n")].some(reportsWarmFood) || recent.some(mayBeHarm);
+  return [...recent, recent.join("\n")].some(reportsWarmFood) || recent.some(showsHarm);
 }
 
 const spanish = (text: string) =>

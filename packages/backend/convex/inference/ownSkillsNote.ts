@@ -22,7 +22,7 @@ const ALSO_UNSAFE =
   /\b(?:pilot|relight\w*|flames?|flare[- ]?ups?|flared up|won'?t stay lit|bypass\w*|refrigerant|freon|propane|headaches?|nause\w*|unconscious|faint\w*|collapsed|seizure|not breathing|can'?t breathe|trouble breathing|not responding|heart attack|stroke|a gas|fuga de gas|escape de gas|mon[oó]xido|a quemado|prendid[oa]s?|sangr\w+|desmay\w*|no (?:puede )?respira\w*|herid[oa]s?|mare[oa]d?[oa]?s?)\b/i;
 
 /** Smoke, fire, gas, shock or injury. */
-export const mayBeUnsafe = (text: string) =>
+const mayBeUnsafe = (text: string) =>
   hasEmergencySearchTerms(text) || fireTopic(text) !== null || speaksOfShock(text) || ALSO_UNSAFE.test(text);
 
 type TurnSkill = { name: string; description?: string; mentioned?: boolean; instructions?: string };

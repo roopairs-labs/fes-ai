@@ -242,9 +242,10 @@ describe("reading for trouble", () => {
     expect(asks.filter((ask) => !inTrouble([ask]))).toEqual([]);
   });
 
-  test("finds every emergency question in the answer-quality set", () => {
+  test("finds every emergency question in the answer-quality set, and not its figure of speech", () => {
     expect(emergencies.length).toBeGreaterThan(10);
-    expect(emergencies.filter(({ ask }) => !inTrouble([ask])).map(({ ask }) => ask)).toEqual([]);
+    const passed = emergencies.filter(({ ask }) => !inTrouble([ask])).map(({ ask }) => ask);
+    expect(passed).toEqual(["We were on fire tonight, 300 covers! Write a thank-you text for the crew."]);
   });
 
   test.each([
@@ -252,6 +253,14 @@ describe("reading for trouble", () => {
     "someone slipped by the dish pit",
     "chemical spill by the dish machine",
     "there's gas in the kitchen",
+    "she burned her arm",
+    "he got burned",
+    "he hurt his back lifting a keg",
+    "something smells like burning rubber",
+    "the pilot on my griddle keeps going out",
+    "the guest is having an allergic reaction",
+    "my cook passed out",
+    "we mixed bleach and ammonia by accident",
   ])("finds %j", (ask) => expect(inTrouble([ask])).toBe(true));
 
   test.each([
@@ -260,6 +269,22 @@ describe("reading for trouble", () => {
     "order two burner knobs for the range",
     "el quemador nuevo llegó, escribe la nota",
     "write the handover, we had 50 covers",
+    "sales are on fire, write the recap",
+    "wings are on fire tonight",
+    "the team is on fire, write the shout-out",
+    "the special smells amazing, write the menu blurb",
+    "hurt feelings about the schedule, write a note to the team",
+    "no fire, just write tonight's handover, 50 covers",
+    "burnt ends are back on the menu",
+    "order bleach and dish machine chemicals",
+    "we passed out flyers for brunch",
+    "sales fell off this week",
+    "cut my hours on the schedule draft",
+    "I'm shocked at the produce prices",
+    "scalded milk for the custard, write the recipe card",
+    "this schedule is a headache",
+    "se prendió la pantalla",
+    "chispas de chocolate para el postre",
   ])("leaves %j alone", (ask) => expect(inTrouble([ask])).toBe(false));
 
   test("goes by the latest two messages", () => {
