@@ -244,12 +244,16 @@ describe("anything short of a refused sign-in", () => {
     expect((await row())?.authExpiredAt).toBeUndefined();
   });
 
-  test("a renewal that fails on the app's side doesn't stop the reply, and stays signed in", async () => {
+  test.each([
+    ["with no reason", {}],
+    ["with an OAuth error, as an app with AI turned off can", { error: "access_denied" }],
+  ])("a renewal that gets a 503 %s doesn't stop the reply, and stays signed in", async (_, body) => {
     const { chat, app, reply, row, runOut } = await acmeChat();
     await runOut();
-    app.renewal = { status: 503, body: {} };
+    app.renewal = { status: 503, body };
     await chat.say(QUESTION);
     expect((await reply()).status).toBe("complete");
+    expect(app.renewed).toBe(1);
     expect((await row())?.authExpiredAt).toBeUndefined();
   });
 
