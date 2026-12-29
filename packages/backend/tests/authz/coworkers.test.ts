@@ -51,7 +51,8 @@ const SHARED: Readonly<Record<string, Shared>> = {
   "membership/invites:revoke": { by: ADMINS, changes: ["invites: changed"] },
   "membership/invites:setRole": { by: ["owner"], changes: ["invites: changed"] },
   // Removing someone also disconnects their apps (connectors/seatEnd.ts) and
-  // their AI plans (aiPlans/end.ts).
+  // their AI plans (aiPlans/end.ts), and deletes their saved model keys
+  // (modelKeys/end.ts).
   "membership/members:remove": {
     by: ADMINS,
     changes: [
@@ -65,6 +66,9 @@ const SHARED: Readonly<Record<string, Shared>> = {
       "aiPlanConnections: removed",
       "aiPlanSignIns: removed",
       "aiPlanRevocations: added (names the victim)",
+      "userModelKeys: removed",
+      "modelKeyRemovals: added (names the victim)",
+      "modelKeyRemovals: changed",
     ],
   },
   "membership/members:setRole": { by: ["owner"], changes: ["memberships: changed", LOGGED] },

@@ -35,22 +35,22 @@ describe("mustHandOver", () => {
 describe("leaveWarning", () => {
   test("invite only: saved chats stay in the account but a new seat is needed to open them", () => {
     expect(leaveWarning("invite_only", false)).toBe(
-      "You lose access to this workspace right away. Your own saved chats stay in your account. You can open them again once you're in a workspace. To rejoin this workspace, you need a new invite. Leaving also disconnects your apps.",
+      "You lose access to this workspace right away. Your own saved chats stay in your account. You can open them again once you're in a workspace. To rejoin this workspace, you need a new invite. Leaving also disconnects your apps. Any model keys you saved are deleted.",
     );
   });
 
   test("open product: saved chats stay available", () => {
     expect(leaveWarning("public", false)).toBe(
-      "You lose access to this workspace right away. Your own saved chats stay in your account. To rejoin this workspace, you need a new invite. Leaving also disconnects your apps.",
+      "You lose access to this workspace right away. Your own saved chats stay in your account. To rejoin this workspace, you need a new invite. Leaving also disconnects your apps. Any model keys you saved are deleted.",
     );
   });
 
   test("alone: nobody is left to open it or to send an invite", () => {
     expect(leaveWarning("invite_only", true)).toBe(
-      "You're the only person here, so nobody will be able to open this workspace, its orders or its service requests. Your own saved chats stay in your account. You can open them again once you're in a workspace. To rejoin this workspace, you have to request access. Leaving also disconnects your apps.",
+      "You're the only person here, so nobody will be able to open this workspace, its orders or its service requests. Your own saved chats stay in your account. You can open them again once you're in a workspace. To rejoin this workspace, you have to request access. Leaving also disconnects your apps. Any model keys you saved are deleted.",
     );
     expect(leaveWarning("public", true)).toBe(
-      "You're the only person here, so nobody will be able to open this workspace, its orders or its service requests. Your own saved chats stay in your account. To rejoin this workspace, you have to ask us. Leaving also disconnects your apps.",
+      "You're the only person here, so nobody will be able to open this workspace, its orders or its service requests. Your own saved chats stay in your account. To rejoin this workspace, you have to ask us. Leaving also disconnects your apps. Any model keys you saved are deleted.",
     );
   });
 });

@@ -20,7 +20,7 @@ export const HAND_OVER_FIRST = "You're the only owner. Make someone else an owne
 export const ONLY_ONE_HERE = "You're the only person here, so nobody can open this workspace once you leave.";
 
 export function leaveWarning(mode: AccessMode, alone: boolean): string {
-  return `${lostAccess(mode, alone)} Leaving also disconnects your apps.`;
+  return `${lostAccess(mode, alone)} Leaving also disconnects your apps. Any model keys you saved are deleted.`;
 }
 
 function lostAccess(mode: AccessMode, alone: boolean): string {
