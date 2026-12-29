@@ -4,6 +4,7 @@ import { balanceHoldValidator } from "./billing/balanceLocks";
 import { personalUsageSource, usageAssistantAttempt } from "./billing/usageFunding";
 import { freeTierTables } from "./freeTier/tables";
 import { directKeyProvider, modelKeyTables } from "./modelKeys/tables";
+import { workspaceModelKeyTables } from "./workspaceModelKeys/tables";
 import { aiPlanTables } from "./aiPlans/tables";
 import { slotTables } from "./slots/tables";
 import { connectorTables } from "./connectors/tables";
@@ -46,6 +47,7 @@ import {
 export default defineSchema({
   ...slotTables,
   ...modelKeyTables,
+  ...workspaceModelKeyTables,
   ...aiPlanTables,
   ...freeTierTables,
   ...connectorTables,

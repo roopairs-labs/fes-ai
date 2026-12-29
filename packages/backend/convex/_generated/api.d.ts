@@ -10,6 +10,7 @@
 
 import type * as admin from "../admin.js";
 import type * as adminIdentity from "../adminIdentity.js";
+import type * as adminRead_coverage from "../adminRead/coverage.js";
 import type * as adminRead_tables from "../adminRead/tables.js";
 import type * as agentApprovals from "../agentApprovals.js";
 import type * as agentKit_binding from "../agentKit/binding.js";
@@ -285,6 +286,7 @@ import type * as serviceRequests_requests from "../serviceRequests/requests.js";
 import type * as serviceRequests_tables from "../serviceRequests/tables.js";
 import type * as serviceRequests_validators from "../serviceRequests/validators.js";
 import type * as shareLinks from "../shareLinks.js";
+import type * as sharing_chatCompany from "../sharing/chatCompany.js";
 import type * as sharing_hiddenFiles from "../sharing/hiddenFiles.js";
 import type * as sharing_leftOutCards from "../sharing/leftOutCards.js";
 import type * as sharing_ownFiles from "../sharing/ownFiles.js";
@@ -349,6 +351,11 @@ import type * as validators from "../validators.js";
 import type * as workspaceEvents_record from "../workspaceEvents/record.js";
 import type * as workspaceEvents_tables from "../workspaceEvents/tables.js";
 import type * as workspaceEvents_validators from "../workspaceEvents/validators.js";
+import type * as workspaceModelKeys_manage from "../workspaceModelKeys/manage.js";
+import type * as workspaceModelKeys_resolve from "../workspaceModelKeys/resolve.js";
+import type * as workspaceModelKeys_switch from "../workspaceModelKeys/switch.js";
+import type * as workspaceModelKeys_tables from "../workspaceModelKeys/tables.js";
+import type * as workspaceModelKeys_vault from "../workspaceModelKeys/vault.js";
 import type * as workspaceModules from "../workspaceModules.js";
 import type * as workspaceModules_registry from "../workspaceModules/registry.js";
 import type * as workspaceModules_tables from "../workspaceModules/tables.js";
@@ -363,6 +370,7 @@ import type {
 declare const fullApi: ApiFromModules<{
   admin: typeof admin;
   adminIdentity: typeof adminIdentity;
+  "adminRead/coverage": typeof adminRead_coverage;
   "adminRead/tables": typeof adminRead_tables;
   agentApprovals: typeof agentApprovals;
   "agentKit/binding": typeof agentKit_binding;
@@ -638,6 +646,7 @@ declare const fullApi: ApiFromModules<{
   "serviceRequests/tables": typeof serviceRequests_tables;
   "serviceRequests/validators": typeof serviceRequests_validators;
   shareLinks: typeof shareLinks;
+  "sharing/chatCompany": typeof sharing_chatCompany;
   "sharing/hiddenFiles": typeof sharing_hiddenFiles;
   "sharing/leftOutCards": typeof sharing_leftOutCards;
   "sharing/ownFiles": typeof sharing_ownFiles;
@@ -702,6 +711,11 @@ declare const fullApi: ApiFromModules<{
   "workspaceEvents/record": typeof workspaceEvents_record;
   "workspaceEvents/tables": typeof workspaceEvents_tables;
   "workspaceEvents/validators": typeof workspaceEvents_validators;
+  "workspaceModelKeys/manage": typeof workspaceModelKeys_manage;
+  "workspaceModelKeys/resolve": typeof workspaceModelKeys_resolve;
+  "workspaceModelKeys/switch": typeof workspaceModelKeys_switch;
+  "workspaceModelKeys/tables": typeof workspaceModelKeys_tables;
+  "workspaceModelKeys/vault": typeof workspaceModelKeys_vault;
   workspaceModules: typeof workspaceModules;
   "workspaceModules/registry": typeof workspaceModules_registry;
   "workspaceModules/tables": typeof workspaceModules_tables;

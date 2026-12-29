@@ -801,6 +801,27 @@ describe("approve while generating, and the run's outcome (item 7)", () => {
 });
 
 describe("idempotency keys", () => {
+  test("an added field cannot reuse approval or its card even with the same retry key", async () => {
+    const original = '{"jobId":1042,"changes":{"status":"Ready for review"}}';
+    const changed = '{"jobId":1042,"changes":{"status":"Ready for review","notify":false}}';
+    const { t, request, decide, consume, assistantId } = await setup({ arguments: original });
+    const idempotencyKey = "turn:call_1042";
+    const first = await request({ idempotencyKey, integration: "Acme Jobs" });
+    await decide(first);
+    expect(await consume({ approvalId: first, arguments: changed })).toBeNull();
+
+    const second = await request({ idempotencyKey, integration: "Acme Jobs", arguments: changed });
+    expect(second).not.toBe(first);
+    const cards = (await t.run((ctx) => ctx.db.get(assistantId)))?.phases;
+    expect(cards).toContainEqual(expect.objectContaining({
+      approvalId: second,
+      arguments: '{"changes":{"notify":false,"status":"Ready for review"},"jobId":1042}',
+    }));
+    expect(await consume({ approvalId: second, arguments: changed })).toBeNull();
+    await decide(second);
+    expect(await consume({ approvalId: second, arguments: changed })).toBe(second);
+  });
+
   test("a retried requestApproval returns the same row and adds no second card", async () => {
     const { t, request, threadId, assistantId } = await setup();
     const first = await request({ idempotencyKey: "turn1:call_1" });

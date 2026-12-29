@@ -171,6 +171,7 @@ export type MessagePhase = {
   approvalId?: string;
   agentName?: string;
   arguments?: string;
+  currentValues?: string;
   actions?: string[];
   /* Where each of those lines comes from, and what the app itself says about
      the tool (convex/agentKit/plainWords.ts). */

@@ -94,6 +94,7 @@ export const SETTINGS: Record<string, string> = {
   // No billing, which counts everyone as paid.
   AUTUMN_SECRET_KEY: "",
   SITE_URL: "https://fes.test",
+  FES_COMPANY_KEY: "on",
   FES_INVITE_EMAIL: "on",
   RESEND_API_KEY: "made-up",
   RESEND_FROM_EMAIL: "invites@fes.test",
