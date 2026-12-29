@@ -326,7 +326,7 @@ async function handshake(
   headers: McpHeader[],
   signal: AbortSignal,
   beforeRequest?: McpBeforeRequest,
-  requirePartialApprovalProtocol?: true,
+  protectCall?: "openedRecord" | "fieldApproval",
 ): Promise<string | undefined> {
   // Both list + call routes start here, so this one guard covers every JSON-RPC
   // fetch against a server URL (https + non-internal host).
@@ -370,11 +370,14 @@ async function handshake(
       ),
     );
   }
-  if (requirePartialApprovalProtocol && (
+  if (protectCall && (
     msg?.id !== 1 || msg.jsonrpc !== "2.0" ||
     (msg.result as { protocolVersion?: string } | undefined)?.protocolVersion !== PROTOCOL_VERSION
   )) {
-    const reason = `This app did not agree to MCP ${PROTOCOL_VERSION}, which is required for field approvals.`;
+    const requirement = protectCall === "openedRecord"
+      ? "to keep the request on the record you opened"
+      : "for field approvals";
+    const reason = `This app did not agree to MCP ${PROTOCOL_VERSION}, which is required ${requirement}.`;
     throw new McpCallRefusedError({ reason, message: `Nothing was sent. ${reason}` });
   }
 
@@ -736,7 +739,8 @@ export async function mcpCallTool(
       const reason = "This app has conflicting metadata settings. Ask your app administrator to check them.";
       throw new McpCallRefusedError({ reason, message: `Nothing was sent. ${reason}` });
     }
-    const sessionId = await handshake(url, headers, signal, beforeRequest, partialApproval ? true : undefined);
+    const protection = recordMeta ? "openedRecord" : partialApproval ? "fieldApproval" : undefined;
+    const sessionId = await handshake(url, headers, signal, beforeRequest, protection);
     const res = await mcpFetch(url, {
       method: "POST",
       headers: baseHeaders(headers, sessionId),

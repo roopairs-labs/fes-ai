@@ -35,14 +35,16 @@ function configure(key: unknown = KEY) {
   }]);
 }
 
-function fakeMcp(toolResult: object, resultId?: number) {
+function fakeMcp(toolResult: object, resultId?: number, initializeVersion?: string | null) {
   const calls: { method: string; params: Record<string, unknown> }[] = [];
   globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
     const body = JSON.parse(String(init?.body ?? "{}"));
     const { id, method, params } = body;
     calls.push({ method, params });
     const reply = (result: unknown, replyId = id) => Response.json({ jsonrpc: "2.0", id: replyId, result });
-    if (method === "initialize") return reply({ protocolVersion: params.protocolVersion });
+    if (method === "initialize") {
+      return reply(initializeVersion === null ? {} : { protocolVersion: initializeVersion ?? params.protocolVersion });
+    }
     if (method === "tools/list") return reply({ tools: [{ name: TOOL }] });
     if (method === "tools/call") return reply(toolResult, resultId);
     return new Response(null, { status: 202 });
@@ -133,6 +135,31 @@ describe("MCP opened record metadata", () => {
     expect(sent).toEqual(Array.from({ length: 4 }, () => ({
       name: TOOL, arguments: { id: "1042", status: "ready" },
     })));
+  });
+
+  test.each(["2024-11-05", null])(
+    "a record-bound action stops before dispatch when initialization reports %s",
+    async (version) => {
+      configure();
+      const calls = fakeMcp({ content: [{ type: "text", text: "Job updated." }] }, undefined, version);
+      const turn = gateway(record);
+      const answer = await turn.call("1042");
+      expect(calls.map(({ method }) => method)).toEqual([
+        "initialize", "notifications/initialized", "tools/list", "initialize",
+      ]);
+      expect(turn.settled).toEqual([{ ok: false, delivery: "not_sent" }]);
+      expect(answer).toContain("Nothing was sent.");
+      expect(answer).toContain("the record you opened");
+    },
+  );
+
+  test("an action without record or field metadata still works with an older app", async () => {
+    configure();
+    const calls = fakeMcp({ content: [{ type: "text", text: "Job updated." }] }, undefined, "2024-11-05");
+    const turn = gateway(undefined);
+    expect(await turn.call("1042")).toContain("Job updated.");
+    expect(calls.filter(({ method }) => method === "tools/call")).toHaveLength(1);
+    expect(turn.settled).toMatchObject([{ ok: true }]);
   });
 
   test("a conflict between the two trusted metadata keys prevents any request", async () => {
