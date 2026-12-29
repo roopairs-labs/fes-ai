@@ -64,19 +64,20 @@ export function createAccessGate(
 export function stillAllowedCheck(
   ctx: Pick<ActionCtx, "runQuery">,
   userId: string,
+  streamId?: string,
 ): () => Promise<boolean> {
   return () =>
     retryTransient(() =>
-      ctx.runQuery(internal.membership.turnAccess.stillAllowed, { userId }),
+      ctx.runQuery(internal.membership.turnAccess.stillAllowed, { userId, ...(streamId ? { streamId } : {}) }),
     );
 }
 
 export function accessGateFor(
   ctx: Pick<ActionCtx, "runQuery">,
   userId: string,
-  options?: { onDenied?: () => void },
+  { streamId, ...options }: { onDenied?: () => void; /** The reply this is for. */ streamId?: string } = {},
 ): AccessGate {
-  return createAccessGate(stillAllowedCheck(ctx, userId), options);
+  return createAccessGate(stillAllowedCheck(ctx, userId, streamId), options);
 }
 
 /**

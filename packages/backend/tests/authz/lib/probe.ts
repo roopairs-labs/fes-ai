@@ -169,6 +169,9 @@ function call(t: Backend, entry: SurfaceEntry, actor: ActorName, args: Record<st
   throw new Error(`authz probe: ${entry.key} is an HTTP action, which has no arguments to build`);
 }
 
+/** `prepare` adds to the seeded world, each time it is built. */
+type StageOptions = { full?: boolean; prepare?: (t: Backend) => Promise<void> };
+
 /**
  * A seeded backend that is reused while calls leave it as they found it and
  * rebuilt after one that changed something, so every probe starts from the
@@ -176,20 +179,21 @@ function call(t: Backend, entry: SurfaceEntry, actor: ActorName, args: Record<st
  */
 export class Stage {
   private constructor(
-    private readonly options: { full?: boolean },
+    private readonly options: StageOptions,
     private t: Backend,
     private world: World,
     private before: Map<string, string>,
   ) {}
 
-  static async open(options: { full?: boolean } = {}): Promise<Stage> {
+  static async open(options: StageOptions = {}): Promise<Stage> {
     const { t, world, before } = await Stage.build(options);
     return new Stage(options, t, world, before);
   }
 
-  private static async build(options: { full?: boolean }) {
+  private static async build({ prepare, ...options }: StageOptions) {
     const t = newBackend();
     const world = await seedWorld(t, options);
+    await prepare?.(t);
     return { t, world, before: await snapshot(t) };
   }
 

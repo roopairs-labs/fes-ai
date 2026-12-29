@@ -12,6 +12,7 @@ import {
   type ChatMessage,
 } from "../messages";
 import { inlineImagesRejection, lockedRequestRejection } from "@whirl/backend/convex/uploads/limits";
+import { convexTokenOptions } from "../convex-token";
 import { ANALYTICS_EVENTS, captureEvent } from "../posthog";
 import { isSealed, open, seal } from "./crypto";
 import {
@@ -329,7 +330,8 @@ export type LockedSendArgs = {
 };
 
 export function useLockedMessageActions() {
-  const { getToken } = useAuth();
+  const { getToken, sessionClaims } = useAuth();
+  const audience = sessionClaims?.aud;
   /* Retrying or editing reuses the model the row was written with, and that
      model may have lost its zero-retention endpoints since. Checked here so
      every path into a locked turn refuses the same way, not just the first
@@ -402,7 +404,7 @@ export function useLockedMessageActions() {
         const result = await runLockedTurnWhenReady({
           assistantId,
           controller,
-          acquire: () => getToken({ template: "convex" }),
+          acquire: () => getToken(convexTokenOptions(audience)),
           request: (token) => ({
             threadId,
             assistantId,
@@ -475,7 +477,7 @@ export function useLockedMessageActions() {
       }
       return { text, error: failure, stopped };
     },
-    [getToken, finishLockedTurn, policy],
+    [getToken, audience, finishLockedTurn, policy],
   );
 
   const send = useCallback(

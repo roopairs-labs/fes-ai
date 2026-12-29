@@ -13,6 +13,8 @@ import { publicFunctions } from "./lib/surface";
 const SAYS: Readonly<Record<string, string>> = {
   "autumn:listProducts": "ok (data) | egress 1",
   "deployment:current": "ok (data) | markers deployment.version",
+  // No host app is registered, and it says no more than that.
+  "hostApps/signIn:redeem": "ok (data)",
   "models:tierAccess": "ok (data) | markers tierAccess.restrictedTiers",
 };
 

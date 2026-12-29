@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import { answerClerk } from "./clerk";
 import { changePrivateMetadata, idOf, privateMetadataOf } from "./people";
 
@@ -6,6 +8,23 @@ import { changePrivateMetadata, idOf, privateMetadataOf } from "./people";
    signs them in to it (app/invite/account/route.ts). For someone our backend
    never heard about, it changes their account so that Clerk sends its webhook
    (app/api/confirm-email/route.ts). */
+
+/** The tickets nobody has used yet. Like Clerk, it takes each one once and in
+ *  time. */
+const tickets = new Map<string, { userId: string; expiresAt: number }>();
+
+function makeTicket(userId: string, seconds: number): string {
+  const ticket = `ticket-${randomUUID()}-for-${userId}`;
+  tickets.set(ticket, { userId, expiresAt: Date.now() + seconds * 1000 });
+  return ticket;
+}
+
+/** Whose ticket it is, or null when it's no good. */
+export function useTicket(ticket: string): string | null {
+  const found = tickets.get(ticket);
+  tickets.delete(ticket);
+  return found && found.expiresAt > Date.now() ? found.userId : null;
+}
 
 export async function answerClerkApi(request: Request): Promise<Response> {
   const { pathname } = new URL(request.url);
@@ -23,7 +42,7 @@ export async function answerClerkApi(request: Request): Promise<Response> {
     case "/v1/users":
       return json({ object: "user", id: idOf(asked.email_address[0]) });
     case "/v1/sign_in_tokens":
-      return json({ object: "sign_in_token", user_id: asked.user_id, token: `ticket-for-${asked.user_id}` });
+      return json({ object: "sign_in_token", user_id: asked.user_id, token: makeTicket(asked.user_id, asked.expires_in_seconds) });
     default:
       return noStandIn();
   }

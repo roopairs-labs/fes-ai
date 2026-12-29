@@ -19,6 +19,7 @@ import {
   type MutationCtx,
   type QueryCtx,
 } from "../_generated/server";
+import { isCallerOver } from "../hostApps/sessionState";
 import { recordWorkspaceEvent } from "../workspaceEvents/record";
 import { roleAtLeast, type Role } from "./permissions";
 import { isOpen, withdrawAnswers } from "./requestInvites";
@@ -143,11 +144,15 @@ function isMutationCtx(ctx: DbCtx): ctx is MutationCtx {
 /**
  * The person signed in here, or null. Clerk marks a session `sts: "pending"`
  * while a sign-in step is still owed, and adds `act` when someone else opened
- * it. The gate reads the caller through this, and so must a function outside it.
+ * it. A session that a host app's pass opened can end before Clerk's does
+ * (hostApps/endings.ts). An action has no database, so for one of those the
+ * gate asks through resolveForAction. The gate reads the caller through this,
+ * and so must a function outside it.
  */
 export async function signedInIdentity(ctx: AnyCtx): Promise<UserIdentity | null> {
   const identity = await ctx.auth.getUserIdentity();
   if (!identity || identity.sts === "pending" || identity.act != null) return null;
+  if (!isActionCtx(ctx) && (await isCallerOver(ctx, identity, { exact: isMutationCtx(ctx) }))) return null;
   return identity;
 }
 
@@ -634,7 +639,9 @@ export async function requireUserId(ctx: AnyCtx): Promise<string> {
  */
 export async function enforceAccess(ctx: AnyCtx): Promise<void> {
   if (accessMode() !== "invite_only") {
-    if (await ctx.auth.getUserIdentity()) await requireIdentity(ctx);
+    if (!(await ctx.auth.getUserIdentity())) return;
+    await requireIdentity(ctx);
+    if (isActionCtx(ctx) && !(await ctx.runQuery(resolveForActionRef, {}))) throw membershipError("NOT_SIGNED_IN");
     return;
   }
   const identity = await requireIdentity(ctx);

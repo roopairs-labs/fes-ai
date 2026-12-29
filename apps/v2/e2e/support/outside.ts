@@ -11,11 +11,12 @@ import type { ReadableStream as WebStream } from "node:stream/web";
 
 import { answerClerk, sessionToken } from "./clerk";
 import { answerAutumn, billingFixture, setBillingFixture } from "./autumn";
-import { answerClerkApi } from "./clerk-api";
+import { answerClerkApi, useTicket } from "./clerk-api";
 import { clerkScript } from "./clerk-browser";
 import { answerComposio, askedOfComposio, COMPOSIO_HOST } from "./composio";
 import { answerDirectory } from "./directory";
 import { ANTHROPIC_HOST, answerKeyProvider, OPENAI_HOST } from "./key-providers";
+import { hostAppPage, linkHostUser, makePass, sendNotice } from "./host-app";
 import { answerLimble } from "./limble";
 import { answerModel, replyCalls, setReply } from "./model";
 import { createPerson, deleteAccount } from "./people";
@@ -109,7 +110,7 @@ async function answerPageOrTest(request: Request): Promise<Response> {
     case "GET /clerk.js":
       return new Response(clerkScript(), { headers: { "Content-Type": "text/javascript" } });
     case "GET /token":
-      return new Response(sessionToken(url.searchParams.get("user") ?? ""));
+      return new Response(sessionToken(url.searchParams.get("user") ?? "", url.searchParams.get("session") ?? undefined));
     case "GET /people": {
       const person = people.get(url.searchParams.get("email") ?? "");
       return person ? Response.json(person) : new Response("Nobody has this address.", { status: 404 });
@@ -121,6 +122,21 @@ async function answerPageOrTest(request: Request): Promise<Response> {
     }
     case "DELETE /people":
       await deleteAccount(url.searchParams.get("id") ?? "");
+      return new Response(null, { status: 204 });
+    case "POST /tickets": {
+      const { ticket } = await request.json();
+      const userId = useTicket(ticket);
+      const person = [...people.values()].find(({ id }) => id === userId);
+      return person ? Response.json(person) : new Response("This ticket is used up or too old.", { status: 422 });
+    }
+    case "GET /host-app":
+      return await hostAppPage(url);
+    case "POST /host-app/passes":
+      return new Response(await makePass(await request.json()));
+    case "POST /host-app/notices":
+      return await sendNotice(await request.json());
+    case "POST /host-app/links":
+      await linkHostUser(await request.json());
       return new Response(null, { status: 204 });
     case "POST /names":
     case "POST /sign-out":

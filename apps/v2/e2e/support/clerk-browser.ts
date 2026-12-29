@@ -20,6 +20,8 @@ type Resources = {
   user?: object | null;
   organization: null;
 };
+/** Who is signed in, and in which session. Without one it's their only one. */
+type Here = Person & { sessionId?: string };
 type Leaving = (() => unknown) | { redirectUrl?: string };
 
 /** Runs in the page. It has the parts of `window.Clerk` that the app and
@@ -31,7 +33,7 @@ function clerkInPage(outside: string, cookie: string) {
 
   const signedOut: Resources = { client: { signedInSessions: [] }, session: null, user: null, organization: null };
   /* The sign-in form lets in whoever a test has made, with any password. */
-  let found: Person;
+  let found: Here;
   const form = {
     status: "needs_identifier",
     async password({ identifier }: { identifier: string }) {
@@ -41,7 +43,18 @@ function clerkInPage(outside: string, cookie: string) {
       form.status = "complete";
       return { error: null };
     },
+    /* As in Clerk, a ticket is refused while someone is signed in. */
+    async ticket({ ticket }: { ticket: string }) {
+      if (clerk.client.signedInSessions.length) return { error: new Error("Someone is signed in already.") };
+      const response = await fetch(`${outside}/tickets`, { method: "POST", body: JSON.stringify({ ticket }) });
+      if (!response.ok) return { error: new Error(await response.text()) };
+      found = await response.json();
+      form.status = "complete";
+      return { error: null };
+    },
     async finalize() {
+      /* Every sign-in is a session of its own. */
+      found = { ...found, sessionId: `sess_${crypto.randomUUID()}` };
       remember(found);
       show(signedIn(found));
       return { error: null };
@@ -51,17 +64,20 @@ function clerkInPage(outside: string, cookie: string) {
   const signUp = { signUp: {}, errors: {}, fetchStatus: "idle" };
   const listeners = new Set<(resources: Resources) => void>();
 
-  function signedIn(person: Person): Resources {
+  function signedIn(person: Here): Resources {
     const session = {
-      id: `sess_${person.id}`,
+      id: person.sessionId ?? `sess_${person.id}`,
       status: "active",
       lastActiveToken: { jwt: { claims: { sub: person.id, aud: "convex" } } },
-      getToken: async () => (await fetch(`${outside}/token?user=${person.id}`)).text(),
+      getToken: async () => {
+        const session = person.sessionId ? `&session=${person.sessionId}` : "";
+        return (await fetch(`${outside}/token?user=${person.id}${session}`)).text();
+      },
     };
     return { client: { signedInSessions: [session] }, session, user: userOf(person), organization: null };
   }
 
-  function userOf(person: Person) {
+  function userOf(person: Here) {
     return {
       id: person.id,
       firstName: person.firstName,
@@ -80,7 +96,7 @@ function clerkInPage(outside: string, cookie: string) {
     };
   }
 
-  function remember(person: Person) {
+  function remember(person: Here) {
     document.cookie = `${cookie}=${encodeURIComponent(JSON.stringify(person))}; path=/`;
   }
 
@@ -94,7 +110,7 @@ function clerkInPage(outside: string, cookie: string) {
     for (const listener of listeners) listener(resources);
   }
 
-  async function whoIsHere(): Promise<Person | null> {
+  async function whoIsHere(): Promise<Here | null> {
     const url = new URL(location.href);
     const seat = url.searchParams.get("as");
     if (seat === null) {

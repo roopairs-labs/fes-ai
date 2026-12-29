@@ -23,6 +23,7 @@ import type { ResolvedAgent } from "./agentKit/spec";
 import { aiOffSentence, appsWithAiOff } from "./connectedApps/aiOff";
 import { isComposioReady } from "./connectors/state";
 import { signInAgain } from "./inference/callOutcome";
+import { markWork } from "./hostApps/work";
 import { isUnreached, readMcpFailure } from "./inference/mcpDiagnostics";
 import { assertOpenAttempt, attemptStreamId, isOpenAttempt } from "./inference/replyAttempt";
 import type { MessagePhase } from "./validators";
@@ -591,6 +592,15 @@ export const approvalStillBound = internalMutation({
   },
 });
 
+/** Closes the approvals a reply asked for that haven't run, answered or not. */
+export async function cancelOpenApprovals(ctx: MutationCtx, reply: Doc<"messages">, reason: string) {
+  for (const status of ["pending", "approved"] as const) {
+    for (const row of await approvalsWith(ctx, reply.threadId, status)) {
+      if (row.assistantId === reply._id) await revoke(ctx, row, "cancelled", reason);
+    }
+  }
+}
+
 /** A reply is being redone (retry, or an edit of the message before it), or
  *  Stop ended it. An approval its continuation turn hasn't used yet is voided,
  *  so the new reply can't spend it; it asks again instead. Match by the
@@ -744,6 +754,7 @@ export const decideApproval = mutation({
       ...(userName ? { userName } : {}),
     });
     await patchCard(ctx, row, { decision, expiresAt: now + APPROVAL_TTL_MS });
+    await markWork(ctx, approvalId);
     // Starts the continuation now if nothing is generating; otherwise the
     // settle of the current reply does (messageQueue.ts).
     await drainQueuedMessages(ctx, row.threadId);

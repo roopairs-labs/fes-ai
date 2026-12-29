@@ -37,6 +37,9 @@ export const PUBLIC_ALLOWLIST: Readonly<Record<string, string>> = {
   "membership/access:askAgain": "Someone approved whose invite no longer works asks for a new one; it only reopens the caller's own request.",
   "membership/invites:preview": "Invite landing page before sign-in; the link is the credential, and the full address shows only while it is valid.",
   "membership/invites:accept": "Signed-in invitee joins here; email must match the invite.",
+  "hostApps/signIn:redeem": "Sign-in with a host app's pass, before there is a session; off without FES_HOST_APPS, and the signed one-use pass is the credential.",
+  "hostApps/sessions:begin": "Ties the caller's own new session to the pass that opened it; reachable from a session that has ended, so that a new pass can replace it.",
+  "hostApps/notices:receiveNotice": "A host app's server says AI is on or off in a company; off without FES_HOST_APPS, and verified by its signature.",
 };
 
 /* Public functions a library builds for us, so they can't use the guarded

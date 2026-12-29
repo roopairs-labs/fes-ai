@@ -17,6 +17,7 @@ import { WorkspaceModulesProvider } from "@/lib/workspace-modules";
 import { SignOutContext, TeamAccessContext } from "@/lib/team-context";
 import { AccessGateView, BetaLanding, GateError, GateFrame, RequestAccessScreen } from "./access-gate";
 import { AccountLine } from "./account-line";
+import { HostSessionEnded } from "./host-session-ended";
 import { InviteOffer } from "./invite-offer";
 import { SeatEnded } from "./seat-ended";
 
@@ -210,6 +211,14 @@ export function AccessGate({
           Stay signed in
         </Button>
       </GateError>
+    );
+  }
+
+  if (me?.endedHostApp && !authLoading) {
+    return (
+      <GateFrame>
+        <HostSessionEnded app={me.endedHostApp} />
+      </GateFrame>
     );
   }
 

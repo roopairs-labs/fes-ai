@@ -44,7 +44,9 @@ export const config = {
     // Skip Next.js internals and all static files, unless found in search params.
     // Skip the two frame documents too: they need no sign-in, and Clerk sends a
     // stale session to its own site, where a frame may not go (lib/frame-policy.ts).
-    "/((?!_next|artifact-frame$|mermaid-frame$|[^?]*\\.(?:html?|css|js(?!on)|jpe?g|webp|png|gif|svg|ttf|woff2?|ico|csv|docx?|xlsx?|zip|webmanifest)).*)",
+    // And skip where host apps post a sign-in pass: Clerk would send that post on
+    // to its own site too (app/host-sign-in/route.ts).
+    "/((?!_next|artifact-frame$|mermaid-frame$|host-sign-in$|[^?]*\\.(?:html?|css|js(?!on)|jpe?g|webp|png|gif|svg|ttf|woff2?|ico|csv|docx?|xlsx?|zip|webmanifest)).*)",
     // Always run for API routes
     "/(api|trpc)(.*)",
   ],

@@ -49,13 +49,15 @@ type Identity = {
   subject: string;
   issuer: string;
   tokenIdentifier: string;
+  /** Clerk's id for the session. */
+  sid: string;
   /** Only on PEOPLE.staff: the role claim Clerk copies from public metadata. */
   role?: string;
 };
 
-/** A plain Clerk session token: a subject and nothing else (no email or name claims). */
+/** A plain Clerk session token: a subject and a session (no email or name claims). */
 function identity(subject: string): Identity {
-  return { subject, issuer: ISSUER, tokenIdentifier: `${ISSUER}|${subject}` };
+  return { subject, issuer: ISSUER, tokenIdentifier: `${ISSUER}|${subject}`, sid: `sess_${subject}` };
 }
 
 /* Everyone the suite acts as. lib/world.ts seeds what each one holds.

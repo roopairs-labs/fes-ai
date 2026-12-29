@@ -35,6 +35,15 @@ const OPEN: Readonly<Record<string, string | Readonly<Record<Caller, string>>>> 
   "autumn:listProducts": "ok (data) | egress 1",
   "deployment:current": "ok (data) | markers deployment.version",
   "features:get": "ok (data)",
+  // The sweep's sign-in is another member's, so it answers "refused".
+  "hostApps/sessions:begin": {
+    visitor: "denied NOT_SIGNED_IN",
+    pending: "ok (data)",
+    invited: "ok (data)",
+    removed: "ok (data)",
+  },
+  // No host app is registered, and it says no more than that.
+  "hostApps/signIn:redeem": "ok (data)",
   "integrationStore:listStore": "ok (empty)",
   // Someone invited is told where and by whom, and someone removed where their seat was.
   "membership/access:me": {

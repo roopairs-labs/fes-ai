@@ -19,6 +19,9 @@ export type OpenInvite = {
 
 export type AccessMe = {
   signedIn: boolean;
+  /** The host app their session came from, once that has ended. Our backend then
+   *  counts them as signed out. */
+  endedHostApp?: string;
   mode: AccessMode;
   platformAdmin?: boolean;
   member: null | {

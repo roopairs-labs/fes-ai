@@ -8,6 +8,7 @@ import {
   type QueryCtx,
 } from "./_generated/server";
 import { drainApprovalContinuation } from "./agentApprovals";
+import { markWork } from "./hostApps/work";
 import { ownKeyFor } from "./modelKeys/sentOn";
 import { resolveSendModel } from "./models";
 import {
@@ -212,6 +213,7 @@ export const enqueue = mutation({
     const tooBig = newMessageRowProblem(queued);
     if (tooBig) throw new ConvexError(tooBig);
     const queuedId = await ctx.db.insert("queuedMessages", queued);
+    await markWork(ctx, queuedId);
     await holdForQueue(ctx, userId, storageIdsOf(attachments));
 
     // The reply may have finished between the composer's check and this

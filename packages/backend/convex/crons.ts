@@ -139,6 +139,15 @@ crons.interval(
   {},
 );
 
+// Sign-in passes from host apps, an hour after they expired
+// (hostApps/signIn.ts). None are saved while FES_HOST_APPS is unset.
+crons.interval(
+  "prune used host app passes",
+  { hours: 1 },
+  internal.hostApps.signIn.pruneUsed,
+  {},
+);
+
 // Uploads never attached to anything within a day (a chip removed before
 // send, a tab closed mid-draft, a failed voice clip), plus spent upload
 // tickets. Bounded per run; see convex/uploads/ownership.ts.

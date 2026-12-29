@@ -113,7 +113,8 @@ function streamed(answer: Answer): Response {
   );
 }
 
-export async function gmailChat(options: { agent?: boolean; ownKey?: boolean } = {}) {
+/** `sid` is Clerk's id for the session everything is done from. */
+export async function gmailChat(options: { agent?: boolean; ownKey?: boolean; sid?: string } = {}) {
   vi.stubEnv("OPENROUTER_API_KEY", "test-only-placeholder");
   vi.stubEnv("COMPOSIO_API_KEY", "test-only-placeholder");
   // Loaded here, not at the top: Bun's tests import every file in convex/, and
@@ -121,7 +122,7 @@ export async function gmailChat(options: { agent?: boolean; ownKey?: boolean } =
   const { default: streaming } = await import("@convex-dev/persistent-text-streaming/test");
   const t = convexTest(schema, import.meta.glob("/convex/**/*.ts"));
   streaming.register(t);
-  const as = t.withIdentity(alice);
+  const as = t.withIdentity({ ...alice, ...(options.sid ? { sid: options.sid } : {}) });
 
   const agentId = options.agent
     ? await as.mutation(api.agents.createAgent, {
