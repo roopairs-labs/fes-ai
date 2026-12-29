@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { api } from "../_generated/api";
 import schema from "../schema";
+import { autumnFixture } from "../../tests/fixtures/autumn";
 
 const modules = import.meta.glob("/convex/**/*.ts");
 const userId = "request-test";
@@ -64,8 +65,7 @@ async function requestsFor(
     const request = new Request(input, init);
     const { hostname, pathname } = new URL(request.url);
     if (hostname === "api.useautumn.com") {
-      if (pathname === "/v1/track") return Response.json({ id: "event", code: "event_received" });
-      return Response.json({
+      return autumnFixture(request, {
         id: userId,
         products: [{ id: "turbo", status: "active" }],
         features: { usage: { balance: 5 } },
