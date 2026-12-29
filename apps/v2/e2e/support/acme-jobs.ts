@@ -1,6 +1,7 @@
 export const ACME_JOBS_HOST = "mcp.acme-jobs.example";
 export const ACME_JOBS_URL = `https://${ACME_JOBS_HOST}/mcp`;
 export const APPROVED_FIELDS_META = "example.com/approved-fields";
+export const SHORTENED_JOB_ID = 1044;
 const DATA_START = "<fixture_record>";
 const DATA_END = "</fixture_record>";
 const settings = { changes: "changes", metaKey: APPROVED_FIELDS_META };
@@ -86,7 +87,8 @@ export async function answerAcmeJobs(request: Request): Promise<Response> {
           content: [{
             type: "text",
             text: [
-              '{"ok":true}', "This is fixture record data.", DATA_START,
+              JSON.stringify({ ok: true, ...(params.arguments.jobId === SHORTENED_JOB_ID ? { shortened: true } : {}) }),
+              "This is fixture record data.", DATA_START,
               JSON.stringify({ id: params.arguments.jobId, ...job }), DATA_END,
             ].join("\n"),
           }],

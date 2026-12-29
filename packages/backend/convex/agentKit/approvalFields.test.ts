@@ -58,7 +58,13 @@ test("only an approved matching record read reaches the change card, and a later
     attachments: undefined, mentions: undefined, skillMentions: undefined, userName: undefined,
   }));
   let currentStatus = "Scheduled";
-  let readCase: "other-id" | "unrelated-reply" | "shortened" | "exact" = "other-id";
+  let readCase: "other-id" | "unrelated-reply" | "shortened" | "shortened-flag" | "omitted-rows" | "more-pages" | "exact" = "other-id";
+  const heading = () => ({
+    ok: true,
+    ...(readCase === "shortened" ? { note: "The record was shortened." } : {}),
+    ...(readCase === "shortened-flag" ? { shortened: true } : {}),
+    ...(readCase === "more-pages" ? { has_more: true } : {}),
+  });
   const sent: { name: string; arguments: unknown }[] = [];
   vi.stubGlobal("fetch", async (target: RequestInfo | URL, init?: RequestInit) => {
     if (String(target) !== url) throw new Error("Unexpected fixture request");
@@ -87,10 +93,14 @@ test("only an approved matching record read reaches the change card, and a later
         sent.push(params);
         if (params.name === readTool) {
           const text = [
-            JSON.stringify(readCase === "shortened" ? { ok: true, note: "The record was shortened." } : { ok: true }),
+            JSON.stringify(heading()),
             "The following is record data.",
             "<example_data>",
-            JSON.stringify({ id: readCase === "other-id" ? 1043 : 1042, status: currentStatus, note: null, otherField: "Not proposed" }),
+            JSON.stringify({
+              id: readCase === "other-id" ? 1043 : 1042,
+              status: currentStatus, note: null, otherField: "Not proposed",
+              ...(readCase === "omitted-rows" ? { visits: [{ id: "v1" }, "…12 more"] } : {}),
+            }),
             "</example_data>",
             "The record block is complete.",
           ].join("\n");
@@ -160,10 +170,11 @@ test("only an approved matching record read reaches the change card, and a later
   expect((await ask())?.currentValues).toBeUndefined();
   expect(sent).toEqual([]);
 
-  for (const invalid of ["other-id", "unrelated-reply", "shortened"] as const) {
+  const unavailableReads = ["other-id", "unrelated-reply", "shortened", "shortened-flag", "omitted-rows", "more-pages"] as const;
+  for (const invalid of unavailableReads) {
     readCase = invalid;
     await finishRead();
-    expect((await ask())?.currentValues).toBeUndefined();
+    expect((await ask())?.currentValues, invalid).toBeUndefined();
   }
   readCase = "exact";
   await finishRead();
@@ -206,14 +217,14 @@ test("only an approved matching record read reaches the change card, and a later
   expect(branchApproval.every(({ currentValues }) => currentValues === undefined)).toBe(true);
   expect((await ask(tool, JSON.stringify({ ...proposed, jobId: 1043 })))?.currentValues).toBeUndefined();
   expect((await ask(tool, args, otherThreadId))?.currentValues).toBeUndefined();
-  expect(sent).toEqual(Array.from({ length: 4 }, () => ({ name: readTool, arguments: readArgs })));
+  expect(sent).toEqual(Array.from({ length: unavailableReads.length + 1 }, () => ({ name: readTool, arguments: readArgs })));
 
   vi.setSystemTime(firstReadAt + 1_000);
   currentStatus = "In progress";
   await finishRead();
   const continuation = await approve(pending);
   expect(await runApprovedCall(continuation.turn.approvedCall!, continuation.call)).toContain("Not run yet");
-  expect(sent.map(({ name }) => name)).toEqual(Array(5).fill(readTool));
+  expect(sent.map(({ name }) => name)).toEqual(Array(unavailableReads.length + 2).fill(readTool));
   const fresh = await card(continuation.turn.assistantId);
   expect(fresh?.currentValues).toContain("In progress");
   expect(fresh?.approvalId).not.toBe(pending?.approvalId);
@@ -222,7 +233,7 @@ test("only an approved matching record read reaches the change card, and a later
   const approved = await approve(fresh);
   expect(await runApprovedCall(approved.turn.approvedCall!, approved.call)).toContain("Job 1042 updated.");
   expect(sent).toEqual([
-    ...Array.from({ length: 5 }, () => ({ name: readTool, arguments: readArgs })),
+    ...Array.from({ length: unavailableReads.length + 2 }, () => ({ name: readTool, arguments: readArgs })),
     { name: tool, arguments: proposed },
   ]);
 });
