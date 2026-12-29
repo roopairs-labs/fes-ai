@@ -37,6 +37,7 @@ function deploymentKey(): string | undefined {
 
 const SWITCHED_OFF = "The workspace key is switched off, so this reply was not sent.";
 const REMOVED = "The workspace key was removed, so this reply was not sent.";
+const LEFT = "You are no longer in the workspace this reply was sent from, so it was not sent.";
 
 function deploymentRoute(): ReplyKeyDecision {
   const picked = pickOpenRouterKey({ userKey: null, deploymentKey: deploymentKey() });
@@ -44,12 +45,20 @@ function deploymentRoute(): ReplyKeyDecision {
   return { outcome: "use", route: { kind: "openrouter", apiKey: picked.apiKey, source: picked.source } };
 }
 
-/** The row a send already chose. Does not look at the member's current seat,
- *  and does not fall through to credits if that row is gone. */
+/** The row a send already chose. The row stays the payer, but it is opened
+ *  only while the person still has a seat in that workspace. A seat that
+ *  ended, or a seat in another workspace, stops the reply. It does not move
+ *  to the new workspace's key, or to credits. */
 async function resolveChosenCompanyKey(
   ctx: ActionCtx,
+  userId: string,
   funding: { workspaceId: Id<"workspaces">; keyId: Id<"workspaceModelKeys"> },
 ): Promise<ReplyKeyDecision> {
+  const seated = await ctx.runQuery(internal.workspaceModelKeys.manage.stillSeatedIn, {
+    userId,
+    workspaceId: funding.workspaceId,
+  });
+  if (!seated) return { outcome: "stop", content: LEFT };
   if (!companyKeyOn()) return { outcome: "stop", content: SWITCHED_OFF };
   const company = await resolveBoundWorkspaceKey(ctx, funding);
   if (company.outcome === "use") return { outcome: "use", route: company.route };
@@ -70,7 +79,7 @@ export async function resolveReplyKey(
   userId: string,
   funding?: CompanyKeyFunding,
 ): Promise<ReplyKeyDecision> {
-  if (funding) return resolveChosenCompanyKey(ctx, funding);
+  if (funding) return resolveChosenCompanyKey(ctx, userId, funding);
 
   const saved = await loadSavedKey(ctx, userId, "openrouter");
   if (saved) {

@@ -287,6 +287,16 @@ export const keyForReply = internalQuery({
   },
 });
 
+/** Whether this person still has an active seat in the workspace a reply
+ *  was sent from. Does not read the key. A seat elsewhere does not count. */
+export const stillSeatedIn = internalQuery({
+  args: { userId: v.string(), workspaceId: v.id("workspaces") },
+  handler: async (ctx, { userId, workspaceId }) => {
+    const seat = await activeMembershipFor(ctx, userId);
+    return seat?.workspaceId === workspaceId;
+  },
+});
+
 /** The row a reply was sent on. Not the member's seat now. Null, and the
  *  cipher is not returned, while the switch is off or the row is another
  *  workspace's. */

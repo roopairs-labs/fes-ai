@@ -304,7 +304,42 @@ describe("a late refusal stays on the row the reply started with", () => {
 });
 
 describe("a reply keeps the company key it was sent on", () => {
-  test("a seat move does not move a reply that already chose its row", async () => {
+  const left = "You are no longer in the workspace this reply was sent from, so it was not sent.";
+
+  test("a member who is still seated uses the row the reply was sent on", async () => {
+    vi.stubEnv("OPENROUTER_API_KEY", DEPLOYMENT);
+    const t = convexTest(schema, modules);
+    const acme = await workspace(t);
+    await seat(t, acme);
+    const keyId = await companyKey(t, acme, "valid");
+
+    const picked = await resolveReplyKey(actionCtx(t), "ann", { workspaceId: acme, keyId });
+
+    expect(picked).toMatchObject({
+      outcome: "use",
+      route: { apiKey: COMPANY, source: "workspace", workspaceId: acme, keyId },
+    });
+  });
+
+  test("a seat that ended stops the reply, and does not fall through to credits", async () => {
+    vi.stubEnv("OPENROUTER_API_KEY", DEPLOYMENT);
+    const t = convexTest(schema, modules);
+    const acme = await workspace(t);
+    await seat(t, acme);
+    const keyId = await companyKey(t, acme, "valid");
+    await t.run(async (ctx) => {
+      await ctx.db.patch(keyId, { keyCipher: "not-a-real-cipher" });
+      const seats = await ctx.db.query("memberships").collect();
+      for (const row of seats) await ctx.db.patch(row._id, { status: "removed", updatedAt: 2 });
+    });
+
+    const picked = await resolveReplyKey(actionCtx(t), "ann", { workspaceId: acme, keyId });
+
+    expect(picked).toEqual({ outcome: "stop", content: left });
+  });
+
+  test("a seat move does not spend from the company they left, or the one they joined", async () => {
+    vi.stubEnv("OPENROUTER_API_KEY", DEPLOYMENT);
     const t = convexTest(schema, modules);
     const acme = await workspace(t);
     const beta = await t.run((ctx) =>
@@ -313,6 +348,7 @@ describe("a reply keeps the company key it was sent on", () => {
     await seat(t, acme);
     const keyId = await companyKey(t, acme, "valid");
     await t.run(async (ctx) => {
+      await ctx.db.patch(keyId, { keyCipher: "not-a-real-cipher" });
       const seats = await ctx.db.query("memberships").collect();
       for (const row of seats) {
         if (row.workspaceId === acme) await ctx.db.patch(row._id, { status: "removed", updatedAt: 2 });
@@ -323,16 +359,14 @@ describe("a reply keeps the company key it was sent on", () => {
 
     const picked = await resolveReplyKey(actionCtx(t), "ann", { workspaceId: acme, keyId });
 
-    expect(picked).toMatchObject({
-      outcome: "use",
-      route: { apiKey: COMPANY, source: "workspace", workspaceId: acme, keyId },
-    });
+    expect(picked).toEqual({ outcome: "stop", content: left });
   });
 
   test("a removed company key stops, and does not fall through to credits", async () => {
     vi.stubEnv("OPENROUTER_API_KEY", DEPLOYMENT);
     const t = convexTest(schema, modules);
     const acme = await workspace(t);
+    await seat(t, acme);
     const keyId = await companyKey(t, acme, "valid");
     await t.run(async (ctx) => {
       const rows = await ctx.db.query("workspaceModelKeys").collect();
