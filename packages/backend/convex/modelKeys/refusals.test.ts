@@ -36,6 +36,18 @@ test.each([
   expect(message).toContain(provider === "openai" ? "OpenAI" : "Anthropic");
 });
 
+test.each([
+  ["openai", 429, { type: "response.failed", response: { error: { code: "insufficient_quota", message: "No." } } }, NO_MONEY],
+  ["openai", 429, { type: "error", error: { code: "rate_limit_exceeded", message: "No." } }, TOO_FAST],
+  ["anthropic", 500, { type: "billing_error", message: "No." }, NO_MONEY],
+  ["anthropic", 500, { type: "rate_limit_error", message: "No." }, TOO_FAST],
+] as const)("%s opens the stream with it (%i)", (provider, statusCode, body, said) => {
+  const error = new APICallError({
+    message: "No.", url: "https://provider.test", requestBodyValues: {}, statusCode, responseBody: JSON.stringify(body),
+  });
+  expect(directRefusalMessage(provider, error)).toContain(said);
+});
+
 test("the last try is the one that counts", () => {
   const last = refused(429, { type: "insufficient_quota" });
   const error = new RetryError({ message: "Failed after 3 attempts.", reason: "maxRetriesExceeded", errors: [last] });

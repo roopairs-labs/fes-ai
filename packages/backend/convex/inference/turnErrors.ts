@@ -1,3 +1,5 @@
+import { APICallError, RetryError } from "ai";
+
 import { isTransientConvexError } from "./transient";
 
 /* What the user reads when a turn fails. A busy deployment is not the
@@ -60,7 +62,12 @@ export function providerStreamError(raw: unknown): Error {
   );
 }
 
-type StreamedErrorData = { message?: unknown; code?: unknown; type?: unknown };
+type StreamedErrorData = {
+  message?: unknown;
+  code?: unknown;
+  type?: unknown;
+  details?: { error_code?: unknown } | null;
+};
 
 /** OpenAI wraps its own as `{ error }` or, for a reply that failed partway,
  *  `{ response: { error } }`. */
@@ -71,6 +78,33 @@ function streamedErrorData(raw: unknown): StreamedErrorData {
     response?: { error?: StreamedErrorData | null } | null;
   };
   return data.error ?? data.response?.error ?? data;
+}
+
+/** What a provider called the problem, however it came: a refused request, a
+ *  stream that opened with an error, or one that failed partway. Null when it
+ *  isn't the provider's. Its words are only for telling problems apart. */
+export function readProviderRefusal(
+  error: unknown,
+): { status?: number; codes: string[]; message: string } | null {
+  const last = RetryError.isInstance(error) ? error.lastError : error;
+  if (last instanceof ProviderStreamError) {
+    return { status: last.statusCode, codes: last.code ? [last.code] : [], message: last.message };
+  }
+  if (!APICallError.isInstance(last)) return null;
+  const { code, type, details } = streamedErrorData(parsedOrNull(last.responseBody));
+  return {
+    status: last.statusCode,
+    codes: [code, type, details?.error_code].filter((name) => typeof name === "string"),
+    message: last.message,
+  };
+}
+
+function parsedOrNull(body: string | undefined): unknown {
+  try {
+    return JSON.parse(body ?? "");
+  } catch {
+    return null;
+  }
 }
 
 const PROVIDER_ERROR_FALLBACK = "The model provider returned an error.";
