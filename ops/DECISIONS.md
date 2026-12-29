@@ -829,3 +829,13 @@ One line each: when, who, what, why.
 - 2026-12-29 crew (fes-ai#636): Share links ignore the company (Captain's call, following section 5 of the design: current links stay; narrowing them is still open).
 - 2026-12-29 crew (fes-ai#636): New chats land in the company by default (Captain's call). Nothing made before a notice can become admin readable, so this stays reversible.
 - 2026-12-29 crew (fes-ai#636): Whether someone who has left keeps opening their company chats is still open. That check comes in a follow-up PR, off by default; nothing changes for them here.
+- 2026-12-29 crew (fes-ai#638): The switch is an environment variable, like the other sharing flags, so turning it on or off needs no deploy.
+- 2026-12-29 crew (fes-ai#638): Share links stay outside it (Captain's call). If the switch is turned on, a link the person made before leaving still opens, including for them, and they can't turn it off because the chat is closed to them. Worth settling before turning it on.
+- 2026-12-29 crew (fes-ai#638): What was already saved stays: memories indexed earlier, copies, downloads. Usage history still lists costs for those chats, without their text.
+- 2026-12-29 crew (fes-ai#640): Treat current values as optional app-reported context matched to the exact request. Don't make a separate lookup or change the arguments sent to the app. Keep older saved cards readable.
+- 2026-12-29 crew (fes-ai#639): The route shape agreed with the model-key owner is `{ kind: "openrouter", apiKey, source: "workspace" }`. This slice does not call it. Wiring waits until fes-ai#635 merges.
+- 2026-12-29 crew (fes-ai#639): A removal generation stays after the key row is gone. A save is bound to the generation it started with, so it cannot fill a gap a later remove left. A fresh save after Remove reads the new generation and still stores a key.
+- 2026-12-29 crew (fes-ai#639): One switch, off by default, checked on save and again immediately before a reply would use the key.
+- 2026-12-29 crew (fes-ai#639): The card sits in the existing Workspace settings card, which only owners and admins open. A member-facing "added by" line is not a screen in this slice. The query already returns that view, without the last four characters.
+- 2026-12-29 crew (fes-ai#639): Workspace keys share `MODEL_KEY_ENCRYPTION_KEY` with personal keys. The blob is bound, so a copied row does not open in another workspace. Rotating that env var retires both keyrings.
+- 2026-12-29 FESA-28 (fes-ai#635): Titles, summaries, voice, pictures, scheduled agents and locked chats never use a plan. Those run without the person asking for them, or need a provider that keeps nothing.
