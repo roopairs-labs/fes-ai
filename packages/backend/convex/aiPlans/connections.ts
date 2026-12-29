@@ -42,7 +42,7 @@ async function viewOf(ctx: QueryCtx, owner: PlanOwner): Promise<AiPlanView> {
     : { provider, status: "needs_reconnect", label };
 }
 
-/** The caller's plans, one entry for each provider that is switched on. */
+/** The caller's plans, one entry for each provider that is switched on for them. */
 export const list = query({
   args: {},
   handler: async (ctx): Promise<AiPlanView[]> => {
@@ -50,7 +50,9 @@ export const list = query({
     if (!identity) return [];
     const { subject: userId } = identity;
     return await Promise.all(
-      AI_PLAN_PROVIDERS.filter(canConnect).map((provider) => viewOf(ctx, { userId, provider })),
+      AI_PLAN_PROVIDERS.map((provider) => ({ userId, provider }))
+        .filter(canConnect)
+        .map((owner) => viewOf(ctx, owner)),
     );
   },
 });
@@ -74,7 +76,7 @@ export type ConnectionInUse =
 export const inUse = internalQuery({
   args: ownerFields,
   handler: async (ctx, owner): Promise<ConnectionInUse> => {
-    if (!canConnect(owner.provider)) return { problem: "off" };
+    if (!canConnect(owner)) return { problem: "off" };
     const row = await findConnection(ctx, owner);
     if (!row) return { problem: "not_connected" };
     if (row.state.kind === "needs_reconnect") return { problem: "needs_reconnect" };

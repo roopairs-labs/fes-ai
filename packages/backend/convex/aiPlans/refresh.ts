@@ -85,7 +85,9 @@ async function refresh(
   switch (answer.kind) {
     case "refreshed": {
       const { tokens } = answer;
-      const sealed = await sealTokens(owner, tokens);
+      /* Without a new refresh token the old one keeps working. It's encrypted
+         again too, so nothing here waits on an old key. */
+      const sealed = await sealTokens(owner, { refreshToken, ...tokens });
       const saved = await ctx.runMutation(internal.aiPlans.refresh.save, { id, lease, ...sealed });
       /* Disconnected in the meantime, so the new tokens go too. */
       if (saved === "gone") await plan?.revoke?.(tokens.refreshToken ?? tokens.accessToken);
@@ -122,10 +124,8 @@ export const save = internalMutation({
     const row = await ctx.db.get(id);
     if (!row) return "gone";
     if (row.state.kind !== "connected" || row.refreshing?.lease !== lease) return "too_late";
-    /* Without a new refresh token, the old one keeps working. */
-    const { refreshTokenCipher } = row.state;
     await ctx.db.patch(id, {
-      state: { kind: "connected", refreshTokenCipher, ...tokens },
+      state: { kind: "connected", ...tokens },
       refreshing: undefined,
     });
     return "saved";

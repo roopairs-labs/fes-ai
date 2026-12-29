@@ -9,7 +9,7 @@ import { actionCtx, consoleText, randomKeyB64, STAND_IN_URL, startStandIn, stubP
 import { usableToken } from "./refresh";
 import { planFetch } from "./request";
 import type { PlanOwner } from "./tables";
-import { sealTokens } from "./vault";
+import { sealTokens, unseal } from "./vault";
 
 /* Keeping a connected plan's token fresh, and putting it on model requests. */
 
@@ -154,7 +154,29 @@ describe("a token for the next request", () => {
     expect(provider.revoked).toEqual(["secret-refresh-1"]);
   });
 
-  test("a new encryption key: the person is asked to sign in again", async () => {
+  test("a new encryption key in front of the old one: nobody has to sign in again", async () => {
+    const t = setup();
+    const provider = startStandIn();
+    provider.rotates = false;
+    const [older, newer] = [process.env.AI_PLAN_ENCRYPTION_KEY!, randomKeyB64()];
+    const id = await connected(t);
+    vi.stubEnv("AI_PLAN_ENCRYPTION_KEY", `${newer}, ${older}`);
+    expect(await token(t)).toBe("secret-access-0");
+
+    /* One refresh later the old key isn't needed, even for a refresh token
+       that stayed the same. */
+    const { state } = (await row(t))!;
+    if (state.kind !== "connected") throw new Error("not connected");
+    await t.run((ctx) => ctx.db.patch(id, { state: { ...state, expiresAt: Date.now() - 1 } }));
+    expect(await token(t)).toBe("secret-access-1");
+    vi.stubEnv("AI_PLAN_ENCRYPTION_KEY", newer);
+    expect(await token(t)).toBe("secret-access-1");
+    const { state: after } = (await row(t))!;
+    if (after.kind !== "connected") throw new Error("not connected");
+    expect(await unseal(ANN, "refresh", after.refreshTokenCipher!)).toBe("secret-refresh-0");
+  });
+
+  test("a new encryption key and the old one gone: the person is asked to sign in again", async () => {
     const t = setup();
     startStandIn();
     await connected(t);

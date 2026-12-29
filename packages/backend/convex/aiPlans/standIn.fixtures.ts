@@ -17,6 +17,8 @@ export function startStandIn() {
     refresh: "works" as "works" | "refused" | "down",
     revoke: "works" as "works" | "down",
     lifetimeSeconds: 3600,
+    /** Whether a refresh comes with a new refresh token. */
+    rotates: true,
     /** Runs before new tokens are handed out. */
     beforeTokens: async () => {},
     refreshed: [] as string[],
@@ -25,11 +27,11 @@ export function startStandIn() {
     asked: [] as string[],
     polls: 0,
   };
-  const tokens = () => {
+  const tokens = (withRefresh = true) => {
     made += 1;
     return Response.json({
       access_token: `secret-access-${made}`,
-      refresh_token: `secret-refresh-${made}`,
+      ...(withRefresh ? { refresh_token: `secret-refresh-${made}` } : {}),
       expires_in: state.lifetimeSeconds,
       plan: "Plus",
     });
@@ -60,7 +62,7 @@ export function startStandIn() {
         state.refreshed.push(fields.get("refresh_token")!);
         await state.beforeTokens();
         if (state.refresh === "down") throw new TypeError("network down");
-        return state.refresh === "works" ? tokens() : refuse("invalid_grant");
+        return state.refresh === "works" ? tokens(state.rotates) : refuse("invalid_grant");
       }
       case "revoke":
         if (state.revoke === "down") return new Response("down", { status: 503 });

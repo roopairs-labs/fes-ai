@@ -66,7 +66,8 @@ Provided by the platform, do not set: `NODE_ENV`, `VERCEL_ENV`,
 | `OPENROUTER_API_KEY` | Optional, secret (needed so users without their own key can chat) | Key `fes-ai-local-dev` ($10 limit) | New key `fes-ai-prod` with a daily budget and model allowlist (LAUNCH.md step 6) |
 | `MCP_ENCRYPTION_KEY` | Required if integrations store credentials, secret | `~/.config/fes-ai/generated.env` | New: `openssl rand -base64 32`, store in vault. Rotating forces every user to reconnect |
 | `FES_AI_PLANS` | Leave unset | Unset | Unset (nobody can connect an AI plan). A comma list of `chatgpt`, `grok`, `claude` turns each one on, and taking it off the list turns it off without a deploy |
-| `AI_PLAN_ENCRYPTION_KEY` | Only with `FES_AI_PLANS`, secret | Unset | New when the first plan is turned on: `openssl rand -base64 32`, store in vault. Rotating it makes everyone sign in to their plan again |
+| `AI_PLAN_ENCRYPTION_KEY` | Only with `FES_AI_PLANS`, secret | Unset | New when the first plan is turned on: `openssl rand -base64 32`, store in vault. To change it, put the new key in front of the old one with a comma ([AI plans](../configuration.md#ai-plans)) |
+| `FES_AI_PLANS_TESTERS` | Optional | Unset | While set, a comma list of Clerk user ids: only they can see, connect or use an AI plan |
 | `FES_AI_PLANS_STAND_IN` | Never in production | Only in the browser tests | Unset. The address of a made-up provider |
 | `COMPOSIO_API_KEY` | Optional (the Composio apps on the Integrations page), secret | Key `fes-ai-local-dev` in project `fes_ai` | Scoped key from a separate prod project (for example `fes_ai_prod`) |
 | `COMPOSIO_WEBHOOK_SECRET` | Optional, secret | Unset | Signing secret of the prod webhook pointed at `https://<prod-name>.convex.site/composio/webhook` |

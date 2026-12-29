@@ -242,6 +242,26 @@ describe("switched off", () => {
     await expect(as(t, "ann").action(plans.signIn.connect, { provider: "chatgpt" })).rejects.toThrow("turned off for now");
   });
 
+  test("while there are testers, only they can see, connect or use a plan", async () => {
+    const t = setup();
+    const provider = startStandIn();
+    await team(t, ["ann", "bob"]);
+    await connect(t, provider, "ann");
+    await connect(t, provider, "bob");
+    vi.stubEnv("FES_AI_PLANS_TESTERS", "someone, bob");
+    expect(await status(t, "bob")).toMatchObject({ status: "connected" });
+    expect(await usableToken(actionCtx(t), { userId: "bob", provider: "chatgpt" })).toBe("secret-access-2");
+
+    expect(await as(t, "ann").query(plans.connections.list, {})).toEqual([]);
+    await expect(usableToken(actionCtx(t), { userId: "ann", provider: "chatgpt" })).rejects.toMatchObject({ problem: "off" });
+    await expect(as(t, "ann").action(plans.signIn.connect, { provider: "grok" })).rejects.toThrow("turned off for now");
+    vi.stubEnv("FES_AI_PLANS_TESTERS", " , ");
+    expect(await as(t, "bob").query(plans.connections.list, {})).toEqual([]);
+
+    await as(t, "ann").mutation(plans.connections.disconnect, { provider: "chatgpt" });
+    expect((await rows(t)).connections.map((row) => row.userId)).toEqual(["bob"]);
+  });
+
   test("a stand-in address that exists outside this machine doesn't count", async () => {
     const t = setup();
     startStandIn();

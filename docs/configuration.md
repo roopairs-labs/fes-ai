@@ -76,6 +76,8 @@ People can connect an AI plan of their own (`convex/aiPlans/`). It's off
 until `FES_AI_PLANS` names the providers, separated by commas: `chatgpt`,
 `grok`, `claude`. Taking one off the list stops new sign-ins, and running
 replies stop at their next model request. Nobody's connection is deleted.
+`FES_AI_PLANS_TESTERS`, a comma list of user ids, narrows it down: while it's
+set, only those people can see, connect or use a plan.
 
 Tokens are stored encrypted with `AI_PLAN_ENCRYPTION_KEY`, a key of its own
 that must decode to exactly 32 bytes:
@@ -84,7 +86,10 @@ that must decode to exactly 32 bytes:
 bunx convex env set AI_PLAN_ENCRYPTION_KEY "$(openssl rand -base64 32)"
 ```
 
-Rotating it means everyone has to sign in to their plan again.
+To change it, put the new key in front of the old one, separated by a comma.
+New tokens use the first key, and the others still open what they encrypted.
+Once the old key is taken out, anyone whose plan hasn't been used since has to
+sign in to it again.
 
 No real provider is built in yet. `FES_AI_PLANS_STAND_IN` holds the address of
 a made-up one, for tests and for working locally. Only an address on the same

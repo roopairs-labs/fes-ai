@@ -16,13 +16,12 @@ import {
 } from "../membership/guard";
 import { MIN_POLL_INTERVAL_MS, planName, type PlanProvider } from "./providers";
 import { findConnection, findSignIn } from "./rows";
-import { canConnect, isPlanOn, providerFor } from "./switches";
+import { canConnect, providerFor } from "./switches";
 import {
   aiPlanProvider,
   ownerFields,
   sealedTokensFields,
   signInFailure,
-  type AiPlanProvider,
   type PlanOwner,
   type SealedTokens,
   type SignInFailure,
@@ -33,9 +32,9 @@ import { seal, sealTokens, unseal } from "./vault";
    server asks the provider whether they have. The browser only reads the row,
    so closing Settings changes nothing, and deleting the row ends it. */
 
-function requireProvider(provider: AiPlanProvider): PlanProvider {
-  const plan = canConnect(provider) ? providerFor(provider) : null;
-  if (!plan) throw new ConvexError(`Connecting a ${planName(provider)} plan is turned off for now.`);
+function requireProvider(owner: PlanOwner): PlanProvider {
+  const plan = canConnect(owner) ? providerFor(owner.provider) : null;
+  if (!plan) throw new ConvexError(`Connecting a ${planName(owner.provider)} plan is turned off for now.`);
   return plan;
 }
 
@@ -43,7 +42,7 @@ export const connect = action({
   args: { provider: aiPlanProvider },
   handler: async (ctx, { provider }): Promise<null> => {
     const userId = await requireUserId(ctx);
-    const plan = requireProvider(provider);
+    const plan = requireProvider({ userId, provider });
     const taken: boolean = await ctx.runMutation(internal.modelKeys.quota.take, { userId });
     if (!taken) throw new ConvexError("Too many tries. Please wait a minute.");
 
@@ -148,7 +147,7 @@ export const startPoll = internalMutation({
     const row = await ctx.db.get(id);
     if (row?.state.kind !== "waiting") return null;
     const { userId, provider, state } = row;
-    if (!canConnect(provider)) {
+    if (!canConnect(row)) {
       await setFailed(ctx, id, "unavailable");
       return null;
     }
@@ -203,7 +202,7 @@ export const finish = internalMutation({
     const row = await ctx.db.get(id);
     if (row?.state.kind !== "waiting") return false;
     const { userId, provider } = row;
-    if (!isPlanOn(provider) || !(await isStillAllowed(ctx, userId))) {
+    if (!canConnect(row) || !(await isStillAllowed(ctx, userId))) {
       await ctx.db.delete(id);
       return false;
     }
