@@ -55,7 +55,7 @@ export function ownKey(providers: ModelKeyProvider[]) {
   if (others.length) {
     const names = either(others.map((provider) => KEY_PROVIDERS[provider].name));
     paragraphs.push(
-      `You can add your own ${names} key too. When you pick one of that provider's models, the reply runs on your key, and the provider bills you for what you use.`,
+      `You can add your own ${names} key too. When you pick one of that provider's models, the reply runs on your key, and the provider bills you for what you use. Locked chats don't use that key.`,
     );
   }
   return { title: "Your own API key", paragraphs };
@@ -85,6 +85,6 @@ export const HOW_TO_DISCONNECT = {
   paragraphs: [
     "Open Settings > Models and choose Disconnect next to your plan. We delete the connection right away and, where the provider allows it, ask them to end the sign-in. We keep one encrypted token just long enough to ask, and delete it after a few tries even if that fails.",
     "If you leave your workspace, are removed from it or delete your account, your plans are disconnected too. The record of what you agreed to stays until you delete your account.",
-    "To remove an API key, choose Remove next to it in Settings > Models. That deletes our copy.",
+    "A saved API key stays until you remove it. To do that, choose Remove next to it in Settings > Models. That deletes our copy.",
   ],
 };
