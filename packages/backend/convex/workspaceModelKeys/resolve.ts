@@ -1,7 +1,7 @@
 import { internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import type { ActionCtx } from "../_generated/server";
-import { checkOpenRouterKey } from "../modelKeys/openrouter";
+import { confirmOpenRouterKey } from "./check";
 import type { ModelKeyStatus } from "../modelKeys/tables";
 import { companyKeyOn } from "./switch";
 import { openWorkspaceKey } from "./vault";
@@ -86,7 +86,7 @@ export async function resolveWorkspaceModelKey(
 
   if (row.status === "valid") return use(apiKey);
 
-  const check = await checkOpenRouterKey(apiKey);
+  const check = await confirmOpenRouterKey(apiKey);
   const answered = check !== "unreachable";
   await ctx.runMutation(internal.workspaceModelKeys.manage.recordCheck, {
     id: row._id,

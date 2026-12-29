@@ -40,8 +40,10 @@ export const workspaceKeys = defineArea({
       "Internal. A recheck passes the id of whoever called it, and the row comes from their own seat.",
     "workspaceModelKeys/manage:keyForReply":
       "Internal. A reply passes the id of whoever asked for it, and the row comes from their own seat.",
+    "workspaceModelKeys/manage:basisForSave":
+      "Internal. A save passes the workspace it started in, and reads only that workspace's row.",
     "workspaceModelKeys/manage:storeKey":
-      "Internal. Saving passes the id of whoever called it, and the row is written in their own seat.",
+      "Internal. Saving passes the workspace and row it started with, and writes only there.",
     "workspaceModelKeys/manage:recordCheck":
       "Internal. A recheck passes the row its own seat just read, and writes only when the cipher still matches.",
   },

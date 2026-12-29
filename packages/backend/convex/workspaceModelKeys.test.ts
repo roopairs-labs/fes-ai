@@ -221,15 +221,106 @@ describe("saving a workspace key", () => {
     const save = (userId: string, apiKey: string) =>
       t.withIdentity(who(userId)).action(api.workspaceModelKeys.manage.save, { apiKey });
 
-    await Promise.all([save("ada", KEY), save("bea", OTHER)]);
+    const settled = await Promise.allSettled([save("ada", KEY), save("bea", OTHER)]);
 
     const stored = await rows(t);
     expect(stored).toHaveLength(1);
+    expect(settled.some((result) => result.status === "fulfilled")).toBe(true);
+    for (const result of settled) {
+      if (result.status === "rejected") expect(String(result.reason)).toMatch(/changed/);
+    }
     const plain = await openWorkspaceKey(acme, "openrouter", stored[0]!.keyCipher);
     expect([KEY, OTHER]).toContain(plain);
     expect(stored[0]!.last4).toBe(plain.slice(-4));
     expect(stored[0]!.keyCipher).not.toContain(KEY);
     expect(stored[0]!.keyCipher).not.toContain(OTHER);
+  });
+});
+
+describe("a save stays with the workspace and row it started with", () => {
+  test("a seat that moves during the check does not write the other workspace", async () => {
+    openRouterSays("valid");
+    const t = convexTest(schema, modules);
+    const acme = await workspace(t, "Acme", "ann");
+    const beta = await workspace(t, "Beta", "bob");
+    const acmeSeat = await seat(t, acme, "ann", "admin");
+    await seat(t, beta, "bob", "admin");
+    await t.withIdentity(who("bob")).action(api.workspaceModelKeys.manage.save, { apiKey: OTHER });
+
+    vi.stubGlobal("fetch", async () => {
+      await t.run((ctx) => ctx.db.patch(acmeSeat, { status: "removed", updatedAt: 2 }));
+      await t.run((ctx) =>
+        ctx.db.insert("memberships", {
+          workspaceId: beta,
+          userId: "ann",
+          email: "ann@acme.test",
+          name: "ann",
+          role: "admin",
+          status: "active",
+          createdAt: 2,
+          updatedAt: 2,
+        }),
+      );
+      return Response.json({ data: { label: "sk-or-...0001", is_management_key: false } });
+    });
+
+    await expect(
+      t.withIdentity(who("ann")).action(api.workspaceModelKeys.manage.save, { apiKey: KEY }),
+    ).rejects.toThrow(/permission/i);
+    const stored = await rows(t);
+    expect(stored).toHaveLength(1);
+    expect(stored[0]).toMatchObject({ workspaceId: beta, last4: "0002" });
+    expect(await openWorkspaceKey(beta, "openrouter", stored[0]!.keyCipher)).toBe(OTHER);
+    expect(await lines(t, beta)).toMatchObject([
+      { actorUserId: "bob", event: { kind: "company_key_saved", provider: "openrouter" } },
+    ]);
+    expect(await lines(t, acme)).toHaveLength(0);
+  });
+
+  test("a replacement still in flight does not put a removed key back", async () => {
+    openRouterSays("valid");
+    const t = convexTest(schema, modules);
+    const acme = await workspace(t, "Acme", "ann");
+    await seat(t, acme, "ann", "owner");
+    await seat(t, acme, "bea", "admin");
+    await t.withIdentity(who("ann")).action(api.workspaceModelKeys.manage.save, { apiKey: KEY });
+
+    vi.stubGlobal("fetch", async () => {
+      await t.withIdentity(who("ann")).mutation(api.workspaceModelKeys.manage.remove, {});
+      return Response.json({ data: { label: "sk-or-...0002", is_management_key: false } });
+    });
+
+    await expect(
+      t.withIdentity(who("bea")).action(api.workspaceModelKeys.manage.save, { apiKey: OTHER }),
+    ).rejects.toThrow(/changed/);
+    expect(await rows(t)).toHaveLength(0);
+    expect(await lines(t, acme)).toMatchObject([
+      { event: { kind: "company_key_saved", provider: "openrouter" } },
+      { event: { kind: "company_key_removed", provider: "openrouter" } },
+    ]);
+  });
+
+  test("an HTML 200 does not replace a working key", async () => {
+    openRouterSays("valid");
+    const t = convexTest(schema, modules);
+    const acme = await workspace(t, "Acme", "ann");
+    await seat(t, acme, "ann", "admin");
+    const as = t.withIdentity(who("ann"));
+    await as.action(api.workspaceModelKeys.manage.save, { apiKey: KEY });
+
+    vi.stubGlobal(
+      "fetch",
+      async () => new Response("<html>Back soon</html>", { status: 200, headers: { "content-type": "text/html" } }),
+    );
+    await expect(as.action(api.workspaceModelKeys.manage.save, { apiKey: OTHER })).rejects.toThrow(/current one was kept/);
+    const [row] = await rows(t);
+    expect(row).toMatchObject({ last4: "0001", status: "valid" });
+    expect(await openWorkspaceKey(acme, "openrouter", row!.keyCipher)).toBe(KEY);
+    expect(await lines(t, acme)).toHaveLength(1);
+
+    vi.stubGlobal("fetch", async () => Response.json({ status: "ok" }));
+    await expect(as.action(api.workspaceModelKeys.manage.save, { apiKey: OTHER })).rejects.toThrow(/current one was kept/);
+    expect(await openWorkspaceKey(acme, "openrouter", (await rows(t))[0]!.keyCipher)).toBe(KEY);
   });
 });
 

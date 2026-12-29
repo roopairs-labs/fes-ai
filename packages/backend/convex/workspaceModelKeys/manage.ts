@@ -12,8 +12,8 @@ import {
   requireMember,
   roleAtLeast,
 } from "../membership/guard";
-import { checkOpenRouterKey } from "../modelKeys/openrouter";
 import { takeOrRefuse } from "../modelKeys/quota";
+import { confirmOpenRouterKey } from "./check";
 import { modelKeyProvider, modelKeyStatus, type ModelKeyProvider, type ModelKeyStatus } from "../modelKeys/tables";
 import { recordWorkspaceEvent } from "../workspaceEvents/record";
 import { companyKeyOn } from "./switch";
@@ -25,9 +25,9 @@ const PROVIDER: ModelKeyProvider = "openrouter";
 
 type StoreResult =
   | { ok: true; key: AdminKeyView }
-  | { ok: false; reason: "off" | "forbidden" | "kept" };
+  | { ok: false; reason: "off" | "forbidden" | "kept" | "changed" };
 
-function off() {
+function off(): never {
   throw new ConvexError("Company keys are turned off.");
 }
 
@@ -73,6 +73,21 @@ function findKey(ctx: { db: QueryCtx["db"] }, workspaceId: Id<"workspaces">, pro
       q.eq("workspaceId", workspaceId).eq("provider", provider),
     )
     .collect();
+}
+
+/** An active owner or admin of this workspace. Not the caller's newest seat. */
+async function adminSeat(ctx: { db: QueryCtx["db"] }, workspaceId: Id<"workspaces">, userId: string) {
+  for (const role of ["owner", "admin"] as const) {
+    const seats = ctx.db
+      .query("memberships")
+      .withIndex("by_workspace_status_role", (q) =>
+        q.eq("workspaceId", workspaceId).eq("status", "active").eq("role", role),
+      );
+    for await (const seat of seats) {
+      if (seat.userId === userId) return seat;
+    }
+  }
+  return null;
 }
 
 async function nameInWorkspace(ctx: { db: QueryCtx["db"] }, workspaceId: Id<"workspaces">, userId: string) {
@@ -131,12 +146,21 @@ export const save = action({
     requireStore();
     const key = parsePastedKey(apiKey);
     await takeOrRefuse(ctx, member.userId);
-    const check = await checkOpenRouterKey(key);
+    const basis = await ctx.runQuery(internal.workspaceModelKeys.manage.basisForSave, {
+      userId: member.userId,
+      workspaceId: member.workspaceId,
+    });
+    if (!basis) off();
+    if (!basis.allowed) throw appError("FORBIDDEN", "You do not have permission to do that.");
+    const check = await confirmOpenRouterKey(key);
     if (check === "invalid") {
       throw new ConvexError("OpenRouter didn't accept that key. Copy a fresh one and try again.");
     }
     const stored: StoreResult = await ctx.runMutation(internal.workspaceModelKeys.manage.storeKey, {
       userId: member.userId,
+      workspaceId: member.workspaceId,
+      expectedId: basis.rowId,
+      expectedCipher: basis.keyCipher,
       provider: PROVIDER,
       keyCipher: await sealWorkspaceKey(member.workspaceId, PROVIDER, key),
       last4: key.slice(-4),
@@ -147,6 +171,9 @@ export const save = action({
         throw new ConvexError(
           "Couldn't reach OpenRouter to check that key, so the current one was kept. Try again in a moment.",
         );
+      }
+      if (stored.reason === "changed") {
+        throw new ConvexError("That key changed while it was being checked. Look again before saving.");
       }
       if (stored.reason === "off") off();
       throw appError("FORBIDDEN", "You do not have permission to do that.");
@@ -177,7 +204,7 @@ export const recheck = action({
       throw new ConvexError("The saved key can't be read anymore. Remove it and paste it again.");
     }
     await takeOrRefuse(ctx, member.userId);
-    const check = await checkOpenRouterKey(key);
+    const check = await confirmOpenRouterKey(key);
     if (check === "unreachable") {
       throw new ConvexError("Couldn't reach OpenRouter to check the key. Try again in a moment.");
     }
@@ -240,12 +267,38 @@ export const keyForReply = internalQuery({
   },
 });
 
-/** Insert or replace this workspace's key. One row for the pair. Null when
- *  an unverified key would replace a working one, the switch is off, or the
- *  caller no longer holds an admin seat. */
+/** The workspace and row a save is bound to. Null while the switch is off,
+ *  before the table is read. The seat is this workspace's, not whichever
+ *  seat is active when the check later finishes. */
+export const basisForSave = internalQuery({
+  args: { userId: v.string(), workspaceId: v.id("workspaces") },
+  returns: v.union(
+    v.null(),
+    v.object({
+      allowed: v.boolean(),
+      rowId: v.union(v.id("workspaceModelKeys"), v.null()),
+      keyCipher: v.union(v.string(), v.null()),
+    }),
+  ),
+  handler: async (ctx, { userId, workspaceId }) => {
+    if (!companyKeyOn()) return null;
+    const seat = await adminSeat(ctx, workspaceId, userId);
+    if (!seat) return { allowed: false, rowId: null, keyCipher: null };
+    const [row] = await findKey(ctx, workspaceId, PROVIDER);
+    return { allowed: true, rowId: row?._id ?? null, keyCipher: row?.keyCipher ?? null };
+  },
+});
+
+/** Insert or replace the row the save started with. Writes only in that
+ *  workspace, and only while the caller is still an admin there. A row that
+ *  was removed is not put back. An unverified check does not replace a
+ *  working key. */
 export const storeKey = internalMutation({
   args: {
     userId: v.string(),
+    workspaceId: v.id("workspaces"),
+    expectedId: v.union(v.id("workspaceModelKeys"), v.null()),
+    expectedCipher: v.union(v.string(), v.null()),
     provider: modelKeyProvider,
     keyCipher: v.string(),
     last4: v.string(),
@@ -253,30 +306,37 @@ export const storeKey = internalMutation({
   },
   handler: async (ctx, args): Promise<StoreResult> => {
     if (!companyKeyOn()) return { ok: false, reason: "off" };
-    const seat = await activeMembershipFor(ctx, args.userId);
-    if (!seat || !roleAtLeast(seat.role, "admin")) return { ok: false, reason: "forbidden" };
-    const rows = await findKey(ctx, seat.workspaceId, args.provider);
-    const [existing, ...extras] = rows;
-    for (const extra of extras) await ctx.db.delete(extra._id);
-    if (args.status === "unverified" && existing?.status === "valid") {
+    const seat = await adminSeat(ctx, args.workspaceId, args.userId);
+    if (!seat) return { ok: false, reason: "forbidden" };
+    const rows = await findKey(ctx, args.workspaceId, args.provider);
+    const matched = args.expectedId === null ? null : (rows.find((row) => row._id === args.expectedId) ?? null);
+    if (args.expectedId === null) {
+      if (rows.length > 0) return { ok: false, reason: "changed" };
+    } else if (!matched || matched.keyCipher !== args.expectedCipher) {
+      return { ok: false, reason: "changed" };
+    }
+    if (args.status === "unverified" && matched?.status === "valid") {
       return { ok: false, reason: "kept" };
+    }
+    for (const extra of rows) {
+      if (extra._id !== matched?._id) await ctx.db.delete(extra._id);
     }
     const now = Date.now();
     const fields = {
-      workspaceId: seat.workspaceId,
+      workspaceId: args.workspaceId,
       provider: args.provider,
       keyCipher: args.keyCipher,
       last4: args.last4,
       status: args.status,
       verifiedAt: args.status === "unverified" ? undefined : now,
       addedByUserId: args.userId,
-      addedByName: await nameInWorkspace(ctx, seat.workspaceId, args.userId),
+      addedByName: await nameInWorkspace(ctx, args.workspaceId, args.userId),
       addedAt: now,
     };
-    if (existing) await ctx.db.replace(existing._id, fields);
+    if (matched) await ctx.db.replace(matched._id, fields);
     else await ctx.db.insert("workspaceModelKeys", fields);
-    await recordWorkspaceEvent(ctx, { workspaceId: seat.workspaceId, userId: args.userId }, {
-      kind: existing ? "company_key_replaced" : "company_key_saved",
+    await recordWorkspaceEvent(ctx, { workspaceId: args.workspaceId, userId: args.userId }, {
+      kind: matched ? "company_key_replaced" : "company_key_saved",
       provider: args.provider,
     });
     return { ok: true, key: toAdminView(fields) };
