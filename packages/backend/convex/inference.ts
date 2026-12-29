@@ -3,6 +3,7 @@ import type { UserContent } from "ai";
 import { ConvexError, v } from "convex/values";
 
 import { internal } from "./_generated/api";
+import { recordContextForTurn } from "./appRecords/prompt";
 import { personalUsageSource } from "./billing/usageFunding";
 import {
   markAttached,
@@ -661,6 +662,7 @@ export const getRequestForStream = internalQuery({
 
     return {
       assistantId: assistant._id,
+      billingWorkspaceId: assistant.billingWorkspaceId,
       streamId,
       status: assistant.status,
       threadId: assistant.threadId,
@@ -698,6 +700,7 @@ export const getRequestForStream = internalQuery({
       // Another person's question must not be saved as something the user said.
       memoryEnabled: (memorySettings?.enabled ?? true) && !lastUserMessage?.fromSharedChat,
       agent,
+      appRecord: await recordContextForTurn(ctx, thread, userId, enabledServers, assistant.appRecordThreadId),
       mcpServers,
       signedOutServers,
       integrationsOff,

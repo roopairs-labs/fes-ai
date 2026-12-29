@@ -11,6 +11,8 @@
    can open one, and in explicit "public" mode they stay open to anyone. */
 
 export const PUBLIC_ALLOWLIST: Readonly<Record<string, string>> = {
+  "billing/workspace:view": "Reactive view of the authenticated caller’s active billing seat; no seat returns null.",
+  "autumn:listProducts": "Public plan catalog; workspace-specific pricing requires the caller’s active seat.",
   // Public listings and shell config with no per-user data.
   "integrationStore:listStore": "Public integration store listing; installs only shown to the signed-in caller.",
   "skillStore:listStore": "Public skill store listing; installs only shown to the signed-in caller.",
@@ -43,7 +45,4 @@ export const PUBLIC_ALLOWLIST: Readonly<Record<string, string>> = {
    builders. Each runs the same gate inside its implementation; the reason
    says where. */
 export const GATED_IN_IMPLEMENTATION: Readonly<Record<string, string>> = {
-  "autumn:createCustomer": "Autumn client API; autumn.ts identifyCustomer runs enforceAccess.",
-  "autumn:billingPortal": "Autumn client API; autumn.ts identifyCustomer runs enforceAccess.",
-  "autumn:listProducts": "Autumn client API; autumn.ts identifyCustomer runs enforceAccess.",
 };

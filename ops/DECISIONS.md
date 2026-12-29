@@ -839,3 +839,28 @@ One line each: when, who, what, why.
 - 2026-12-29 crew (fes-ai#639): The card sits in the existing Workspace settings card, which only owners and admins open. A member-facing "added by" line is not a screen in this slice. The query already returns that view, without the last four characters.
 - 2026-12-29 crew (fes-ai#639): Workspace keys share `MODEL_KEY_ENCRYPTION_KEY` with personal keys. The blob is bound, so a copied row does not open in another workspace. Rotating that env var retires both keyrings.
 - 2026-12-29 FESA-28 (fes-ai#635): Titles, summaries, voice, pictures, scheduled agents and locked chats never use a plan. Those run without the person asking for them, or need a provider that keeps nothing.
+- 2026-12-29 crew (fes-ai#641): A kept copy, not the app's own paging. Every call to an app needs someone's approval today and runs once. Fetching page 2 by itself would call an app without approval. So one page stays one page, and the reply says that it is.
+- 2026-12-29 crew (fes-ai#641): In memory, not in a table. One action writes a reply from start to end, so the copy ends with it. There is no schema change, nothing to clean up, and nothing in shared or locked chats. Up to 4 MB is kept for each reply, and the oldest answer goes first.
+- 2026-12-29 crew (fes-ai#641): Same access checks. Each read asks again whether the person still has access and still has the app connected. If not, the copy is dropped.
+- 2026-12-29 crew (fes-ai#641): Traces. Where tracing is switched on, what the model reads from this tool is traced like any other tool result. The whole answer isn't. Incognito chats are never traced.
+- 2026-12-29 crew (fes-ai#641): Repeats. A row counts once when an app sends an exact copy of it, id included, on two pages of one answer. Repeats in one list, or in the lines of different orders, all count, and the result mentions them where they share an id.
+- 2026-12-29 crew (fes-ai#641): A cursor alone means there is more. Some apps give one on the last page too, and then a whole list is called partial. The other way around, a wrong total goes out unmarked.
+- 2026-12-29 crew (fes-ai#641): Text from an app stays data. Names and values stay inside the app's block. A filter only compares words, numbers and dates. It is never a pattern or code.
+- 2026-12-29 crew (fes-ai#641): Two existing tests changed because what they pin changed: the note under a cut answer (`cutAnswers.test.ts`), and the list of tools that go away with Integrations (`integrationsReply.test.ts`).
+- 2026-12-29 FESA-28 (fes-ai#654): The app itself is unchanged. Someone who clicks Save key while the page is still scrolling can miss it too. Nothing is sent then, and a second click works. That's a change to how the form scrolls into view, not to a test, so it's tracked separately.
+- 2026-12-29 FESA-28 (fes-ai#654): `e2e/a11y/keep-focus.e2e.ts` and `e2e/company-key.e2e.ts` also press Save key. The first is about where the cursor goes and the second belongs to the workspace key work, so both are unchanged.
+- 2026-12-29 crew (fes-ai#643): The line doesn't depend on what the model wrote. The first version looked for words that already say it, and ordinary sentences about something else matched them. So a reply can say it twice, and it can't leave it out.
+- 2026-12-29 crew (fes-ai#643): The line is in English, like the rest of the app.
+- 2026-12-29 crew (fes-ai#643): Only text. A document or chart made in the reply isn't changed. The line stands in the reply beside it.
+- 2026-12-29 crew (fes-ai#643): A stopped reply keeps only what was on screen, as today, so it gets no line.
+- 2026-12-29 crew (fes-ai#643): In `inference/stream.ts` this adds four lines and changes none.
+- 2026-12-29 FESA-28 (fes-ai#642): Shared chats carry no model today, so whoever continues one keeps their own pick and never reaches the author's plan. There's no note about it, because that would tell them how the author pays.
+- 2026-12-29 FESA-28 (fes-ai#642): Someone on a paid plan who removes their key keeps the model they picked. It then runs on our key, as every catalog model does for them today.
+- 2026-12-29 FESA-28 (fes-ai#656): Requests say they come from `fes_ai` and go to xAI's public API address.
+- 2026-12-29 FESA-28 (fes-ai#656): The card in Settings also shows the code to type, as it does for ChatGPT, though the link already carries it.
+- 2026-12-29 crew (fes-ai#649): The review receives the link values through the fragment. The backend stores one immutable private attachment, and a message stores a reference rather than another plaintext copy. The model sees the app name, kind and ID as untrusted data, not the label, URL or endpoint.
+- 2026-12-29 crew (fes-ai#649): An ordinary new record chat uses the same server-side workspace rule as any other new chat. Association with a workspace does not expose its private attachment.
+- 2026-12-29 crew (fes-ai#648): The app's code has to be a whole value in `code`, `error_code`, `errorCode` or `error`, or in one field the entry names. The same word inside a sentence, a list, or an answer that worked doesn't count.
+- 2026-12-29 crew (fes-ai#648): Retry goes away on the whole reply, also when another app in it worked. It would ask the same question again and meet the same answer. The next message is the way on.
+- 2026-12-29 crew (fes-ai#648): A batch that partly ran keeps its Retry, as before. The app is blocked for the rest of that reply, and the model tells the person that AI was turned off.
+- 2026-12-29 crew (fes-ai#648): The browser test stack writes its settings in single quotes, because this one is JSON.

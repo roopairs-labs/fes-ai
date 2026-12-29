@@ -123,7 +123,7 @@ function readModel(entry: unknown): (PlanModel & { created: number }) | null {
     id,
     name: modelName(id),
     vision: list(takes).includes("image"),
-    reasoning: efforts.includes("medium"),
+    reasoning: efforts.includes("low") && efforts.includes("medium"),
     created: positive(created) ?? 0,
   };
 }

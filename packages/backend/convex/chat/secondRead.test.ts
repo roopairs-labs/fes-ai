@@ -1,6 +1,7 @@
 /// <reference types="vite/client" />
 import streaming from "@convex-dev/persistent-text-streaming/test";
 import { convexTest } from "convex-test";
+import { seedBillingWorkspace } from "../../tests/fixtures/autumn";
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 
 import { api } from "../_generated/api";
@@ -53,6 +54,7 @@ beforeEach(() => {
   // Fake, split so the secret scan doesn't read it as a real key.
   vi.stubEnv("OPENROUTER_API_KEY", "sk-or-" + "test-deployment");
   vi.stubEnv("AUTUMN_SECRET_KEY", "test-only-placeholder");
+  vi.stubEnv("FES_WORKSPACE_BILLING", "on");
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const request = new Request(input, init);
     const { hostname, pathname } = new URL(request.url);
@@ -77,6 +79,7 @@ async function longChat() {
   const t = convexTest(schema, modules);
   streaming.register(t);
   const threadId = await t.run(async (ctx) => {
+    await seedBillingWorkspace(ctx, ANN.subject);
     await ctx.db.insert("models", {
       slug: "acme/small",
       displayName: "Small",

@@ -20,6 +20,7 @@ import {
 import { approvedLine, cleanWords, describeGatedCall } from "./agentKit/plainWords";
 import { appSaysValidator, wordingValidator } from "./agentKit/validators";
 import type { ResolvedAgent } from "./agentKit/spec";
+import { aiOffSentence, appsWithAiOff } from "./connectedApps/aiOff";
 import { isComposioReady } from "./connectors/state";
 import { signInAgain } from "./inference/callOutcome";
 import { isUnreached, readMcpFailure } from "./inference/mcpDiagnostics";
@@ -780,10 +781,11 @@ async function closeUnusedApprovals(ctx: MutationCtx, threadId: Id<"threads">) {
     const server = row.serverId ? await ctx.db.get(row.serverId) : null;
     const expired = server?.authExpiredAt ? signInAgain(row.integration) : null;
     const problem = await approvalBindingProblem(ctx, row);
+    const aiOff = appsWithAiOff(reply?.phases).includes(row.integration) ? aiOffSentence(row.integration) : null;
     const unreached = couldNotReach(reply, row)
       ? `${row.integration} couldn't be reached. ${ASK_AGAIN}`
       : null;
-    await revoke(ctx, row, "cancelled", problem ?? expired ?? unreached ?? REPLY_ENDED);
+    await revoke(ctx, row, "cancelled", problem ?? expired ?? aiOff ?? unreached ?? REPLY_ENDED);
   }
 }
 
@@ -854,6 +856,7 @@ export async function drainApprovalContinuation(
       now,
       approvalId: row._id,
       ownKey: asked?.ownKey,
+      appRecordThreadId: asked?.appRecordThreadId,
     });
     // Bound to this exact stream: a retried or edited reply gets a new one.
     await ctx.db.patch(row._id, { continuationStreamId: turn.streamId });

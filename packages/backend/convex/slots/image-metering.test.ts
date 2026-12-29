@@ -1,8 +1,10 @@
 /// <reference types="vite/client" />
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { seedBillingWorkspace } from "../../tests/fixtures/autumn";
 import { internal } from "../_generated/api";
 import { internalAction } from "../_generated/server";
+import { workspaceBillingTarget } from "../billing/workspace";
 import schema from "../schema";
 import {
   MESSAGES_GATE,
@@ -52,6 +54,7 @@ const modules = {
 async function prepare() {
   const t = convexTest(schema, modules);
   const ids = await t.run(async (ctx) => {
+    const billingWorkspaceId = await seedBillingWorkspace(ctx, "alice");
     const threadId = await ctx.db.insert("threads", {
       userId: "alice",
       title: "Image pass",
@@ -66,8 +69,9 @@ async function prepare() {
       createdAt: Date.now(),
       updatedAt: Date.now(),
       status: "complete",
+      billingWorkspaceId,
     });
-    return { threadId, assistantId };
+    return { threadId, assistantId, billingWorkspaceId };
   });
   return {
     t,
@@ -118,7 +122,7 @@ test.each([0, 0.5, 1, 2])(
     const turn = { ...args, usageFactor, scaleFreeMessages: true };
     await t.action(internal.inference.finalizeAssistantTurn, turn);
     expect(billing.track).toHaveBeenCalledExactlyOnceWith({
-      customer_id: "alice",
+      customer_id: workspaceBillingTarget(args.billingWorkspaceId).customerId,
       feature_id: "messages",
       value: 1,
       idempotency_key: `${args.assistantId}:${args.streamId}:message`,
@@ -128,6 +132,7 @@ test.each([0, 0.5, 1, 2])(
     const charges = await t.run((ctx) => ctx.db.query("usageCharges").take(2));
     expect(charges).toHaveLength(1);
     expect(charges[0]).toMatchObject({
+      ...workspaceBillingTarget(args.billingWorkspaceId),
       feature: "messages",
       amount: 1,
       status: "settled",

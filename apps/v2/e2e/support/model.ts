@@ -13,7 +13,8 @@ export type Step = {
   takes?: number;
   cost?: number;
 } & (
-  /** Text for the person to read. */
+  /** Text for the person to read. "{tool:count}" in it is what the last tool
+   *  gave as its "count". */
   | { text: string }
   /** A tool call. The reply goes on to its next step once the tool answers. */
   | ToolCall
@@ -28,6 +29,7 @@ export type Reply = {
   to: string;
   /** What the chat is called in the sidebar. */
   title?: string;
+  expectedRecordId?: string;
   steps: Step[];
 };
 
@@ -89,11 +91,24 @@ export async function answerModel(request: Request): Promise<Response> {
   }
 
   const answered = messages.slice(asked + 1).filter(({ role }) => role === "assistant").length;
-  const step = reply?.steps[answered] ?? { text: "No test wrote a reply to this message." };
+  const recordIds = messages
+    .filter(({ role }) => role === "system" || role === "developer")
+    .flatMap(({ content }) => textOf(content).split("\n"))
+    .filter((line) => line.startsWith("{") && line.includes('"kind":"job"') && line.includes('"integration":'))
+    .map((line) => line.match(/"id":"(\d+)"/)?.[1]);
+  const recordMatches = reply?.expectedRecordId === undefined ||
+    (recordIds.length === 1 && recordIds[0] === reply.expectedRecordId);
+  const step = !recordMatches
+    ? { text: "The fixture did not receive the expected record." }
+    : reply?.steps[answered] ?? { text: "No test wrote a reply to this message." };
   if (match) match.streamed++;
   if (step.wait) await new Promise((done) => setTimeout(done, step.wait));
-  return play(model, step);
+  const lastResult = textOf(messages.findLast(({ role }) => role === "tool")?.content);
+  return play(model, "text" in step ? { ...step, text: withResults(step.text, lastResult) } : step);
 }
+
+const withResults = (text: string, result: string) =>
+  text.replace(/\{tool:(\w+)\}/g, (_, name: string) => new RegExp(`"${name}":"?([^",}]+)`).exec(result)?.[1] ?? `no ${name}`);
 
 const checkedKeys = new Set<string>();
 

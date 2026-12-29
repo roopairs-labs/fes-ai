@@ -1,6 +1,5 @@
 "use client";
 
-import { useUser } from "@clerk/nextjs";
 import Link from "next/link";
 import {
   IconCreditCardFilled,
@@ -115,9 +114,8 @@ function MenuTop({ children }: { children: React.ReactNode }) {
    Unknown usage leaves the block out: billing may never answer, and the rows
    below don't need it. */
 function PlanUsage() {
-  const { user } = useUser();
-  const { customer, isLoading, error } = useCustomer();
-  const usage = useCachedUsage(user?.id, customer, isLoading || error != null);
+  const { buyer, customer, isLoading, error } = useCustomer();
+  const usage = useCachedUsage(buyer, customer, isLoading || error != null);
   return (
     usage && (
       <MenuTop>

@@ -68,11 +68,11 @@ const storedRefresh = async (t: T) => {
 const sending = (t: T) => planFetch(actionCtx(t), ANN, ((input, init) => fetch(input, init)) as typeof fetch);
 const request = (t: T) => sending(t)("https://api.x.ai/v1/responses", { method: "POST", body: "{}" });
 
-async function reply(answers: Answers, { thinking = false } = {}) {
+async function reply(answers: Answers, { thinking = false, reasoning = true } = {}) {
   const t = setup();
   await connected(t);
   const asked = startAnswers(answers);
-  const model = grokModel({ modelId: "grok-test", reasoning: true, thinking, fetch: sending(t) });
+  const model = grokModel({ modelId: "grok-4.7", reasoning, thinking, fetch: sending(t) });
   const sent = () => asked.filter(({ address }) => address === ADDRESS.responses);
   return { t, asked, sent, model };
 }
@@ -93,7 +93,7 @@ describe("a reply on the plan", () => {
     expect(headers.get("Authorization")).toBe("Bearer secret-access-0");
     expect(headers.get("User-Agent")).toBe("fes_ai");
     expect(JSON.parse(body)).toMatchObject({
-      model: "grok-test",
+      model: "grok-4.7",
       stream: true,
       store: false,
       parallel_tool_calls: false,
@@ -102,8 +102,16 @@ describe("a reply on the plan", () => {
     });
   });
 
-  test("asks for no thinking when it's off", async () => {
+  /* Left out, Grok 4.7 thinks harder than it does with Thinking on, and it
+     refuses to be told not to think. */
+  test("asks for the least thinking when it's off", async () => {
     const { model, sent } = await reply({ [ADDRESS.responses]: said });
+    await streamText({ model, prompt: "What broke?" }).text;
+    expect(JSON.parse(sent()[0]!.body).reasoning).toEqual({ effort: "low" });
+  });
+
+  test.each([true, false])("says nothing about thinking to a model that doesn't take it (%s)", async (thinking) => {
+    const { model, sent } = await reply({ [ADDRESS.responses]: said }, { thinking, reasoning: false });
     await streamText({ model, prompt: "What broke?" }).text;
     expect(JSON.parse(sent()[0]!.body)).not.toHaveProperty("reasoning");
   });
@@ -390,6 +398,7 @@ describe("the models a plan can use", () => {
             modelEntry("grok-4.20-multi-agent"),
             modelEntry("grok-imagine", { output_modalities: ["image"] }),
             modelEntry("grok-4.7-fast", { created: 3 }),
+            modelEntry("grok-one-effort", { capabilities: { reasoning_effort: ["medium"] } }),
             modelEntry("../odd"),
             null,
           ],
@@ -399,6 +408,7 @@ describe("the models a plan can use", () => {
     expect((await row(t))?.models?.list).toEqual([
       { id: "grok-4.7-fast", name: "Grok 4.7 Fast", vision: true, reasoning: true },
       { id: "grok-4.3", name: "Grok 4.3", vision: false, reasoning: false },
+      { id: "grok-one-effort", name: "Grok One Effort", vision: true, reasoning: false },
     ]);
     expect(asked[0]!.headers.get("User-Agent")).toBe("fes_ai");
   });

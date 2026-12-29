@@ -484,9 +484,9 @@ function removeThreadLocally(
 
 /** At a limit, the server says so in words: show them. Any other error is
  *  still the caller's. */
-function showLimit(error: unknown, code: string) {
+function showLimit(error: unknown, ...codes: string[]) {
   const data = (error as { data?: { code?: string; message?: string } }).data;
-  if (data?.code !== code || !data.message) throw error;
+  if (!data?.code || !codes.includes(data.code) || !data.message) throw error;
   showToast(data.message);
 }
 
@@ -632,7 +632,7 @@ export function useThreadActions() {
         try {
           await compactThread({ threadId });
         } catch (error) {
-          showLimit(error, "COMPACT_LIMIT");
+          showLimit(error, "COMPACT_LIMIT", "COMPACT_UNAVAILABLE", "COMPACT_PLAN_REQUIRED", "COMPACT_BALANCE", "WORKSPACE_BILLING_UNAVAILABLE");
         }
       },
     }),

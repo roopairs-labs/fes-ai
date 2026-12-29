@@ -1,5 +1,6 @@
 import { expect, test } from "../support/fixtures";
 import { lockChat, sendLocked } from "./helpers";
+import { sendKey } from "../settings/helpers";
 
 test("a locked chat without a key leads to Settings, and tries again once there is one", async ({
   browserName,
@@ -26,7 +27,7 @@ test("a locked chat without a key leads to Settings, and tries again once there 
 
   await chat.getByRole("button", { name: "Open Settings" }).click();
   await page.getByLabel("OpenRouter API key").fill(`made-up-key-${browserName}`);
-  await page.getByRole("button", { name: "Save key" }).click();
+  await sendKey(page);
   await expect(page.getByText(/^Ends in .* · Working/)).toBeVisible();
   await page.getByRole("button", { name: "Back", exact: true }).click();
   await page.getByRole("button", { name: "Locked chat, open Ice machine" }).click();

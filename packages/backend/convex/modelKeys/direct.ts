@@ -1,24 +1,29 @@
 import { internal } from "../_generated/api";
 import type { ActionCtx } from "../_generated/server";
-import type { DirectProvider } from "../inference/directNames";
 import type { ModelRoute } from "../inference/modelRoute";
 import { keyAnswers, modelOnSavedKey } from "./answers";
 import { loadSavedKey, type ModelKeyProblem } from "./resolve";
+import type { ModelKeyProvider } from "./tables";
 
 export type DirectRoute =
   | { ok: true; route: Extract<ModelRoute, { kind: "key" }> }
-  | { ok: false; problem: ModelKeyProblem; provider: DirectProvider };
+  | { ok: false; problem: ModelKeyProblem; provider: ModelKeyProvider };
 
 /** The way to a model someone picked on the OpenAI or Anthropic key they saved.
  *  Null when they have none for that model, and OpenRouter serves it as always.
  *  A saved key that doesn't work is a problem to tell them about: the reply
  *  never moves to another way of paying by itself. Nor does it when a key was
- *  removed or saved after it was sent (`ownKey`, sentOn.ts). */
+ *  removed or saved after it was sent (`ownKey`, sentOn.ts). One sent on their
+ *  OpenRouter key takes the usual route, unless that key was turned off since. */
 export async function resolveDirectRoute(
   ctx: ActionCtx,
-  { userId, slug, ownKey }: { userId: string; slug: string | undefined; ownKey?: DirectProvider | null },
+  { userId, slug, ownKey }: { userId: string; slug: string | undefined; ownKey?: ModelKeyProvider | null },
 ): Promise<DirectRoute | null> {
   if (ownKey === null) return null;
+  if (ownKey === "openrouter") {
+    const saved = await ctx.runQuery(internal.modelKeys.manage.keyForResolver, { userId, provider: ownKey });
+    return saved?.held ? { ok: false, problem: `key_${saved.held}`, provider: ownKey } : null;
+  }
   const notOnKey: DirectRoute | null = ownKey ? { ok: false, problem: "key_gone", provider: ownKey } : null;
   const model = modelOnSavedKey(slug);
   if (!model) return notOnKey;

@@ -1,6 +1,16 @@
 import { baseURL } from "./server";
 
 type Pool = "usage" | "extra_usage" | "messages";
+type Call =
+  | "customerReads"
+  | "holds"
+  | "confirms"
+  | "releases"
+  | "tracks"
+  | "checkouts"
+  | "attaches"
+  | "cancels"
+  | "portals";
 type Fixture = {
   plan?: string;
   available: boolean;
@@ -10,7 +20,7 @@ type Fixture = {
   checkoutAvailable?: boolean;
   creditsCheckout?: { amount: number; returnUrl: string };
   balances: Record<Pool, number>;
-  calls: { customerReads: number; holds: number; confirms: number; releases: number; tracks: number };
+  calls: Record<Call, number>;
   locks: Map<string, { pool: Pool; amount: number }>;
   confirmations: Set<string>;
 };
@@ -36,7 +46,17 @@ export function setBillingFixture(
     available: true,
     ...fixture,
     balances: { usage: fixture.plan ? 1 : 0, extra_usage: 0, messages: 15, ...fixture.balances },
-    calls: { customerReads: 0, holds: 0, confirms: 0, releases: 0, tracks: 0 },
+    calls: {
+      customerReads: 0,
+      holds: 0,
+      confirms: 0,
+      releases: 0,
+      tracks: 0,
+      checkouts: 0,
+      attaches: 0,
+      cancels: 0,
+      portals: 0,
+    },
     locks: new Map(),
     confirmations: new Set(),
   });
@@ -77,7 +97,7 @@ export async function answerAutumn(request: Request) {
   } =
     request.method === "POST" ? await request.json() : {};
   const id = body.id ?? body.customer_id ?? url.searchParams.get("customer_id") ??
-    url.pathname.match(/^\/v1\/customers\/([^/]+)$/)?.[1] ?? "";
+    url.pathname.match(/^\/v1\/customers\/([^/]+)(?:\/billing_portal)?$/)?.[1] ?? "";
   let fixture = customers.get(id);
   if (!fixture && id && ["/v1/check", "/v1/track"].includes(url.pathname)) {
     setBillingFixture(id, {});
@@ -91,13 +111,23 @@ export async function answerAutumn(request: Request) {
   }
   if (url.pathname === "/v1/products_beta") {
     return Response.json({
-      list: ["free", "mini", "turbo", "mega"].map((plan) => ({
+      list: ["free", "mini", "turbo", "mega"].map((plan, index) => ({
         id: plan,
         scenario: plan === (fixture?.plan ?? "free") ? "active" : fixture?.plan ? "upgrade" : "new",
+        items: plan === "free" ? [] : [{ type: "price", interval: "month", price: 8.25 + index }],
       })),
     });
   }
+  if (fixture && url.pathname.endsWith("/billing_portal")) {
+    fixture.calls.portals++;
+    return Response.json({ customer_id: id, url: "https://billing.stripe.com/p/session/local-portal-fixture" });
+  }
+  if (fixture && (url.pathname === "/v1/attach" || url.pathname === "/v1/cancel")) {
+    fixture.calls[url.pathname === "/v1/attach" ? "attaches" : "cancels"]++;
+    return Response.json({ success: true, customer_id: id });
+  }
   if (url.pathname === "/v1/checkout" && body.success_url) {
+    if (fixture) fixture.calls.checkouts++;
     const target = new URL(body.success_url);
     if (target.origin !== baseURL) return new Response(null, { status: 400 });
     if (body.product_id === "extra_usage") {

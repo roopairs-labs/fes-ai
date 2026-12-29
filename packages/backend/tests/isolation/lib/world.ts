@@ -93,6 +93,7 @@ export const SETTINGS: Record<string, string> = {
   COMPOSIO_API_KEY: "placeholder-not-a-key",
   // No billing, which counts everyone as paid.
   AUTUMN_SECRET_KEY: "",
+  FES_WORKSPACE_BILLING: "on",
   SITE_URL: "https://fes.test",
   FES_COMPANY_KEY: "on",
   FES_INVITE_EMAIL: "on",

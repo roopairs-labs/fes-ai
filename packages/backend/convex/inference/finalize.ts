@@ -8,7 +8,9 @@ import { flushBraintrust } from "../braintrust";
 import { addSupermemoryDocument } from "../supermemory";
 import { chargeUsage, FREE_MESSAGES_FEATURE_ID, sendCharge } from "../usageLedger";
 import { accessGateFor, type AccessGate } from "../membership/accessGate";
+import { workspaceBillingTarget } from "../billing/workspace";
 import { bestEffort } from "./bestEffort";
+import { readCapabilityGates } from "./capabilityGates";
 import { AI_COST_FEATURE_ID, MODEL_IDS, type ModelKey } from "./billing";
 import { replyModelAnalytics } from "./modelRoute";
 import { turnTelemetry } from "./turnTelemetry";
@@ -151,6 +153,7 @@ export const finalizeAssistantTurnArgs = {
   threadId: v.id("threads"),
   streamId: v.string(),
   customerId: v.string(),
+  billingWorkspaceId: v.optional(v.id("workspaces")),
   model: v.string(),
   // The OpenRouter slug that actually served the turn — differs from the
   // tier default when an admin override is active. Optional for scheduled
@@ -351,9 +354,10 @@ export async function finalizeAssistantTurn(
   // Billing is NOT best-effort. Every charge is written to the usage ledger
   // first and retried by its sweeper until Autumn confirms it, so a slow API,
   // a 500, or this isolate going away can only delay a charge — never drop it.
-  if (!args.chargeReceipt && !skipBalanceCharge && args.isPaid) {
+  const billingTarget = args.billingWorkspaceId && workspaceBillingTarget(args.billingWorkspaceId);
+  if (billingTarget && !args.chargeReceipt && !skipBalanceCharge && args.isPaid) {
     await chargeUsage(ctx, {
-      customerId: args.customerId,
+      ...billingTarget,
       idempotencyKey: `${args.assistantId}:${args.streamId}:ai`,
       feature: AI_COST_FEATURE_ID,
       amount: turnCost * args.usageFactor,
@@ -362,7 +366,7 @@ export async function finalizeAssistantTurn(
       assistantAttempt: { kind: "standard", id: args.streamId },
       messageCost: turnCost,
     });
-  } else if (!args.chargeReceipt && !skipBalanceCharge) {
+  } else if (billingTarget && !args.chargeReceipt && !skipBalanceCharge) {
     // Free customers are metered by message count, not dollars — but the
     // message still carries what it cost so the usage tab can show it.
     // An image pass unlocks the model, not extra allowance: every successful
@@ -370,7 +374,7 @@ export async function finalizeAssistantTurn(
     const messageUnits =
       modelKey === "Image" || !args.scaleFreeMessages ? 1 : args.usageFactor;
     await chargeUsage(ctx, {
-      customerId: args.customerId,
+      ...billingTarget,
       idempotencyKey: `${args.assistantId}:${args.streamId}:message`,
       feature: FREE_MESSAGES_FEATURE_ID,
       amount: messageUnits,
@@ -395,11 +399,10 @@ export async function finalizeAssistantTurn(
   // Billing above settles regardless; what follows sends the user's data
   // to providers (Supermemory, the compaction model), so it only runs while
   // they still have access. A failed read counts as no access.
-  const access = accessGateFor(ctx, args.customerId);
+  const access = accessGateFor(ctx, args.customerId, { billingWorkspaceId: args.billingWorkspaceId });
+  const mayCompact = !args.incognito && (args.isPaid || !readCapabilityGates().compaction);
   const stillAllowed =
-    args.memoryActive || (args.isPaid && !args.incognito)
-      ? await access.allowed()
-      : false;
+    args.memoryActive || mayCompact ? await access.allowed() : false;
 
   if (args.memoryActive && stillAllowed) {
     const saved = await bestEffort(
@@ -422,13 +425,15 @@ export async function finalizeAssistantTurn(
     }
   }
 
-  if (args.isPaid && !args.incognito && stillAllowed) {
+  if (mayCompact && stillAllowed) {
     await bestEffort(
       "auto-compaction scheduling",
       ctx.runMutation(internal.compaction.maybeScheduleCompaction, {
         threadId: args.threadId,
         customerId: args.customerId,
+        billingWorkspaceId: args.billingWorkspaceId,
         ...(skipBalanceCharge ? { skipBalanceCharge } : {}),
+        ...(args.isPaid ? {} : { unpaid: true }),
       }),
     );
   }

@@ -3,7 +3,11 @@ import { jsonSchema, tool, type Tool } from "ai";
 import { approvalToolMeta, type ApprovalToolMeta } from "../agentKit/approvalCurrentValues";
 import { ACCESS_ENDED_TOOL_RESULT } from "./accessGuard";
 import { AccessEndedError, isAccessDenial } from "../membership/accessGate";
+import { aiOffFromHere, httpFailure, isAiOff, McpAiOffError, saysAiOff, throwIfAiOff } from "../connectedApps/aiOffAnswer";
 import { isComposioMcpUrl } from "../connectors/composioApi";
+import { createKeptAnswers } from "./appAnswers/keptAnswers";
+import { READ_APP_ANSWER_NAME } from "./appAnswers/notes";
+import type { AppAnswer } from "./appAnswers/shape";
 import {
   approvedCallFailure,
   batchOutcome,
@@ -17,7 +21,6 @@ import { checkedSchema } from "./checkedSchema";
 import { frameIntegrationData, frameIntegrationTools } from "./dataFrame";
 import {
   createMcpFailureDiagnostic,
-  diagnosticFromHttpResponse,
   diagnosticFromMcpPayload,
   diagnosticFromThrownError,
   explainExpiredSignIn,
@@ -64,15 +67,9 @@ const REQUEST_TIMEOUT_MS = 8_000;
 const TOOL_NAME = /^[\w./:-]{1,128}$/;
 /** Most tools/list pages read for one listing (MCP pagination). */
 const MAX_LIST_PAGES = 5;
-/** Per-call cap on how much tool output we hand back to the model. */
+/** The most of one answer the model reads at a time. The rest stays within
+ *  its reach for the reply (appAnswers/keptAnswers.ts). */
 const MAX_TOOL_RESULT_CHARS = 16_000;
-/** Our line under an answer the cap cut. A call may change something, so only
- *  one that just looked something up is worth asking for less. */
-const CUT_ANSWER = `FES AI cut this answer at ${MAX_TOOL_RESULT_CHARS.toLocaleString("en-US")} characters, so it isn't all the app sent.`;
-const ASK_FOR_LESS = "fewer items, a narrower search or one page";
-const CUT_ANSWER_NOTE = `${CUT_ANSWER} If the call only looked something up, ask the app for less (${ASK_FOR_LESS}). Never repeat a call that sends or changes something.`;
-/** An approved call runs once, so another lookup is the user's to ask for. */
-const CUT_APPROVED_ANSWER_NOTE = `${CUT_ANSWER} Tell the user you only saw part of it, and don't make another call for the rest in this reply. If this one only looked something up, you may offer a narrower lookup (${ASK_FOR_LESS}).`;
 /** The most of one MCP answer (JSON or SSE) we will buffer: initialize,
  *  tools/list and tools/call alike. A bigger answer is refused unread. */
 export const MAX_MCP_BODY_BYTES = 4 * 1024 * 1024;
@@ -334,12 +331,13 @@ async function handshake(
   }, beforeRequest);
   if (!initRes.ok) {
     throw new McpFailureError(
-      await diagnosticFromHttpResponse("initialize", initRes),
+      await httpFailure(url, "initialize", initRes),
     );
   }
   const sessionId = initRes.headers.get("mcp-session-id") ?? undefined;
   const msg = await readRpcMessage(initRes, 1);
   if (msg?.error) {
+    throwIfAiOff(url, "initialize", msg.error);
     throw new McpFailureError(
       diagnosticFromMcpPayload(
         "initialize",
@@ -497,13 +495,14 @@ export async function mcpListTools(
       }, beforeRequest);
       if (!res.ok) {
         throw new McpFailureError(
-          await diagnosticFromHttpResponse("tools/list", res),
+          await httpFailure(url, "tools/list", res),
         );
       }
       const msg = await readRpcMessage(res, id);
       // A server without tools may not know the method at all.
       if (msg?.error?.code === METHOD_NOT_FOUND) break;
       if (msg?.error) {
+        throwIfAiOff(url, "tools/list", msg.error);
         throw new McpFailureError(
           diagnosticFromMcpPayload(
             "tools/list",
@@ -603,6 +602,16 @@ function flattenContent(result: unknown): string {
   return "";
 }
 
+/** Everything in a result that can be read, uncut. Some apps write a sentence in
+ *  the text and put the list itself in `structuredContent`. */
+function wholeAnswer(result: unknown): AppAnswer {
+  const { content, structuredContent } = (result ?? {}) as { content?: unknown; structuredContent?: unknown };
+  const blocks = (Array.isArray(content) ? content : []) as ({ type?: string; text?: unknown } | null)[];
+  const texts = blocks.flatMap((block) => (block?.type === "text" && typeof block.text === "string" ? [block.text] : []));
+  if (structuredContent && !texts.some((text) => /^\s*[[{]/.test(text))) texts.push(JSON.stringify(structuredContent));
+  return { texts, unreadable: blocks.filter((block) => block?.type && block.type !== "text").length };
+}
+
 /** Composio's answer to a call the app refused: `successful: false` at the top.
  *  Further in it is about one item of an answer that worked. */
 function saysUnsuccessful(text: string): boolean {
@@ -621,7 +630,11 @@ export type McpCallResult = {
   partly?: BatchResults;
   /** The answer was longer than the caller's cap and has been clipped. */
   truncated: boolean;
+  /** All of it, unless the call failed. */
+  answer?: AppAnswer;
   failure?: McpFailureDiagnostic;
+  /** The app says that AI is turned off in it, after some of a batch worked. */
+  aiOff: boolean;
 };
 
 /**
@@ -695,7 +708,7 @@ export async function mcpCallTool(
       );
     }
     if (!res.ok) {
-      const diagnostic = await diagnosticFromHttpResponse(toolName, res);
+      const diagnostic = await httpFailure(url, toolName, res);
       // A 5xx (a gateway's 502/503/504 included) can come from a proxy after
       // the server already ran the call, so it proves nothing about the
       // outcome. Only a 4xx is the server's own answer.
@@ -710,6 +723,7 @@ export async function mcpCallTool(
     }
     answered = true;
     if (msg?.error) {
+      throwIfAiOff(url, toolName, msg.error);
       const Failure = isNotAccepted(msg.error.code) ? McpCallTurnedDownError : McpCallAnsweredError;
       throw new Failure(
         explainExpiredSignIn(
@@ -734,6 +748,9 @@ export async function mcpCallTool(
     // isError.
     const refused =
       Boolean((result as { isError?: boolean })?.isError) || saysUnsuccessful(raw) || Boolean(batch?.failed);
+    const aiOff = refused && saysAiOff(url, [raw, (result as { structuredContent?: unknown }).structuredContent]);
+    // Actions in a batch that worked were done all the same.
+    if (aiOff && !batch?.worked) throw new McpAiOffError(toolName);
     const failure = refused && !partly
       ? explainExpiredSignIn(
           explainRefusal(diagnosticFromMcpPayload(toolName, result, text), { fromComposio, answer: raw }),
@@ -745,6 +762,7 @@ export async function mcpCallTool(
         isError: true,
         truncated: false,
         failure,
+        aiOff,
       };
     }
     return {
@@ -752,12 +770,14 @@ export async function mcpCallTool(
       isError: false,
       ...(partly ? { partly } : {}),
       truncated,
+      answer: wholeAnswer(result),
+      aiOff,
     };
   } catch (error) {
     if (error instanceof AccessEndedError) throw error;
     if (error instanceof McpCallRefusedError) throw error;
     if (outer?.aborted) throw new McpAbortedError();
-    if (error instanceof McpDeliveryUnknownError) throw error;
+    if (error instanceof McpDeliveryUnknownError || error instanceof McpAiOffError) throw error;
     if (error instanceof McpFailureError && answered) throw error;
     const diagnostic = withMcpOperation(
       diagnosticFromThrownError(toolName, error),
@@ -898,11 +918,23 @@ export function createMcpGatewayTools({
   preloadTools: (
     integration: string,
   ) => Promise<{ server: string; toolLines: string[] } | null>;
+  /** What to add to a finished reply when an app's list was only part of it, or
+   *  nothing. */
+  partialListLine: (reply: string) => string;
 } {
-  const dispatchTo = (server?: McpServerConfig) => async () =>
-    beforeDispatch ? await beforeDispatch(server) : true;
-  const accessAllowed = dispatchTo();
   const keyOf = (server: McpServerConfig) => server.id ?? server.name;
+  /** The servers that said in this turn that AI is turned off in their app.
+   *  Nothing more is sent to them. It isn't saved, so the next turn asks again. */
+  const aiOff = new Set<string>();
+  const nowAiOff = (server: McpServerConfig, operation: string) => {
+    aiOff.add(keyOf(server));
+    return new McpAiOffError(operation, server.name);
+  };
+  const dispatchTo = (server?: McpServerConfig) => async () => {
+    if (server && aiOff.has(keyOf(server))) throw nowAiOff(server, "tools/list");
+    return beforeDispatch ? await beforeDispatch(server) : true;
+  };
+  const accessAllowed = dispatchTo();
 
   // The servers this turn already saved as working.
   const working = new Set<string>();
@@ -969,6 +1001,7 @@ export function createMcpGatewayTools({
         diagnosticFromThrownError("tools/list", error),
         server.name,
       );
+      if (isAiOff(failure)) throw nowAiOff(server, "tools/list");
       await saveServerResult(server, { failure });
       throw new McpFailureError(failure);
     });
@@ -994,6 +1027,20 @@ export function createMcpGatewayTools({
       ),
       skipped: findServer(skippedServers, integration),
     });
+
+  const keptAnswers = createKeptAnswers<McpServerConfig>({
+    maxChars: MAX_TOOL_RESULT_CHARS,
+    whyNot: async (server) => {
+      try {
+        return (await dispatchTo(server)()) ? null : ACCESS_ENDED_TOOL_RESULT;
+      } catch (error) {
+        if (isAccessDenial(error)) return ACCESS_ENDED_TOOL_RESULT;
+        if (error instanceof McpCallRefusedError) return error.refusal.message;
+        if (error instanceof McpAiOffError) return failureForModel(server.name, error.diagnostic);
+        throw error;
+      }
+    },
+  });
 
   const listTool = tool({
     description:
@@ -1097,6 +1144,7 @@ export function createMcpGatewayTools({
           error: formatMcpFailureDiagnostic(diagnostic),
           ...reconnecting(diagnostic, server.id),
         });
+        if (isAiOff(diagnostic)) return failureForModel(server.name, diagnostic);
         return `Couldn't reach ${server.name}:\n${failureForModel(server.name, diagnostic)}`;
       }
     },
@@ -1215,6 +1263,10 @@ export function createMcpGatewayTools({
           await onToolResult({ server: server.name, tool: toolName, ok: false, error: reason });
           return message;
         }
+        if (error instanceof McpAiOffError) {
+          await fail(server.name, error.diagnostic);
+          return failureForModel(server.name, error.diagnostic);
+        }
         const failure = callNotSent(
           explained(
             server,
@@ -1288,6 +1340,8 @@ export function createMcpGatewayTools({
           },
         );
         const { failure, partly } = result;
+        if (result.aiOff) aiOff.add(keyOf(server));
+        const withAiOff = (answer: string) => (result.aiOff ? `${answer}\n${aiOffFromHere(server.name)}` : answer);
         const approved = settle && failure ? approvedCallFailure(server.name, failure, "answered") : undefined;
         const batch = partly ? batchOutcome(partly) : undefined;
         await settle?.(approved?.outcome ?? batch ?? { ok: true });
@@ -1306,12 +1360,22 @@ export function createMcpGatewayTools({
           ...(answeredError ? { answeredError } : {}),
           ...(failure ? reconnecting(failure, server.id) : {}),
         });
-        if (failure) return failureForModel(server.name, approved?.forModel ?? failure);
-        const framed = frameIntegrationData(server.name, result.text);
-        const note = settle ? CUT_APPROVED_ANSWER_NOTE : CUT_ANSWER_NOTE;
-        const answer = result.truncated ? `${framed}\n${note}` : framed;
-        return partly && settle ? `${answer}\n${PARTLY_RAN_GUIDANCE}` : answer;
-      } catch (error) {
+        if (failure) return withAiOff(failureForModel(server.name, approved?.forModel ?? failure));
+        const { text, note } = keptAnswers.view(
+          {
+            server,
+            request: rawArgs,
+            answer: result.answer ?? { texts: [result.text], unreadable: 0 },
+            partly: Boolean(partly),
+            approved: Boolean(settle),
+          },
+          result,
+        );
+        const framed = frameIntegrationData(server.name, text);
+        const answer = note ? `${framed}\n${note}` : framed;
+        return withAiOff(partly && settle ? `${answer}\n${PARTLY_RAN_GUIDANCE}` : answer);
+      } catch (caught) {
+        const error = caught instanceof McpAiOffError ? nowAiOff(server, toolName) : caught;
         if (isAccessDenial(error)) return endedForAccess();
         if (error instanceof McpAbortedError) return cancelled();
         if (error instanceof McpRedirectNotFollowedError) {
@@ -1359,7 +1423,7 @@ export function createMcpGatewayTools({
                 ? "never sent"
                 : error instanceof McpDeliveryUnknownError
                   ? "no answer"
-                  : error instanceof McpCallTurnedDownError
+                  : error instanceof McpAiOffError || error instanceof McpCallTurnedDownError
                     ? "turned down"
                     : "answered",
             )
@@ -1416,7 +1480,9 @@ export function createMcpGatewayTools({
     tools: {
       [MCP_LIST_TOOLS_NAME]: listTool,
       [MCP_CALL_TOOL_NAME]: callTool,
+      [READ_APP_ANSWER_NAME]: keptAnswers.readTool,
     },
     preloadTools,
+    partialListLine: keptAnswers.missingFrom,
   };
 }

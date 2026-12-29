@@ -17,6 +17,7 @@ import {
 } from "@tabler/icons-react";
 import { api } from "@whirl/backend/convex/_generated/api";
 import { planProblemMessage, type PlanProblem } from "@whirl/backend/convex/aiPlans/problems";
+import { appsWithAiOff } from "@whirl/backend/convex/connectedApps/aiOff";
 import { isKeyRefusal } from "@whirl/backend/convex/modelKeys/refusalWords";
 import { KEY_PROVIDERS } from "@whirl/backend/convex/modelKeys/providers";
 
@@ -48,6 +49,7 @@ import { useClock } from "@/lib/use-clock";
 import { useOptionalQuery } from "@/lib/use-optional-query";
 import { useTypewriter } from "@/lib/use-typewriter";
 import { useView } from "@/lib/view";
+import { AiOffNotice } from "./ai-off-notice";
 import { ArtifactActivityScope } from "./artifacts/artifact-activity";
 import { CheckpointMenu } from "./checkpoint-menu";
 import { GeneratedImageSlot } from "./generated-image";
@@ -112,7 +114,7 @@ const MODEL_KEY_COPY: Record<
   },
   key_workspace_off: {
     headline: (provider) => `Your workspace turned off using your own ${provider} key.`,
-    subline: "Pick another model, then try again.",
+    subline: "Pick another model to keep going.",
   },
   key_gone: {
     headline: (provider) => `This message was for your ${provider} key, which can't answer it now.`,
@@ -318,6 +320,7 @@ export function AssistantMessage({
       (item.type === "phase" && isCompactPhase(item.phase)),
   );
   const toReconnect = serversToReconnect(message.phases);
+  const aiOffIn = appsWithAiOff(message.phases);
   /* The live indicator is ONE persistent element (the slot after the plan
      below) so phase-to-phase changes morph in place. Keyed plan items
      remount as the plan restructures (phase-0 + phase-1 collapse into
@@ -453,6 +456,7 @@ export function AssistantMessage({
       {terminal && toReconnect.length > 0 && (
         <ReconnectCards serverIds={toReconnect} animate={sawLive} />
       )}
+      {terminal && aiOffIn.length > 0 && <AiOffNotice apps={aiOffIn} animate={sawLive} />}
       {imageTurn && <GeneratedImageSlot message={message} />}
       {error && (
         <ErrorBanner
@@ -477,7 +481,9 @@ export function AssistantMessage({
       {terminal && !error && (
         <MessageActions
           message={message}
-          onRetry={onRetry}
+          /* The same question would only be refused again. The next message
+             asks the app afresh. */
+          onRetry={aiOffIn.length > 0 ? undefined : onRetry}
           onBranch={onBranch}
           onRollback={onRollback}
         />
@@ -504,11 +510,13 @@ function ErrorBanner({
   const signInToPlan =
     error.kind === "ai_plan" &&
     (error.problem === "not_connected" || error.problem === "needs_reconnect");
+  const keyTurnedOff =
+    modelKey && (error.problem === "key_paused" || error.problem === "key_workspace_off");
   /* A plan or a key of their own that didn't answer. OpenRouter's key serves
-     FES AI's models too, so moving off it wouldn't help. */
+     FES AI's models too, so moving off it only helps while it's turned off. */
   const useDefault =
     error.kind === "ai_plan" ||
-    (modelKey && error.provider !== "openrouter") ||
+    (modelKey && (error.provider !== "openrouter" || keyTurnedOff)) ||
     (error.kind === "generic" && isKeyRefusal(error.detail ?? ""))
       ? onUseDefault
       : undefined;

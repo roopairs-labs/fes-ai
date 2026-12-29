@@ -84,7 +84,7 @@ export function PricingPage({ offer }: { offer: PublicOffer }) {
             />
 
             <motion.div {...rise(0.1)} className="mt-8">
-              <PlanPicker />
+              <PlanPicker publicPrices={offer.prices} />
             </motion.div>
 
             <motion.p
