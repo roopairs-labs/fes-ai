@@ -23,6 +23,7 @@ mock.module("convex/react", () => ({
   ...convex,
   useQuery: (query: never, args: never) =>
     active ? { mode: "invite_only" } : convex.useQuery(query, args),
+  useQueries: (queries: never) => (active ? {} : convex.useQueries(queries)),
 }));
 
 const { SignUpPanel } = await import("./sign-up-panel");

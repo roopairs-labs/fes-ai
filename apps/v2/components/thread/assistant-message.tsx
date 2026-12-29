@@ -512,13 +512,17 @@ function ErrorBanner({
   const signInToPlan =
     error.kind === "ai_plan" &&
     (error.problem === "not_connected" || error.problem === "needs_reconnect");
-  const keyTurnedOff =
-    modelKey && (error.problem === "key_paused" || error.problem === "key_workspace_off");
+  const sentOnLostKey =
+    modelKey &&
+    (error.problem === "key_paused" ||
+      error.problem === "key_workspace_off" ||
+      error.problem === "key_gone");
   /* A plan or a key of their own that didn't answer. OpenRouter's key serves
-     FES AI's models too, so moving off it only helps while it's turned off. */
+     FES AI's models too, so moving off it only helps a message that was
+     sent on it and can't be answered there any more. */
   const useDefault =
     error.kind === "ai_plan" ||
-    (modelKey && (error.provider !== "openrouter" || keyTurnedOff)) ||
+    (modelKey && (error.provider !== "openrouter" || sentOnLostKey)) ||
     (error.kind === "generic" && isKeyRefusal(error.detail ?? ""))
       ? onUseDefault
       : undefined;

@@ -1,5 +1,6 @@
 import type { CatalogCategory } from "@whirl/backend/convex/connectors/categories";
 import { INTEGRATIONS } from "@whirl/backend/convex/integrationRegistry/entries";
+import { sameMcpUrl } from "@whirl/backend/convex/integrationRegistry/serverIdentity";
 import type {
   IntegrationEntry,
   IntegrationKeyField,
@@ -140,20 +141,6 @@ const listingSignIn = ({
  *  but a saved connection doesn't. */
 const composioLogo = (toolkit: string) =>
   `https://logos.composio.dev/api/${encodeURIComponent(toolkit)}`;
-
-/** Compare MCP addresses the way a person would: case-insensitive host, no
- *  trailing slash, no query or fragment. */
-export function sameMcpUrl(a: string, b: string): boolean {
-  const norm = (raw: string) => {
-    try {
-      const u = new URL(raw.trim());
-      return `${u.protocol}//${u.host.toLowerCase()}${u.pathname.replace(/\/+$/, "")}`;
-    } catch {
-      return raw.trim().replace(/\/+$/, "");
-    }
-  };
-  return norm(a) === norm(b);
-}
 
 const nameKey = (name: string) => name.trim().toLowerCase();
 const sameName = (a: string, b: string) => nameKey(a) === nameKey(b);
@@ -513,15 +500,16 @@ export function ownServers(
 
 /** What the person can tag in a chat: each app and server they connected that
  *  works right now, by its saved name, which is what the chat calls it. */
-export function mentionTargets({
-  overview,
-  installed,
-  servers,
-}: Pick<IntegrationSources, "overview" | "installed" | "servers">): MentionTarget[] {
+export function mentionTargets(
+  { overview, installed, servers }: Pick<IntegrationSources, "overview" | "installed" | "servers">,
+  locks?: { connectedApps: boolean; customServers: boolean },
+): MentionTarget[] {
   const { apps } = listIntegrations({ overview, installed, servers, store: [] });
   const appOf = new Map(apps.map((app) => [app.connection?.serverId, app]));
   return (servers ?? []).flatMap((server) => {
     const app = appOf.get(server.id);
+    const capability = server.capability ?? (app ? "connectedApps" : "customServers");
+    if (locks?.[capability]) return [];
     // Its row alone doesn't say whether the sign-in was ever finished.
     if (!app && server.fromStore) return [];
     const status =

@@ -510,7 +510,7 @@ describe.each(TURNED_OFF)("a saved key that's $how", ({ problem, prepare, usable
   });
 });
 
-describe("an OpenRouter key turned off after a message was sent on it", () => {
+describe("an OpenRouter key turned off or lost after a message was sent on it", () => {
   const options = { model: "Auto", thinking: false, search: false };
 
   async function chatOnOpenRouterKey(during: (t: T, threadId: Id<"threads">) => Promise<void> = async () => {}) {
@@ -568,6 +568,26 @@ describe("an OpenRouter key turned off after a message was sent on it", () => {
     expect(await chat.again()).toMatchObject(held);
     expect(await chat.again("Auto")).toMatchObject({ status: "complete", content: FROM_US });
     expect(chat.chats.map(({ key }) => key)).toEqual([KEYS.openrouter, KEYS.openrouter, SHARED_KEY]);
+  });
+
+  test.each<[string, (t: T) => Promise<unknown>]>([
+    ["removed", (t) => keysOf(t, "bob", "openrouter").remove()],
+    ["refused", (t) => t.run(async (ctx) => {
+      const [key] = await ctx.db.query("userModelKeys").collect();
+      await ctx.db.patch(key!._id, { status: "invalid", verifiedAt: Date.now() });
+    })],
+  ])("a key %s before the reply starts stops it, and nobody else pays", async (_, lose) => {
+    vi.stubEnv("AUTUMN_SECRET_KEY", "fixture-only");
+    const chat = await chatOnOpenRouterKey();
+    await chat.t.withIdentity(BOB).mutation(api.messages.sendUserMessage, { content: "why is the walk-in warm", options });
+    await lose(chat.t);
+    await settle(chat.t);
+    const gone = { status: "error", content: "__MODEL_KEY__:key_gone", ownKey: "openrouter" };
+    expect((await chat.replies())[0]).toMatchObject(gone);
+    expect(await chat.again()).toMatchObject(gone);
+    expect(chat.chats).toEqual([]);
+    expect(chat.billed).toEqual([]);
+    expect(await chat.t.run((ctx) => ctx.db.query("freeMessageClaims").collect())).toEqual([]);
   });
 
   test("records nothing where keys can't be paused", async () => {

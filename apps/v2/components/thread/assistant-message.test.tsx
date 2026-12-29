@@ -142,12 +142,13 @@ test("a plan that couldn't answer keeps its words and its retry, also after an a
   expect(banner).toContain("AI is turned off in Acme Jobs.");
 });
 
-test("an OpenRouter key that's turned off offers FES AI, and one that was refused doesn't", () => {
+test("a message whose OpenRouter key is off or gone offers FES AI, and one that was refused doesn't", () => {
   const offered = (problem: string) =>
     htmlAt(REFUSED_AT, { content: `__MODEL_KEY__:${problem}` }, { onUseDefault: () => {} }).includes(
       "Use FES AI for this chat",
     );
   expect(offered("key_paused")).toBe(true);
   expect(offered("key_workspace_off")).toBe(true);
+  expect(offered("key_gone")).toBe(true);
   expect(offered("key_invalid")).toBe(false);
 });

@@ -250,6 +250,17 @@ describe("with plans and own keys switched off", () => {
     expect(settings!.key).not.toHaveProperty("paused");
   });
 
+  test("the workspace's setting can't be written", async () => {
+    const t = setup();
+    const workspaceId = await workspace(t, { olive: "owner", ann: "member" });
+    vi.stubEnv("FES_OWN_KEYS", "");
+    await setOwnConnections(t, "olive", false);
+    await t.run(async (ctx) => {
+      expect(await ctx.db.get(workspaceId)).not.toHaveProperty("allowOwnConnections");
+      expect(await ctx.db.query("workspaceEvents").collect()).toEqual([]);
+    });
+  });
+
   test("Pause does nothing", async () => {
     const t = setup();
     await save(t, "ann", "openrouter");

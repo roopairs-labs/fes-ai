@@ -72,6 +72,7 @@ beforeEach(() => {
   plan.paid = true;
   vi.stubEnv("AUTUMN_SECRET_KEY", "test-only-not-a-key");
   vi.stubEnv("FES_WORKSPACE_BILLING", "on");
+  vi.stubEnv("FES_GATE_CONNECTED_APPS", "on");
   vi.stubGlobal("fetch", () => Promise.reject(new Error("no network in tests")));
 });
 

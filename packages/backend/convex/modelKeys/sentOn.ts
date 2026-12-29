@@ -27,10 +27,10 @@ export async function ownKeyFor(
   return model ? null : undefined;
 }
 
-/** Only asked where a key can be paused. An unchecked one counts, since the
- *  reply checks it and uses it if it works. */
+/** Only asked where a key can be paused. One that hasn't been checked could turn
+ *  out either way, so a reply takes the usual route and finds out. */
 async function runsOnOpenRouterKey(ctx: QueryCtx, userId: string): Promise<boolean> {
   if (!hasControls(userId)) return false;
   const key = await findKey(ctx, userId, "openrouter");
-  return key !== null && key.status !== "invalid" && (await holdOn(ctx, userId, key)) === null;
+  return key?.status === "valid" && (await holdOn(ctx, userId, key)) === null;
 }

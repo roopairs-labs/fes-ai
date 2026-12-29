@@ -263,6 +263,7 @@ import type * as inference_webLinks from "../inference/webLinks.js";
 import type * as inference_wholeText from "../inference/wholeText.js";
 import type * as integrationListing from "../integrationListing.js";
 import type * as integrationRegistry_entries from "../integrationRegistry/entries.js";
+import type * as integrationRegistry_serverIdentity from "../integrationRegistry/serverIdentity.js";
 import type * as integrationRegistry_types from "../integrationRegistry/types.js";
 import type * as integrationScan from "../integrationScan.js";
 import type * as integrationStore from "../integrationStore.js";
@@ -680,6 +681,7 @@ declare const fullApi: ApiFromModules<{
   "inference/wholeText": typeof inference_wholeText;
   integrationListing: typeof integrationListing;
   "integrationRegistry/entries": typeof integrationRegistry_entries;
+  "integrationRegistry/serverIdentity": typeof integrationRegistry_serverIdentity;
   "integrationRegistry/types": typeof integrationRegistry_types;
   integrationScan: typeof integrationScan;
   integrationStore: typeof integrationStore;

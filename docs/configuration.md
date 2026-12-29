@@ -219,6 +219,12 @@ capability open and logs the variable name.
 | `FES_GATE_LARGE_MODELS` | The console's restricted model tiers and text models from the catalog require a paid plan. |
 | `FES_GATE_LARGE_UPLOADS` | Non-image files over 1 MB cannot be sent; an old oversized attachment is replaced by a note in model context, not deleted. |
 | `FES_GATE_COMPACTION` | Both manual and automatic chat summaries require a paid plan. |
+| `FES_GATE_CONNECTED_APPS` | Connecting or reconnecting catalog and store apps, and using their tools in chat, requires a paid plan. Existing connections are not deleted. |
+| `FES_GATE_CUSTOM_SERVERS` | Testing, signing in to, or using a custom MCP server in chat requires a paid plan. Existing servers are not deleted. |
+| `FES_GATE_SKILLS` | Installing store skills and using store or custom skills in chat requires a paid plan. Built-in playbooks still work. |
+| `FES_GATE_ARTIFACTS` | Asking chat to create or edit HTML and React artifacts requires a paid plan. People can still open existing artifacts. Charts and documents are separate. |
+| `FES_GATE_MEMORY` | Memory settings, sync, and use in chat require a paid plan. The switch doesn't delete memory or change incognito behavior. |
+| `FES_GATE_LOCKED_CHATS` | New replies in locked chats require a paid plan. People can always open an existing locked chat they have access to, using its password or recovery key. Model and retention checks still apply. |
 
 An open capability is not unlimited. The shared free tier still selects its
 configured model and enforces its daily caps. The app keeps provider and
