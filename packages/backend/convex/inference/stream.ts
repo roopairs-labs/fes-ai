@@ -187,8 +187,8 @@ import {
   decideToolStep,
   FINAL_RESPONSE_SYSTEM_INSTRUCTION,
 } from "./toolPolicy";
-import { createFoodSafetyFirst } from "./foodSafetyFirst";
 import { createFireGuard, fireReply } from "./fireGuard";
+import { holdOwnSkills } from "./ownSkillsHold";
 import { frameIntegrationTools } from "./dataFrame";
 import { createTurnWords, NOTHING_OF_ITS_OWN } from "./ownWords/turn";
 import { createPlainDashes, withPlainDashes } from "./plainDashes";
@@ -439,13 +439,17 @@ export async function runAssistantTurn(
 
   // Retried on Convex's 1 s timeout: losing this read used to end the turn
   // before anything could mark the reply as failed (QA prompt 27).
-  const requestInfo = await retryTransient(() =>
+  const request = await retryTransient(() =>
     ctx.runQuery(internal.inference.getRequestForStream, {
       streamId,
       userId,
       userName,
     }),
   );
+  // On a message about trouble, their own skills are left out of the whole turn
+  // (inference/ownSkillsHold.ts).
+  const held = holdOwnSkills(request.installedSkills, request.said);
+  const requestInfo = { ...request, installedSkills: held.skills };
   let access = accessGateFor(ctx, userId, {
     onDenied: () => onTurnAccessEnded(),
     billingWorkspaceId: requestInfo.billingWorkspaceId,
@@ -1070,9 +1074,7 @@ export async function runAssistantTurn(
       // call and end after it (inference/fireGuard.ts).
       const replyGuard = createFireGuard(requestInfo.said);
       const thoughtGuard = createFireGuard(requestInfo.said, { silent: true });
-      // A warm cooler leads with food safety (inference/foodSafetyFirst.ts).
-      const foodSafety = createFoodSafetyFirst(requestInfo.said);
-      const writeText = async (visible: string) => {
+      const showText = async (visible: string) => {
         if (!visible) return;
         if (text.length === 0) {
           await runMutation(internal.inference.setAssistantStatus, {
@@ -1083,9 +1085,6 @@ export async function runAssistantTurn(
         text += visible;
         await append(visible);
       };
-      const showText = (visible: string) => writeText(foodSafety.push(visible));
-      /** Writes what waited for the whole reply, once no more is coming. */
-      const showHeldText = () => writeText(foodSafety.end());
       /** Shows what the guards still hold, when no more text comes for now. */
       const showWaitingText = () =>
         showText(replyGuard.push(plainDashes(ownWords.reply.end())) + replyGuard.end());
@@ -1405,6 +1404,11 @@ export async function runAssistantTurn(
         ok: boolean;
         error?: string;
       }) => {
+        // A skill held back for safety is no failed load: the reply says why.
+        if (!info.ok && held.names.includes(info.name.trim().toLowerCase())) {
+          await runMutation(internal.inference.dropLastPendingSkill, attempt);
+          return;
+        }
         await runMutation(internal.inference.finalizeLastPendingSkill, {
           ...attempt,
           contentOffset: text.length,
@@ -2658,7 +2662,6 @@ export async function runAssistantTurn(
             ? [{ name: skill.name, instructions: skill.instructions }]
             : [],
         );
-      foodSafety.watch(userSkills, mentionedSkills);
       const skillTools: Record<string, Tool> = {
         [LOAD_SKILL_NAME]: createLoadSkillTool({
           skills: installedSkills,
@@ -2669,10 +2672,7 @@ export async function runAssistantTurn(
               userId: customerId,
               name,
             })),
-          onLoaded: async (info) => {
-            foodSafety.loaded(info);
-            await persistSkill(info);
-          },
+          onLoaded: persistSkill,
         }),
       };
 
@@ -3440,7 +3440,6 @@ export async function runAssistantTurn(
 
           switch (part.type) {
             case "start-step":
-              await writeText(foodSafety.step());
               stepOutput.start();
               plainDashes = createPlainDashes();
               chunks.startStep();
@@ -3479,7 +3478,6 @@ export async function runAssistantTurn(
               await endReasoning();
               await showWaitingText();
               if (withheld(part.toolName)) break;
-              await writeText(foodSafety.toolCall(part.toolName));
               // createDocument streams its body in as the tool-call input. Open
               // the row up front (empty, "streaming") so the inline card + panel
               // can latch on and watch it fill in; the tool-input-delta case
@@ -3791,7 +3789,6 @@ export async function runAssistantTurn(
               stepOutput.markToolCall();
               await showWaitingText();
               if (withheld(part.toolName)) break;
-              await writeText(foodSafety.toolCall(part.toolName));
               // Some providers deliver a createDocument call complete, without
               // ever emitting tool-input-start/delta. Open the row + pending
               // phase here so its progress bar still shows while execute writes
@@ -3957,14 +3954,11 @@ export async function runAssistantTurn(
         timings.mark("providerDone");
         await endReasoning();
         // A stopped reply keeps only what was on screen.
-        if (!stopped) {
-          await showWaitingText();
-          await showHeldText();
-        }
+        if (!stopped) await showWaitingText();
 
         // An empty reply is repaired with one or two more model requests.
         // Re-read access first; a denial ends the turn here as a stop.
-        if (!stopped && foodSafety.nothingElse(text) && !askedUserQuestion) {
+        if (!stopped && text.trim().length === 0 && !askedUserQuestion) {
           await access.allowed();
         }
 
@@ -4010,7 +4004,7 @@ export async function runAssistantTurn(
         // Half an answer isn't a finished one. With nothing written, the
         // repair below gets a go first. A question form that is up is the
         // whole reply, and only a finished one can be answered.
-        if (cutShort && !foodSafety.nothingElse(text) && !askedUserQuestion) {
+        if (cutShort && text.trim() && !askedUserQuestion) {
           throw new ReplyCutShortError();
         }
 
@@ -4026,7 +4020,7 @@ export async function runAssistantTurn(
         // A turn that raised a question form is allowed to end wordless —
         // the form IS the reply, and a repair pass would answer the model's
         // own questions instead of the user.
-        const noVisibleReply = foodSafety.nothingElse(text) && !askedUserQuestion;
+        const noVisibleReply = text.trim().length === 0 && !askedUserQuestion;
         if (noVisibleReply) {
           const finishReason = await bestEffort(
             "AI SDK finish reason",
@@ -4139,14 +4133,13 @@ export async function runAssistantTurn(
           );
           await appendVisibleText(repair.text);
           await showWaitingText();
-          await showHeldText();
-          if (foodSafety.nothingElse(text)) await writeText(NOTHING_OF_ITS_OWN);
+          if (!text.trim()) await showText(NOTHING_OF_ITS_OWN);
         }
 
         // A count from part of an app's list never goes out as the full one.
         await appendVisibleText(partialListLine(text));
         await showWaitingText();
-        await showHeldText();
+        if (held.notice && (isPaid || !paidOnly.skills)) await showText(`\n\n${held.notice}`);
 
         // Someone who asked for a product gets the stores, even from a model
         // that only asked something back. Agents don't have the store search.

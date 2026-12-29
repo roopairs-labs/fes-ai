@@ -85,8 +85,8 @@ function showsWarmFood(text: string, read: string) {
   );
 }
 
-/** What the reply goes by (foodSafetyFirst.ts). The wider food rule below is for
- *  the reminder alone: it would put food safety on an 86 list. */
+/** What holding a person's own skills goes by (ownSkillsHold.ts). The wider food
+ *  rule below is for the reminder alone: it would hold them on an 86 list. */
 export const reportsWarmFood = (text: string) => showsWarmFood(text, text.replace(EIGHTY_SIXED, " "));
 
 export function mayBeWarmFood(text: string) {

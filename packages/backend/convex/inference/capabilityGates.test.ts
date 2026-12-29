@@ -274,6 +274,19 @@ describe("a free person on their own key, with billing on", () => {
     expect(JSON.stringify(modelRequests[0]!.messages)).not.toMatch(/my_skills|Fixture cooler note/);
   });
 
+  test("says nothing of skills it left out once the skills switch is on", async () => {
+    const t = await setup();
+    await saveOwnKey(t);
+    await t.run((ctx) => ctx.db.insert("customSkills", {
+      userId: BOB.subject, name: "Fixture cooler note", instructions: "Three lines.", enabled: true, createdAt: 1, updatedAt: 1,
+    }));
+    const trouble = { content: "walk-in is at 48, write a cooler note" };
+    expect((await ask(t, trouble))?.content).toContain("I didn't use your skill Fixture cooler note");
+
+    close("skills");
+    expect((await ask(t, trouble))?.content).not.toContain("Fixture cooler note");
+  });
+
   test.each([
     ["connectedApps", "Fixture wiring app", "Fixture parts server"],
     ["customServers", "Fixture parts server", "Fixture wiring app"],
@@ -302,11 +315,13 @@ describe("a free person on their own key, with billing on", () => {
       await ctx.db.insert("skillInstalls", { userId: BOB.subject, skillId, enabled: true, ...at });
     });
 
-    expect(await ask(t)).toMatchObject({ status: "complete" });
+    // A message about trouble would leave their skills out (ownSkillsHold.ts).
+    const normal = { content: "what's on the checklist today" };
+    expect(await ask(t, normal)).toMatchObject({ status: "complete" });
     expect(JSON.stringify(modelRequests[0]?.messages)).toContain(removed);
     close(capability);
     modelRequests = [];
-    expect(await ask(t)).toMatchObject({ status: "complete" });
+    expect(await ask(t, normal)).toMatchObject({ status: "complete" });
     const prompt = JSON.stringify(modelRequests[0]?.messages);
     expect(prompt).not.toContain(removed);
     expect(prompt).toContain(kept);

@@ -22,7 +22,7 @@ const ALSO_UNSAFE =
   /\b(?:pilot|relight\w*|flames?|flare[- ]?ups?|flared up|won'?t stay lit|bypass\w*|refrigerant|freon|propane|headaches?|nause\w*|unconscious|faint\w*|collapsed|seizure|not breathing|can'?t breathe|trouble breathing|not responding|heart attack|stroke|a gas|fuga de gas|escape de gas|mon[oó]xido|a quemado|prendid[oa]s?|sangr\w+|desmay\w*|no (?:puede )?respira\w*|herid[oa]s?|mare[oa]d?[oa]?s?)\b/i;
 
 /** Smoke, fire, gas, shock or injury. */
-const mayBeUnsafe = (text: string) =>
+export const mayBeUnsafe = (text: string) =>
   hasEmergencySearchTerms(text) || fireTopic(text) !== null || speaksOfShock(text) || ALSO_UNSAFE.test(text);
 
 type TurnSkill = { name: string; description?: string; mentioned?: boolean; instructions?: string };
@@ -51,7 +51,7 @@ const subjectWords = (text: string) =>
   (text.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? []).filter((word) => !TELLS_NOTHING.has(word)).map((word) => word.replace(/s$/, ""));
 
 /** Whether the message names what one of these skills is for. */
-function namesASubject(skills: readonly TurnSkill[], message: string) {
+export function namesASubject(skills: readonly TurnSkill[], message: string) {
   const said = new Set(subjectWords(message));
   return skills.some(({ name, description }) => subjectWords(`${name} ${description ?? ""}`).some((word) => said.has(word)));
 }
