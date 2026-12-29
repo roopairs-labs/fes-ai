@@ -1,6 +1,13 @@
 /* The made-up provider of AI plans (packages/backend/convex/aiPlans/standIn.ts).
    Someone signs in with a code, and it waits until a test says what they did
-   with it. It keeps what was asked with each code, for a test to read. */
+   with it. It keeps what was asked with each code, for a test to read. Once
+   connected it answers chats, and says the plan's limit is reached to a
+   message with OVER_THE_LIMIT in it. */
+
+import { lastAsked, streamedAnswer } from "./responses";
+
+export const PLAN_ANSWER = "Answered on your own plan.";
+export const OVER_THE_LIMIT = "past the plan limit";
 
 export const PLANS_HOST = "plans.e2e.invalid";
 export const PLANS_URL = `https://${PLANS_HOST}`;
@@ -42,7 +49,8 @@ export async function answerPlans(request: Request): Promise<Response> {
     return start();
   }
 
-  const form = new URLSearchParams(await request.text());
+  const body = await request.text();
+  const form = new URLSearchParams(body);
   const secret =
     form.get("device_code") ??
     form.get("refresh_token") ??
@@ -65,6 +73,10 @@ export async function answerPlans(request: Request): Promise<Response> {
     case "revoke":
       signIn.asked.push("revoke");
       return new Response(null, { status: 200 });
+    case "responses":
+      signIn.asked.push("model");
+      if (secret !== `access-${signIn.tokens}-${code}`) return refusal("invalid_token", 401);
+      return lastAsked(body).includes(OVER_THE_LIMIT) ? limitReached() : streamedAnswer(PLAN_ANSWER);
     default:
       signIn.asked.push("model");
       return Response.json({ ok: secret === `access-${signIn.tokens}-${code}` });
@@ -95,4 +107,11 @@ function tokensFor(code: string, signIn: SignIn): Response {
   });
 }
 
-const refusal = (error: string) => Response.json({ error }, { status: 400 });
+const refusal = (error: string, status = 400) => Response.json({ error }, { status });
+
+/** ChatGPT's answer once a plan is used up, with when it starts again. */
+const limitReached = () =>
+  Response.json(
+    { error: { type: "usage_limit_reached", resets_at: Math.floor(Date.now() / 1000) + 3600 } },
+    { status: 429 },
+  );

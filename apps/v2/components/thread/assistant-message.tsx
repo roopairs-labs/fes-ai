@@ -498,6 +498,8 @@ function ErrorBanner({
     (error.kind === "generic" && isKeyRefusal(error.detail ?? ""))
       ? onUseDefault
       : undefined;
+  /* After a new sign-in the plan only needs another try, so that leads. */
+  const retryLeads = error.kind === "ai_plan" && error.problem === "reconnected";
   /* Only OpenRouter's key has a link of its own. The other keys and the plans
      are near the top of the page. */
   const goToKey = () =>
@@ -513,6 +515,7 @@ function ErrorBanner({
      the same as for a missing key: Settings > Models. */
   const freeCapped = freeCapResets !== null;
   const needsSettings = modelKey || signInToPlan || freeCapped;
+  const useDefaultLeads = Boolean(useDefault) && !needsSettings && !retryLeads;
   const hasKey = Boolean(useKeyTrouble(freeCapped));
   const { headline, subline } = errorCopy(error, freeCapResets, hasKey);
 
@@ -546,7 +549,7 @@ function ErrorBanner({
             {!freeCapped ? "Open Settings" : hasKey ? "Check my key" : "Add my key"}
           </button>
         )}
-        {useDefault && !needsSettings && (
+        {useDefault && useDefaultLeads && (
           <UseFesAiButton onUse={useDefault} className={PRIMARY_PILL} />
         )}
         {(modelKey || signInToPlan) &&
@@ -567,13 +570,13 @@ function ErrorBanner({
             <button
               type="button"
               onClick={onRetry}
-              className={useDefault ? SECONDARY_PILL : PRIMARY_PILL}
+              className={useDefaultLeads ? SECONDARY_PILL : PRIMARY_PILL}
             >
               Try again
             </button>
           )
         )}
-        {useDefault && needsSettings && (
+        {useDefault && !useDefaultLeads && (
           <UseFesAiButton onUse={useDefault} className={SECONDARY_PILL} />
         )}
       </div>
