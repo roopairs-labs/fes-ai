@@ -1,5 +1,5 @@
 import type { BlockAnswer } from "../../connectedApps/answerBlock";
-import { aroundBlock, restOf } from "./blockAnswer";
+import { aroundBlock, endOf } from "./blockAnswer";
 
 /* What an app sent, as lists of rows. Apps put their list anywhere in the
    answer, so every list in it is found, under the path that leads to it. The
@@ -20,8 +20,9 @@ export type AnswerList = {
   /** Whether it is one list in the answer, or was put together from pages of
    *  one, or from the lists that several rows have of their own. */
   from: "one" | "pages" | "rows";
-  /** The app cut this list short, and says how long it is. */
-  cutFrom?: number;
+  /** The app cut this list short: how many rows it left out, or null when it
+   *  doesn't say. */
+  missing?: number | null;
 };
 
 export type ReadShape = {
@@ -84,9 +85,9 @@ function collectLists(json: unknown, onPages: boolean, inBlock = false): AnswerL
       const list = known ?? { path: path || WHOLE_ANSWER, rows: [], from };
       if (!known) found.set(path, list);
       if (from === "rows") list.from = from;
-      const total = inBlock ? restOf(value) : null;
-      if (total !== null) list.cutFrom = (list.cutFrom ?? 0) + total;
-      for (const row of total === null ? value : value.slice(0, -1)) {
+      const end = inBlock ? endOf(value) : null;
+      if (end) list.missing = end.missing === null || list.missing === null ? null : (list.missing ?? 0) + end.missing;
+      for (const row of end && !end.isRow ? value.slice(0, -1) : value) {
         list.rows.push(row);
         // Cells of a table aren't lists of their own. A page has no id, a row does.
         if (isRecord(row)) visit(row, `${path}[]`, depth + 1, from === "rows" || idOf(row) !== null ? "rows" : "pages");

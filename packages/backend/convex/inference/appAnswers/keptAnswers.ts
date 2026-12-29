@@ -2,6 +2,7 @@ import { tool, type Tool } from "ai";
 
 import { checkedSchema } from "../checkedSchema";
 import { frameIntegrationData } from "../dataFrame";
+import { saysShortened } from "./blockAnswer";
 import {
   BROKEN_NOTE,
   cutTextNote,
@@ -87,6 +88,7 @@ export function createKeptAnswers<Server extends { name: string }>({
       doubts.push({ app: call.server.name, about: "unread" });
       return { text: UNREAD, note: UNREAD_NOTE };
     }
+    if (call.answer.block && saysShortened(call.answer.block)) doubts.push({ app: call.server.name, about: "shortened" });
     const shape = readShape(call.answer);
     const [list] = shape.lists;
     const app = call.server.name;

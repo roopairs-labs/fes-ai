@@ -55,6 +55,13 @@ The JSON can also stand in a Markdown code fence between the markers.
 - Counts, totals and filters use the record in the block. What the first line
   says about a list (`total`, `has_more`, the way to the next page, rows left
   out) decides whether it is all there.
+- A list that ends with a text such as `"…400 total"` or `"…12 more"` was cut
+  short by the app. That text isn't counted as a row, and the list is never
+  called complete. In a list of plain texts, one that reads like `"…12 more"`
+  may be real, so it stays a row.
+- `"shortened": true` on the first line says that the app left something out.
+  The reply then gets a sentence about it, unless it already has the one about
+  a list that isn't all there. Only the value `true` counts.
 - The answer needs exactly one whole block of JSON. When the block is missing,
   isn't closed, isn't JSON or is there twice, FES AI says that the answer
   couldn't be read. The model gets none of it, so nothing is counted from it.
