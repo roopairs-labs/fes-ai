@@ -40,6 +40,7 @@ controls it can't honor instead of letting them fail.
 | Web search           | Convex | `EXA_API_KEY`                              | The search toggle hides, and replies run without the web            |
 | Long-term memory     | Convex | `SUPERMEMORY_API_KEY`                      | Memory stays off                                                    |
 | Billing              | Convex | `AUTUMN_SECRET_KEY`                        | Everyone gets every feature, nothing is metered, and plan UI hides |
+| AI plans             | Convex | `FES_AI_PLANS`, `AI_PLAN_ENCRYPTION_KEY`   | Nobody can connect a plan of their own, and nothing about it shows  |
 | Composio integrations| Convex | `COMPOSIO_API_KEY`                         | Composio listings can't be installed                                |
 
 ### Integrations
@@ -68,6 +69,26 @@ bunx convex env set MODEL_KEY_ENCRYPTION_KEY "$(openssl rand -base64 32)"
 
 Rotating it makes every saved key unreadable, and users have to paste theirs
 again.
+
+### AI plans
+
+People can connect an AI plan of their own (`convex/aiPlans/`). It's off
+until `FES_AI_PLANS` names the providers, separated by commas: `chatgpt`,
+`grok`, `claude`. Taking one off the list stops new sign-ins, and running
+replies stop at their next model request. Nobody's connection is deleted.
+
+Tokens are stored encrypted with `AI_PLAN_ENCRYPTION_KEY`, a key of its own
+that must decode to exactly 32 bytes:
+
+```sh
+bunx convex env set AI_PLAN_ENCRYPTION_KEY "$(openssl rand -base64 32)"
+```
+
+Rotating it means everyone has to sign in to their plan again.
+
+No real provider is built in yet. `FES_AI_PLANS_STAND_IN` holds the address of
+a made-up one, for tests and for working locally. Only an address on the same
+machine counts, and without one every provider stays off.
 
 A request runs on the user's own key when OpenRouter accepted it, else on
 `OPENROUTER_API_KEY` when that's set, else the reply asks the user to add a

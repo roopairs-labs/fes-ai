@@ -1,0 +1,87 @@
+import { defineTable } from "convex/server";
+import { v, type Infer } from "convex/values";
+
+/* The AI plans people connect to their own account. Tokens are encrypted for
+   one person and provider (vault.ts), are only read on the server, and are
+   never part of what the browser gets (connections.ts). */
+
+export const AI_PLAN_PROVIDERS = ["chatgpt", "grok", "claude"] as const;
+export type AiPlanProvider = (typeof AI_PLAN_PROVIDERS)[number];
+export const aiPlanProvider = v.union(
+  v.literal("chatgpt"),
+  v.literal("grok"),
+  v.literal("claude"),
+);
+
+/** Whose plan it is. Every read and write names both. */
+export const ownerFields = { userId: v.string(), provider: aiPlanProvider };
+export type PlanOwner = { userId: string; provider: AiPlanProvider };
+
+export const sealedTokensFields = {
+  accessTokenCipher: v.string(),
+  refreshTokenCipher: v.optional(v.string()),
+  expiresAt: v.number(),
+};
+const sealedTokens = v.object(sealedTokensFields);
+export type SealedTokens = Infer<typeof sealedTokens>;
+
+export const signInFailure = v.union(
+  v.literal("denied"),
+  v.literal("expired"),
+  v.literal("unavailable"),
+);
+export type SignInFailure = Infer<typeof signInFailure>;
+
+/** The two secrets that can be revoked. */
+export const revocable = v.union(v.literal("access"), v.literal("refresh"));
+
+export const aiPlanTables = {
+  /* One row per person and provider. */
+  aiPlanConnections: defineTable({
+    ...ownerFields,
+    /** The plan's or the account's name, as the provider gives it. */
+    label: v.optional(v.string()),
+    state: v.union(
+      v.object({ kind: v.literal("connected"), ...sealedTokensFields }),
+      v.object({ kind: v.literal("needs_reconnect") }),
+    ),
+    /** Who is refreshing the tokens, so that nobody else does (refresh.ts).
+     *  `failed` holds everyone back for a moment after a try got no answer. */
+    refreshing: v.optional(
+      v.object({ lease: v.string(), until: v.number(), failed: v.boolean() }),
+    ),
+    /** When the plan's limit ends, while it's reached. */
+    limitedUntil: v.optional(v.number()),
+    createdAt: v.number(),
+  }).index("by_userId_and_provider", ["userId", "provider"]),
+
+  /* A sign-in in progress, or how the last one failed. One per person and
+     provider, cleared once it has expired (sweep.ts). */
+  aiPlanSignIns: defineTable({
+    ...ownerFields,
+    state: v.union(
+      v.object({
+        kind: v.literal("waiting"),
+        deviceCodeCipher: v.string(),
+        /** What the person types on the provider's page, and its address. */
+        userCode: v.string(),
+        verificationUrl: v.string(),
+        intervalMs: v.number(),
+      }),
+      v.object({ kind: v.literal("failed"), reason: signInFailure }),
+    ),
+    expiresAt: v.number(),
+  })
+    .index("by_userId_and_provider", ["userId", "provider"])
+    .index("by_expiresAt", ["expiresAt"]),
+
+  /* Tokens whose connection is gone, until the provider has revoked them
+     (revoke.ts). Nothing else reads this table, so they can't be used. */
+  aiPlanRevocations: defineTable({
+    ...ownerFields,
+    secret: revocable,
+    tokenCipher: v.string(),
+    attempts: v.number(),
+    nextAttemptAt: v.number(),
+  }).index("by_nextAttemptAt", ["nextAttemptAt"]),
+};

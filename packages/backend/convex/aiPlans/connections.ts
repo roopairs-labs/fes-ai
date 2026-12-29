@@ -1,0 +1,84 @@
+import { internalQuery } from "../_generated/server";
+import type { QueryCtx } from "../_generated/server";
+import type { Id } from "../_generated/dataModel";
+import { mutation, query, requireUserId } from "../membership/guard";
+import type { PlanProblem } from "./problems";
+import { findConnection, findSignIn, removeConnection } from "./rows";
+import { canConnect } from "./switches";
+import {
+  AI_PLAN_PROVIDERS,
+  aiPlanProvider,
+  ownerFields,
+  type AiPlanProvider,
+  type PlanOwner,
+  type SealedTokens,
+  type SignInFailure,
+} from "./tables";
+
+/** All the browser ever learns about someone's plan, and only their own. */
+export type AiPlanView = { provider: AiPlanProvider } & (
+  | { status: "not_connected" }
+  | { status: "waiting"; userCode: string; verificationUrl: string; expiresAt: number }
+  | { status: "failed"; reason: SignInFailure }
+  | { status: "connected"; label?: string; limitedUntil?: number; connectedAt: number }
+  | { status: "needs_reconnect"; label?: string }
+);
+
+async function viewOf(ctx: QueryCtx, owner: PlanOwner): Promise<AiPlanView> {
+  const { provider } = owner;
+  const signIn = await findSignIn(ctx, owner);
+  if (signIn?.state.kind === "waiting") {
+    const { userCode, verificationUrl } = signIn.state;
+    return { provider, status: "waiting", userCode, verificationUrl, expiresAt: signIn.expiresAt };
+  }
+  if (signIn?.state.kind === "failed") {
+    return { provider, status: "failed", reason: signIn.state.reason };
+  }
+  const row = await findConnection(ctx, owner);
+  if (!row) return { provider, status: "not_connected" };
+  const { label, limitedUntil, createdAt } = row;
+  return row.state.kind === "connected"
+    ? { provider, status: "connected", label, limitedUntil, connectedAt: createdAt }
+    : { provider, status: "needs_reconnect", label };
+}
+
+/** The caller's plans, one entry for each provider that is switched on. */
+export const list = query({
+  args: {},
+  handler: async (ctx): Promise<AiPlanView[]> => {
+    const identity = await ctx.auth.getUserIdentity();
+    if (!identity) return [];
+    const { subject: userId } = identity;
+    return await Promise.all(
+      AI_PLAN_PROVIDERS.filter(canConnect).map((provider) => viewOf(ctx, { userId, provider })),
+    );
+  },
+});
+
+/** Works while a provider is switched off too. */
+export const disconnect = mutation({
+  args: { provider: aiPlanProvider },
+  handler: async (ctx, { provider }): Promise<null> => {
+    const row = await findConnection(ctx, { userId: await requireUserId(ctx), provider });
+    if (row) await removeConnection(ctx, row);
+    return null;
+  },
+});
+
+export type ConnectionInUse =
+  | ({ id: Id<"aiPlanConnections"> } & SealedTokens)
+  | { problem: PlanProblem };
+
+/** Server only, before every model request. A query of its own reads the
+ *  switch as it is now, however long the reply has been running. */
+export const inUse = internalQuery({
+  args: ownerFields,
+  handler: async (ctx, owner): Promise<ConnectionInUse> => {
+    if (!canConnect(owner.provider)) return { problem: "off" };
+    const row = await findConnection(ctx, owner);
+    if (!row) return { problem: "not_connected" };
+    if (row.state.kind === "needs_reconnect") return { problem: "needs_reconnect" };
+    const { accessTokenCipher, refreshTokenCipher, expiresAt } = row.state;
+    return { id: row._id, accessTokenCipher, refreshTokenCipher, expiresAt };
+  },
+});
