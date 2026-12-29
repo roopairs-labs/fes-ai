@@ -7,6 +7,7 @@ import type { FunctionReturnType } from "convex/server";
 import { api } from "@whirl/backend/convex/_generated/api";
 import type { CatalogCategory } from "@whirl/backend/convex/connectors/categories";
 import type { Id } from "@whirl/backend/convex/_generated/dataModel";
+import { inBackground } from "@/lib/background-requests";
 import { openAuthPopup } from "@/lib/integrations-data";
 import { useLatched } from "@/lib/use-latched";
 import { useQueryResult } from "@/lib/use-optional-query";
@@ -33,7 +34,7 @@ export function useCatalogRefresh(enabled: boolean) {
   const refresh = useAction(api.connectors.sync.refreshIfStale);
   useEffect(() => {
     if (!enabled) return;
-    refresh({}).catch(() => {
+    inBackground(refresh({})).catch(() => {
       // Branding is a nicety; the list still works with the fallback names.
     });
   }, [enabled, refresh]);

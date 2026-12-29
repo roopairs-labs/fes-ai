@@ -120,6 +120,10 @@ function approveLabel(actions: number): string {
   return actions === 2 ? "Approve both" : `Approve all ${actions}`;
 }
 
+const readTime = new Intl.DateTimeFormat("en-US", {
+  timeZone: "UTC", dateStyle: "medium", timeStyle: "short",
+});
+
 export function ApprovalCardView({
   phase,
   busy = null,
@@ -176,6 +180,12 @@ export function ApprovalCardView({
           <p className="text-[13px]/[18px] font-medium">Fields sent with these actions</p>
           <Fields fields={request.batchFields} />
         </div>
+      ) : null}
+      {request.readAt !== undefined ? (
+        <p className="mt-2 text-[11.5px] text-muted-foreground">
+          Values from your approved read on{" "}
+          <time dateTime={new Date(request.readAt).toISOString()}>{readTime.format(request.readAt)} UTC</time>.
+        </p>
       ) : null}
       {phase.appSays ? <AppsOwnWords app={app} says={phase.appSays} /> : null}
       {request.code ? <HiddenCharactersNote code={request.code} /> : null}

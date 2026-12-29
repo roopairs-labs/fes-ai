@@ -1,6 +1,5 @@
 import { jsonSchema, tool, type Tool } from "ai";
 
-import { approvalToolMeta, type ApprovalToolMeta } from "../agentKit/approvalCurrentValues";
 import { asObject, MAX_APPROVAL_FIELDS, UNEXPECTED_CHANGES } from "../agentKit/partialApproval";
 import {
   confirmedChanges,
@@ -19,6 +18,7 @@ import { createKeptAnswers } from "./appAnswers/keptAnswers";
 import type { Outcome } from "./ownWords/heard";
 import { NO_CONTENT, READ_APP_ANSWER_NAME } from "./appAnswers/notes";
 import type { AppAnswer } from "./appAnswers/shape";
+import { captureApprovedRead, type ApprovedReadReceipt } from "../agentKit/approvedReadReceipt";
 import {
   isOpenedRecordRefusal,
   openedRecordMetadata,
@@ -111,7 +111,7 @@ export type McpServerConfig = {
   headers: McpHeader[];
 };
 
-export type McpToolDef = ApprovalToolMeta & {
+export type McpToolDef = {
   name: string;
   /** The server's display name for the tool. For the approval card only. */
   title?: string;
@@ -166,6 +166,7 @@ export type McpCallOutcome = {
   answeredError?: true;
   reason?: string;
   confirmedFields?: string[];
+  approvedRead?: ApprovedReadReceipt;
 };
 
 /** Decides whether a resolved call may be sent. A refusal settles its own
@@ -588,7 +589,6 @@ export async function mcpListTools(
       const title = t.title ?? (t.annotations as { title?: unknown } | null | undefined)?.title;
       defs.push({
         name: t.name,
-        ...approvalToolMeta(raw),
         ...(typeof title === "string" ? { title } : {}),
         description:
           typeof t.description === "string" ? t.description : undefined,
@@ -677,6 +677,7 @@ export type McpCallResult = {
   truncated: boolean;
   /** All of it, unless the call failed. */
   answer?: AppAnswer;
+  correlated?: true;
   failure?: McpFailureDiagnostic;
   /** The app says that AI is turned off in it, after some of a batch worked. */
   aiOff: boolean;
@@ -872,6 +873,7 @@ export async function mcpCallTool(
       ...(partialApproval ? { structuredContent: (result as { structuredContent?: unknown } | null)?.structuredContent } : {}),
       truncated,
       answer: wholeAnswer(url, result),
+      ...(msg.id === 3 && msg.jsonrpc === "2.0" ? { correlated: true } : {}),
       aiOff,
     };
   } catch (error) {
@@ -1529,7 +1531,13 @@ export function createMcpGatewayTools({
             } : {}),
           };
         }
-        await settle?.(projectedOutcome ?? approved?.outcome ?? batch ?? { ok: true });
+        if (settle) {
+          const outcome = projectedOutcome ?? approved?.outcome ?? batch ?? { ok: true };
+          const approvedRead = outcome.ok && !projection && !failure && !partly && result.correlated
+            ? await captureApprovedRead(server.url, toolName, args, result.answer)
+            : undefined;
+          await settle(approvedRead ? { ...outcome, approvedRead } : outcome);
+        }
         // A tool that only turned this call down says nothing about the server.
         if (!failure || isAuthFailure(failure)) {
           await saveServerResult(server, { failure, toolRan: !failure });

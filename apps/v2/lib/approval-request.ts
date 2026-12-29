@@ -22,6 +22,7 @@ export type ApprovalRequest = {
   actions: RequestedAction[];
   batchFields: RequestField[];
   changeFields?: SelectableChange[];
+  readAt?: number;
   /** Everyone it reaches: people, phone numbers and channels. */
   reaches: string[];
   /** The name a server we don't know gave its tool, in quotes, for the note
@@ -95,6 +96,7 @@ export function approvalRequest(phase: MessagePhase): ApprovalRequest {
     actions,
     batchFields: batch ? fields.of(args, []) : [],
     ...(partial ? { changeFields: changes } : {}),
+    ...(fields.readAt !== undefined ? { readAt: fields.readAt } : {}),
     reaches: [...reached],
     outsideName: outside ? (/“.*”/.exec(lines[0] ?? "")?.[0] ?? null) : null,
     code: hidden.first(),
