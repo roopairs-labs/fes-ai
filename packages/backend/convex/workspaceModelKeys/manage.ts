@@ -2,7 +2,7 @@ import { ConvexError, v } from "convex/values";
 
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
-import { internalMutation, internalQuery, type QueryCtx } from "../_generated/server";
+import { internalMutation, internalQuery, type MutationCtx, type QueryCtx } from "../_generated/server";
 import {
   action,
   activeMembershipFor,
@@ -64,6 +64,23 @@ function toAdminView(
     ...(row.addedByName ? { addedByName: row.addedByName } : {}),
     addedAt: row.addedAt,
   };
+}
+
+async function removalGeneration(ctx: { db: QueryCtx["db"] }, workspaceId: Id<"workspaces">) {
+  const row = await ctx.db
+    .query("workspaceKeyRemovals")
+    .withIndex("by_workspaceId", (q) => q.eq("workspaceId", workspaceId))
+    .unique();
+  return row?.generation ?? 0;
+}
+
+async function noteRemoval(ctx: { db: MutationCtx["db"] }, workspaceId: Id<"workspaces">) {
+  const row = await ctx.db
+    .query("workspaceKeyRemovals")
+    .withIndex("by_workspaceId", (q) => q.eq("workspaceId", workspaceId))
+    .unique();
+  if (row) await ctx.db.patch(row._id, { generation: row.generation + 1 });
+  else await ctx.db.insert("workspaceKeyRemovals", { workspaceId, generation: 1 });
 }
 
 function findKey(ctx: { db: QueryCtx["db"] }, workspaceId: Id<"workspaces">, provider: ModelKeyProvider) {
@@ -161,6 +178,7 @@ export const save = action({
       workspaceId: member.workspaceId,
       expectedId: basis.rowId,
       expectedCipher: basis.keyCipher,
+      expectedGeneration: basis.generation,
       provider: PROVIDER,
       keyCipher: await sealWorkspaceKey(member.workspaceId, PROVIDER, key),
       last4: key.slice(-4),
@@ -227,6 +245,7 @@ export const remove = mutation({
     const [row] = await findKey(ctx, member.workspaceId, PROVIDER);
     if (!row) return null;
     await ctx.db.delete(row._id);
+    await noteRemoval(ctx, member.workspaceId);
     await recordWorkspaceEvent(ctx, member, { kind: "company_key_removed", provider: PROVIDER });
     return null;
   },
@@ -278,14 +297,20 @@ export const basisForSave = internalQuery({
       allowed: v.boolean(),
       rowId: v.union(v.id("workspaceModelKeys"), v.null()),
       keyCipher: v.union(v.string(), v.null()),
+      generation: v.number(),
     }),
   ),
   handler: async (ctx, { userId, workspaceId }) => {
     if (!companyKeyOn()) return null;
     const seat = await adminSeat(ctx, workspaceId, userId);
-    if (!seat) return { allowed: false, rowId: null, keyCipher: null };
+    if (!seat) return { allowed: false, rowId: null, keyCipher: null, generation: 0 };
     const [row] = await findKey(ctx, workspaceId, PROVIDER);
-    return { allowed: true, rowId: row?._id ?? null, keyCipher: row?.keyCipher ?? null };
+    return {
+      allowed: true,
+      rowId: row?._id ?? null,
+      keyCipher: row?.keyCipher ?? null,
+      generation: await removalGeneration(ctx, workspaceId),
+    };
   },
 });
 
@@ -299,6 +324,7 @@ export const storeKey = internalMutation({
     workspaceId: v.id("workspaces"),
     expectedId: v.union(v.id("workspaceModelKeys"), v.null()),
     expectedCipher: v.union(v.string(), v.null()),
+    expectedGeneration: v.number(),
     provider: modelKeyProvider,
     keyCipher: v.string(),
     last4: v.string(),
@@ -308,6 +334,9 @@ export const storeKey = internalMutation({
     if (!companyKeyOn()) return { ok: false, reason: "off" };
     const seat = await adminSeat(ctx, args.workspaceId, args.userId);
     if (!seat) return { ok: false, reason: "forbidden" };
+    if ((await removalGeneration(ctx, args.workspaceId)) !== args.expectedGeneration) {
+      return { ok: false, reason: "changed" };
+    }
     const rows = await findKey(ctx, args.workspaceId, args.provider);
     const matched = args.expectedId === null ? null : (rows.find((row) => row._id === args.expectedId) ?? null);
     if (args.expectedId === null) {

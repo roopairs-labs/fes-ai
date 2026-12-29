@@ -19,6 +19,13 @@ export const workspaceModelKeyTables = {
     addedByName: v.optional(v.string()),
     addedAt: v.number(),
   }).index("by_workspaceId_and_provider", ["workspaceId", "provider"]),
+
+  /** How many times this workspace has removed a key. Stays after the key
+   *  row is gone, so a save that started earlier cannot fill the gap. */
+  workspaceKeyRemovals: defineTable({
+    workspaceId: v.id("workspaces"),
+    generation: v.number(),
+  }).index("by_workspaceId", ["workspaceId"]),
 };
 
 /** What an owner or admin may see. Never the key. */

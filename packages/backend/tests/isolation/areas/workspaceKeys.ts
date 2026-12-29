@@ -10,6 +10,7 @@ export const workspaceKeys = defineArea({
 
   async seed(ctx, { company, workspaceId, owner, me }) {
     if (me !== owner) return {};
+    await ctx.db.insert("workspaceKeyRemovals", { workspaceId, generation: 0 });
     await ctx.db.insert("workspaceModelKeys", {
       workspaceId,
       provider: "openrouter",

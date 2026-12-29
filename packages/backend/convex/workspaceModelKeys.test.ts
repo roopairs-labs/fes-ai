@@ -300,6 +300,56 @@ describe("a save stays with the workspace and row it started with", () => {
     ]);
   });
 
+  test("a first save still in flight does not fill the gap a later remove left", async () => {
+    const t = convexTest(schema, modules);
+    const acme = await workspace(t, "Acme", "ann");
+    await seat(t, acme, "ann", "owner");
+    await seat(t, acme, "bea", "admin");
+
+    vi.stubGlobal("fetch", async () => {
+      vi.stubGlobal("fetch", async () =>
+        Response.json({ data: { label: "sk-or-...0002", is_management_key: false } }),
+      );
+      await t.withIdentity(who("bea")).action(api.workspaceModelKeys.manage.save, { apiKey: OTHER });
+      await t.withIdentity(who("bea")).mutation(api.workspaceModelKeys.manage.remove, {});
+      return Response.json({ data: { label: "sk-or-...0001", is_management_key: false } });
+    });
+
+    await expect(
+      t.withIdentity(who("ann")).action(api.workspaceModelKeys.manage.save, { apiKey: KEY }),
+    ).rejects.toThrow(/changed/);
+    expect(await rows(t)).toHaveLength(0);
+    const generations = await t.run((ctx) => ctx.db.query("workspaceKeyRemovals").collect());
+    expect(generations).toEqual([expect.objectContaining({ workspaceId: acme, generation: 1 })]);
+    expect(await lines(t, acme)).toMatchObject([
+      { actorUserId: "bea", event: { kind: "company_key_saved", provider: "openrouter" } },
+      { actorUserId: "bea", event: { kind: "company_key_removed", provider: "openrouter" } },
+    ]);
+  });
+
+  test("a fresh save after remove still stores a key", async () => {
+    openRouterSays("valid");
+    const t = convexTest(schema, modules);
+    const acme = await workspace(t, "Acme", "ann");
+    await seat(t, acme, "ann", "owner");
+    const as = t.withIdentity(who("ann"));
+    await as.action(api.workspaceModelKeys.manage.save, { apiKey: KEY });
+    await as.mutation(api.workspaceModelKeys.manage.remove, {});
+
+    const saved = await as.action(api.workspaceModelKeys.manage.save, { apiKey: OTHER });
+
+    expect(saved).toMatchObject({ last4: "0002", status: "valid" });
+    expect(JSON.stringify(saved)).not.toContain(OTHER);
+    const [row] = await rows(t);
+    expect(row).toMatchObject({ workspaceId: acme, last4: "0002", status: "valid" });
+    expect(await openWorkspaceKey(acme, "openrouter", row!.keyCipher)).toBe(OTHER);
+    expect(await lines(t, acme)).toMatchObject([
+      { event: { kind: "company_key_saved", provider: "openrouter" } },
+      { event: { kind: "company_key_removed", provider: "openrouter" } },
+      { event: { kind: "company_key_saved", provider: "openrouter" } },
+    ]);
+  });
+
   test("an HTML 200 does not replace a working key", async () => {
     openRouterSays("valid");
     const t = convexTest(schema, modules);
