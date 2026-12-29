@@ -2,6 +2,7 @@ import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 import { freeTierTables } from "./freeTier/tables";
 import { modelKeyTables } from "./modelKeys/tables";
+import { aiPlanTables } from "./aiPlans/tables";
 import { slotTables } from "./slots/tables";
 import { connectorTables } from "./connectors/tables";
 import { procurementTables } from "./procurement/tables";
@@ -43,6 +44,7 @@ import {
 export default defineSchema({
   ...slotTables,
   ...modelKeyTables,
+  ...aiPlanTables,
   ...freeTierTables,
   ...connectorTables,
   ...agentTables,

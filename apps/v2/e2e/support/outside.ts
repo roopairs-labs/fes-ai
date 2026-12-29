@@ -18,6 +18,7 @@ import { answerDirectory } from "./directory";
 import { answerLimble } from "./limble";
 import { answerModel, setReply } from "./model";
 import { createPerson, deleteAccount } from "./people";
+import { answerPlans, askedOfPlans, decidePlanSignIn, PLANS_HOST } from "./plans";
 import { answerResend, emailsTo } from "./resend";
 import { CLERK_HOST, OUTSIDE_URL } from "./server";
 import { answerStores } from "./stores";
@@ -45,6 +46,7 @@ const SITES: Record<string, Answer> = {
   "mcp.limblecmms.com": answerLimble,
   "openrouter.ai": answerModel,
   "mcp.zinc.com": answerStores,
+  [PLANS_HOST]: answerPlans,
   [TRACKER_HOST]: answerTracker,
 };
 
@@ -123,12 +125,16 @@ async function answerPageOrTest(request: Request): Promise<Response> {
     case "GET /asked":
       return Response.json({
         composio: askedOfComposio(url.searchParams.get("person")),
+        plans: askedOfPlans(url.searchParams.get("code")),
         tracker: askedOfTracker(url.searchParams.get("secret")),
       });
     case "GET /emails":
       return Response.json(emailsTo(url.searchParams.get("to")));
     case "DELETE /tracker":
       takeTrackerDown(url.searchParams.get("secret") ?? "");
+      return new Response(null, { status: 204 });
+    case "PUT /plans":
+      decidePlanSignIn(await request.json());
       return new Response(null, { status: 204 });
     case "PUT /replies":
       setReply(await request.json());
