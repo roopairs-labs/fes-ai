@@ -1,9 +1,9 @@
 import { defineTable } from "convex/server";
 import { v, type Infer } from "convex/values";
 
-/* Who a user's own model key talks to. Chat only runs on OpenRouter's so far.
-   OpenAI and Anthropic keys can be saved where they're switched on
-   (switches.ts). */
+/* Who a user's own model key talks to. OpenAI and Anthropic keys can be saved
+   and used where they're switched on (switches.ts), for the models that
+   provider makes (direct.ts). Everything else runs on OpenRouter's. */
 export const modelKeyProvider = v.union(
   v.literal("openrouter"),
   v.literal("openai"),
