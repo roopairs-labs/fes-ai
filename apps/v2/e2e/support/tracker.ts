@@ -51,10 +51,12 @@ const ERRORS: Record<string, object> = {
   },
 };
 
-/** A site with more equipment than fits in front of the model, and one where
- *  Tracker sends the first page of its list. */
+/** A site with more equipment than fits in front of the model, one where Tracker
+ *  sends the first page of its list, and one where it stops at a round number
+ *  and doesn't say whether that's all. */
 export const LONG_SITE = "Long site";
 export const PAGED_SITE = "Paged site";
+export const ROUND_SITE = "Round site";
 export const LONG_LIST = 1_203;
 const assets = (count: number) =>
   Array.from({ length: count }, (_, index) => ({
@@ -66,6 +68,7 @@ const assets = (count: number) =>
 const LISTS: Record<string, () => object> = {
   [LONG_SITE]: () => ({ assets: assets(LONG_LIST), has_more: false }),
   [PAGED_SITE]: () => ({ assets: assets(100), total_count: 320 }),
+  [ROUND_SITE]: () => ({ assets: assets(100) }),
 };
 const listed = (list: object) => ({ result: { content: [{ type: "text", text: JSON.stringify(list) }] } });
 

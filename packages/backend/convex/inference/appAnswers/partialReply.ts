@@ -7,9 +7,17 @@ import type { Doubt } from "./notes";
 /** What a reply may have to say about one app's answer. */
 export type AppDoubt = { app: string; about: Doubt | "broken" };
 
-/** A number, or a word that stands for one. */
-const COUNTS =
-  /\d|\b(?:all|every|each|any|no|none|nothing|only|total|most|both|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|dozens?|hundreds?|thousands?)\b/i;
+/** A number, or a word that counts or speaks for the whole list. A word too many
+ *  costs a line nobody needed, and one too few hides that rows are missing. */
+const COUNTS = new RegExp(
+  [
+    String.raw`\p{N}`,
+    String.raw`\b(?:all|every\w*|each|any\w*|no|none|nothing|nobody|never|only|just|total\w*|sum|average|whole|entire\w*|full|complete\w*)\b`,
+    String.raw`\b(?:most\w*|many|several|few\w*|some|more|less|least|both|half|couple|pair|single|once|twice|dozens?|hundreds?|thousands?|millions?)\b`,
+    String.raw`\b(?:zero|one|two|three|five|ten|eleven|twelve|(?:four|six|seven|eight|nine)(?:teen|ty)?|thirteen|fifteen|eighteen|twenty|thirty|forty|fifty|eighty)\b`,
+  ].join("|"),
+  "iu",
+);
 
 const rows = (count: number) => (count === 1 ? "1 row" : `${count.toLocaleString("en-US")} rows`);
 /** The name someone gave their app, as words and nothing else. */

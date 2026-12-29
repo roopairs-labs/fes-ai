@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { type AppDoubt, partialListLine } from "../../convex/inference/appAnswers/partialReply";
+import { connect, orders } from "./fakeApp";
 
 /* A reply about part of a list says that it is, whether or not the model
    thought of it, in words that come from what the app sent. */
@@ -35,7 +36,9 @@ test("a list that only may be partial matters when something is counted", () => 
   expect(partialListLine("34 are open.", [maybe])).toBe(
     "\n\nThere may be more than this: Work Orders sent exactly 100 rows and doesn't say whether that's all.",
   );
-  expect(partialListLine("None of them are open.", [maybe])).toContain("There may be more than this");
+  for (const reply of ["None of them are open.", "That's everything.", "Forty are open.", "A few are open.", "٣٤"]) {
+    expect(partialListLine(reply, [maybe])).toContain("There may be more than this");
+  }
   expect(partialListLine("Your boiler is fine.", [maybe])).toBe("");
 });
 
@@ -57,4 +60,32 @@ test("two partial lists are both named", () => {
 test("nothing is added to a whole list, or to no reply", () => {
   expect(partialListLine("You have 34 open orders.", [])).toBe("");
   expect(partialListLine("", [partial])).toBe("");
+});
+
+describe("a reply about a complete list never gets a line", () => {
+  const { rows } = orders(1203);
+  test.each<[string, object]>([
+    ["a short list", rows.slice(0, 3)],
+    ["a list of no usual size", { orders: rows.slice(0, 87) }],
+    ["a long list", { orders: rows }],
+    ["no rows", { orders: [] }],
+    ["a round number, and no more", { orders: rows.slice(0, 100), has_more: false }],
+    ["a round number, and no next page", { orders: rows.slice(0, 100), next_cursor: null }],
+    ["a round number that is the total", { orders: rows.slice(0, 100), total_count: 100 }],
+    ["no list", { id: "wo-1", status: "Open" }],
+  ])("%s", async (_name, answer) => {
+    const app = connect([answer]);
+    await app.call();
+    await app.read({ work: "count" });
+    for (const reply of ["You have 34 open orders.", "That's everything.", "Forty are open.", "All of them are open, and none are late."]) {
+      expect(app.lineUnder(reply)).toBe("");
+    }
+  });
+
+  test("but one that stops at a round number, with no word from the app, may not be complete", async () => {
+    const app = connect([{ orders: rows.slice(0, 100) }]);
+    await app.call();
+    expect(app.lineUnder("That's everything.")).toContain("There may be more than this");
+    expect(app.lineUnder("The cooler is fine.")).toBe("");
+  });
 });
