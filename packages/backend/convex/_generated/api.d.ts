@@ -140,6 +140,7 @@ import type * as inference_mcpOAuth from "../inference/mcpOAuth.js";
 import type * as inference_mcpResolve from "../inference/mcpResolve.js";
 import type * as inference_mcpRevoke from "../inference/mcpRevoke.js";
 import type * as inference_mcpToolListing from "../inference/mcpToolListing.js";
+import type * as inference_modelRoute from "../inference/modelRoute.js";
 import type * as inference_modelTiers from "../inference/modelTiers.js";
 import type * as inference_mutationQueue from "../inference/mutationQueue.js";
 import type * as inference_namedIntegration from "../inference/namedIntegration.js";
@@ -449,6 +450,7 @@ declare const fullApi: ApiFromModules<{
   "inference/mcpResolve": typeof inference_mcpResolve;
   "inference/mcpRevoke": typeof inference_mcpRevoke;
   "inference/mcpToolListing": typeof inference_mcpToolListing;
+  "inference/modelRoute": typeof inference_modelRoute;
   "inference/modelTiers": typeof inference_modelTiers;
   "inference/mutationQueue": typeof inference_mutationQueue;
   "inference/namedIntegration": typeof inference_namedIntegration;

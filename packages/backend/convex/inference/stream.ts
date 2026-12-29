@@ -15,7 +15,12 @@ import { connectionCheck, onlyConnected } from "../connectors/stillConnected";
 import { guardToolsWithAccess } from "./accessGuard";
 import { createMutationQueue } from "./mutationQueue";
 import { createToolStarts } from "./toolStarts";
-import { routesPerRequest, stripEncryptedReasoning } from "./reasoningReplay";
+import {
+  buildReplyModel,
+  replyModelAnalytics,
+  type ModelRoute,
+  type PlanModelBuilder,
+} from "./modelRoute";
 import { roomForChat } from "./chatHistory";
 import { isOpenAttempt, isReplyEnded, type ReplyAttempt } from "./replyAttempt";
 import { EMPTY_REPLY_FAILURE, repairFinalReply } from "./replyRepair";
@@ -34,7 +39,6 @@ import { createChatApprovalGate } from "./chatApprovalGate";
 import {
   checkAutumnGate,
   createBillingClient,
-  createOpenRouterChatModel,
   customModelMarkupFor,
   fetchBillingCustomer,
   FREE_LOCKED_GATE,
@@ -44,14 +48,12 @@ import {
   IMAGE_GATE,
   isUnmeteredPlatinumTurn,
   MESSAGES_GATE,
-  MODEL_IDS,
   type ModelKey,
   MODEL_REQUIRED_FLAGS,
   OVERLOAD_SENTINEL,
   readFreeMessageUsage,
   readPlanState,
   REASONING_GATE,
-  reasoningOffOptionsFor,
   resolveModelKey,
   resolveOverloadCap,
   SEARCH_FEATURE_ID,
@@ -383,6 +385,10 @@ export async function runAssistantTurn(
     userId,
     userName,
   }: { streamId: string; userId: string; userName?: string },
+  plan?: {
+    route: Extract<ModelRoute, { kind: "plan" }>;
+    buildPlanModel?: PlanModelBuilder;
+  },
 ) {
   const timings = createStreamTimings();
   timings.setMeta({ streamId });
@@ -460,28 +466,29 @@ export async function runAssistantTurn(
   // The user's own OpenRouter key, else the deployment's (modelKeys/resolve.ts).
   // With neither, the message becomes the add-a-key prompt instead of being
   // left to the watchdog.
-  const openRouterKey = await resolveOpenRouterKey(ctx, userId);
-  if (!openRouterKey.ok) {
-    console.warn("assistant_turn_needs_model_key", {
-      streamId,
-      problem: openRouterKey.problem,
-    });
-    await ctx.runMutation(internal.inference.setAssistantStatus, {
-      ...attempt,
-      status: "error",
-      content: modelKeySentinel(openRouterKey.problem),
-    });
-    return;
+  let route: ModelRoute;
+  if (plan) {
+    route = plan.route;
+  } else {
+    const key = await resolveOpenRouterKey(ctx, userId);
+    if (!key.ok) {
+      console.warn("assistant_turn_needs_model_key", { streamId, problem: key.problem });
+      await ctx.runMutation(internal.inference.setAssistantStatus, {
+        ...attempt,
+        status: "error",
+        content: modelKeySentinel(key.problem),
+      });
+      return;
+    }
+    route = { kind: "openrouter", apiKey: key.apiKey, source: key.source };
   }
-  const openRouterApiKey = openRouterKey.apiKey;
+  const planProvider = route.kind === "plan" ? route.provider : undefined;
   // What a failed reply says: the add-a-key prompt when OpenRouter refused the
   // user's own key partway (modelKeys/rejection.ts), else what went wrong.
   const failureReply = async (error: unknown) => {
-    const problem = await rejectedKeyProblem(ctx, {
-      error,
-      userId,
-      key: openRouterKey,
-    });
+    const problem = route.kind === "openrouter"
+      ? await rejectedKeyProblem(ctx, { error, userId, key: { ok: true, ...route } })
+      : null;
     return problem
       ? modelKeySentinel(problem)
       : turnErrorMessage(error, privacy);
@@ -516,11 +523,13 @@ export async function runAssistantTurn(
   // The free tier (freeTier/policy.ts): a turn on the shared OpenRouter key
   // from someone who isn't paying runs on the free model whatever the picker
   // says, never thinks, and counts against a daily cap claimed below.
-  const freeTurn = isFreeTierTurn({
-    keySource: openRouterKey.source,
-    billingOn: autumn !== null,
-    isPaid,
-  });
+  const freeTurn =
+    route.kind === "openrouter" &&
+    isFreeTierTurn({
+      keySource: route.source,
+      billingOn: autumn !== null,
+      isPaid,
+    });
   const freeTier = freeTurn ? readFreeTierConfig() : null;
   if (freeTurn) requestInfo.thinking = false;
   // Otherwise the Free model is free-only: a paid customer who still has it
@@ -550,11 +559,6 @@ export async function runAssistantTurn(
     return await answerEmergency(emergency);
   }
   const modelOverride = modelConfig.custom ?? modelConfig.override;
-  const modelSlug = modelOverride?.slug ?? MODEL_IDS[modelKey];
-  // Auto is a router, not a model: every request inside this turn can be served
-  // by a different one, so nothing endpoint-bound (encrypted reasoning) may be
-  // replayed between them.
-  const unpinnedRoute = routesPerRequest(modelSlug);
   // Platinum's Fast tier is on the house. The turn still reports its true cost
   // to analytics — we very much want to know what we spent — it just never
   // touches the customer's usage pool or their per-message usage cost.
@@ -643,7 +647,8 @@ export async function runAssistantTurn(
   // rides the Image tier's pipeline and entitlement, not the chat loop — the
   // Images API is model-generic, so the custom slug serves the paint.
   const customIsImage = modelConfig.custom?.capabilities.imageOutput === true;
-  const isImageTurn = modelKey === "Image" || customIsImage;
+  const isImageTurn =
+    route.kind === "openrouter" && (modelKey === "Image" || customIsImage);
   // Which tier's gates the request answers to: paints follow the Image
   // tier's Turbo+ rule regardless of which slug does the painting.
   const gateKey: ModelKey = customIsImage ? "Image" : modelKey;
@@ -673,10 +678,10 @@ export async function runAssistantTurn(
       ? await ctx.runQuery(internal.slots.imageAccessInternal, { customerId })
       : false;
   const requiredGates: Gate[] = [
-    ...(imagePass ? [] : modelGates),
-    ...(requestInfo.thinking && !isImageTurn ? [REASONING_GATE] : []),
+    ...(planProvider || imagePass ? [] : modelGates),
+    ...(!planProvider && requestInfo.thinking && !isImageTurn ? [REASONING_GATE] : []),
     ...(searchEnabled && !isImageTurn ? [SEARCH_GATE] : []),
-    isPaid ? USAGE_GATE : MESSAGES_GATE,
+    ...(planProvider ? [] : [isPaid ? USAGE_GATE : MESSAGES_GATE]),
   ];
 
   const gateResults = autumn
@@ -716,7 +721,7 @@ export async function runAssistantTurn(
   // spend so a slow analytics read doesn't delay the model; refresh the cache in
   // the background when stale. Once spend crosses a tier, the per-day message
   // cap tightens below the normal allowance.
-  if (autumn && !isPaid) {
+  if (autumn && !isPaid && !planProvider) {
     const freeLoad = await ctx.runQuery(
       internal.serverLoad.getFreeCostSnapshotInternal,
       {},
@@ -796,12 +801,15 @@ export async function runAssistantTurn(
     }
   }
 
-  const model = createOpenRouterChatModel({
-    apiKey: openRouterApiKey,
+  const replyModel = buildReplyModel({
+    route,
     modelKey,
-    overrideSlug: modelOverride?.slug,
+    modelOverride,
+    thinking: requestInfo.thinking,
     fetch: gatedFetch(access),
+    buildPlanModel: plan?.buildPlanModel,
   });
+  const modelSlug = replyModel.model.modelId;
   timings.mark("modelReady");
 
   const claimed = await claimAssistantStream(ctx, streamId);
@@ -1909,7 +1917,7 @@ export async function runAssistantTurn(
       // watches reactively — that's what morphs the skeleton into the picture),
       // and billing rides the normal finalize path. Everything after this block
       // is chat-only.
-      if (isImageTurn) {
+      if (isImageTurn && route.kind === "openrouter") {
         scheduleStopPoll();
         const generationStartedAt = Date.now();
         const { userImages, lastGeneratedImage } = requestInfo.imageRequest;
@@ -1937,7 +1945,7 @@ export async function runAssistantTurn(
           timings.mark("imageReferences");
           if (!(await access.allowed())) throw new AccessEndedError();
           const result = await callOpenRouterImageGeneration({
-            apiKey: openRouterApiKey,
+            apiKey: route.apiKey,
             prompt,
             inputReferences,
             abortSignal: abortController.signal,
@@ -2527,7 +2535,9 @@ export async function runAssistantTurn(
         requestInfo.agent,
       );
       const product = activeAgent ? null : productAskedFor(requestInfo.imageRequest.prompt);
-      const canForceFirstTool = useFirstPartyRouting && !requestInfo.thinking && modelSlug === "openai/gpt-5.4-nano";
+      const canForceFirstTool =
+        route.kind === "openrouter" && useFirstPartyRouting &&
+        !requestInfo.thinking && modelSlug === "openai/gpt-5.4-nano";
       const firstTool = localService ? "find_by_brand"
         : product && storeSearchTool[STORE_SEARCH_TOOL_NAME] ? STORE_SEARCH_TOOL_NAME : null;
       // Providers report the prompt side as one lump that also carries the
@@ -2571,7 +2581,7 @@ export async function runAssistantTurn(
         const { cost, ...usage } = turnUsage();
         // A step that finished without a price is a step we ate. Rare, and
         // invisible until now — worth a line in the logs when it happens.
-        if (usage.unpricedSteps > 0) {
+        if (!planProvider && usage.unpricedSteps > 0) {
           console.warn("turn_steps_missing_cost", {
             assistantId: requestInfo.assistantId,
             model: modelSlug,
@@ -2591,6 +2601,7 @@ export async function runAssistantTurn(
               customerId,
               model: modelKey,
               modelSlug,
+              ...(planProvider ? { planProvider } : {}),
               isPaid,
               unmetered: unmeteredTurn,
               incognito: requestInfo.incognito,
@@ -2603,7 +2614,7 @@ export async function runAssistantTurn(
               latencyMs,
               inputTokens: usage.inputTokens || undefined,
               outputTokens: usage.outputTokens || undefined,
-              cost: cost > 0 ? cost : undefined,
+              cost: planProvider ? 0 : cost > 0 ? cost : undefined,
               // Capped: a single scheduled argument has to stay under Convex's
               // 1MB limit, and a long reply on top of a pasted document could
               // blow past it — taking the whole finalize, billing included,
@@ -2635,6 +2646,7 @@ export async function runAssistantTurn(
 
       // Emits a `$ai_generation` event to PostHog's LLM analytics. Best-effort
       // and awaited so the in-flight HTTP action isn't torn down mid-send.
+      const modelAnalytics = replyModelAnalytics(planProvider);
       const captureGeneration = async (opts: {
         isError: boolean;
         inputTokens?: number;
@@ -2651,8 +2663,7 @@ export async function runAssistantTurn(
             distinctId: customerId,
             traceId: requestInfo.assistantId,
             model: modelSlug,
-            provider: "openrouter",
-            baseUrl: "https://openrouter.ai/api/v1",
+            ...modelAnalytics.identity,
             spanName: "chat",
             input: [
               { role: "system", content: systemPrompt },
@@ -2661,10 +2672,11 @@ export async function runAssistantTurn(
             outputChoices: [{ role: "assistant", content: text }],
             inputTokens: opts.inputTokens,
             outputTokens: opts.outputTokens,
-            totalCostUsd: opts.cost,
+            totalCostUsd: planProvider ? 0 : opts.cost,
             latencySeconds: latencyMs / 1000,
             isError: opts.isError,
             properties: {
+              ...modelAnalytics.properties,
               thread_id: requestInfo.threadId,
               tier: modelKey,
               thinking: requestInfo.thinking,
@@ -2741,7 +2753,7 @@ export async function runAssistantTurn(
         }
 
         const result = streamText({
-          model,
+          model: replyModel.model,
           abortSignal: abortController.signal,
           // No indefinite Thinking: a model or tool that goes silent this
           // long ends the turn with a readable error (turnErrors.ts) instead
@@ -3088,12 +3100,8 @@ export async function runAssistantTurn(
           onToolExecutionStart: ({ toolCall }) =>
             toolStarts.wait(toolCall.toolCallId),
           prepareStep: ({ steps, messages }) => {
-            // Auto picks a model per request, so the encrypted reasoning the
-            // last step produced can't be replayed into this one — the
-            // provider rejects the whole request. Scrub it off the replay
-            // before anything else decides what this step looks like.
-            const replay = unpinnedRoute
-              ? { messages: stripEncryptedReasoning(messages) }
+            const replay = replyModel.replayMessages
+              ? { messages: replyModel.replayMessages(messages) }
               : {};
             // Loop control is progress-based, not count-based: every tool
             // stays available for the whole tool phase (retiring one mid-task
@@ -3156,30 +3164,7 @@ export async function runAssistantTurn(
             return replay;
           },
           stopWhen: stepCountIs(TOOL_MAX_STEPS),
-          providerOptions: {
-            openrouter: {
-              // Ask OpenRouter to include billing info on the final response
-              // so we can deduct the actual USD cost from the usage pool.
-              usage: { include: true },
-              // When thinking is on we stream the reasoning (no `exclude`) so
-              // it can be captured and shown in the reasoning modal. When it's
-              // off, apply the per-model verified config that actually stops
-              // reasoning from reaching the user (some models mandate it and
-              // can only be minimized + hidden) — see REASONING_OFF_OPTIONS.
-              // A custom model or tier override that can't reason gets no
-              // reasoning config at all, even with the toggle on — the
-              // parameter would be rejected, not ignored.
-              ...(requestInfo.thinking &&
-              (modelOverride?.capabilities.reasoning ?? true)
-                ? {
-                    reasoning: {
-                      enabled: true,
-                      effort: "medium",
-                    },
-                  }
-                : reasoningOffOptionsFor(modelKey, modelOverride)),
-            },
-          },
+          providerOptions: replyModel.providerOptions,
         });
 
         // Whether the model quit before saying its answer was done.
@@ -3194,9 +3179,8 @@ export async function runAssistantTurn(
               chunks.startStep();
               break;
             case "finish-step": {
-              // Each step is its own priced request to OpenRouter — this is
-              // the only place the per-step cost is ever visible.
-              meter.recordStep(part);
+              // Each step adds its own tokens and any provider-reported cost.
+              meter.recordStep(planProvider ? { usage: part.usage } : part);
               cutShort = endedCutShort(part);
               if (protectStepText) {
                 await appendVisibleText(stepOutput.finish(part.finishReason));
@@ -3789,19 +3773,15 @@ export async function runAssistantTurn(
           const stepMessages = completedSteps.flatMap((step) =>
             step.toolCalls.length > 0 ? step.response.messages : [],
           );
-          // Same trap as the tool loop: this is a fresh request, so under Auto
-          // it can land on a model that never saw the reasoning these steps
-          // carry. Replay the tool work, not the thinking.
-          const toolMessages = unpinnedRoute
-            ? stripEncryptedReasoning(stepMessages as ModelMessage[])
-            : stepMessages;
+          const toolMessages = replyModel.replayMessages?.(stepMessages) ?? stepMessages;
           // The turn's span is still current, so the repair's own spans nest
           // under it as named sub-steps rather than opening orphaned traces.
           // This never throws — worst case it hands back a written-by-hand
           // line — so a failed repair can't mark an already-finished
           // generation as an errored turn.
           const repair = await repairFinalReply({
-            model,
+            model: replyModel.model,
+            repair: replyModel.repair,
             systemPrompt,
             messages: [
               ...modelMessages,
@@ -4029,7 +4009,10 @@ export async function runAssistantTurn(
             }),
           );
         }
-        await captureGeneration({ isError: true });
+        await captureGeneration({
+          isError: true,
+          ...(planProvider ? { inputTokens, outputTokens } : {}),
+        });
         timings.log("error", true);
         throw turnFailure(error, privacy);
       } finally {
