@@ -38,7 +38,7 @@ import { useUsablePick } from "@/lib/use-usable-pick";
 import { useView } from "@/lib/view";
 import { CatalogRow } from "./model-menu/catalog-row";
 import { ModelRow, ROW } from "./model-menu/model-row";
-import { PlanTag } from "./model-menu/own-marks";
+import { PlanTag } from "./model-menu/payer-mark";
 import { PlanGroups } from "./model-menu/plan-groups";
 import { filterModels, ModelFilterMenu } from "./model-filter-menu";
 import { ModelGlyph } from "./model-glyph";
@@ -145,7 +145,7 @@ export function ModelSelect({
      pick: free users get locks and upgrade prompts everywhere else. */
   const isLockedChat = lockedPolicy !== undefined;
   const lineup = useComposerLineup(value, isLockedChat);
-  const { allModels, isPaid, locked, locks, freeTier } = lineup;
+  const { allModels, isPaid, locked, locks, freeTier, payer, planProviders } = lineup;
   useUsablePick({ value, onValueChange, lineup, isLockedChat });
   const notice = useModelNotice();
   const { openPricing, openModelKey } = useView();
@@ -439,10 +439,12 @@ export function ModelSelect({
                           key={model.key}
                           model={model}
                           selected={current.key === model.key}
+                          payer={payer(model)}
                           onSelect={() => selectModel(model.key)}
                         />
                       ))}
                       <PlanGroups
+                        providers={planProviders}
                         models={planModels}
                         selectedKey={current.key}
                         onSelect={selectModel}
@@ -461,6 +463,7 @@ export function ModelSelect({
                           }
                         }
                         keyTrouble={keyTrouble}
+                        canAddKey={!lineup.own.state.workspaceOff}
                         rowClassName={ROW}
                         onGoToKey={goToKey}
                       />
@@ -587,6 +590,7 @@ export function ModelSelect({
                     >
                     <div className="flex min-h-full flex-col">
                     <PlanGroups
+                      providers={planProviders}
                       models={planMatches}
                       selectedKey={selectedKey}
                       onSelect={selectModel}
@@ -609,6 +613,7 @@ export function ModelSelect({
                         selected={selectedKey === model.key}
                         isLocked={locked(model.key)}
                         favorite={favorites.has(model.key)}
+                        payer={payer(model)}
                         onSelect={() => selectModel(model.key)}
                         onUpgrade={goUpgrade}
                         onToggleFavorite={() => toggleFavorite(model.key)}
@@ -643,6 +648,7 @@ export function ModelSelect({
                               selected={selectedKey === model.key}
                               isLocked={locked(model.key)}
                               favorite={favorites.has(model.key)}
+                              payer={payer(model)}
                               onSelect={() => selectModel(model.key)}
                               onUpgrade={goUpgrade}
                               onToggleFavorite={() => toggleFavorite(model.key)}

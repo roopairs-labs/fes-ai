@@ -305,6 +305,13 @@ const WAYS: Ways = {
       demote: ({ me, seats }) => me.mutation(members.setRole, { membershipId: seats.olive, role: "admin" }),
       remove: ({ me, seats }) => me.mutation(members.remove, { membershipId: seats.olive }),
     },
+    setOwnConnections: {
+      read: async ({ me }) => {
+        await me.query(workspaceSettings.ownConnections, {});
+      },
+      change: ({ me, workspaceId }) =>
+        me.mutation(workspaceSettings.setOwnConnections, { expectedWorkspaceId: workspaceId, allowed: false }),
+    },
     setModules: {
       read: async ({ me, seats }) => (await me.query(workspaceModules.member, { membershipId: seats.sam })) !== null,
       change: ({ me, workspaceId, seats }) =>

@@ -8,6 +8,7 @@ import { useCustomer } from "@/lib/billing";
 import { useDeploymentFeatures } from "@/lib/deployment-features";
 import { useComposerModels } from "@/lib/model-catalog";
 import { isCustomModelKey } from "@/lib/models";
+import { isPlatinumPlan } from "@/lib/plan";
 import { useCachedPlan } from "@/lib/plan-cache";
 import { isModelLocked, planLocks, type PlanLocks } from "@/lib/plan-locks";
 import { useMemberQuery } from "@/lib/use-member-query";
@@ -40,6 +41,8 @@ export type ModelAccess = {
   /** null while the plan is genuinely unknown (first visit, Autumn still
    *  answering) — show no locks rather than flashing them at a paid user. */
   isPaid: boolean | null;
+  /** On Platinum, which includes one model. */
+  isPlatinum: boolean;
   /** Whether this model key is off-limits on the current plan. */
   locked: (key: string) => boolean;
   /** The capabilities the current plan leaves out (lib/plan-locks.ts). */
@@ -133,5 +136,5 @@ export function useModelAccess(): ModelAccess {
     [locks, models, restricted, imagePass, isAuthenticated, imageUntil],
   );
 
-  return { isPaid, locked, locks };
+  return { isPaid, isPlatinum: billing && isPlatinumPlan(plan?.planId), locked, locks };
 }

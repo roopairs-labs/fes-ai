@@ -3,7 +3,7 @@ import { v } from "convex/values";
 import { balanceHoldValidator } from "./billing/balanceLocks";
 import { personalUsageSource, usageAssistantAttempt } from "./billing/usageFunding";
 import { freeTierTables } from "./freeTier/tables";
-import { directKeyProvider, modelKeyTables } from "./modelKeys/tables";
+import { modelKeyProvider, modelKeyTables } from "./modelKeys/tables";
 import { companyKeyFunding, workspaceModelKeyTables } from "./workspaceModelKeys/tables";
 import { aiPlanTables } from "./aiPlans/tables";
 import { slotTables } from "./slots/tables";
@@ -255,7 +255,7 @@ export default defineSchema({
     personalUsageSource: v.optional(personalUsageSource),
     /** The provider whose saved key it was sent to run on, or null for none
      *  (modelKeys/sentOn.ts). */
-    ownKey: v.optional(v.union(directKeyProvider, v.null())),
+    ownKey: v.optional(v.union(modelKeyProvider, v.null())),
     includedUsageCost: v.optional(v.number()),
     freeUsageUnits: v.optional(v.number()),
     // Of usageCost, the portion billed to the purchased extra-usage bucket
@@ -353,7 +353,7 @@ export default defineSchema({
     typed: v.optional(v.boolean()),
     /** The provider whose saved key it was sent to run on, or null for none
      *  (modelKeys/sentOn.ts). */
-    ownKey: v.optional(v.union(directKeyProvider, v.null())),
+    ownKey: v.optional(v.union(modelKeyProvider, v.null())),
     createdAt: v.number(),
   })
     .index("by_thread_created_at", ["threadId", "createdAt"])

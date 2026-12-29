@@ -108,6 +108,14 @@ const MODEL_KEY_COPY: Record<
     headline: (provider) => `We couldn't check your ${provider} key yet.`,
     subline: "Check it again in Settings > Models, then try again.",
   },
+  key_paused: {
+    headline: (provider) => `Your ${provider} key is paused.`,
+    subline: "Resume it in Settings > Models, then try again.",
+  },
+  key_workspace_off: {
+    headline: (provider) => `Your workspace turned off using your own ${provider} key.`,
+    subline: "Pick another model to keep going.",
+  },
   key_gone: {
     headline: (provider) => `This message was for your ${provider} key, which can't answer it now.`,
     subline: "Save the key again in Settings > Models, or pick another model.",
@@ -123,6 +131,8 @@ const PLAN_ADVICE: Record<PlanProblem, string> = {
   limit_reached: "Try again later, or pick another model.",
   not_included: "Pick another model to keep going.",
   no_answer: "You can also pick another model.",
+  paused: "Resume it in Settings > Models, or pick another model.",
+  workspace_off: "Pick another model to keep going.",
 };
 
 function errorCopy(
@@ -500,11 +510,17 @@ function ErrorBanner({
   const signInToPlan =
     error.kind === "ai_plan" &&
     (error.problem === "not_connected" || error.problem === "needs_reconnect");
+  const sentOnLostKey =
+    modelKey &&
+    (error.problem === "key_paused" ||
+      error.problem === "key_workspace_off" ||
+      error.problem === "key_gone");
   /* A plan or a key of their own that didn't answer. OpenRouter's key serves
-     FES AI's models too, so moving off it wouldn't help. */
+     FES AI's models too, so moving off it only helps a message that was
+     sent on it and can't be answered there any more. */
   const useDefault =
     error.kind === "ai_plan" ||
-    (modelKey && error.provider !== "openrouter") ||
+    (modelKey && (error.provider !== "openrouter" || sentOnLostKey)) ||
     (error.kind === "generic" && isKeyRefusal(error.detail ?? ""))
       ? onUseDefault
       : undefined;

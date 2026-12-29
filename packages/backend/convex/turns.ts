@@ -5,7 +5,7 @@ import { components, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { billingWorkspaceAtSend } from "./billing/workspace";
-import type { DirectProvider } from "./inference/directNames";
+import type { ModelKeyProvider } from "./modelKeys/tables";
 import { isApproved } from "./integrationListing";
 import { profileFor } from "./membership/guard";
 import type { CompanyKeyFunding } from "./workspaceModelKeys/tables";
@@ -367,7 +367,7 @@ export async function appendUserTurn(
     sentAs?: SentAs;
     queuedBillingWorkspace?: { workspaceId: Id<"workspaces"> | undefined };
     /** Whose saved key the reply is for (modelKeys/sentOn.ts). */
-    ownKey?: DirectProvider | null;
+    ownKey?: ModelKeyProvider | null;
     /** The company key this reply was sent to run on, or null for none. */
     companyKey?: CompanyKeyFunding;
   },

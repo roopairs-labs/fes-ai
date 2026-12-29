@@ -34,6 +34,7 @@ export function useKeySection() {
 
   return {
     key: settings?.key ?? null,
+    workspaceOff: settings?.workspaceOff === true,
     providers: settings?.providers,
     failed,
     retry,

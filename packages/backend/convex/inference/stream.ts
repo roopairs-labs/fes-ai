@@ -79,6 +79,7 @@ import { planSentinel } from "../aiPlans/problems";
 import { resolveDirectRoute } from "../modelKeys/direct";
 import { plainRefusalMessage } from "../modelKeys/plainRefusals";
 import { rejectedKeyProblem } from "../modelKeys/rejection";
+import { heldKeyOf, keyFetch } from "../modelKeys/running";
 import { modelKeySentinel } from "../modelKeys/resolve";
 import { authorizeBoundSpend, resolveReplyKey, sharedReplyBalance, workspaceKeyRefused } from "../workspaceModelKeys/reply";
 import {
@@ -562,10 +563,16 @@ export async function runAssistantTurn(
   // no price comes back.
   const billedElsewhere = route.kind !== "openrouter";
   const sharedBalance = sharedReplyBalance(route);
+  // Their own key is handed over once, so each request asks whether it may
+  // still be used.
+  const ownKey = keyProvider ?? (route.kind === "openrouter" && route.source === "user" ? "openrouter" : null);
+  const replyFetch = ownKey ? keyFetch(ctx, { userId, provider: ownKey }, gatedFetch(access)) : gatedFetch(access);
   const personalUsageSource = route.kind === "plan" ? "plan" : sharedBalance ? undefined : "key";
   // What a failed reply says: the add-a-key prompt when the provider refused the
   // user's own key partway (modelKeys/rejection.ts), else what went wrong.
   const failureReply = async (error: unknown) => {
+    const held = heldKeyOf(error);
+    if (held) return modelKeySentinel(held.problem, held.provider);
     if (route.kind === "plan") {
       const problem = planProblemOf(error);
       return problem ? planSentinel(route.provider, problem) : turnErrorMessage(error, privacy);
@@ -928,7 +935,7 @@ export async function runAssistantTurn(
     modelKey,
     modelOverride,
     thinking: requestInfo.thinking,
-    fetch: gatedFetch(access),
+    fetch: replyFetch,
     buildPlanModel: plan?.buildPlanModel,
   });
   const modelSlug = replyModel.model.modelId;
