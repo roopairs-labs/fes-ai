@@ -115,6 +115,7 @@ import type * as fes_schemas from "../fes/schemas.js";
 import type * as fes_serviceSearch from "../fes/serviceSearch.js";
 import type * as fes_summary from "../fes/summary.js";
 import type * as fes_tools from "../fes/tools.js";
+import type * as fesData_chain from "../fesData/chain.js";
 import type * as fesData_check from "../fesData/check.js";
 import type * as fesData_client from "../fesData/client.js";
 import type * as fesData_config from "../fesData/config.js";
@@ -493,6 +494,7 @@ declare const fullApi: ApiFromModules<{
   "fes/serviceSearch": typeof fes_serviceSearch;
   "fes/summary": typeof fes_summary;
   "fes/tools": typeof fes_tools;
+  "fesData/chain": typeof fesData_chain;
   "fesData/check": typeof fesData_check;
   "fesData/client": typeof fesData_client;
   "fesData/config": typeof fesData_config;
