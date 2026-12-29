@@ -269,6 +269,30 @@ describe("a request the plan can't take", () => {
     expect((await row(t))?.state.kind).toBe("connected");
   });
 
+  /* A 403 is looked at for a refused token and again for the plan. */
+  test.each([
+    ["as it comes in", {}],
+    ["by its own account", { "content-length": String(64 * 1024 * 1024) }],
+  ])("a failure too big to read, %s, is let go of and still ends the request", async (_, size) => {
+    const t = setup();
+    await connected(t);
+    let letGo = false;
+    startAnswers({
+      [ADDRESS.responses]: () =>
+        new Response(
+          new ReadableStream({
+            pull: (controller) => controller.enqueue(new Uint8Array(1024 * 1024)),
+            cancel: () => void (letGo = true),
+          }),
+          { status: 403, headers: { "content-type": "application/json", ...size } },
+        ),
+    });
+    const response = await request(t);
+    expect(response.status).toBe(403);
+    expect(await response.json()).toEqual({ error: { message: "Grok couldn't answer this request." } });
+    expect(letGo).toBe(true);
+  });
+
   test.each<[string, () => Response]>([
     ["asking too fast", () => apiError(429, "slow_down", "Too many requests.")],
     ["something we sent", () => apiError(400, "invalid-argument", "Model not found.")],

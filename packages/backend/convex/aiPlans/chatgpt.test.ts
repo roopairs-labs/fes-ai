@@ -271,6 +271,30 @@ async function signInAgain(t: T) {
   await connected(t, accessToken("next"));
 }
 
+/* On a cloned body these would wait for the other copy to be let go. */
+test.each([
+  ["as it comes in", {}],
+  ["by its own account", { "content-length": String(64 * 1024 * 1024) }],
+])("a failure too big to read, %s, is let go of and still ends the request", async (_, size) => {
+  const t = setup();
+  await connected(t);
+  let letGo = false;
+  startChatgpt({
+    [ADDRESS.responses]: () =>
+      new Response(
+        new ReadableStream({
+          pull: (controller) => controller.enqueue(new Uint8Array(1024 * 1024)),
+          cancel: () => void (letGo = true),
+        }),
+        { status: 500, headers: { "content-type": "application/json", ...size } },
+      ),
+  });
+  const response = await sending(t)(RESPONSES);
+  expect(response.status).toBe(500);
+  expect(await response.json()).toEqual({ error: { message: "ChatGPT couldn't answer this request." } });
+  expect(letGo).toBe(true);
+});
+
 describe("a request that outlives its connection", () => {
   test("doesn't put its limit on the next one", async () => {
     const t = setup();
