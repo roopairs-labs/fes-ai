@@ -46,8 +46,9 @@ export function createOwnWords(): OwnWords {
     if (!(isWhole ? tags.has(name) : [...tags].some((tag) => tag.startsWith(name)))) return null;
     const tag = /^<\/?[a-z_]+(?: [a-z]+="[^"\n]*")?>/.exec(rest);
     if (tag) return { end: at + tag[0].length };
-    if (!last) return /[\n>]/.test(rest) || rest.length === 400 ? null : "wait";
-    return name.length > 8 && !rest.includes("\n") ? { end: reply.length } : null;
+    if (/[\n>]/.test(rest) || rest.length === 400) return null;
+    if (!last) return "wait";
+    return name.length > 8 ? { end: reply.length } : null;
   };
 
   const findText = (

@@ -17,7 +17,8 @@ export type Step = {
    *  gave as its "count", and "{told}" is all of the last message and that
    *  tool's answer, for a model that repeats what it was told. */
   | { text: string }
-  /** A tool call. The reply goes on to its next step once the tool answers. */
+  /** A tool call. The reply goes on to its next step once the tool answers.
+   *  "{told}" works in its input too. */
   | ToolCall
   /** Several tool calls at once. */
   | { calls: ToolCall[] }
@@ -117,7 +118,11 @@ export async function answerModel(request: Request): Promise<Response> {
   if (match) match.streamed++;
   if (step.wait) await new Promise((done) => setTimeout(done, step.wait));
   const lastResult = textOf(messages.findLast(({ role }) => role === "tool")?.content);
-  return play(model, "text" in step ? { ...step, text: withResults(step.text, lastResult).replace("{told}", () => `${question}\n${lastResult}`) } : step);
+  const withTold = (text: string) => text.replace("{told}", () => `${question}\n${lastResult}`);
+  if ("text" in step) return play(model, { ...step, text: withTold(withResults(step.text, lastResult)) });
+  if (!("tool" in step)) return play(model, step);
+  const input = Object.entries(step.input).map(([key, value]) => [key, typeof value === "string" ? withTold(value) : value]);
+  return play(model, { ...step, input: Object.fromEntries(input) });
 }
 
 const withResults = (text: string, result: string) =>
