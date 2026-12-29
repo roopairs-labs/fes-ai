@@ -1,5 +1,6 @@
 /// <reference types="vite/client" />
 import streaming from "@convex-dev/persistent-text-streaming/test";
+import { generateText } from "ai";
 import { MockLanguageModelV3 } from "ai/test";
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -176,4 +177,25 @@ test("a route without a model builder fails with a typed error", async () => {
   })).toThrow(PlanModelUnavailableError);
   expect(checkKey).not.toHaveBeenCalled();
   expect(requests).toEqual([]);
+});
+
+test("the plan model receives whole characters in its prompt", async () => {
+  const { buildReplyModel } = await import("./modelRoute");
+  const doGenerate = vi.fn<MockLanguageModelV3["doGenerate"]>(async () => ({
+    content: [{ type: "text", text: reply }],
+    warnings: [], finishReason, usage,
+  }));
+  const { model } = buildReplyModel({
+    route,
+    modelKey: "Auto",
+    modelOverride: null,
+    thinking: false,
+    fetch: globalThis.fetch,
+    buildPlanModel: () => new MockLanguageModelV3({ doGenerate }),
+  });
+
+  await generateText({ model, prompt: "Check the fan 🔧\ud83d." });
+  expect(doGenerate.mock.calls[0]?.[0].prompt).toMatchObject([
+    { role: "user", content: [{ type: "text", text: "Check the fan 🔧." }] },
+  ]);
 });

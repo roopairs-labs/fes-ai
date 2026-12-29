@@ -45,7 +45,7 @@ export const openRouterRepair: RepairModelOptions = {
     openrouter: {
       usage: { include: true },
       reasoning: { exclude: true },
-      // Keep the same model for file inputs, but try a different upstream.
+      // Try a different upstream, not a different model: it may reject the files already in the prompt.
       ...(retry
         ? {
             provider: retry.failedProvider
@@ -80,7 +80,10 @@ export function buildReplyModel({
 }): ReplyModel {
   if (route.kind === "plan") {
     if (!buildPlanModel) throw new PlanModelUnavailableError(route.provider);
-    return { model: buildPlanModel({ provider: route.provider, fetch }), repair: {} };
+    return {
+      model: withWholeText(buildPlanModel({ provider: route.provider, fetch })),
+      repair: {},
+    };
   }
 
   const model = createOpenRouterChatModel({
@@ -94,11 +97,13 @@ export function buildReplyModel({
     providerOptions: {
       openrouter: {
         usage: { include: true },
+        // Models without reasoning support reject the parameter; leave it out even when thinking is on.
         ...(thinking && (modelOverride?.capabilities.reasoning ?? true)
           ? { reasoning: { enabled: true, effort: "medium" } }
           : reasoningOffOptionsFor(modelKey, modelOverride)),
       },
     },
+    // Auto can change models between steps; the next model cannot read the previous one's encrypted reasoning.
     ...(routesPerRequest(model.modelId) ? { replayMessages: stripEncryptedReasoning } : {}),
     repair: openRouterRepair,
   };
@@ -184,8 +189,11 @@ export function createOpenRouterChatModel({
     ...model.supportedUrls,
     "image/*": [/^data:image\/[a-zA-Z]+;base64,/, /^https?:\/\//],
   };
-  // Long text is cut to fit on its way here, and a provider refuses a whole
-  // request over half an emoji in it.
+  return withWholeText(model);
+}
+
+function withWholeText(model: ReplyLanguageModel) {
+  // Cutting long text can leave half an emoji, which providers may reject.
   return wrapLanguageModel({
     model,
     middleware: { transformParams: async ({ params }) => wholeText(params) },
