@@ -238,13 +238,91 @@ describe("a model request", () => {
     expect((await row(t))?.state.kind).toBe("connected");
   });
 
-  test("any other failure is left to the model client, with its words", async () => {
+  test("any other failure is left to the model client, by its name and without its words", async () => {
     const t = setup();
     await connected(t);
     startChatgpt({ [ADDRESS.responses]: () => refusal(400, "context_length_exceeded") });
     const response = await sending(t)(RESPONSES);
     expect(response.status).toBe(400);
-    expect(await response.json()).toMatchObject({ error: { code: "context_length_exceeded" } });
+    const body = await response.json();
+    expect(body).toMatchObject({ error: { code: "context_length_exceeded" } });
+    expect(JSON.stringify(body)).not.toContain("No.");
+  });
+
+  test.each<[string, () => Response]>([
+    ["words where the name should be", () => refusal(400, "account ann@example.test, token secret-1")],
+    ["an odd shape", () => Response.json({ detail: "account ann@example.test, token secret-1" }, { status: 400 })],
+    ["plain text", () => new Response("account ann@example.test, token secret-1", { status: 500 })],
+  ])("a failure with %s tells nothing on", async (_, answer) => {
+    const t = setup();
+    await connected(t);
+    startChatgpt({ [ADDRESS.responses]: answer });
+    const model = chatgptModel({ modelId: "gpt-big", reasoning: true, thinking: false, fetch: sending(t) });
+    const error = await generateText({ model, prompt: "What broke?", maxRetries: 0 }).catch((cause: unknown) => cause);
+    const { message, responseBody, responseHeaders } = error as Record<string, unknown>;
+    expect(message).toBe("ChatGPT couldn't answer this request.");
+    expect(JSON.stringify([responseBody, responseHeaders, String(error)])).not.toMatch(/ann@|secret-/);
+  });
+});
+
+/** The person disconnects and signs in again while the provider is answering. */
+async function signInAgain(t: T) {
+  await t.withIdentity({ subject: "ann" }).mutation(api.aiPlans.connections.disconnect, { provider: "chatgpt" });
+  await connected(t, accessToken("next"));
+}
+
+describe("a request that outlives its connection", () => {
+  test("doesn't put its limit on the next one", async () => {
+    const t = setup();
+    await connected(t);
+    startChatgpt({
+      [ADDRESS.responses]: async () => {
+        await signInAgain(t);
+        return Response.json({ error: { type: "usage_limit_reached", resets_at: Math.floor(Date.now() / 1000) + 3600 } }, { status: 429 });
+      },
+    });
+    await expect(sending(t)(RESPONSES)).rejects.toMatchObject({ problem: "limit_reached" });
+    expect((await row(t))?.state.kind).toBe("connected");
+    expect((await row(t))?.limitedUntil).toBeUndefined();
+  });
+
+  test("isn't sent again under the next one", async () => {
+    const t = setup();
+    await connected(t);
+    const asked = startChatgpt({
+      [ADDRESS.responses]: async () => {
+        await signInAgain(t);
+        return refusal(401, "token_revoked");
+      },
+    });
+    await expect(sending(t)(RESPONSES)).rejects.toMatchObject({ problem: "reconnected" });
+    const requests = asked.filter(({ address }) => address === ADDRESS.responses);
+    expect(requests.map(({ headers }) => headers.get("chatgpt-account-id"))).toEqual(["account-ann"]);
+    expect((await row(t))?.state.kind).toBe("connected");
+  });
+
+  test("a reply doesn't go on under the next one either", async () => {
+    const t = setup();
+    await connected(t);
+    const asked = startChatgpt({ [ADDRESS.responses]: () => Response.json({}) });
+    const send = sending(t);
+    await send(RESPONSES);
+    await signInAgain(t);
+    await expect(send(RESPONSES)).rejects.toMatchObject({ problem: "reconnected" });
+    expect(asked.filter(({ address }) => address === ADDRESS.responses)).toHaveLength(1);
+  });
+
+  test("doesn't give the next one its models", async () => {
+    const t = setup();
+    await connected(t);
+    startChatgpt({
+      [ADDRESS.models]: async () => {
+        await signInAgain(t);
+        return Response.json({ models: [modelEntry("gpt-old")] });
+      },
+    });
+    await t.action(internal.aiPlans.models.refresh, ANN);
+    expect((await row(t))?.models).toBeUndefined();
   });
 });
 
@@ -342,6 +420,27 @@ describe("a reply on the plan", () => {
     expect(execute.mock.calls[0]![0]).toEqual({ part: "fan" });
     expect(asked[1]!.body).toContain("sealed-thought");
     expect(asked[1]!.body).toContain("fan is worn");
+  });
+
+  const failed = { type: "response.failed", sequence_number: 9, response: { error: { code: "server_error", message: "secret-1 of ann@example.test" } } };
+
+  test.each([
+    ["before", () => sse(said[0]!, failed)],
+    ["after", () => sse(...said, failed)],
+  ])("a stream that fails %s the first word tells nothing on but the name", async (_, answer) => {
+    const { model } = await ask(setup(), answer);
+    let all = "";
+    try {
+      const { stream } = await model.doStream({ prompt: [{ role: "user", content: [{ type: "text", text: "What broke?" }] }] });
+      const reader = stream.getReader();
+      for (let next = await reader.read(); !next.done; next = await reader.read()) all += JSON.stringify(next.value);
+    } catch (error) {
+      const { message, responseBody } = error as { message: string; responseBody: string };
+      all = message + responseBody;
+    }
+    expect(all).toContain("ChatGPT couldn't answer this request.");
+    expect(all).toContain("server_error");
+    expect(all).not.toMatch(/ann@|secret-1/);
   });
 
   test("a limit comes through as a limit", async () => {

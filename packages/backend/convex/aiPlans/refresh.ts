@@ -1,6 +1,7 @@
 import { v } from "convex/values";
 
 import { internal } from "../_generated/api";
+import type { Id } from "../_generated/dataModel";
 import { internalMutation, type ActionCtx } from "../_generated/server";
 import type { ConnectionInUse } from "./connections";
 import { PlanError } from "./problems";
@@ -25,23 +26,32 @@ const GIVE_UP_MS = LEASE_MS + REFRESH_TIMEOUT_MS;
 
 type Connection = Exclude<ConnectionInUse, { problem: unknown }>;
 
+/** A token, and the connection it belongs to. */
+export type UsableToken = { id: Id<"aiPlanConnections">; token: string };
+
 /** A token that works for the next request, refreshed first if it's about to
  *  expire or is the one the provider just `refused`. Takes one new token at
- *  most. Throws a PlanError when there is none. */
-export async function usableToken(ctx: ActionCtx, owner: PlanOwner, refused?: string): Promise<string> {
+ *  most. With an `id` it's that connection's or none, also when the person has
+ *  signed in again since. Throws a PlanError when there is none. */
+export async function usableToken(
+  ctx: ActionCtx,
+  owner: PlanOwner,
+  { id, refused }: { id?: Id<"aiPlanConnections">; refused?: string } = {},
+): Promise<UsableToken> {
   const { userId, provider } = owner;
   const giveUpAt = Date.now() + GIVE_UP_MS;
   let seen: string | undefined;
   while (Date.now() < giveUpAt) {
     const row: ConnectionInUse = await ctx.runQuery(internal.aiPlans.connections.inUse, { userId, provider });
     if ("problem" in row) throw new PlanError(provider, row.problem);
+    if (id !== undefined && row.id !== id) throw new PlanError(provider, "reconnected");
     seen ??= row.accessTokenCipher;
     /* A token that came in just now is used however short it lasts. */
     const isNew = row.accessTokenCipher !== seen;
     const left = row.expiresAt - Date.now();
     if (left > (row.refreshTokenCipher && !isNew ? EARLY_MS : 0)) {
       const token = await read(ctx, owner, row);
-      if (token !== refused) return token;
+      if (token !== refused) return { id: row.id, token };
     }
     if (isNew) break;
 
@@ -52,7 +62,9 @@ export async function usableToken(ctx: ActionCtx, owner: PlanOwner, refused?: st
         await new Promise((resolve) => setTimeout(resolve, LOOK_AGAIN_MS));
         break;
       case "no_answer":
-        if (row.expiresAt > Date.now() && refused === undefined) return await read(ctx, owner, row);
+        if (row.expiresAt > Date.now() && refused === undefined) {
+          return { id: row.id, token: await read(ctx, owner, row) };
+        }
         throw new PlanError(provider, "no_answer");
     }
   }
@@ -61,12 +73,11 @@ export async function usableToken(ctx: ActionCtx, owner: PlanOwner, refused?: st
 
 /** The provider refused even a token it had just made, so only signing in again
  *  helps. Leaves a newer token alone. */
-export async function dropToken(ctx: ActionCtx, owner: PlanOwner, token: string) {
+export async function dropToken(ctx: ActionCtx, owner: PlanOwner, { id, token }: UsableToken) {
   const { userId, provider } = owner;
   const row: ConnectionInUse = await ctx.runQuery(internal.aiPlans.connections.inUse, { userId, provider });
-  if ("problem" in row || (await read(ctx, owner, row)) !== token) return;
-  const { id, accessTokenCipher } = row;
-  await ctx.runMutation(internal.aiPlans.refresh.signedOut, { id, accessTokenCipher });
+  if ("problem" in row || row.id !== id || (await read(ctx, owner, row)) !== token) return;
+  await ctx.runMutation(internal.aiPlans.refresh.signedOut, { id, accessTokenCipher: row.accessTokenCipher });
 }
 
 async function read(ctx: ActionCtx, owner: PlanOwner, { id, accessTokenCipher }: Connection) {
