@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useUser } from "@clerk/nextjs";
 import { IconCoinFilled, IconLogin2 } from "@tabler/icons-react";
 
@@ -30,6 +30,8 @@ export function ExtraUsageSection() {
   const rows = useRecentUsage(200);
   const [authOpen, setAuthOpen] = useState(false);
   const [returnedFromCheckout, setReturnedFromCheckout] = useState(false);
+  const [checkoutConfirmed, setCheckoutConfirmed] = useState(false);
+  const confirmCheckout = useCallback(() => setCheckoutConfirmed(true), []);
 
   useEffect(() => {
     setReturnedFromCheckout(new URLSearchParams(window.location.search).get("checkout") === "credits");
@@ -150,10 +152,12 @@ export function ExtraUsageSection() {
     <>
       {header}
       <div className="flex flex-col gap-4">
-        {returnedFromCheckout && <CreditsCheckoutReturn buyer={user.id} refetch={refetch} />}
+        {returnedFromCheckout && (
+          <CreditsCheckoutReturn buyer={user.id} refetch={refetch} onConfirmed={confirmCheckout} />
+        )}
         <SettingsCard>
           <div className="p-4">
-            <span className="text-sm font-medium">Balance</span>
+            <span className="text-sm font-medium">Available balance</span>
             <div className="mt-2 text-2xl/8 font-semibold tabular-nums tracking-tight">
               {formatUsd(extra.balance)}
             </div>
@@ -161,11 +165,14 @@ export function ExtraUsageSection() {
               <>
                 <UsageMeter remainingPct={meterPct} className="mt-3" />
                 <p className="mt-2 text-[13px]/[18px] text-muted-foreground">
-                  {formatUsd(extra.used)} spent of {formatUsd(extra.included)}{" "}
-                  added all-time. It never expires.
+                  {formatUsd(extra.included)} in credits added all-time. Credits never expire.
                 </p>
-                {extra.balance === 0 && (
-                  <p className="mt-2 text-sm text-muted-foreground">You’re out of credits. Add more if you need them.</p>
+                {meterPct <= 20 && (
+                  <p className="mt-2 text-sm font-medium">
+                    {extra.balance === 0
+                      ? "You’re out of credits. Add more if you need them."
+                      : "You have 20% or less of your purchased credits left."}
+                  </p>
                 )}
               </>
             ) : (
@@ -176,7 +183,9 @@ export function ExtraUsageSection() {
           </div>
         </SettingsCard>
 
-        <TopUpCard buyer={user.id} granted={extra.included} />
+        {(!returnedFromCheckout || checkoutConfirmed) && (
+          <TopUpCard buyer={user.id} granted={extra.included} />
+        )}
 
         <ExtraUsageActivity rows={rows} />
       </div>

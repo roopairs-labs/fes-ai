@@ -4,6 +4,7 @@ import { ConvexError, v } from "convex/values";
 import { components, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { internalMutation, internalQuery } from "./_generated/server";
+import { personalUsageSource, resetUsageFunding } from "./billing/usageFunding";
 import { releaseThreadFiles, threadFilesOf } from "./uploads/ownership";
 import { deleteDocumentBody, deleteHtmlBody } from "./artifactContent";
 import { deleteApprovalsForThread } from "./agentApprovals";
@@ -113,6 +114,7 @@ async function reopenReply(
     status: reply.thinking ? "thinking" : "streaming",
     phases: [],
     usageCost: 0,
+    ...resetUsageFunding,
     heartbeatAt: now,
     updatedAt: now,
     // Always replaced: any earlier attempt is over. (Undefined only on a
@@ -1008,6 +1010,8 @@ export const failTurn = internalMutation({
 export const recordTurnCost = internalMutation({
   args: {
     assistantId: v.id("messages"),
+    attemptId: v.optional(v.union(v.string(), v.null())),
+    personalUsageSource: v.optional(personalUsageSource),
     usageCost: v.number(),
     inputTokens: v.optional(v.number()),
     outputTokens: v.optional(v.number()),
@@ -1015,9 +1019,10 @@ export const recordTurnCost = internalMutation({
   },
   handler: async (ctx, args) => {
     const row = await ctx.db.get(args.assistantId);
-    if (!row) return null;
+    if (!row || (args.attemptId !== undefined && (row.lockedAttemptId ?? null) !== args.attemptId)) return null;
     await ctx.db.patch(args.assistantId, {
       usageCost: args.usageCost,
+      ...(args.personalUsageSource !== undefined ? { personalUsageSource: args.personalUsageSource } : {}),
       ...(args.inputTokens !== undefined ? { inputTokens: args.inputTokens } : {}),
       ...(args.outputTokens !== undefined
         ? { outputTokens: args.outputTokens }

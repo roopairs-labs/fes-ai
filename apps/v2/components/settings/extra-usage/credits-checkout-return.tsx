@@ -31,12 +31,22 @@ function expectedCredits(buyer: string) {
   return null;
 }
 
+function clearCheckout(buyer: string) {
+  try {
+    sessionStorage.removeItem(checkoutKey(buyer));
+  } catch {
+    return;
+  }
+}
+
 export function CreditsCheckoutReturn({
   buyer,
   refetch,
+  onConfirmed,
 }: {
   buyer: string;
   refetch: () => Promise<CustomerLike | undefined>;
+  onConfirmed: () => void;
 }) {
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<"checking" | "ready" | "pending" | "failed">("checking");
@@ -56,7 +66,12 @@ export function CreditsCheckoutReturn({
         if (customer) {
           checked = true;
           if (expected !== null && readExtraUsage(customer).included + 1e-8 >= expected) {
+            clearCheckout(buyer);
+            const url = new URL(window.location.href);
+            url.searchParams.delete("checkout");
+            window.history.replaceState(null, "", url);
             setState("ready");
+            onConfirmed();
             return;
           }
         }
@@ -69,7 +84,7 @@ export function CreditsCheckoutReturn({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [attempt, buyer]);
+  }, [attempt, buyer, onConfirmed]);
 
   const message = {
     checking: "Checking your credit balance after checkout…",

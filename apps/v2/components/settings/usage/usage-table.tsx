@@ -10,14 +10,12 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { useCustomer } from "@/lib/billing";
 import { formatUsdFine } from "@/lib/money";
-import { readUsageSummary } from "@/lib/plan";
+import { formatMessageCount } from "@/lib/plan";
 import {
-  formatPlanPct,
   formatRowDate,
   formatTokens,
-  rowPlanCost,
+  rowFunding,
   rowTokens,
   useUsageModelLookup,
   type TokenBreakdown,
@@ -27,7 +25,7 @@ import { SettingsCard } from "../settings-rows";
 
 const COLS = "grid grid-cols-[minmax(0,9rem)_minmax(0,1fr)_4.5rem] items-center gap-3";
 const BILLED_COLS =
-  "grid grid-cols-[minmax(0,6.5rem)_5.5rem_minmax(0,1fr)_5.5rem_5rem] items-center gap-3";
+  "grid grid-cols-[minmax(0,5rem)_minmax(0,1fr)_minmax(3rem,auto)] items-center gap-2 sm:grid-cols-[minmax(0,6.5rem)_minmax(0,1fr)_5rem_minmax(9rem,1fr)] sm:gap-3";
 
 const COLLAPSED_ROWS = 25;
 
@@ -52,10 +50,6 @@ function TokenTip({ breakdown }: { breakdown: TokenBreakdown }) {
   );
 }
 
-/* Every request that cost anything, newest first. Cost speaks the user's
-   currency: share of the plan pool, "1 message" on the free tier, or real
-   dollars when the extra-usage bucket picked up the tab. Without plans
-   (`billed` false) nothing is charged, so the type and cost columns go. */
 export function UsageTable({
   rows,
   billed,
@@ -64,25 +58,8 @@ export function UsageTable({
   billed: boolean;
 }) {
   const cols = billed ? BILLED_COLS : COLS;
-  const { customer } = useCustomer();
   const lookupModel = useUsageModelLookup();
   const [showAll, setShowAll] = useState(false);
-
-  const usage = readUsageSummary(customer);
-  const paid = usage.planId !== null;
-  const features = customer?.features as
-    | Record<string, { included_usage?: number | null } | undefined>
-    | undefined;
-  const includedUsd = features?.usage?.included_usage ?? 0;
-
-  const costLabel = (row: UsageRow): string => {
-    if (row.extraUsageCost > 0) return formatUsdFine(row.extraUsageCost);
-    if (!customer) return "–";
-    if (!paid) return "1 message";
-    if (includedUsd > 0)
-      return formatPlanPct((rowPlanCost(row) / includedUsd) * 100);
-    return formatUsdFine(row.usageCost);
-  };
 
   const visible = rows && !showAll ? rows.slice(0, COLLAPSED_ROWS) : rows;
 
@@ -92,10 +69,9 @@ export function UsageTable({
         className={`${cols} px-4 py-2.5 text-[13px] font-medium text-muted-foreground`}
       >
         <span>Date</span>
-        {billed && <span>Type</span>}
         <span>Model</span>
         <span className="text-right">Tokens</span>
-        {billed && <span className="text-right">Cost</span>}
+        {billed && <span className="col-span-3 text-right sm:col-span-1">Funding</span>}
       </div>
 
       {rows === undefined ? (
@@ -103,10 +79,9 @@ export function UsageTable({
           {Array.from({ length: 5 }, (_, index) => (
             <li key={index} className={`${cols} px-4 py-3`}>
               <Skeleton className="h-3 w-20" />
-              {billed && <Skeleton className="h-3 w-14" />}
               <Skeleton className="h-3 w-full max-w-32" />
               <Skeleton className="h-3 w-12 justify-self-end" />
-              {billed && <Skeleton className="h-3 w-10 justify-self-end" />}
+              {billed && <Skeleton className="col-span-3 h-3 w-20 justify-self-end sm:col-span-1" />}
             </li>
           ))}
         </ul>
@@ -120,17 +95,12 @@ export function UsageTable({
             {visible!.map((row) => {
               const model = lookupModel(row.model);
               const breakdown = rowTokens(row);
-              const extra = row.extraUsageCost > 0;
+              const funding = billed || row.personalUsageSource ? rowFunding(row) : [];
               return (
                 <li key={row.id} className={`${cols} px-4 py-2.5`}>
                   <span className="truncate text-[13px] tabular-nums text-muted-foreground">
                     {formatRowDate(row.createdAt)}
                   </span>
-                  {billed && (
-                    <span className="truncate text-[13px] text-muted-foreground">
-                      {extra ? "Extra usage" : "Included"}
-                    </span>
-                  )}
                   <span className="flex min-w-0 items-center gap-2 text-[13px] font-medium">
                     <ModelGlyph
                       model={model}
@@ -157,10 +127,19 @@ export function UsageTable({
                       –
                     </span>
                   )}
-                  {billed && (
-                    <span className="text-right text-[13px] font-medium tabular-nums">
-                      {costLabel(row)}
-                    </span>
+                  {funding.length > 0 && (
+                    <div className={`col-span-3 flex flex-wrap justify-end gap-x-3 gap-y-0.5 text-right text-[13px] text-muted-foreground ${billed ? "sm:col-span-1 sm:flex-col" : ""}`}>
+                      {funding.map(({ label, amount, unit }) => (
+                        <span key={label}>
+                          {label}
+                          {amount !== undefined && (
+                            <span className="ml-1 font-medium tabular-nums text-foreground">
+                              {unit === "messages" ? formatMessageCount(amount) : formatUsdFine(amount)}
+                            </span>
+                          )}
+                        </span>
+                      ))}
+                    </div>
                   )}
                 </li>
               );

@@ -68,37 +68,33 @@ function buildTrend(
     usage.freeMessages?.used ??
     Math.min(100, Math.max(0, 100 - usage.remainingPct));
 
-  /* Cumulative plan spend, rescaled so the curve lands exactly on Autumn's
-     authoritative "used so far" — per-row costs don't know about usage
-     multipliers, the balance does. */
+  const includedUsd = customer?.features?.usage?.included_usage ?? 0;
   let cumulative = 0;
-  const raw = rows
+  const recorded = rows
     .filter((row) => row.createdAt >= periodStart && row.createdAt <= now)
     .sort((a, b) => a.createdAt - b.createdAt)
-    .map((row) => {
-      cumulative += paid ? rowPlanCost(row) : 1;
-      return { t: row.createdAt, value: cumulative };
+    .flatMap((row) => {
+      const amount = paid
+        ? includedUsd > 0 ? (rowPlanCost(row) / includedUsd) * 100 : 0
+        : row.freeUsageUnits ?? 0;
+      if (!(amount > 0)) return [];
+      cumulative += amount;
+      return [{ t: row.createdAt, amount: Math.min(limit, cumulative) }];
     });
   const line = [
     { t: periodStart, amount: 0 },
-    ...raw.map(({ t, value }) => ({
-      t,
-      amount:
-        cumulative > 0 && used > 0
-          ? Math.min(limit, (value / cumulative) * used)
-          : 0,
-    })),
-    { t: now, amount: used },
+    ...recorded,
+    { t: now, amount: Math.min(limit, cumulative) },
   ];
 
-  /* Burn rate in plan units/ms from the recent window, then the forecast. */
+  /* Use the recorded window for recent pace and the live balance for the forecast. */
   const windowStart = Math.max(periodStart, now - RATE_WINDOW_MS);
   let amountAtWindowStart = 0;
   for (const point of line) {
     if (point.t <= windowStart) amountAtWindowStart = point.amount;
   }
   const recentRate =
-    now > windowStart ? (used - amountAtWindowStart) / (now - windowStart) : 0;
+    now > windowStart ? (line.at(-1)!.amount - amountAtWindowStart) / (now - windowStart) : 0;
   const periodRate = now > periodStart ? used / (now - periodStart) : 0;
   const rate = recentRate > 0 ? recentRate : periodRate;
 
@@ -199,7 +195,7 @@ export function UsageTrendCard({ rows }: { rows: UsageRow[] | undefined }) {
   const span = Math.max(1, domainEnd - periodStart);
   const x = (t: number) => PAD_X + ((t - periodStart) / span) * (W - PAD_X * 2);
 
-  const peak = Math.max(used, projection?.to.amount ?? 0);
+  const peak = Math.max(used, line.at(-1)!.amount, projection?.to.amount ?? 0);
   const ceilings = isFree
     ? [...new Set([1, 2, 5, 10, limit])].sort((a, b) => a - b)
     : NICE_CEILINGS;
@@ -218,7 +214,7 @@ export function UsageTrendCard({ rows }: { rows: UsageRow[] | undefined }) {
     <SettingsCard>
       <div className="p-4">
         <span className="text-sm font-medium">Forecast</span>
-        <p className="mt-1 truncate text-[13px]/[18px] text-muted-foreground">
+        <p className="mt-1 text-[13px]/[18px] text-muted-foreground">
           {verdict}
         </p>
         {used <= 0 && !projection ? (
@@ -228,7 +224,7 @@ export function UsageTrendCard({ rows }: { rows: UsageRow[] | undefined }) {
               : "Nothing plotted this period yet."}
           </div>
         ) : (
-          <svg viewBox={`0 0 ${W} ${H}`} className="mt-2 h-auto w-full">
+          <svg viewBox={`0 0 ${W} ${H}`} className="mt-2 h-auto w-full" role="img" aria-label="Recorded deductions, current balance, and projected use">
             {/* The frame: a baseline, and a labeled ceiling so the zoom
                 level is visible at a glance. */}
             <line
@@ -325,6 +321,11 @@ export function UsageTrendCard({ rows }: { rows: UsageRow[] | undefined }) {
               })}`}
             </text>
           </svg>
+        )}
+        {used > 0 && (
+          <p className="text-xs text-muted-foreground">
+            Line: recorded requests. Dot: current allowance in use.
+          </p>
         )}
       </div>
     </SettingsCard>
