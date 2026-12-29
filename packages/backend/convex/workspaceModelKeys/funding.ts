@@ -6,9 +6,10 @@ import { companyKeyOn } from "./switch";
 /* Which company key a reply is sent on. Chosen once, when the person sends,
    and kept with the message. A later save, removal or seat move does not
    move a reply that is waiting. While the switch is off this is undefined
-   and the field is not written, so a release can still be reverted. Once
-   the switch is on, null means this reply is not on a company key, even if
-   one is saved before it runs. Does not open a cipher. */
+   and the field is not written, so a release can still be reverted. A
+   missing field is not a company key: a later retry does not pick one up.
+   Once the switch is on, null means the same, and is what a fresh send
+   stores when this reply is not on a company key. Does not open a cipher. */
 
 const PROVIDER = "openrouter";
 

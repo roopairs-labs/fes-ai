@@ -9,6 +9,7 @@ import type { Id } from "./_generated/dataModel";
 import type { ActionCtx } from "./_generated/server";
 import { encryptSecret } from "./inference/crypto";
 import schema from "./schema";
+import { drainQueuedMessages } from "./messageQueue";
 import { companyKeyChoiceForSend } from "./workspaceModelKeys/funding";
 import { authorizeBoundSpend, resolveReplyKey, sharedReplyBalance, workspaceKeyRefused } from "./workspaceModelKeys/reply";
 import { sealWorkspaceKey } from "./workspaceModelKeys/vault";
@@ -157,14 +158,16 @@ describe("which key a reply uses", () => {
     const t = convexTest(schema, modules);
     const acme = await workspace(t);
     await seat(t, acme);
-    await companyKey(t, acme, "valid");
+    const keyId = await companyKey(t, acme, "valid");
 
-    const picked = await resolveReplyKey(actionCtx(t), "ann");
+    const picked = await resolveReplyKey(actionCtx(t), "ann", { workspaceId: acme, keyId });
+    const absent = await resolveReplyKey(actionCtx(t), "ann");
 
     expect(picked).toMatchObject({
       outcome: "use",
       route: { kind: "openrouter", apiKey: COMPANY, source: "workspace", workspaceId: acme },
     });
+    expect(absent).toMatchObject({ outcome: "use", route: { source: "deployment" } });
     if (picked.outcome === "use" && picked.route.source === "workspace") {
       expect(picked.route.keyId).toBeTruthy();
       expect(picked.route.keyCipher.length).toBeGreaterThan(0);
@@ -176,9 +179,9 @@ describe("which key a reply uses", () => {
     const t = convexTest(schema, modules);
     const acme = await workspace(t);
     await seat(t, acme);
-    await companyKey(t, acme, "invalid");
+    const keyId = await companyKey(t, acme, "invalid");
 
-    const picked = await resolveReplyKey(actionCtx(t), "ann");
+    const picked = await resolveReplyKey(actionCtx(t), "ann", { workspaceId: acme, keyId });
 
     expect(picked).toEqual({
       outcome: "stop",
@@ -491,7 +494,7 @@ describe("a reply keeps the company key it was sent on", () => {
     expect(whileOff).toMatchObject({ outcome: "use", route: { source: "deployment" } });
     vi.stubEnv("FES_COMPANY_KEY", "on");
     const onceOn = await resolveReplyKey(actionCtx(t), "ann", user?.companyKey);
-    expect(onceOn).toMatchObject({ outcome: "use", route: { source: "workspace", workspaceId: acme } });
+    expect(onceOn).toMatchObject({ outcome: "use", route: { source: "deployment" } });
 
     vi.stubEnv("FES_COMPANY_KEY", "");
     const failed = await t.run((ctx) =>
@@ -513,6 +516,52 @@ describe("a reply keeps the company key it was sent on", () => {
     const moved = await t.run((ctx) => ctx.db.get(failed));
     expect(moved).not.toHaveProperty("companyKey");
     expect(moved?.model).toBe("Auto");
+  });
+
+  test("a reply sent with the switch off stays off the company key after it is switched on", async () => {
+    vi.stubEnv("FES_COMPANY_KEY", "");
+    vi.stubEnv("OPENROUTER_API_KEY", DEPLOYMENT);
+    const t = convexTest(schema, modules);
+    streaming.register(t);
+    const acme = await workspace(t);
+    await seat(t, acme);
+    await companyKey(t, acme, "valid");
+    const as = t.withIdentity({ subject: "ann", issuer: ISSUER, tokenIdentifier: `${ISSUER}|ann` });
+
+    const sent = await as.mutation(api.messages.sendUserMessage, { content: "the condenser is loud" });
+    const queued = await as.mutation(api.messageQueue.enqueue, {
+      threadId: sent.threadId,
+      content: "and the fan too",
+    });
+    expect(queued.sentNow).toBe(false);
+
+    vi.stubEnv("FES_COMPANY_KEY", "on");
+    await t.run((ctx) => ctx.db.patch(sent.assistantId, { status: "error" }));
+    const retry = await as.mutation(api.messages.prepareAssistantRetryFromUser, {
+      threadId: sent.threadId,
+      userMessageId: sent.userMessageId,
+    });
+    if (!retry) throw new Error("retry did not start");
+    await t.run(async (ctx) => {
+      await ctx.db.patch(retry.assistantId, { status: "complete" });
+      await drainQueuedMessages(ctx, sent.threadId);
+    });
+
+    const rows = await t.run((ctx) => ctx.db.query("messages").collect());
+    const drained = rows.find((row) => row.role === "user" && row.content === "and the fan too");
+    const retried = rows.find((row) => row._id === retry.assistantId);
+    expect(drained).toBeTruthy();
+    expect(retried).toBeTruthy();
+    expect(rows.length).toBeGreaterThanOrEqual(4);
+    for (const row of rows) {
+      expect(row).not.toHaveProperty("companyKey");
+    }
+    for (const funding of [retried?.companyKey, drained?.companyKey]) {
+      expect(await resolveReplyKey(actionCtx(t), "ann", funding)).toMatchObject({
+        outcome: "use",
+        route: { source: "deployment" },
+      });
+    }
   });
 
   test("Use FES AI still clears a company key the reply already carries when the switch is off", async () => {

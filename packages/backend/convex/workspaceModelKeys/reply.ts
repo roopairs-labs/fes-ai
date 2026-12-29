@@ -9,7 +9,6 @@ import { loadSavedKey, modelKeySentinel, pickOpenRouterKey } from "../modelKeys/
 import { confirmOpenRouterKey } from "./check";
 import {
   resolveBoundWorkspaceKey,
-  resolveWorkspaceModelKey,
   workspaceKeyFailureMessage,
   type BoundStop,
   type WorkspaceKeyProblem,
@@ -19,14 +18,16 @@ import type { CompanyKeyFunding } from "./tables";
 import { openWorkspaceKey } from "./vault";
 
 /* Which OpenRouter key a reply a member asked for runs on.
-   1. their own key, if they have one that works, or one that failed (a failed
-      own key does not move to the company key);
-   2. else the company's key, when the switch is on and they have a seat;
+   1. the company row stored with the message, when the send chose one;
+   2. else their own key, if they have one that works, or one that failed (a
+      failed own key does not move to the company key);
    3. else the deployment key (credits), then the add-a-key prompt (free is
       the deployment key with no paid balance, decided later in the stream).
-   A company key that does not work stops the reply. It does not fall through
-   to credits or free. Titles, compaction, voice and locked chats do not call
-   this. */
+   Null and a missing field are both not a company key. A fresh send stores
+   a row or null only while the switch is on. A reply that has no field does
+   not pick a company key up later. A company key that does not work stops
+   the reply. It does not fall through to credits or free. Titles,
+   compaction, voice and locked chats do not call this. */
 
 export type ReplyKeyDecision =
   | { outcome: "use"; route: Extract<ModelRoute, { kind: "openrouter" }> }
@@ -96,9 +97,9 @@ async function resolveChosenCompanyKey(
   return { outcome: "stop", content: REMOVED };
 }
 
-/** Load and decide. funding is the choice stored with the message: a row,
- *  null (an explicit no, including Use FES AI, which does not choose again),
- *  or absent (a path that did not store one, which still resolves now).
+/** Load and decide. funding is the choice stored with the message. A row is
+ *  that company key. Null and a missing field are not a company key, so a
+ *  retry or a queued drain does not choose one after the switch turns on.
  *  Does not open the company cipher when the person has their own OpenRouter
  *  key saved, unless the send already chose the company row. */
 export async function resolveReplyKey(
@@ -115,13 +116,6 @@ export async function resolveReplyKey(
     return { outcome: "use", route: { kind: "openrouter", apiKey: picked.apiKey, source: picked.source } };
   }
 
-  if (funding === null) return deploymentRoute();
-
-  const company = await resolveWorkspaceModelKey(ctx, userId);
-  if (company.outcome === "fail") {
-    return { outcome: "stop", content: workspaceKeyFailureMessage(company.problem) };
-  }
-  if (company.outcome === "use") return { outcome: "use", route: company.route };
   return deploymentRoute();
 }
 
