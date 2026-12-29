@@ -1,0 +1,84 @@
+export const ACME_JOBS_HOST = "mcp.acme-jobs.example";
+export const ACME_JOBS_URL = `https://${ACME_JOBS_HOST}/mcp`;
+export const APPROVED_FIELDS_META = "example.com/approved-fields";
+const settings = { changes: "changes", metaKey: APPROVED_FIELDS_META };
+export const ACME_JOBS_CONFIG = [{
+  mcpUrl: ACME_JOBS_URL,
+  partialApprovals: {
+    update_job: settings,
+    update_job_required_fields: settings,
+    update_job_no_receipt: settings,
+  },
+}];
+
+type Params = { name: string; arguments: { jobId: number; changes: unknown }; _meta?: unknown };
+const jobs = new Map<string, { calls: Params[]; job: Record<string, unknown> }>();
+const heldReceipts = new Map<string, ReturnType<typeof Promise.withResolvers<void>>>();
+export const askedOfAcmeJobs = (identity: string) => jobs.get(identity)?.calls ?? [];
+export const acmeJobState = (identity: string) => jobs.get(identity)?.job;
+
+export function holdAcmeJobReceipt({ identity, held }: { identity: string; held: boolean }) {
+  if (!held) {
+    heldReceipts.get(identity)?.resolve();
+    heldReceipts.delete(identity);
+  } else if (!heldReceipts.has(identity)) {
+    const oldest = heldReceipts.keys().next().value;
+    if (heldReceipts.size >= 32 && oldest !== undefined) {
+      holdAcmeJobReceipt({ identity: oldest, held: false });
+    }
+    heldReceipts.set(identity, Promise.withResolvers<void>());
+  }
+}
+
+const tools = ["update_job", "update_job_required_fields", "update_job_no_receipt", "update_job_legacy"].map((name) => ({
+  name,
+  description: "Update a job",
+  inputSchema: {
+    type: "object",
+    properties: {
+      jobId: { type: "integer" },
+      changes: {
+        type: "object",
+        properties: { status: { type: "string" }, note: { type: "string" } },
+        ...(name === "update_job_required_fields" ? { required: ["status", "note"] } : {}),
+        additionalProperties: false,
+      },
+    },
+    required: ["jobId", "changes"],
+    additionalProperties: false,
+  },
+  _meta: {
+    "example.com/partial-approval": { changes: "not-the-configured-field", metaKey: "wrong" },
+  },
+}));
+
+export async function answerAcmeJobs(request: Request): Promise<Response> {
+  const { id, method, params } = await request.json() as { id?: number; method: string; params: Params };
+  const reply = (result: unknown) => Response.json({ jsonrpc: "2.0", id, result });
+  switch (method) {
+    case "initialize":
+      return reply({ protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "Acme Jobs", version: "1" } });
+    case "notifications/initialized":
+      return new Response(null, { status: 202 });
+    case "tools/list":
+      return reply({ tools });
+    case "tools/call": {
+      const identity = request.headers.get("authorization") ?? "";
+      const { calls, job } = jobs.get(identity) ?? { calls: [], job: { status: "Scheduled", note: "Original repair notes." } };
+      const changes = params.arguments.changes as Record<string, unknown>;
+      const updated = { ...job, ...changes };
+      jobs.delete(identity);
+      jobs.set(identity, { calls: [...calls.slice(-9), params], job: updated });
+      if (jobs.size > 256) jobs.delete(jobs.keys().next().value!);
+      await heldReceipts.get(identity)?.promise;
+      return reply({
+        content: [{ type: "text", text: "Job updated." }],
+        ...(params.name === "update_job_no_receipt" ? {} : {
+          structuredContent: { appliedChanges: Object.fromEntries(Object.keys(changes).map((name) => [name, updated[name]])) },
+        }),
+      });
+    }
+    default:
+      return new Response("No fixture for this request.", { status: 404 });
+  }
+}

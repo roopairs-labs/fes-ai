@@ -1,6 +1,7 @@
 // @ts-expect-error Bun provides this module to its runner, not the app's tsconfig.
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
+import { UNCONFIRMED_CHANGES } from "@whirl/backend/convex/agentKit/partialApprovalOutcome";
 
 import type { MessagePhase } from "@/lib/messages";
 
@@ -74,6 +75,40 @@ describe("an action that was approved before", () => {
   test("the warning goes once the card is answered", () => {
     expect(shown({ repeat: true, decision: "denied" })).not.toContain(REPEAT);
     expect(shown({ repeat: true, decision: "approved", outcome: "executed" })).not.toContain(REPEAT);
+  });
+});
+
+describe("a field approval", () => {
+  const changes = {
+    arguments: '{"jobId":1042,"changes":{"status":"Ready","note":"Updated"}}',
+    tool: "update_job",
+    server: "Acme Jobs",
+    actions: undefined,
+  };
+  const fields = ["note", "status"];
+  test("counts the decision and marks only confirmed fields changed", () => {
+    const card = shown({
+      ...changes,
+      decision: "approved",
+      outcome: "unknown",
+      reason: UNCONFIRMED_CHANGES,
+      partialApproval: { changes: "changes", fields, approved: fields, confirmed: ["status"] },
+    });
+    expect(card).toContain("You approved 2 of 2 changes");
+    expect(card).toContain("Status Ready Changed");
+    expect(card).toContain("Note Updated Sent, not confirmed");
+    expect(card).not.toContain("Nothing happens until you approve.");
+  });
+
+  test("uses singular wording when just one field was offered", () => {
+    const card = shown({
+      ...changes,
+      arguments: '{"jobId":1042,"changes":{"status":"Ready"}}',
+      decision: "approved",
+      partialApproval: { changes: "changes", fields: ["status"], approved: ["status"] },
+    });
+    expect(card).toContain("You approved 1 of 1 change ");
+    expect(card).not.toContain("Changed");
   });
 });
 
