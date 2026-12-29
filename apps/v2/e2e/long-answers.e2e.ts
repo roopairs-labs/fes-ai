@@ -5,6 +5,7 @@ import { LONG_LIST, LONG_SITE, PAGED_SITE } from "./support/tracker";
 /* An app can send more than fits in front of the model. What the reply says
    about it is worked out on every row, from the one call someone approved. */
 
+const APP = "Equipment list";
 const REPAIRS = "11733.48"; // 602 repairs at 19.99, and 601 refunds of 0.50
 
 const CASES = [
@@ -20,18 +21,18 @@ const CASES = [
     site: PAGED_SITE,
     told: "it says it has 320 and sent 100",
     work: { work: "count", where: [{ field: "kind", is: "equals", value: "boiler" }] },
-    text: "Complete: {tool:complete}. There are {tool:count} boilers in the part of the list Tracker sent.",
-    shown: "Complete: false. There are 34 boilers in the part of the list Tracker sent.",
+    text: "Complete: {tool:complete}. There are {tool:count} boilers in the part of the list it sent.",
+    shown: "Complete: false. There are 34 boilers in the part of the list it sent.",
   },
 ];
 
 test("a long list from an app is added up in full, and one page of a list is called that", async ({ page, signIn, setReply }, { project }) => {
   await signIn();
-  await addTracker(page);
+  await addTracker(page, APP);
 
   for (const { site, told, work, text, shown } of CASES) {
     const question = `What do repairs cost at ${site}, ${project.name}?`;
-    const input = { integration: "Tracker", tool: "find_assets", arguments: JSON.stringify({ site }) };
+    const input = { integration: APP, tool: "find_assets", arguments: JSON.stringify({ site }) };
     await setReply({ to: question, steps: [{ tool: "mcp_call_tool", input }, { text: "Approve it and I'll look." }] });
     await setReply({ to: told, steps: [{ tool: "read_app_answer", input: work }, { text }] });
     await page.goto("/");
