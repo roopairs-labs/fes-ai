@@ -10,8 +10,9 @@ import { createMcpGatewayTools, MCP_CALL_TOOL_NAME, type McpCallOutcome } from "
    fake; nothing touches the network. */
 
 const LIMIT = 16_000;
-const NOTE =
-  "FES AI cut this answer at 16,000 characters, so it isn't all the app sent. If the call only looked something up, ask the app for less (fewer items, a narrower search or one page). Never repeat a call that sends or changes something.";
+const CUT = "FES AI cut this answer at 16,000 characters, so it isn't all the app sent.";
+const NOTE = `${CUT} If the call only looked something up, ask the app for less (fewer items, a narrower search or one page). Never repeat a call that sends or changes something.`;
+const APPROVED_NOTE = `${CUT} Tell the user you only saw part of it, and don't make another call for the rest in this reply. If this one only looked something up, you may offer a narrower lookup (fewer items, a narrower search or one page).`;
 
 const originalFetch = globalThis.fetch;
 afterEach(() => {
@@ -81,16 +82,19 @@ describe("a long answer from an app", () => {
     expect(after).toBe("");
   });
 
-  test("to an approved change keeps what ran, and keeps the line when it's read after the approval", async () => {
-    const app = connect("a".repeat(LIMIT + 1), { tool: "create_order", approved: true });
-    const call = { approvalId: "approval-1", integration: "Work Orders", tool: "create_order", arguments: "{}" };
-    const result = await runApprovedCall(call, app.callTool);
-    expect(split(result).after).toBe(`\n${NOTE}`);
-    expect(app.settled).toEqual([{ ok: true }]);
-    expect(app.outcomes).toEqual([true]);
-    const [message] = withApprovedResult([], call, result);
-    expect(message.content).toContain(`</integration_data>\n${NOTE}\n</approved_action>`);
-  });
+  for (const tool of ["list_orders", "create_order"]) {
+    test(`to an approved ${tool} never asks the model to call again, and keeps what ran`, async () => {
+      const app = connect("a".repeat(LIMIT + 1), { tool, approved: true });
+      const call = { approvalId: "approval-1", integration: "Work Orders", tool, arguments: "{}" };
+      const result = await runApprovedCall(call, app.callTool);
+      expect(split(result).after).toBe(`\n${APPROVED_NOTE}`);
+      expect(app.settled).toEqual([{ ok: true }]);
+      expect(app.outcomes).toEqual([true]);
+      const [message] = withApprovedResult([], call, result);
+      expect(message.content).toContain(`</integration_data>\n${APPROVED_NOTE}\n</approved_action>`);
+      expect(message.content).not.toContain("ask the app for less");
+    });
+  }
 
   test("to a batch that partly worked says it was cut, then what didn't work", async () => {
     const batch = JSON.stringify({
@@ -101,7 +105,7 @@ describe("a long answer from an app", () => {
     });
     const app = connect(batch, { tool: "COMPOSIO_MULTI_EXECUTE_TOOL", approved: true });
     const { after } = split(await app.call());
-    expect(after.startsWith(`\n${NOTE}\n${PARTLY_RAN_GUIDANCE}`)).toBe(true);
+    expect(after.startsWith(`\n${APPROVED_NOTE}\n${PARTLY_RAN_GUIDANCE}`)).toBe(true);
     expect(app.settled).toEqual([{ ok: false }]);
   });
 });
