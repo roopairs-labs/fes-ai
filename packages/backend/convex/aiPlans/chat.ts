@@ -65,7 +65,7 @@ export async function resolvePlanTurn(
 
   const plan = await ctx.runQuery(internal.aiPlans.connections.models, owner);
   if ("problem" in plan) return { ok: false, provider, problem: plan.problem };
-  const { list, checkedAt } = plan;
+  const { id, list, checkedAt } = plan;
   if (Date.now() - checkedAt > LIST_LASTS_MS) {
     await ctx.scheduler.runAfter(0, internal.aiPlans.models.refresh, owner);
   }
@@ -80,7 +80,7 @@ export async function resolvePlanTurn(
         modelId,
         reasoning: known?.reasoning ?? false,
         thinking,
-        fetch: planFetch(ctx, owner, fetch),
+        fetch: planFetch(ctx, owner, fetch, id),
       }),
   };
 }
