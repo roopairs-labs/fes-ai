@@ -5,6 +5,7 @@ import { useAuth } from "@clerk/nextjs";
 import { ConvexReactClient } from "convex/react";
 import { ConvexProviderWithClerk } from "convex/react-clerk";
 
+import { hasUnsavedRequests } from "@/lib/background-requests";
 import { answered } from "@/lib/convex-answers";
 import { useAuthForConvex } from "@/lib/convex-auth";
 
@@ -46,7 +47,7 @@ export function ConvexConnection({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (signingOut) return;
     const warn = (event: BeforeUnloadEvent) => {
-      if (client.connectionState().hasInflightRequests) event.preventDefault();
+      if (hasUnsavedRequests(client.connectionState())) event.preventDefault();
     };
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);

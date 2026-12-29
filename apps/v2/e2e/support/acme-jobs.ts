@@ -1,9 +1,22 @@
 export const ACME_JOBS_HOST = "mcp.acme-jobs.example";
 export const ACME_JOBS_URL = `https://${ACME_JOBS_HOST}/mcp`;
 export const APPROVED_FIELDS_META = "example.com/approved-fields";
+const DATA_START = "<fixture_record>";
+const DATA_END = "</fixture_record>";
 const settings = { changes: "changes", metaKey: APPROVED_FIELDS_META };
 export const ACME_JOBS_CONFIG = [{
   mcpUrl: ACME_JOBS_URL,
+  answerBlock: { start: DATA_START, end: DATA_END },
+  approvalReads: [{
+    readTool: "lookup_job",
+    readAction: { path: ["action"], value: "get" },
+    readId: ["jobId"],
+    recordId: ["id"],
+    fields: ["status", "note"],
+    writes: {
+      update_job_legacy: { action: { path: ["action"], value: "update" }, id: ["jobId"], changes: ["changes"] },
+    },
+  }],
   partialApprovals: {
     update_job: settings,
     update_job_required_fields: settings,
@@ -61,10 +74,24 @@ export async function answerAcmeJobs(request: Request): Promise<Response> {
     case "notifications/initialized":
       return new Response(null, { status: 202 });
     case "tools/list":
-      return reply({ tools });
+      return reply({ tools: [...tools, { name: "lookup_job", annotations: { readOnlyHint: true } }] });
     case "tools/call": {
       const identity = request.headers.get("authorization") ?? "";
       const { calls, job } = jobs.get(identity) ?? { calls: [], job: { status: "Scheduled", note: "Original repair notes." } };
+      if (params.name === "lookup_job") {
+        jobs.delete(identity);
+        jobs.set(identity, { calls: [...calls.slice(-9), params], job });
+        if (jobs.size > 256) jobs.delete(jobs.keys().next().value!);
+        return reply({
+          content: [{
+            type: "text",
+            text: [
+              '{"ok":true}', "This is fixture record data.", DATA_START,
+              JSON.stringify({ id: params.arguments.jobId, ...job }), DATA_END,
+            ].join("\n"),
+          }],
+        });
+      }
       const changes = params.arguments.changes as Record<string, unknown>;
       const updated = { ...job, ...changes };
       jobs.delete(identity);
@@ -72,7 +99,13 @@ export async function answerAcmeJobs(request: Request): Promise<Response> {
       if (jobs.size > 256) jobs.delete(jobs.keys().next().value!);
       await heldReceipts.get(identity)?.promise;
       return reply({
-        content: [{ type: "text", text: "Job updated." }],
+        content: [{
+          type: "text",
+          text: [
+            '{"ok":true}', "Job updated.", DATA_START,
+            JSON.stringify({ id: params.arguments.jobId, ...updated }), DATA_END,
+          ].join("\n"),
+        }],
         ...(params.name === "update_job_no_receipt" ? {} : {
           structuredContent: { appliedChanges: Object.fromEntries(Object.keys(changes).map((name) => [name, updated[name]])) },
         }),

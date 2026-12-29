@@ -59,16 +59,19 @@ function entries(value: unknown): [string | number, unknown][] {
 function currentByPath(raw?: string) {
   const decoded = raw ? parsed(raw) : null;
   const fields = new Map<string, unknown>();
-  if (Array.isArray(decoded)) {
-    for (const entry of decoded as ApprovalCurrentValue[]) {
+  const readAt = isGroup(decoded) ? decoded.readAt : undefined;
+  if (isGroup(decoded) && typeof readAt === "number" && Number.isFinite(readAt) &&
+    readAt > 0 && readAt < 8.64e15 && Array.isArray(decoded.fields)) {
+    for (const entry of decoded.fields as ApprovalCurrentValue[]) {
       if (entry && Array.isArray(entry.path)) fields.set(JSON.stringify(entry.path), entry.value);
     }
+    if (fields.size) return { fields, readAt };
   }
-  return fields;
+  return { fields, readAt: undefined };
 }
 
 export function requestFields(write: (value: string) => string, currentValues?: string) {
-  const current = currentByPath(currentValues);
+  const { fields: current, readAt } = currentByPath(currentValues);
   const text = (raw: string): FieldValue => {
     const shown = write(raw.replace(/[\0-\x08\x0B-\x1F]/g, (character) =>
       `\\u${character.charCodeAt(0).toString(16).padStart(4, "0")}`,
@@ -135,5 +138,6 @@ export function requestFields(write: (value: string) => string, currentValues?: 
       isGroup(args) ? group(args, path, 0, current, labels) : [field("Request", args, path)],
     field,
     label: (name: string | number) => labelOf(name, write),
+    readAt,
   };
 }
