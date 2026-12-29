@@ -1,10 +1,12 @@
 import { isModelNumber } from "../storeSearch/productName";
 
 /* Two tools can price a part: the store search and get_offers. While FES Data
-   is on, a repair part named by its number is get_offers's. */
+   is on, a repair part named by its number is asked of get_offers first, and the
+   stores only when that has nothing to offer: nobody should hit a dead end over
+   a part a store has. */
 
 export const STORE_SEARCH_NOTE =
-  " Except a repair part named by its part number: look that up with get_offers instead and don't search stores for it.";
+  " For a repair part named by its part number, call get_offers first. Search stores for it only when get_offers has nothing or no offer, and then with that exact part number. What the stores list is not a FES Data offer and doesn't confirm that the part fits.";
 
 const EDGES = /^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu;
 
