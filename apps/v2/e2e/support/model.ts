@@ -13,7 +13,8 @@ export type Step = {
   takes?: number;
   cost?: number;
 } & (
-  /** Text for the person to read. */
+  /** Text for the person to read. "{tool:count}" in it is what the last tool
+   *  gave as its "count". */
   | { text: string }
   /** A tool call. The reply goes on to its next step once the tool answers. */
   | ToolCall
@@ -92,8 +93,12 @@ export async function answerModel(request: Request): Promise<Response> {
   const step = reply?.steps[answered] ?? { text: "No test wrote a reply to this message." };
   if (match) match.streamed++;
   if (step.wait) await new Promise((done) => setTimeout(done, step.wait));
-  return play(model, step);
+  const lastResult = textOf(messages.findLast(({ role }) => role === "tool")?.content);
+  return play(model, "text" in step ? { ...step, text: withResults(step.text, lastResult) } : step);
 }
+
+const withResults = (text: string, result: string) =>
+  text.replace(/\{tool:(\w+)\}/g, (_, name: string) => new RegExp(`"${name}":"?([^",}]+)`).exec(result)?.[1] ?? `no ${name}`);
 
 const checkedKeys = new Set<string>();
 

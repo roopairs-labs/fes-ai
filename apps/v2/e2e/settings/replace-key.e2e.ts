@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 
 import { expect, test } from "../support/fixtures";
+import { sendKey } from "./helpers";
 
 /* Swapping a working OpenRouter key for another one, in Settings > Models >
    Advanced. What OpenRouter says about a key is in the key (support/model.ts). */
@@ -8,7 +9,6 @@ import { expect, test } from "../support/fixtures";
 const advanced = (page: Page) => page.getByRole("button", { name: "Advanced" });
 const field = (page: Page) => page.getByLabel("OpenRouter API key");
 const replace = (page: Page) => page.getByRole("button", { name: "Replace OpenRouter key" });
-const submit = (page: Page) => page.getByRole("button", { name: "Replace key", exact: true });
 const popUps = (page: Page) => page.getByRole("region", { name: "Notifications" }).getByRole("group");
 
 test.beforeEach(async ({ page, signIn }) => {
@@ -16,7 +16,7 @@ test.beforeEach(async ({ page, signIn }) => {
   await page.goto("/settings/models");
   await advanced(page).click();
   await field(page).fill("first-key-0001");
-  await page.getByRole("button", { name: "Save key" }).click();
+  await sendKey(page);
   await expect(page.getByText("Ends in 0001 · Working")).toBeVisible();
   await expect(field(page)).toBeHidden();
 });
@@ -41,7 +41,7 @@ test("the old key stays until OpenRouter accepts the new one", async ({ page }) 
   }
 
   await field(page).fill("second-key-0004");
-  await submit(page).click();
+  await sendKey(page, "Replace key");
   await expect(page.getByText("Ends in 0004 · Working")).toBeVisible();
   await expect(field(page)).toBeHidden();
   await expect(replace(page)).toBeFocused();
@@ -67,7 +67,7 @@ test("Cancel and Escape put the card back and forget what was typed", async ({ p
 test("Cancel after a refusal says nothing more about it", async ({ page }) => {
   await replace(page).click();
   await field(page).fill("refused-key-0002");
-  await submit(page).click();
+  await sendKey(page, "Replace key");
   await expect(page.getByRole("alert").filter({ hasText: "OpenRouter didn't accept that key." })).toBeVisible();
 
   await page.getByRole("button", { name: "Cancel" }).click();
@@ -98,7 +98,7 @@ test.describe("on a phone", () => {
     await replace(page).click();
     await expect(page.getByText("Get a key at openrouter.ai/keys")).toBeInViewport({ ratio: 1 });
     await field(page).fill("refused-key-0002");
-    await submit(page).click();
+    await sendKey(page, "Replace key");
     const answer = page.getByRole("alert").filter({ hasText: "OpenRouter didn't accept that key." });
     await expect(answer).toBeInViewport({ ratio: 1 });
   });
