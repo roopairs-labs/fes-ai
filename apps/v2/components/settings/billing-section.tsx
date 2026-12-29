@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { UpgradeDialog } from "@/components/pricing/upgrade-dialog";
 import { useCustomer } from "@/lib/billing";
+import { BILLING_LOADING } from "@/lib/billing-loading";
 import { billingAnswer, UnconfirmedError } from "@/lib/billing-answer";
 import { useBillingState } from "@/lib/deployment-features";
 import { NO_PAID_PLANS } from "@/lib/free-tier";
@@ -133,7 +134,7 @@ export function BillingSection() {
       {loading ? (
         <SettingsCard>
           <div className="p-4">
-            <span role="status" className="text-sm text-muted-foreground">Loading your billing balance…</span>
+            <span role="status" className="text-sm text-muted-foreground">{BILLING_LOADING}</span>
             <Skeleton className="h-3.5 w-24" />
             <Skeleton className="mt-3 h-4 w-32" />
             <Skeleton className="mt-2 h-3 w-40" />

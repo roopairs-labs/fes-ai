@@ -14,6 +14,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useCustomer } from "@/lib/billing";
 import { formatUsdFine } from "@/lib/money";
 import {
+  formatRecordedMessageUnits,
   readPeriodWindow,
   rowPlanCost,
   rowTokens,
@@ -21,7 +22,7 @@ import {
   useUsageModelLookup,
   type UsageRow,
 } from "@/lib/usage-data";
-import { formatMessageCount, readUsageSummary } from "@/lib/plan";
+import { readUsageSummary } from "@/lib/plan";
 import { SettingsCard } from "../settings-rows";
 
 type Mode = "tokens" | "cost";
@@ -229,7 +230,7 @@ export function ModelMixCard({
     mode === "tokens"
       ? COMPACT.format(value)
       : messageMode
-        ? formatMessageCount(value)
+        ? `${formatRecordedMessageUnits(value)} ${messageUnit(value)}`
         : formatUsdFine(value);
 
   /* Slice geometry: surface-colored strokes carve the gaps; sliver slices
@@ -248,7 +249,7 @@ export function ModelMixCard({
      "messages" over "5", never "messages" over "5 messages". It also has to
      stay inside the donut's cutout, which is why nothing long belongs here. */
   const formatCenterValue = (value: number): string =>
-    messageMode ? String(Math.max(0, Math.floor(value))) : formatValue(value);
+    messageMode ? formatRecordedMessageUnits(value) : formatValue(value);
 
   const centerTitle = activeSlice
     ? activeSlice.label

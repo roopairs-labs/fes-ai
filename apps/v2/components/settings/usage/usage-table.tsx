@@ -11,8 +11,8 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { formatUsdFine } from "@/lib/money";
-import { formatMessageCount } from "@/lib/plan";
 import {
+  formatRecordedMessageUnits,
   formatRowDate,
   formatTokens,
   rowFunding,
@@ -134,7 +134,9 @@ export function UsageTable({
                           {label}
                           {amount !== undefined && (
                             <span className="ml-1 font-medium tabular-nums text-foreground">
-                              {unit === "messages" ? formatMessageCount(amount) : formatUsdFine(amount)}
+                              {unit === "messages"
+                                ? `${formatRecordedMessageUnits(amount)} ${amount === 1 ? "message" : "messages"}`
+                                : formatUsdFine(amount)}
                             </span>
                           )}
                         </span>

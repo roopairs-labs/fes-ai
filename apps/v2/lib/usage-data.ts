@@ -89,6 +89,12 @@ export function rowPlanCost(row: UsageRow): number {
   return row.includedUsageCost ?? 0;
 }
 
+const MESSAGE_UNITS = new Intl.NumberFormat(undefined, { maximumFractionDigits: 4 });
+
+export function formatRecordedMessageUnits(units: number) {
+  return units > 0 && units < 0.0001 ? "<0.0001" : MESSAGE_UNITS.format(units);
+}
+
 type UsageFundingPart = { label: string; amount?: number; unit?: "usd" | "messages" };
 
 export function rowFunding(row: UsageRow): UsageFundingPart[] {
