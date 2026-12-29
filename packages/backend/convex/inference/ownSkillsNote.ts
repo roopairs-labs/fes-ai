@@ -51,7 +51,7 @@ const subjectWords = (text: string) =>
   (text.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? []).filter((word) => !TELLS_NOTHING.has(word)).map((word) => word.replace(/s$/, ""));
 
 /** Whether the message names what one of these skills is for. */
-function namesASubject(skills: readonly TurnSkill[], message: string) {
+export function namesASubject(skills: readonly TurnSkill[], message: string) {
   const said = new Set(subjectWords(message));
   return skills.some(({ name, description }) => subjectWords(`${name} ${description ?? ""}`).some((word) => said.has(word)));
 }

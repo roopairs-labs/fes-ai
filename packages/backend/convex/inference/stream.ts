@@ -188,6 +188,7 @@ import {
   FINAL_RESPONSE_SYSTEM_INSTRUCTION,
 } from "./toolPolicy";
 import { createFireGuard, fireReply } from "./fireGuard";
+import { holdOwnSkills } from "./ownSkillsHold";
 import { frameIntegrationTools } from "./dataFrame";
 import { createTurnWords, NOTHING_OF_ITS_OWN } from "./ownWords/turn";
 import { createPlainDashes, withPlainDashes } from "./plainDashes";
@@ -438,13 +439,17 @@ export async function runAssistantTurn(
 
   // Retried on Convex's 1 s timeout: losing this read used to end the turn
   // before anything could mark the reply as failed (QA prompt 27).
-  const requestInfo = await retryTransient(() =>
+  const request = await retryTransient(() =>
     ctx.runQuery(internal.inference.getRequestForStream, {
       streamId,
       userId,
       userName,
     }),
   );
+  // On a message about trouble, their own skills are left out of the whole turn
+  // (inference/ownSkillsHold.ts).
+  const held = holdOwnSkills(request.installedSkills, request.said);
+  const requestInfo = { ...request, installedSkills: held.skills };
   let access = accessGateFor(ctx, userId, {
     onDenied: () => onTurnAccessEnded(),
     billingWorkspaceId: requestInfo.billingWorkspaceId,
@@ -1399,6 +1404,11 @@ export async function runAssistantTurn(
         ok: boolean;
         error?: string;
       }) => {
+        // A skill held back for safety is no failed load: the reply says why.
+        if (!info.ok && held.names.includes(info.name.trim().toLowerCase())) {
+          await runMutation(internal.inference.dropLastPendingSkill, attempt);
+          return;
+        }
         await runMutation(internal.inference.finalizeLastPendingSkill, {
           ...attempt,
           contentOffset: text.length,
@@ -4129,6 +4139,7 @@ export async function runAssistantTurn(
         // A count from part of an app's list never goes out as the full one.
         await appendVisibleText(partialListLine(text));
         await showWaitingText();
+        if (held.notice && (isPaid || !paidOnly.skills)) await showText(`\n\n${held.notice}`);
 
         // Someone who asked for a product gets the stores, even from a model
         // that only asked something back. Agents don't have the store search.

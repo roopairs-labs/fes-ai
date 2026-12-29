@@ -2,9 +2,9 @@
 
 Kept by the release owner (FESA-53) and updated with each release. Assignments come from the Captain's roster.
 
-Last change: 2026-12-29 12:29 PT.
+Last change: 2026-12-29 15:38 PT.
 
-67 threads: 44 working, 23 stopped. PRs into `fes/cloud-integration`: 5 open, 581 merged, 4 closed.
+67 threads: 44 working, 23 stopped. PRs into `fes/cloud-integration`: 5 open, 582 merged, 4 closed.
 
 ## Releases to production
 
@@ -118,6 +118,8 @@ Last change: 2026-12-29 12:29 PT.
 | 102 | Dec 29, 10:58 | fes-ai#687 a list an app cut short is never treated as complete (no app set up yet); fes-ai#694 typed document text counts as unsaved until the server has it; fes-ai#691 test fixes and 30 minutes for the browser jobs | `e156fb7` | Live. All 42 smoke checks pass with nothing new against release 101, and the live styles match a clean build. No schema change; it can simply be reverted. |
 | 103 | Dec 29, 11:43 | fes-ai#695 incomplete app reads supply no old values to approval cards; fes-ai#693 AI turned off is named when a sign-in can't be renewed (no app set up yet) | `1563b41` | Live. All 42 smoke checks pass with nothing new against release 102, and the live styles match a clean build. No schema change; it can simply be reverted. |
 | 104 | Dec 29, 12:09 | fes-ai#698 a press on Save key counts while Settings is still scrolling | `98f5b10` | Live. All 42 smoke checks pass with nothing new against release 103, and the live styles match a clean build. Web only; it can simply be reverted. |
+| 105 | Dec 29, 12:29 | fes-ai#700 browser tests in four parts per browser (CI only) | `a2e969d` | Live. All 42 smoke checks pass with nothing new against release 104, and the live styles match a clean build. CI only; it can simply be reverted. |
+| 106 | Dec 29, 12:48 | fes-ai#688 a person's own skill loads when it fits, without being named | `c9e878b` | Live. All 42 smoke checks pass with nothing new against release 105, and the live styles match a clean build. Backend only, no schema change; it can simply be reverted. |
 
 ## Threads
 
