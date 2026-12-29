@@ -4,6 +4,7 @@ import { useAction, useConvexAuth, useMutation, useQuery } from "convex/react";
 
 import { api } from "@whirl/backend/convex/_generated/api";
 import type { Id } from "@whirl/backend/convex/_generated/dataModel";
+import type { ServerCapability } from "@whirl/backend/convex/integrationRegistry/serverIdentity";
 
 /* Client bindings for hand-added MCP servers — the settings section's data
    layer. Installed store integrations live in the same table but are
@@ -18,6 +19,7 @@ export type McpServer = {
   enabled: boolean;
   /** True for store installs — settings shows those as integrations. */
   fromStore: boolean;
+  capability?: ServerCapability;
   authMode: McpAuthMode;
   headers: { key: string; hasValue: boolean }[];
   /** OAuth servers only: whether a valid grant is stored. */

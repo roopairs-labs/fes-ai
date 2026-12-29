@@ -7,6 +7,7 @@ import { IconBrain, IconLogin2, IconSparkles } from "@tabler/icons-react";
 import { AuthModal } from "@/components/auth/auth-modal";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useDeploymentFeatures } from "@/lib/deployment-features";
 import { useModelAccess } from "@/lib/model-access";
 import { useMemories, useMemorySources } from "@/lib/user-memory";
 import { useView } from "@/lib/view";
@@ -20,19 +21,20 @@ import { SupermemoryToggle } from "./supermemory-toggle";
    memory at all; everything under it manages what's already stored, which
    matters just as much when the switch is off.
 
-   Memory is a paid perk, so free and signed-out visitors get the pitch
-   instead of the machinery. `isPaid` is null while the plan is genuinely
-   unknown — showing the pitch then would flash it at a paying user. */
+   A plan check is needed only if the deployment gates memory. While the
+   answer is unknown, don't flash an upsell at a paying user. */
 
 export function MemorySection() {
   const { user, isLoaded } = useUser();
-  const { isPaid } = useModelAccess();
+  const { isPaid, locks } = useModelAccess();
+  const { planGates } = useDeploymentFeatures();
   const { openPricing } = useView();
   const [authOpen, setAuthOpen] = useState(false);
 
-  const paid = isPaid === true;
-  const memories = useMemories(paid);
-  const sources = useMemorySources(paid);
+  const waiting = isPaid === null && (planGates === undefined || planGates.memory);
+  const canUseMemory = !waiting && !locks.memory;
+  const memories = useMemories(canUseMemory);
+  const sources = useMemorySources(canUseMemory);
 
   const signedOut = isLoaded && !user;
 
@@ -58,7 +60,7 @@ export function MemorySection() {
               }
             />
           </SettingsCard>
-        ) : isPaid === false ? (
+        ) : locks.memory ? (
           <SettingsCard>
             <SettingsRow
               icon={IconBrain}
@@ -72,7 +74,7 @@ export function MemorySection() {
               }
             />
           </SettingsCard>
-        ) : !paid ? (
+        ) : waiting ? (
           /* Plan still unknown — hold the shape rather than guess. */
           <>
             <Skeleton className="h-[92px] rounded-lg" />

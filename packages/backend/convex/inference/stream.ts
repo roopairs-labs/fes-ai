@@ -206,6 +206,7 @@ import {
 // the race essentially always). The lookup starts before the gate checks and
 // runs concurrently with them, so the ceiling rarely costs first-token time.
 const MEMORY_LOOKUP_TIMEOUT_MS = 5_000;
+const HTML_ARTIFACT_TOOLS = ["createInlineHtml", "createHtmlPage", "createReactArtifact", "editHtml"];
 const SERVER_LOAD_REFRESH_AFTER_MS = 60_000;
 const SLOW_STREAM_LOG_THRESHOLD_MS = 2_000;
 // Per-call bounds for directory and locator lookups (toolDeadline.ts). The FES
@@ -643,6 +644,11 @@ export async function runAssistantTurn(
     : customer
       ? snapshotPlanState(customer)
       : await readPlanState({ autumn, customerId: billingCustomerId });
+  const artifactsEnabled = isPaid || !paidOnly.artifacts;
+  if (!isPaid && (paidOnly.connectedApps || paidOnly.customServers)) {
+    requestInfo.mcpServers = requestInfo.mcpServers.filter(({ capability }) => !paidOnly[capability]);
+    if (paidOnly.connectedApps) requestInfo.signedOutServers = [];
+  }
   // The free tier (freeTier/policy.ts): a turn on the shared OpenRouter key
   // from someone who isn't paying runs on the free model whatever the picker
   // says, never thinks, and counts against a daily cap claimed below.
@@ -701,14 +707,14 @@ export async function runAssistantTurn(
   const usageFactor = multiplierEvent?.multiplier ?? 1;
   const scaleFreeMessages = multiplierEvent?.applyToFreeMessages === true;
 
-  // Supermemory is a paid perk and can be switched off per user. When it's not
+  // Supermemory can be switched off per user. When it's not
   // active we neither retrieve profile context nor store completed turns.
   // Incognito turns force it off regardless of the user's setting — an ephemeral
   // chat must never leak into long-term memory.
   // Memory is optional for the deployment too: without a Supermemory key it
   // simply stays off rather than failing the turn.
   const memoryActive =
-    isPaid &&
+    (isPaid || !paidOnly.memory) &&
     requestInfo.memoryEnabled &&
     !requestInfo.incognito &&
     isSupermemoryConfigured();
@@ -1767,7 +1773,7 @@ export async function runAssistantTurn(
         }
       };
 
-      // --- HTML streaming (paid-only) ----------------------------------------
+      // --- HTML streaming ----------------------------------------------------
       // createInlineHtml and createHtmlPage both work just like createDocument:
       // the body arrives as the tool call's JSON input. Open the row on
       // tool-input-start so the card (and, for full pages, the auto-opened side
@@ -2335,7 +2341,7 @@ export async function runAssistantTurn(
         return;
       }
 
-      // MCP (paid-only): the model gets each connected integration's name +
+      // MCP: the model gets each available integration's name +
       // description in the prompt, plus two gateway tools — mcp_list_tools to
       // discover what an integration offers and mcp_call_tool to run one. No
       // per-turn tools/list round trips; header decryption and OAuth refresh
@@ -2353,7 +2359,8 @@ export async function runAssistantTurn(
       // The model can call a tool this agent wasn't given: the prompt describes
       // most of them. The SDK refuses that call, so it opens nothing either.
       const withheld = (toolName: string) =>
-        activeAgent !== null && !isToolAllowedForAgent(activeAgent, toolName);
+        (!artifactsEnabled && HTML_ARTIFACT_TOOLS.includes(toolName)) ||
+        (activeAgent !== null && !isToolAllowedForAgent(activeAgent, toolName));
       const approvalGate: McpCallAuthorizer = createChatApprovalGate({
         runMutation,
         userId: customerId,
@@ -2470,7 +2477,7 @@ export async function runAssistantTurn(
         | Promise<{ server: string; toolLines: string[] }[]>
         | undefined;
       const { signedOutServers } = requestInfo;
-      if (isPaid && requestInfo.mcpServers.length + signedOutServers.length > 0) {
+      if (requestInfo.mcpServers.length + signedOutServers.length > 0) {
         mcpIntegrations = [
           ...requestInfo.mcpServers.map((server) => ({
             name: server.name,
@@ -2483,9 +2490,8 @@ export async function runAssistantTurn(
           })),
         ];
 
-        // Shared with artifact data bindings (convex/artifactData.ts), so the
-        // model and a running dashboard can never disagree about which
-        // integrations are reachable. A server whose grant is missing or whose
+        // Uses the same connection validation as artifact data bindings
+        // (convex/artifactData.ts). A server whose grant is missing or whose
         // refresh fails drops out rather than failing the turn. The gateway
         // tells the model about the ones left out here.
         const skippedServers: SkippedMcpServer[] = signedOutServers.map((server) => ({
@@ -2595,10 +2601,10 @@ export async function runAssistantTurn(
       // Skills: name + description in the prompt, one load_skill gateway
       // tool to pull a skill's text on demand. FES AI's built-in FM
       // playbooks (convex/builtinSkills) are listed for everyone, free or
-      // paid; store and custom installs ride the paid gate like integrations.
+      // paid; store and custom installs follow the skills switch.
       // @mentioned installs arrive with their instructions inlined: those go
       // straight into the prompt, and the tool treats them as already loaded.
-      const userSkills = isPaid ? requestInfo.installedSkills : [];
+      const userSkills = isPaid || !paidOnly.skills ? requestInfo.installedSkills : [];
       const installedSkills: { name: string; description?: string }[] =
         withBuiltinSkills(
           userSkills.map(({ name, description }) => ({ name, description })),
@@ -2690,7 +2696,7 @@ export async function runAssistantTurn(
         mentionedSkills:
           mentionedSkills.length > 0 ? mentionedSkills : undefined,
         threadDocuments: requestInfo.threadDocuments,
-        htmlEnabled: isPaid,
+        htmlEnabled: artifactsEnabled,
         imageToolEnabled: imageToolAllowed,
         threadHtmlArtifacts: requestInfo.threadHtmlArtifacts,
         now: Date.now(),
@@ -3107,12 +3113,11 @@ export async function runAssistantTurn(
                 );
               },
             }),
-            // HTML artifacts (paid-only): an inline visualization streamed into
+            // HTML artifacts: an inline visualization streamed into
             // the chat, a full standalone page streamed into the side panel —
             // both written directly by the main agent — and a find/replace
-            // reviser for either. Withheld entirely for free users so the
-            // model never offers a feature they can't use.
-            ...(isPaid
+            // reviser for either.
+            ...(artifactsEnabled
               ? {
                   createInlineHtml: createInlineHtmlTool({
                     finalize: (args) =>
@@ -3269,8 +3274,7 @@ export async function runAssistantTurn(
                 }
               : {}),
             // The gateway to the user's own integrations (MCP servers):
-            // mcp_list_tools + mcp_call_tool. Empty unless paid + the user has
-            // enabled servers; the real tools are discovered on demand.
+            // mcp_list_tools + mcp_call_tool. The real tools are discovered on demand.
             ...mcpTools,
             // The skills gateway: load_skill pulls a skill's instruction text
             // in on demand. Always wired, since the built-in FM playbooks are
