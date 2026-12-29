@@ -1,4 +1,4 @@
-import { ACME_JOBS_URL } from "./support/acme-jobs";
+import { ACME_JOBS_URL, SHORTENED_JOB_ID } from "./support/acme-jobs";
 import { expect, test } from "./support/fixtures";
 import { OUTSIDE_URL } from "./support/server";
 
@@ -56,15 +56,33 @@ for (const mode of ["desktop-light", "phone-dark"] as const) {
     const readCall = { name: "lookup_job", arguments: read };
     expect(await sent()).toEqual([readCall]);
 
+    const shortenedRead = { ...read, jobId: SHORTENED_JOB_ID };
+    await ask("Read the shortened job", "lookup_job", shortenedRead);
+    await page.getByRole("button", { name: "Approve", exact: true }).click();
+    await expect(page.getByText("You approved this. It ran.", { exact: true })).toHaveCount(2);
+    const reads = [readCall, { name: "lookup_job", arguments: shortenedRead }];
+    expect(await sent()).toEqual(reads);
+    await ask("Change the shortened job", "update_job_legacy", { ...write, jobId: SHORTENED_JOB_ID });
+    const shortenedCard = page.locator("div.bg-well").filter({
+      has: page.getByRole("button", { name: "Deny", exact: true }),
+    }).last();
+    await expect(shortenedCard.getByText("Ready for review", { exact: true })).toBeVisible();
+    await expect(shortenedCard.getByText("Scheduled", { exact: true })).toHaveCount(0);
+    await expect(shortenedCard.getByText(/^Values from your approved read on/)).toHaveCount(0);
+    await shortenedCard.screenshot({ path: test.info().outputPath(`shortened-approved-read-${mode}.png`) });
+    await shortenedCard.getByRole("button", { name: "Deny", exact: true }).click();
+    await expect(page.getByText("You denied this. Nothing was sent.", { exact: true })).toHaveCount(1);
+    expect(await sent()).toEqual(reads);
+
     await ask("Change a different job", "update_job_legacy", { ...write, jobId: 1043 });
     await expect(page.getByText(/^Values from your approved read on/)).toHaveCount(0);
-    expect(await sent()).toEqual([readCall]);
+    expect(await sent()).toEqual(reads);
     const pending = page.locator("div.bg-well").filter({
       has: page.getByRole("button", { name: "Deny", exact: true }),
     }).last();
     await pending.screenshot({ path: test.info().outputPath(`without-approved-read-${mode}.png`) });
     await page.getByRole("button", { name: "Deny", exact: true }).click();
-    await expect(page.getByText("You denied this. Nothing was sent.", { exact: true })).toBeVisible();
+    await expect(page.getByText("You denied this. Nothing was sent.", { exact: true })).toHaveCount(2);
 
     await ask("Change job 1042", "update_job_legacy", write);
     const provenance = page.getByText(/^Values from your approved read on/);
@@ -73,11 +91,11 @@ for (const mode of ["desktop-light", "phone-dark"] as const) {
     await expect(page.getByText("Last read:", { exact: false })).toBeVisible();
     await expect(page.getByText("Scheduled", { exact: true })).toBeVisible();
     await expect(page.getByText("Ready for review", { exact: true }).last()).toBeVisible();
-    expect(await sent()).toEqual([readCall]);
+    expect(await sent()).toEqual(reads);
     const card = page.locator("div.bg-well").filter({ has: provenance }).last();
     await card.screenshot({ path: test.info().outputPath(`approved-read-${mode}.png`) });
     await page.getByRole("button", { name: "Approve", exact: true }).click();
-    await expect(page.getByText("You approved this. It ran.", { exact: true })).toHaveCount(2);
-    expect(await sent()).toEqual([readCall, { name: "update_job_legacy", arguments: write }]);
+    await expect(page.getByText("You approved this. It ran.", { exact: true })).toHaveCount(3);
+    expect(await sent()).toEqual([...reads, { name: "update_job_legacy", arguments: write }]);
   });
 }
