@@ -62,8 +62,7 @@ export function planFetch(
       await response.body?.cancel();
       throw new PlanError(provider, "no_answer");
     }
-    const body = await readJsonCapped(response.clone()).catch(() => null);
-    await response.body?.cancel();
+    const body = await readJsonCapped(response).catch(() => null);
     const refusal = providerFor(provider)?.readRefusal?.(response.status, body);
     if (!refusal) return plainFailure(provider, response, body);
     if (refusal.kind === "limit_reached" && refusal.until) {
