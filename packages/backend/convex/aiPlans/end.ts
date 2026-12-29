@@ -2,8 +2,8 @@ import type { MutationCtx } from "../_generated/server";
 import { removeConnection } from "./rows";
 
 /** Removes every plan a person connected, any sign-in in progress and the order
- *  they arranged things in: their seat ended (membership/members.ts) or their account was deleted
- *  (membership/accountEvents.ts). */
+ *  they arranged things in: their seat ended (membership/members.ts) or their
+ *  account was deleted (membership/accountEvents.ts). */
 export async function endPlans(ctx: MutationCtx, userId: string) {
   for await (const row of ctx.db
     .query("aiPlanConnections")
