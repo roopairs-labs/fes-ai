@@ -63,6 +63,32 @@ describe("the three kinds of answer", () => {
     expect(sheetForModel(sheet)).not.toContain("FQP-");
   });
 
+  test("depends on what no input takes: each option carries its answer", async () => {
+    const sheet = await sheetFor("part-spec-depends");
+    expect(answers(sheet).find((answer) => answer.certainty === "depends_on")).toMatchObject({
+      options: [
+        { label: "White label", answer: { certainty: "confirmed", text: "0.4 A", checkedAt: "2026-12-14" } },
+        { label: "Yellow label", answer: { certainty: "confirmed", text: "0.7 A" } },
+      ],
+    });
+    const text = sheetForModel(sheet);
+    expect(text).toContain("White label: CONFIRMED 0.4 A (source: Bulletin 118");
+    expect(text).not.toContain("send White label");
+    const [later] = assistantHistoryEvents({ content: "", phases: [{ kind: "fes_data", sheet }] } as never, {} as never);
+    expect(JSON.stringify(later)).toContain("Yellow label: CONFIRMED 0.7 A");
+  });
+
+  test("offers never carry an option's figure, which would skip the age check", async () => {
+    const response = structuredClone(example("offers-price-break").response) as {
+      offers: { price: { askFor: string; options: { answer?: unknown }[] } }[];
+    };
+    expect(response.offers[0]!.price.options[0]!.answer).toBeDefined();
+    response.offers[0]!.price.askFor = "other";
+    const { price } = buildSheet("get_offers", { kind: "found", output: response }).offers[0]!;
+    expect(price).toMatchObject({ certainty: "depends_on" });
+    expect(JSON.stringify(price)).not.toMatch(/"answer"|\$\d/);
+  });
+
   test("depends on: an option that stands for one value says what to send back", async () => {
     const text = sheetForModel(await sheetFor("find-partial-model"));
     expect(text).toContain("[send FQ-450A]");

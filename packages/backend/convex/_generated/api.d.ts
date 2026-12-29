@@ -129,6 +129,7 @@ import type * as fesData_sheet_index from "../fesData/sheet/index.js";
 import type * as fesData_sheet_machines from "../fesData/sheet/machines.js";
 import type * as fesData_sheet_manuals from "../fesData/sheet/manuals.js";
 import type * as fesData_sheet_offers from "../fesData/sheet/offers.js";
+import type * as fesData_sheet_options from "../fesData/sheet/options.js";
 import type * as fesData_sheet_parts from "../fesData/sheet/parts.js";
 import type * as fesData_sheet_types from "../fesData/sheet/types.js";
 import type * as fesData_sheet_wire from "../fesData/sheet/wire.js";
@@ -497,6 +498,7 @@ declare const fullApi: ApiFromModules<{
   "fesData/sheet/machines": typeof fesData_sheet_machines;
   "fesData/sheet/manuals": typeof fesData_sheet_manuals;
   "fesData/sheet/offers": typeof fesData_sheet_offers;
+  "fesData/sheet/options": typeof fesData_sheet_options;
   "fesData/sheet/parts": typeof fesData_sheet_parts;
   "fesData/sheet/types": typeof fesData_sheet_types;
   "fesData/sheet/wire": typeof fesData_sheet_wire;

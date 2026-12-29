@@ -9,11 +9,17 @@ export type FesDataSource = { name: string; url: string | null; locator: string 
 
 export type FesDataDated = { text: string; source: FesDataSource; checkedAt: string };
 
-/** `ref` is what a later call takes, such as a machine id. The card never shows it. */
-export type FesDataOption = { label: string; ref?: string };
+/** An answer with nothing left to ask. */
+export type FesDataSettled =
+  | ({ certainty: "confirmed" } & FesDataDated)
+  | { certainty: "unknown"; reason: string; claims: FesDataDated[] };
+
+/** `ref` is what a later call takes, such as a machine id. The card never shows
+ *  it. `answer` is there only when no later call could settle the question. */
+export type FesDataOption = { label: string; ref?: string; answer?: FesDataSettled };
 
 export type FesDataAnswer =
-  | ({ certainty: "confirmed"; ref?: string } & FesDataDated)
+  | (FesDataSettled & { ref?: string })
   | {
       certainty: "depends_on";
       on: string;
@@ -21,8 +27,7 @@ export type FesDataAnswer =
       options: FesDataOption[];
       /** The input the reply goes back in. The card never shows it. */
       field?: string;
-    }
-  | { certainty: "unknown"; reason: string; claims: FesDataDated[] };
+    };
 
 /** `quoted`: the text is a document's own words. */
 export type FesDataRow = { label: string; answer: FesDataAnswer; quoted?: boolean };

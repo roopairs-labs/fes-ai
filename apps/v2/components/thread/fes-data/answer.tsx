@@ -22,12 +22,21 @@ export function Answer({ answer, quoted }: { answer: FesDataAnswer; quoted?: boo
         <FesPill tone="warm">Depends on {answer.on}</FesPill>
         <p className="text-[13.5px]/5 font-medium break-words">{answer.question}</p>
         {answer.options.length > 0 && (
-          <ul aria-label="Possible answers" className="flex flex-col gap-0.5 text-[12.5px]/4 text-muted-foreground">
-            {answer.options.map((option, index) => (
-              <li key={index} className="break-words">
-                {option.label}
-              </li>
-            ))}
+          <ul aria-label="Possible answers" className="flex flex-col gap-1 text-[12.5px]/4 text-muted-foreground">
+            {answer.options.map((option, index) =>
+              option.answer ? (
+                <li key={index} className="border-l-2 border-border pl-2.5 break-words">
+                  <p>{option.label}</p>
+                  <div className="text-foreground">
+                    <Answer answer={option.answer} />
+                  </div>
+                </li>
+              ) : (
+                <li key={index} className="break-words">
+                  {option.label}
+                </li>
+              ),
+            )}
           </ul>
         )}
       </div>

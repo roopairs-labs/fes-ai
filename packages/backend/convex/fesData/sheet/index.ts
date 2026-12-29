@@ -1,9 +1,11 @@
+import { definition } from "../check";
 import type { FesDataReply } from "../client";
 import type { FesDataToolName } from "../names";
 import { row, unknown } from "./facts";
 import { findEquipment, getEquipment, getEquipmentParts } from "./machines";
 import { getManualPage, searchManual } from "./manuals";
 import { getOffers } from "./offers";
+import { askOrList } from "./options";
 import { getPart, getReplacements, searchParts } from "./parts";
 import type { FesDataSheet } from "./types";
 
@@ -46,7 +48,8 @@ export function buildSheet(
   reply: Exclude<FesDataReply, { kind: "invalid" }>,
 ): FesDataSheet {
   if (reply.kind === "found") {
-    const body = FOUND[tool](reply.output as never);
+    const inputs = (definition(`${tool}_input`).properties ?? {}) as Record<string, unknown>;
+    const body = askOrList(FOUND[tool](reply.output as never), (field) => field in inputs);
     const empty = body.offers.length === 0 && body.sections.every((section) => section.rows.length === 0);
     return { tool, ...body, ...(empty ? { sections: [{ rows: [row("On file", unknown(NOTHING_LISTED))] }] } : {}) };
   }

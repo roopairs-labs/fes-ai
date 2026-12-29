@@ -76,6 +76,12 @@ describe("a FES Data card", () => {
     expect(out).not.toMatch(/ Price Source| Stock Source/);
   });
 
+  test("a question no lookup can settle lists what each option means", () => {
+    const card = shown("part-spec-depends");
+    expect(card).toContain("Is the label on the motor white or yellow?");
+    expect(card).toMatch(/White label.*0\.4 A.*Yellow label.*0\.7 A/);
+  });
+
   test("an old offer with no figure still says when it was seen", () => {
     const sheet = sheetFor("offers-price-break");
     expect(text(render({ sheet }))).toContain("Seen Dec 14, 2026. It may have changed since.");

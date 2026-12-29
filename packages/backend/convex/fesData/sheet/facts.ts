@@ -1,5 +1,12 @@
-import type { FesDataAnswer, FesDataDated, FesDataOption, FesDataRow, FesDataSource } from "./types";
-import type { Answer, Condition, Dated, Source } from "./wire";
+import type {
+  FesDataAnswer,
+  FesDataDated,
+  FesDataOption,
+  FesDataRow,
+  FesDataSettled,
+  FesDataSource,
+} from "./types";
+import type { Answer, Dated, Option, Settled, Source } from "./wire";
 import { ASKS_ABOUT } from "./words";
 
 /* Turns one of the contract's answers into a card's. */
@@ -17,12 +24,22 @@ const dated = <T>(fact: Dated<T>, show: (value: T) => string): FesDataDated => (
   checkedAt: fact.checkedAt,
 });
 
+function settled<T>(fact: Settled<T>, show: (value: T) => string): FesDataSettled {
+  if (fact.certainty === "confirmed") return { certainty: "confirmed", ...dated(fact, show) };
+  return {
+    certainty: "unknown",
+    reason: fact.reason,
+    claims: (fact.claims ?? []).map((claim) => dated(claim, show)),
+  };
+}
+
 /** An option that stands for one value says which, so "A" can be sent back as
- *  the whole model number. What it would lead to is left out: nobody picks it
- *  before the person has said. */
-function toOption({ label, when }: { label: string; when: Condition[] }): FesDataOption {
+ *  the whole model number. Its answer comes along here and buildSheet drops it
+ *  wherever a later call can settle the question. */
+function toOption<T>({ label, when, answer: own }: Option<T>, show: (value: T) => string): FesDataOption {
   const [only] = when;
-  return when.length === 1 && only!.op === "is" ? { label, ref: `send ${only!.value}` } : { label };
+  const ref = when.length === 1 && only!.op === "is" ? { ref: `send ${only!.value}` } : {};
+  return { label, ...ref, answer: settled(own, show) };
 }
 
 export function answer<T>(
@@ -39,14 +56,10 @@ export function answer<T>(
       on: ASKS_ABOUT[fact.askFor],
       question: fact.question,
       field: fact.askFor,
-      options: fact.options.map(toOption),
+      options: fact.options.map((option) => toOption(option, show)),
     };
   }
-  return {
-    certainty: "unknown",
-    reason: fact.reason,
-    claims: (fact.claims ?? []).map((claim) => dated(claim, show)),
-  };
+  return settled(fact, show);
 }
 
 export const unknown = (reason: string): FesDataAnswer => ({ certainty: "unknown", reason, claims: [] });

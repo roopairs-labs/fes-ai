@@ -19,10 +19,15 @@ export type AskFor =
   | "query"
   | "other";
 
-export type Answer<T> =
+export type Settled<T> =
   | ({ certainty: "confirmed" } & Dated<T>)
-  | { certainty: "depends_on"; question: string; askFor: AskFor; options: { label: string; when: Condition[] }[] }
   | { certainty: "unknown"; reason: string; claims?: Dated<T>[] };
+
+export type Option<T> = { label: string; when: Condition[]; answer: Settled<T> };
+
+export type Answer<T> =
+  | Settled<T>
+  | { certainty: "depends_on"; question: string; askFor: AskFor; options: Option<T>[] };
 
 export type EquipmentRef = { id: string; brand: { name: string }; model: string; name: string | null };
 
