@@ -1,10 +1,8 @@
-import { createOpenRouter } from "@openrouter/ai-sdk-provider";
-import { wrapLanguageModel } from "ai";
 import { Autumn, type Customer } from "autumn-js";
 
-import { MODEL_IDS, type ModelKey } from "./modelTiers";
-import { wholeText } from "./wholeText";
+import type { ModelKey } from "./modelTiers";
 
+export { createOpenRouterChatModel, reasoningOffOptionsFor, REASONING_OFF_OPTIONS } from "./modelRoute";
 export {
   effectiveModelKeyFor,
   FREE_MAX_FILE_BYTES,
@@ -274,88 +272,6 @@ export function resolveOverloadLevel(
 // the vague "servers under extra load" notice instead of a hard error or the
 // upgrade banner. Distinct from GATE_SENTINEL_PREFIX so the two never collide.
 export const OVERLOAD_SENTINEL = "__SERVER_OVERLOAD__";
-
-// Per-model `reasoning` provider options for when the user's thinking toggle
-// is OFF, verified against OpenRouter (July 2026):
-// - Fast (gpt-5.4-nano) supports turning reasoning fully off, so we do exactly
-//   that — `enabled: false` means OFF means OFF, no hidden thinking tokens.
-// - Basic (Kimi K2.6) is a hybrid thinker: `enabled: false` selects its
-//   non-thinking mode. Never send an effort here — any effort value would
-//   ENABLE thinking.
-// - Auto can route to reasoning-by-default models, so exclude any reasoning
-//   from the output. Don't set an effort here: that would ENABLE thinking on
-//   reasoning-capable routes.
-// - Max/Heavy (Grok 4.5) always reasons and can't be turned off, so the best
-//   "off" is hiding the reasoning from the output entirely.
-export const REASONING_OFF_OPTIONS: Record<
-  ModelKey,
-  { reasoning: { enabled?: false; effort?: "low"; exclude?: true } } | undefined
-> = {
-  Auto: { reasoning: { exclude: true } },
-  Fast: { reasoning: { enabled: false } },
-  Basic: { reasoning: { enabled: false } },
-  Max: { reasoning: { exclude: true } },
-  // Image never goes through the chat-completions reasoning path.
-  Image: undefined,
-};
-
-// The reasoning-off table above is verified against the DEFAULT tier models,
-// so it can't speak for an admin override (console Models tab). For an
-// overridden tier: a reasoning-capable model gets `exclude` (hide it — the
-// universally safe "off"), and a model without the reasoning parameter gets
-// nothing at all, since any reasoning config risks a hard reject.
-export function reasoningOffOptionsFor(
-  modelKey: ModelKey,
-  override: { capabilities: { reasoning: boolean } } | null,
-): { reasoning: { enabled?: false; effort?: "low"; exclude?: true } } | object {
-  if (!override) return REASONING_OFF_OPTIONS[modelKey] ?? {};
-  return override.capabilities.reasoning ? { reasoning: { exclude: true } } : {};
-}
-
-export function createOpenRouterChatModel({
-  apiKey,
-  modelKey,
-  overrideSlug,
-  fetch,
-}: {
-  apiKey: string;
-  modelKey: ModelKey;
-  /** Request hook, e.g. the access gate's gatedFetch (membership/accessGate). */
-  fetch?: typeof globalThis.fetch;
-  // Admin tier override (convex/models.ts) — routes the tier to this slug
-  // instead of its MODEL_IDS default.
-  overrideSlug?: string;
-}) {
-  const openRouter = createOpenRouter({ apiKey, ...(fetch ? { fetch } : {}) });
-  const modelId = overrideSlug ?? MODEL_IDS[modelKey];
-
-  // Leave provider routing to OpenRouter so account privacy settings and
-  // current provider availability can both be honored.
-  const model = openRouter.chat(modelId, {
-    // A single model step can otherwise fan out into dozens of integration
-    // calls before the SDK's step cap can intervene.
-    parallelToolCalls: false,
-  });
-
-  // The provider's stock image allowlist is anchored on file extensions —
-  // Convex storage URLs have none, so the SDK "helpfully" downloads each
-  // image and base64-inlines it INSIDE the stream's 64MB isolate, which
-  // OOMs on multi-MB uploads ("JavaScript execution ran out of memory").
-  // OpenRouter fetches plain https URLs provider-side just fine; accept
-  // them all so image parts ride through as URLs, never as bytes here.
-  // (Typed read-only, but it's a plain instance field set in the
-  // provider's constructor — this override is the whole point.)
-  (model as { supportedUrls: Record<string, RegExp[]> }).supportedUrls = {
-    ...model.supportedUrls,
-    "image/*": [/^data:image\/[a-zA-Z]+;base64,/, /^https?:\/\//],
-  };
-  // Long text is cut to fit on its way here, and a provider refuses a whole
-  // request over half an emoji in it.
-  return wrapLanguageModel({
-    model,
-    middleware: { transformParams: async ({ params }) => wholeText(params) },
-  });
-}
 
 export async function checkAutumnGate({
   autumn,
