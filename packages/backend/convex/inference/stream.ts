@@ -31,6 +31,7 @@ import { createReplyBilling, usesSharedReplyBalance } from "../billing/replyHold
 import { WORKSPACE_BILLING_UNAVAILABLE, workspaceBillingEnabled, workspaceBillingTarget } from "../billing/workspace";
 import { readCapabilityGates } from "./capabilityGates";
 import { buildSystemPrompt } from "../prompts";
+import { withAppRecordPrompt } from "../appRecords/prompt";
 import {
   APPROVAL_WRAPUP_INSTRUCTION,
   applyAgentToolPolicy,
@@ -2638,12 +2639,13 @@ export async function runAssistantTurn(
         threadHtmlArtifacts: requestInfo.threadHtmlArtifacts,
         now: Date.now(),
       });
-      const systemPrompt = withAgentPrompt(
+      const turnSystemPrompt = withAgentPrompt(
         localService
           ? `${baseSystemPrompt}\n\nZIP ${localService.zip} is already known for this service request. Do not ask for a ZIP, city, or location confirmation, even as an optional follow-up, unless a tool reports a conflict with another location the user gave. When there are service cards, finish with what to ask the Service Company when calling.`
           : baseSystemPrompt,
         requestInfo.agent,
       );
+      const systemPrompt = withAppRecordPrompt(turnSystemPrompt, requestInfo.appRecord);
       const product = activeAgent ? null : productAskedFor(requestInfo.imageRequest.prompt);
       const canForceFirstTool =
         route.kind === "openrouter" && useFirstPartyRouting &&

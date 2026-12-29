@@ -188,6 +188,7 @@ export function userMessageRow({
   skillMentions,
   now,
   approvalId,
+  appRecordThreadId,
   sentAs,
 }: {
   threadId: Id<"threads">;
@@ -198,6 +199,7 @@ export function userMessageRow({
   skillMentions: SkillMention[] | undefined;
   now: number;
   approvalId?: Id<"agentApprovals">;
+  appRecordThreadId?: Id<"threads">;
   /** What the sending tab said about this send. */
   sentAs?: SentAs;
 }) {
@@ -212,6 +214,7 @@ export function userMessageRow({
     ...(mentions ? { integrations: mentions } : {}),
     ...(skillMentions ? { skills: skillMentions } : {}),
     ...(approvalId ? { approvalContinuation: approvalId } : {}),
+    ...(appRecordThreadId ? { appRecordThreadId } : {}),
     ...sentAsFields(sentAs),
   };
 }
@@ -332,6 +335,7 @@ export async function appendUserTurn(
     userName,
     now,
     approvalId,
+    appRecordThreadId,
     copied = false,
     sentAs,
     queuedBillingWorkspace,
@@ -349,6 +353,7 @@ export async function appendUserTurn(
     now: number;
     /** Set when this turn continues an approved agent action. */
     approvalId?: Id<"agentApprovals">;
+    appRecordThreadId?: Id<"threads">;
     /** True when the row comes from an existing one (a queued turn) whose
      *  size the caller already checked. */
     copied?: boolean;
@@ -359,7 +364,9 @@ export async function appendUserTurn(
     ownKey?: DirectProvider | null;
   },
 ) {
-  const row = userMessageRow({ threadId, userId, content, attachments, mentions, skillMentions, now, approvalId, sentAs });
+  const row = userMessageRow({
+    threadId, userId, content, attachments, mentions, skillMentions, now, approvalId, appRecordThreadId, sentAs,
+  });
   // The whole row, before anything is written. A queued turn being sent
   // was checked by its drain instead (copiedRowFits): it was held to the
   // send limit when queued, so only the document limit applies now.
@@ -398,6 +405,7 @@ export async function appendUserTurn(
     thinking: options?.thinking ?? false,
     search: options?.search ?? false,
     ...(ownKey === undefined ? {} : { ownKey }),
+    ...(appRecordThreadId ? { appRecordThreadId } : {}),
     // The reply carries its send's id too: findSentTurn matches on it,
     // since two sends in the same ms interleave their rows (user rows at
     // `now`, replies at `now + 1`).

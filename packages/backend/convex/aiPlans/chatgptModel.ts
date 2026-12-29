@@ -3,6 +3,7 @@ import { APICallError, wrapLanguageModel, type LanguageModelMiddleware } from "a
 
 import { CHATGPT_API } from "./chatgpt";
 import { withoutWords } from "./failures";
+import type { AiPlanProvider } from "./tables";
 
 type Middleware = Required<LanguageModelMiddleware>;
 type Generated = Awaited<ReturnType<Middleware["wrapGenerate"]>>;
@@ -14,15 +15,13 @@ type Written = Extract<Generated["content"][number], { type: "text" | "reasoning
 type Streamed = Awaited<ReturnType<Middleware["wrapStream"]>>;
 type StreamPart = Streamed["stream"] extends ReadableStream<infer Part> ? Part : never;
 
-/** The answer's stream. planFetch keeps the provider's words out of a refused
- *  request, and this out of a stream that fails. */
-async function openStream(doStream: () => PromiseLike<Streamed>): Promise<Streamed> {
-  let answer: Streamed;
+/** A call to a model, without the provider's words in what it throws. */
+export async function plainly<Answer>(provider: AiPlanProvider, call: () => PromiseLike<Answer>): Promise<Answer> {
   try {
-    answer = await doStream();
+    return await call();
   } catch (error) {
     if (!APICallError.isInstance(error)) throw error;
-    const plain = withoutWords("chatgpt", parsed(error.responseBody));
+    const plain = withoutWords(provider, parsed(error.responseBody));
     throw new APICallError({
       message: plain.error.message,
       url: error.url,
@@ -33,10 +32,19 @@ async function openStream(doStream: () => PromiseLike<Streamed>): Promise<Stream
       isRetryable: error.isRetryable,
     });
   }
+}
+
+/** The answer's stream. planFetch keeps the provider's words out of a refused
+ *  request, and this out of a stream that fails. */
+export async function openStream(
+  provider: AiPlanProvider,
+  doStream: () => PromiseLike<Streamed>,
+): Promise<Streamed> {
+  const answer = await plainly(provider, doStream);
   const plainErrors = new TransformStream<StreamPart, StreamPart>({
     transform(part, controller) {
       controller.enqueue(
-        part.type === "error" ? { ...part, error: withoutWords("chatgpt", part.error) } : part,
+        part.type === "error" ? { ...part, error: withoutWords(provider, part.error) } : part,
       );
     },
   });
@@ -58,10 +66,10 @@ const planMiddleware = (options: OpenAILanguageModelResponsesOptions): LanguageM
     maxOutputTokens: undefined,
     providerOptions: { ...params.providerOptions, openai: { ...options } },
   }),
-  wrapStream: ({ doStream }) => openStream(doStream),
+  wrapStream: ({ doStream }) => openStream("chatgpt", doStream),
   /* An answer that's wanted in one piece is put together from the stream. */
   wrapGenerate: async ({ doStream }): Promise<Generated> => {
-    const { stream, request, response } = await openStream(doStream);
+    const { stream, request, response } = await openStream("chatgpt", doStream);
     const content: Generated["content"] = [];
     /** Text and thoughts still being written, by their id. */
     const open = new Map<string, Written>();

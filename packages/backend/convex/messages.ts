@@ -7,6 +7,8 @@ import {
 } from "@convex-dev/persistent-text-streaming";
 
 import { components, internal } from "./_generated/api";
+import type { Id } from "./_generated/dataModel";
+import { recordPageOf } from "./appRecords/value";
 import { resetUsageFunding } from "./billing/usageFunding";
 import { billingWorkspaceAtSend } from "./billing/workspace";
 import { voidUnusedContinuation } from "./agentApprovals";
@@ -786,6 +788,7 @@ export const sendUserMessage = mutationGeneric({
     const model = await resolveSendModel(ctx.db, options?.model);
 
     let resolvedThreadId = threadId;
+    let appRecordThreadId: Id<"threads"> | undefined;
     let scheduleTitleFor: string | null = null;
     if (!resolvedThreadId) {
       if (incognito) {
@@ -816,6 +819,7 @@ export const sendUserMessage = mutationGeneric({
     } else {
       const { thread } = await getOwnedThread(ctx, resolvedThreadId);
       refuseIfLocked(thread);
+      appRecordThreadId = recordPageOf(thread);
       await ctx.db.patch(resolvedThreadId, {
         updatedAt: now,
         model,
@@ -837,6 +841,7 @@ export const sendUserMessage = mutationGeneric({
         model,
         userName: await displayNameFromIdentity(ctx),
         now,
+        appRecordThreadId,
         sentAs: { clientSendId, typed },
         ownKey: await ownKeyFor(ctx, userId, model),
       },
@@ -1023,6 +1028,7 @@ export const prepareAssistantRetryFromUser = mutationGeneric({
         attachments: [],
         streamId,
         billingWorkspaceId,
+        appRecordThreadId: userMessage.appRecordThreadId,
         model: existingAssistant.model ?? "Auto",
         thinking: existingAssistant.thinking ?? false,
         search: existingAssistant.search ?? false,
@@ -1054,6 +1060,7 @@ export const prepareAssistantRetryFromUser = mutationGeneric({
       phases: [],
       streamId,
       billingWorkspaceId,
+      appRecordThreadId: userMessage.appRecordThreadId,
       model: "Auto",
       thinking: false,
       search: false,
