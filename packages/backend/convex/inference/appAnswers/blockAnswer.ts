@@ -7,7 +7,7 @@ import { isRecord } from "./shape";
    block, so the two are read together. */
 
 function blockSettingFor(url: string): AnswerBlock | null {
-  const { answerBlock } = (connectedAppFor(url) ?? {}) as { answerBlock?: unknown };
+  const answerBlock = connectedAppFor(url)?.answerBlock;
   if (answerBlock === undefined) return null;
   const block = parseAnswerBlock(answerBlock);
   if (!block) console.warn("[connected apps] an answerBlock can't be read, so it is ignored");
