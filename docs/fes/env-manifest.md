@@ -66,6 +66,7 @@ Provided by the platform, do not set: `NODE_ENV`, `VERCEL_ENV`,
 | `OPENROUTER_API_KEY` | Optional, secret (needed so users without their own key can chat) | Key `fes-ai-local-dev` ($10 limit) | New key `fes-ai-prod` with a daily budget and model allowlist (LAUNCH.md step 6) |
 | `MCP_ENCRYPTION_KEY` | Required if integrations store credentials, secret | `~/.config/fes-ai/generated.env` | New: `openssl rand -base64 32`, store in vault. Rotating forces every user to reconnect |
 | `FES_OWN_KEYS` | Leave unset | Unset | Unset, until the model menu offers the models these keys are for. A comma list of `openai`, `anthropic` lets people save their own key for each ([Model keys](../configuration.md#model-keys)) |
+| `FES_CONNECTED_APPS` | Leave unset | Unset | Unset. A JSON list of what FES AI can't learn from a connected app itself, like the code it refuses with while its AI access is off ([Connected apps](./cloud/connected-app-config.md)) |
 | `FES_AI_PLANS` | Leave unset | Unset | Unset (nobody can connect an AI plan). A comma list of `chatgpt`, `grok`, `claude` turns each one on, and taking it off the list turns it off without a deploy |
 | `AI_PLAN_ENCRYPTION_KEY` | Only with `FES_AI_PLANS`, secret | Unset | New when the first plan is turned on: `openssl rand -base64 32`, store in vault. To change it, put the new key in front of the old one with a comma ([AI plans](../configuration.md#ai-plans)) |
 | `FES_AI_PLANS_TESTERS` | Optional | Unset | While set, a comma list of Clerk user ids: only they can see, connect or use an AI plan |
