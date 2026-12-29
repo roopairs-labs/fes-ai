@@ -17,8 +17,24 @@ export const markBalanceCreation = internalMutation({
     const prize = await ctx.db.get(prizeId);
     if (!prize || prize.status !== "activating")
       throw new ConvexError("This reward is no longer being activated.");
+    if (prize.balanceCreation) return false;
     await ctx.db.patch(prizeId, { balanceCreation: true });
-    return null;
+    return true;
+  },
+});
+
+export const beginCreditGrant = internalMutation({
+  args: { prizeId: v.id("slotPrizes"), startsAt: v.number() },
+  handler: async (ctx, { prizeId, startsAt }) => {
+    const prize = await ctx.db.get(prizeId);
+    if (!prize || prize.status !== "activating" || prize.startsAt !== startsAt) {
+      return null;
+    }
+    const trackStartedAt = prize.trackStartedAt ?? startsAt;
+    if (prize.trackStartedAt === undefined) {
+      await ctx.db.patch(prizeId, { trackStartedAt });
+    }
+    return trackStartedAt;
   },
 });
 
@@ -83,6 +99,9 @@ export const beginInternal = internalMutation({
       startsAt: now,
       expiresAt: perkExpiry(perk, now),
       error: undefined,
+      ...(prize.trackStartedAt === undefined && prize.startsAt !== undefined
+        ? { trackStartedAt: prize.startsAt }
+        : {}),
     });
     await ctx.scheduler.runAfter(0, internal.slotActions.fulfill, { prizeId });
     // A killed action must not leave an eternal spinner or silently replay a plan grant.
@@ -97,12 +116,14 @@ export const beginInternal = internalMutation({
 export const finishInternal = internalMutation({
   args: {
     prizeId: v.id("slotPrizes"),
+    startsAt: v.optional(v.number()),
     status: prizeStatus,
     error: v.optional(v.string()),
   },
-  handler: async (ctx, { prizeId, status, error }) => {
+  handler: async (ctx, { prizeId, startsAt, status, error }) => {
     const prize = await ctx.db.get(prizeId);
     if (!prize || prize.status === "active") return null;
+    if (startsAt !== undefined && startsAt !== prize.startsAt) return null;
     await ctx.db.patch(prizeId, { status, error });
     const wallet = await ctx.db
       .query("slotWallets")
@@ -162,6 +183,7 @@ export const reconcile = mutation({
     await ctx.db.patch(prizeId, {
       status: delivered ? "active" : "ready",
       error: undefined,
+      ...(delivered ? {} : { trackStartedAt: undefined, startsAt: undefined, balanceCreation: undefined }),
     });
     return null;
   },
