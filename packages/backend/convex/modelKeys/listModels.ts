@@ -11,10 +11,11 @@ const ANTHROPIC_MODELS_URL = "https://api.anthropic.com/v1/models?limit=1";
 const ANTHROPIC_VERSION = "2026-10-21";
 const CHECK_TIMEOUT_MS = 8_000;
 
-type Answer = { status: number; refusal: string | null };
+type Answer = { status: number; listed: boolean; refusal: string | null };
 
-/** Null when nothing came back. `refusal` is the provider's own error text,
- *  and null when the answer isn't one of theirs, as from a proxy in between. */
+/** Null when nothing came back. `listed` is whether it holds a list of models,
+ *  and `refusal` is the provider's own error text. An answer with neither isn't
+ *  one of theirs, as from a proxy in between. */
 async function listModels(url: string, headers: Record<string, string>): Promise<Answer | null> {
   let response: Response;
   try {
@@ -22,20 +23,21 @@ async function listModels(url: string, headers: Record<string, string>): Promise
   } catch {
     return null;
   }
-  if (response.ok) {
-    await response.body?.cancel().catch(() => {});
-    return { status: response.status, refusal: null };
-  }
   const body = (await readJsonCapped(response).catch(() => null)) as {
+    data?: unknown;
     error?: { message?: unknown };
   } | null;
   const message = body?.error?.message;
-  return { status: response.status, refusal: typeof message === "string" ? message : null };
+  return {
+    status: response.status,
+    listed: response.ok && Array.isArray(body?.data),
+    refusal: typeof message === "string" ? message : null,
+  };
 }
 
 function readAnswer(answer: Answer | null): ProviderCheck {
   if (!answer) return "unreachable";
-  if (answer.status >= 200 && answer.status < 300) return "valid";
+  if (answer.listed) return "valid";
   if (answer.status === 401) return "invalid";
   if (answer.status === 403 && answer.refusal !== null) return "not_allowed";
   return "unreachable";

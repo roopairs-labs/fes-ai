@@ -1,9 +1,23 @@
 import { internal } from "../_generated/api";
 import type { ActionCtx } from "../_generated/server";
-import { directModelFor, type DirectProvider } from "../inference/directModel";
+import { directModelFor, type DirectModel, type DirectProvider } from "../inference/directModel";
 import type { ModelRoute } from "../inference/modelRoute";
 import { loadSavedKey, type ModelKeyProblem } from "./resolve";
 import { isKeyProviderOn } from "./switches";
+
+/* The rule for what a saved key answers. The model menu reads it too
+   (menu.ts), so it marks exactly what a reply would run on that key. */
+
+/** The maker's model a saved key is asked for instead of OpenRouter. Null when
+ *  keys don't serve it here. */
+export function modelOnSavedKey(slug: string | undefined): DirectModel | null {
+  const model = slug ? directModelFor(slug) : null;
+  return model && isKeyProviderOn(model.provider) ? model : null;
+}
+
+/** A saved key answers a model the catalog still lists, unless it paints. */
+export const keyAnswers = (listed: { capabilities: { imageOutput: boolean } } | null) =>
+  listed !== null && !listed.capabilities.imageOutput;
 
 export type DirectRoute =
   | { ok: true; route: Extract<ModelRoute, { kind: "key" }> }
@@ -17,8 +31,8 @@ export async function resolveDirectRoute(
   ctx: ActionCtx,
   { userId, slug }: { userId: string; slug: string | undefined },
 ): Promise<DirectRoute | null> {
-  const model = slug ? directModelFor(slug) : null;
-  if (!model || !isKeyProviderOn(model.provider)) return null;
+  const model = modelOnSavedKey(slug);
+  if (!model) return null;
   const key = await loadSavedKey(ctx, userId, model.provider);
   if (!key) return null;
   /* One that has left the catalog runs as Auto, which isn't theirs to pay for. */
@@ -26,7 +40,7 @@ export async function resolveDirectRoute(
     modelKey: "Auto",
     wireModel: slug,
   });
-  if (!custom || custom.capabilities.imageOutput) return null;
+  if (!keyAnswers(custom)) return null;
   if (key.status !== "valid") {
     return { ok: false, problem: `key_${key.status}`, provider: model.provider };
   }

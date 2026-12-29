@@ -77,6 +77,15 @@ function findKey(ctx: QueryCtx, userId: string, provider: ModelKeyProvider) {
     .unique();
 }
 
+function findRemovals(ctx: QueryCtx, userId: string, provider: ModelKeyProvider) {
+  return ctx.db
+    .query("modelKeyRemovals")
+    .withIndex("by_userId_and_provider", (q) =>
+      q.eq("userId", userId).eq("provider", provider),
+    )
+    .unique();
+}
+
 /* Parse what the user pasted. Copying from a dashboard often drags along
    whitespace or a stray line break, so trim the ends and reject the rest. */
 function parsePastedKey(provider: ModelKeyProvider, raw: string): string {
@@ -125,7 +134,7 @@ export const settings = query({
 /** Check a pasted key with its provider, then save it encrypted. A key the
  *  provider turns down is never saved, so a typo can't replace a working key.
  *  If the provider can't be reached the key is saved as unverified, unless
- *  there's a working key to keep. */
+ *  there's a working key to keep. A Remove during the check wins. */
 export const save = action({
   args: { provider: modelKeyProvider, apiKey: v.string() },
   handler: async (ctx, { provider, apiKey }): Promise<ModelKeyView> => {
@@ -134,21 +143,32 @@ export const save = action({
     requireKeyring();
     const key = parsePastedKey(provider, apiKey);
 
+    const removals: number = await ctx.runQuery(internal.modelKeys.manage.removals, {
+      userId,
+      provider,
+    });
     await takeOrRefuse(ctx, userId);
     const check = await checkKey(provider, key);
     if (check === "invalid" || check === "not_allowed") {
       throw new ConvexError(refusalMessage(provider, check));
     }
+    const { name } = KEY_PROVIDERS[provider];
     const saved = await ctx.runMutation(internal.modelKeys.manage.storeKey, {
       userId,
       provider,
       keyCipher: await encryptSecret(key, "modelKeys"),
       last4: key.slice(-4),
       status: check === "valid" ? "valid" : "unverified",
+      removals,
     });
-    if (!saved) {
+    if (saved === "removed") {
       throw new ConvexError(
-        `Couldn't reach ${KEY_PROVIDERS[provider].name} to check that key, so we kept your current one. Try again in a moment.`,
+        `You removed your ${name} key while we checked the new one, so we didn't save it. Paste it again if you want to use it.`,
+      );
+    }
+    if (saved === "kept") {
+      throw new ConvexError(
+        `Couldn't reach ${name} to check that key, so we kept your current one. Try again in a moment.`,
       );
     }
     return saved;
@@ -199,8 +219,20 @@ export const remove = mutation({
     const userId = await requireUserId(ctx);
     const row = await findKey(ctx, userId, provider);
     if (row) await ctx.db.delete(row._id);
+    if (provider !== "openrouter") {
+      const removals = await findRemovals(ctx, userId, provider);
+      if (removals) await ctx.db.patch(removals._id, { count: removals.count + 1 });
+      else await ctx.db.insert("modelKeyRemovals", { userId, provider, count: 1 });
+    }
     return null;
   },
+});
+
+/** How many times this person has removed a key for this provider. */
+export const removals = internalQuery({
+  args: { userId: v.string(), provider: modelKeyProvider },
+  handler: async (ctx, { userId, provider }): Promise<number> =>
+    (await findRemovals(ctx, userId, provider))?.count ?? 0,
 });
 
 /** Server-only: the cipher the resolver decrypts right before a request. */
@@ -227,8 +259,9 @@ export const keyForResolver = internalQuery({
   },
 });
 
-/** Insert or replace the user's key for a provider (one row per pair). Null,
- *  and nothing saved, when an unverified key would replace a working one. */
+/** Insert or replace the user's key for a provider (one row per pair). Nothing
+ *  is saved when an unverified key would replace a working one ("kept"), or
+ *  when they removed theirs since `removals` was read ("removed"). */
 export const storeKey = internalMutation({
   args: {
     userId: v.string(),
@@ -236,10 +269,13 @@ export const storeKey = internalMutation({
     keyCipher: v.string(),
     last4: v.string(),
     status: modelKeyStatus,
+    removals: v.number(),
   },
-  handler: async (ctx, args): Promise<ModelKeyView | null> => {
+  handler: async (ctx, { removals, ...args }): Promise<ModelKeyView | "kept" | "removed"> => {
+    const removed = await findRemovals(ctx, args.userId, args.provider);
+    if ((removed?.count ?? 0) !== removals) return "removed";
     const existing = await findKey(ctx, args.userId, args.provider);
-    if (args.status === "unverified" && existing?.status === "valid") return null;
+    if (args.status === "unverified" && existing?.status === "valid") return "kept";
     const now = Date.now();
     const fields = {
       ...args,

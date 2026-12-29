@@ -8,7 +8,7 @@ import type { Id } from "@whirl/backend/convex/_generated/dataModel";
 
 import type { AttachmentUpload } from "./attachments";
 import { newClientSendId } from "./client-send-id";
-import { isCustomModelKey, type ThinkingLevel } from "./models";
+import { wireModel, type ThinkingLevel } from "./models";
 import { ANALYTICS_EVENTS, captureEvent } from "./posthog";
 import { useOptionalQuery } from "./use-optional-query";
 
@@ -51,14 +51,6 @@ export type QueueMessageArgs = {
   integrations?: { serverId: string; name: string }[];
   skills?: { installId: string; name: string }[];
 };
-
-const WIRE_MODEL_KEYS = ["Auto", "Fast", "Basic", "Max", "Image"] as const;
-
-/* Same folding a send does: catalog slugs verbatim, tier keys or Auto. */
-function wireModel(model: string): string {
-  if (isCustomModelKey(model)) return model;
-  return WIRE_MODEL_KEYS.find((key) => key === model) ?? "Auto";
-}
 
 export function useQueueActions() {
   const enqueueBase = useMutation(api.messageQueue.enqueue);

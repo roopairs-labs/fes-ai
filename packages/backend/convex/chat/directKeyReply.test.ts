@@ -1,5 +1,7 @@
 /// <reference types="vite/client" />
 import streaming from "@convex-dev/persistent-text-streaming/test";
+import { inspect } from "node:util";
+
 import { convexTest } from "convex-test";
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 
@@ -34,7 +36,7 @@ const events = (all: Record<string, unknown>[]) =>
 
 const CALC = { name: "calculate", input: JSON.stringify({ expression: "38 + 4" }) };
 
-const SAYS: Record<Direct, { text: () => Response; calculate: () => Response }> = {
+const SAYS: Record<Direct, { text: () => Response; calculate: () => Response; breaks: () => Response }> = {
   openai: {
     text: () => openAiStream({ type: "message", id: "item", role: "assistant", status: "completed", content: [] }, [
       { type: "response.output_text.delta", item_id: "item", output_index: 0, content_index: 0, delta: ANSWER },
@@ -42,6 +44,10 @@ const SAYS: Record<Direct, { text: () => Response; calculate: () => Response }> 
     calculate: () => openAiStream({
       type: "function_call", id: "item", call_id: "call_1", name: CALC.name, arguments: CALC.input, status: "completed",
     }),
+    breaks: () => events([
+      { type: "response.created", response: { id: "resp_1", created_at: 1, model: "m" } },
+      { type: "error", sequence_number: 1, error: { type: "server_error", code: "server_error", message: ODD_WORDS, param: null } },
+    ]),
   },
   anthropic: {
     text: () => anthropicStream({ type: "text", text: "" }, { type: "text_delta", text: ANSWER }, "end_turn"),
@@ -50,6 +56,7 @@ const SAYS: Record<Direct, { text: () => Response; calculate: () => Response }> 
       { type: "input_json_delta", partial_json: CALC.input },
       "tool_use",
     ),
+    breaks: () => events([{ type: "error", error: { type: "api_error", message: ODD_WORDS } }]),
   },
 };
 
@@ -91,6 +98,8 @@ function openRouterStream() {
     headers: { "content-type": "text/event-stream" },
   });
 }
+
+const ODD_WORDS = "fixture-only provider words";
 
 type Customer = { plan: string; usage: number; messages: number };
 const NOTHING_LEFT: Customer = { plan: "free", usage: 0, messages: 0 };
@@ -255,6 +264,26 @@ describe.each(DIRECT)("a model from %s, with a saved key", (provider) => {
     expect(reply?.content).toContain("out of credit");
     expect((await keysOf(t, "bob", provider).settings())?.key).toMatchObject({ status: "valid" });
     expect(chats.every(({ host }) => host === HOSTS[provider])).toBe(true);
+  });
+
+  test.each([
+    ["another refusal", () => Response.json({ error: { type: "invalid_request_error", message: ODD_WORDS } }, { status: 400 }), "couldn't answer this request"],
+    ["no permission", () => Response.json({ error: { type: "permission_error", message: ODD_WORDS } }, { status: 403 }), "won't let your key use this model"],
+    ["words where the wait should be", () => Response.json({ error: { type: "invalid_request_error" } }, { status: 400, headers: { "retry-after": ODD_WORDS, "retry-after-ms": ODD_WORDS } }), "couldn't answer this request"],
+    ["the provider being down", () => Response.json({ error: { type: "server_error", message: ODD_WORDS } }, { status: 500 }), "couldn't answer this request"],
+    ["a reply that fails partway", () => SAYS[provider].breaks(), "couldn't answer this request"],
+    ["something unreadable", () => new Response(`data: {"odd": "${ODD_WORDS}"\n\n`, { headers: { "content-type": "text/event-stream" } }), "couldn't answer this request"],
+  ] as const)("the provider's own words stay out of the chat, the logs and the job (%s)", async (_, answer, said) => {
+    const logged: unknown[] = [];
+    for (const level of ["log", "warn", "error"] as const) {
+      vi.spyOn(console, level).mockImplementation((...all) => void logged.push(...all));
+    }
+    const { t } = await withKey(provider, answer);
+    const reply = await ask(t, MODELS[provider]);
+    const jobs = await t.run((ctx) => ctx.db.system.query("_scheduled_functions").collect());
+
+    expect(reply).toMatchObject({ status: "error", content: expect.stringContaining(said) });
+    expect(inspect([logged, jobs, reply], { depth: 12 })).not.toContain(ODD_WORDS);
   });
 
   test("anything else still goes through OpenRouter", async () => {

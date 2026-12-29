@@ -49,6 +49,7 @@ const LISTED: Readonly<Record<string, readonly string[]>> = {
   "reached in tests/authz/noSeat.test.ts": ["membership/access:requestAccess"],
   "reached in tests/authz/routes.test.ts": ["messages:generateAttachmentUploadUrl"],
   "reached in convex/agentKit/agents.test.ts": ["agents:threadAgent"],
+  "reached in convex/billing/creditsCheckout.test.ts": ["billing/creditsCheckout:start"],
   "reached in convex/chat/storeSearchCard.test.ts": ["storeSearch:fromCard"],
   "reached in convex/connectors/browse.test.ts": ["connectors/browse:page", "connectors/browse:search"],
   "reached in convex/connectors/connectors.test.ts": [
@@ -62,6 +63,7 @@ const LISTED: Readonly<Record<string, readonly string[]>> = {
   "reached in convex/membership/membership.test.ts": ["membership/invites:accept", "membership/invites:preview"],
   "reached in convex/membership/pagination.test.ts": ["threads:runningThreadIds"],
   "reached in convex/membership/scanSignIn.test.ts": ["integrationScan:finishScanSignIn"],
+  "reached in convex/modelKeys/menu.test.ts": ["modelKeys/menu:list"],
   "reached in convex/membership/skillInstall.test.ts": ["skillStore:install"],
   "reached in convex/procurement/orders.test.ts": ["procurement:chatReceipt", "procurement:manualReceipt"],
   "reached in convex/serviceRequests/requests.test.ts": [

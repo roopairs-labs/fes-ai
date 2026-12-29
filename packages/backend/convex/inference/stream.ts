@@ -73,7 +73,7 @@ import { captureBackendPerformance } from "../performance";
 import { planProblemOf, resolvePlanTurn } from "../aiPlans/chat";
 import { planSentinel } from "../aiPlans/problems";
 import { resolveDirectRoute } from "../modelKeys/direct";
-import { directRefusalMessage } from "../modelKeys/refusals";
+import { plainRefusalMessage } from "../modelKeys/plainRefusals";
 import { rejectedKeyProblem } from "../modelKeys/rejection";
 import { modelKeySentinel, resolveOpenRouterKey } from "../modelKeys/resolve";
 import {
@@ -527,6 +527,7 @@ export async function runAssistantTurn(
   // no price comes back.
   const billedElsewhere = route.kind !== "openrouter";
   const sharedBalance = usesSharedReplyBalance(route);
+  const personalUsageSource = route.kind === "plan" ? "plan" : sharedBalance ? undefined : "key";
   // What a failed reply says: the add-a-key prompt when the provider refused the
   // user's own key partway (modelKeys/rejection.ts), else what went wrong.
   const failureReply = async (error: unknown) => {
@@ -540,7 +541,7 @@ export async function runAssistantTurn(
     const problem = await rejectedKeyProblem(ctx, { error, userId, key });
     if (problem) return modelKeySentinel(problem, keyProvider);
     const said = turnErrorMessage(error, privacy);
-    return (keyProvider && directRefusalMessage(keyProvider, error)) ?? said;
+    return (keyProvider && plainRefusalMessage(error)) ?? said;
   };
   // Web search is optional: without an Exa key a search turn runs without
   // the web instead of failing over a toggle this deployment can't honor.
@@ -2102,6 +2103,7 @@ export async function runAssistantTurn(
             runMutation(internal.inference.setAssistantStats, {
               ...attempt,
               durationMs: generationDurationMs,
+              personalUsageSource: billedCost === undefined && !keepImages ? undefined : personalUsageSource,
             }),
           );
 
@@ -3112,6 +3114,7 @@ export async function runAssistantTurn(
                           amount: costDollars * usageFactor,
                           source: "web_fetch",
                           assistantId: requestInfo.assistantId,
+                          assistantAttempt: { kind: "standard", id: requestInfo.streamId },
                           messageCost: costDollars,
                         });
                       }
@@ -3156,6 +3159,7 @@ export async function runAssistantTurn(
                           amount: costDollars * usageFactor,
                           source: "web_search",
                           assistantId: requestInfo.assistantId,
+                          assistantAttempt: { kind: "standard", id: requestInfo.streamId },
                           messageCost: costDollars,
                         });
                       }
@@ -3801,6 +3805,7 @@ export async function runAssistantTurn(
               durationMs: generationDurationMs,
               inputTokens: usage.inputTokens || undefined,
               promptContentTokens,
+              personalUsageSource: usage.steps > 0 || firstTextDeltaSeen ? personalUsageSource : undefined,
             }),
           );
           timings.mark("stopped");
@@ -3999,6 +4004,7 @@ export async function runAssistantTurn(
             cacheWriteTokens: usage?.inputTokenDetails?.cacheWriteTokens,
             totalTokens: usage?.totalTokens,
             promptContentTokens,
+            personalUsageSource,
           }),
         );
 

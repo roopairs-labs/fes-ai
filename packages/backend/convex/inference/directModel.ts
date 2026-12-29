@@ -2,6 +2,7 @@ import { createAnthropic, type AnthropicLanguageModelOptions } from "@ai-sdk/ant
 import { createOpenAI, type OpenAILanguageModelResponsesOptions } from "@ai-sdk/openai";
 import { defaultSettingsMiddleware, wrapLanguageModel } from "ai";
 
+import { plainRefusals } from "../modelKeys/plainRefusals";
 import type { ReplyModel } from "./modelRoute";
 
 /* A chat model asked at its maker, on a person's own OpenAI or Anthropic key,
@@ -65,7 +66,10 @@ export function buildDirectModel({
       reasoningSummary: null,
     } satisfies OpenAILanguageModelResponsesOptions;
     return {
-      model: createOpenAI({ apiKey, fetch }).responses(modelId),
+      model: wrapLanguageModel({
+        model: createOpenAI({ apiKey, fetch }).responses(modelId),
+        middleware: plainRefusals("openai"),
+      }),
       providerOptions: {
         openai: { ...options, ...(reasoning && thinking ? { reasoningEffort: "medium" } : {}) },
       },
@@ -82,9 +86,12 @@ export function buildDirectModel({
   return {
     model: wrapLanguageModel({
       model: createAnthropic({ apiKey, fetch })(modelId),
-      middleware: defaultSettingsMiddleware({
-        settings: { maxOutputTokens: ANTHROPIC_MAX_OUTPUT_TOKENS },
-      }),
+      middleware: [
+        defaultSettingsMiddleware({
+          settings: { maxOutputTokens: ANTHROPIC_MAX_OUTPUT_TOKENS },
+        }),
+        plainRefusals("anthropic"),
+      ],
     }),
     providerOptions: {
       anthropic: { ...options, ...(reasoning && thinking ? anthropicThinking(modelId) : {}) },

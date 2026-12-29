@@ -7,6 +7,7 @@ import {
 } from "@convex-dev/persistent-text-streaming";
 
 import { components, internal } from "./_generated/api";
+import { resetUsageFunding } from "./billing/usageFunding";
 import { voidUnusedContinuation } from "./agentApprovals";
 import { readableMessage } from "./agentKit/plainWords";
 import { requireAgentForUser } from "./agents";
@@ -376,16 +377,20 @@ export const recentUsage = queryGeneric({
       )
       .order("desc")) {
       scanned += 1;
-      if (message.usageCost !== undefined) {
+      if (
+        (message.usageCost ?? 0) > 0 ||
+        (message.extraUsageCost ?? 0) > 0 ||
+        (message.includedUsageCost ?? 0) > 0 ||
+        (message.freeUsageUnits ?? 0) > 0 ||
+        message.personalUsageSource
+      ) {
         rows.push(message);
         if (rows.length >= cap) break;
       }
       if (scanned >= cap * USAGE_SCAN_FACTOR) break;
     }
 
-    const messageUsage = rows
-      .filter((m: any) => typeof m.usageCost === "number" && m.usageCost > 0)
-      .map((m: any) => {
+    const messageUsage = rows.map((m: any) => {
         const phases = (m.phases ?? []) as any[];
         let searchSources = 0;
         let thoughtMs = 0;
@@ -407,7 +412,10 @@ export const recentUsage = queryGeneric({
           model: m.model ?? "Auto",
           thinking: !!m.thinking,
           search: !!m.search,
-          usageCost: m.usageCost as number,
+          usageCost: (m.usageCost as number | undefined) ?? 0,
+          personalUsageSource: (m.personalUsageSource as "plan" | "key" | undefined) ?? null,
+          includedUsageCost: tokens(m.includedUsageCost),
+          freeUsageUnits: tokens(m.freeUsageUnits),
           extraUsageCost:
             typeof m.extraUsageCost === "number" ? m.extraUsageCost : 0,
           searchSources,
@@ -1012,6 +1020,7 @@ export const prepareAssistantRetryFromUser = mutationGeneric({
         thinking: existingAssistant.thinking ?? false,
         search: existingAssistant.search ?? false,
         usageCost: 0,
+        ...resetUsageFunding,
         addedMemoryIds: [],
         fromSharedChat: undefined,
         heartbeatAt: now,
@@ -1059,8 +1068,12 @@ export const resetAssistantMessage = mutationGeneric({
   args: {
     threadId: v.id("threads"),
     messageId: v.id("messages"),
+    /** "Use FES AI for this chat": run a failed reply again on FES AI's own
+     *  model. "Fast" is the free plan's. It can name nothing else, so this never
+     *  moves a reply onto someone's plan or key. */
+    onDefaultModel: v.optional(v.union(v.literal("Auto"), v.literal("Fast"))),
   },
-  handler: async (ctx, { threadId, messageId }) => {
+  handler: async (ctx, { threadId, messageId, onDefaultModel }) => {
     const now = Date.now();
     const { thread } = await getOwnedThread(ctx, threadId);
     refuseIfLocked(thread);
@@ -1070,6 +1083,10 @@ export const resetAssistantMessage = mutationGeneric({
     // A second reset would mint another stream and schedule a second,
     // separately billed turn over the same row.
     if (message.status && LIVE_ASSISTANT_STATUSES.has(message.status)) {
+      return { assistantId: messageId, streamId: message.streamId };
+    }
+    // Only a failed reply moves, so a late second press sends nothing again.
+    if (onDefaultModel && message.status !== "error") {
       return { assistantId: messageId, streamId: message.streamId };
     }
     await reopenTurn(ctx, thread, message);
@@ -1089,10 +1106,12 @@ export const resetAssistantMessage = mutationGeneric({
       // skeleton doesn't sit above a stale picture.
       attachments: [],
       streamId,
-      model: message.model ?? "Auto",
-      thinking: message.thinking ?? false,
+      model: onDefaultModel ?? message.model ?? "Auto",
+      // The free plan's model never thinks.
+      thinking: onDefaultModel === "Fast" ? false : (message.thinking ?? false),
       search: message.search ?? false,
       usageCost: 0,
+      ...resetUsageFunding,
       addedMemoryIds: [],
       fromSharedChat: undefined,
       heartbeatAt: now,
@@ -1101,6 +1120,7 @@ export const resetAssistantMessage = mutationGeneric({
 
     await ctx.db.patch(threadId, {
       updatedAt: now,
+      ...(onDefaultModel ? { model: onDefaultModel } : {}),
     });
 
     await scheduleAssistantTurn(ctx, { streamId, userId: message.userId });

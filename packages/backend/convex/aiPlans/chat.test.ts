@@ -238,6 +238,77 @@ describe("a plan that can't answer says why, and nothing else answers", () => {
   });
 });
 
+describe("a failed plan reply moves to FES AI only when they press for it", () => {
+  const OPENROUTER = "openrouter.ai/api/v1/chat/completions";
+  const limited = () =>
+    Response.json({ error: { type: "usage_limit_reached", message: "No." } }, { status: 429 });
+
+  /** A reply that hit the plan's limit, and what gets asked after that. */
+  async function limitedReply() {
+    const t = setup();
+    const asked = startWorld(limited);
+    await connect(t, "ann");
+    const reply = (await ask(t))!;
+    expect(reply).toMatchObject(problem("limit_reached"));
+    /* As it is once the plan has got some words out. */
+    await t.run((ctx) => ctx.db.patch(reply._id, { personalUsageSource: "plan" }));
+    asked.length = 0;
+    const again = async (args: { onDefaultModel?: "Auto" | "Fast" } = {}, who = "ann") => {
+      await as(t, who).mutation(api.messages.resetAssistantMessage, {
+        threadId: reply.threadId,
+        messageId: reply._id,
+        ...args,
+      });
+      await settle(t);
+    };
+    const now = () => t.run(async (ctx) => ({
+      reply: (await ctx.db.get(reply._id))!,
+      thread: (await ctx.db.get(reply.threadId))!,
+    }));
+    const addresses = () => [...new Set(asked.map(({ address }) => address))];
+    return { again, now, addresses };
+  }
+
+  test("trying again stays on the plan", async () => {
+    const { again, now, addresses } = await limitedReply();
+    await again();
+    expect(addresses()).toEqual([ADDRESS.responses]);
+    expect((await now()).reply).toMatchObject({ model: MODEL, ...problem("limit_reached") });
+  });
+
+  test("pressing it sends the reply once to the default model and never to the plan", async () => {
+    const { again, now, addresses } = await limitedReply();
+    await again({ onDefaultModel: "Auto" });
+    expect(addresses()).toEqual([OPENROUTER]);
+    const { reply, thread } = await now();
+    expect(reply.model).toBe("Auto");
+    expect(reply.personalUsageSource).toBeUndefined();
+    expect(thread.model).toBe("Auto");
+  });
+
+  test("another person can't press it", async () => {
+    const { again, now, addresses } = await limitedReply();
+    await expect(again({ onDefaultModel: "Auto" }, "bob")).rejects.toThrow();
+    expect(addresses()).toEqual([]);
+    expect((await now()).reply.model).toBe(MODEL);
+  });
+
+  test("a reply that did not fail is not sent again", async () => {
+    const t = setup();
+    const asked = startWorld();
+    await connect(t, "ann");
+    const reply = (await ask(t))!;
+    await as(t, "ann").mutation(api.messages.resetAssistantMessage, {
+      threadId: reply.threadId,
+      messageId: reply._id,
+      onDefaultModel: "Auto",
+    });
+    await settle(t);
+    expect(asked.map(({ address }) => address)).toEqual([ADDRESS.responses]);
+    expect(await t.run((ctx) => ctx.db.get(reply._id))).toMatchObject({ content: ANSWER, model: MODEL });
+  });
+});
+
 test("names of plan models are never mistaken for others", () => {
   expect(parsePlanModel(planModelName({ provider: "grok", modelId: "grok-4.5" }))).toEqual({ provider: "grok", modelId: "grok-4.5" });
   for (const other of ["Auto", "openai/gpt-5.4", "openai/gpt-oss-120b:free", "gemini:pro", "chatgpt:", "chatgpt:a/b", "constructor:x", undefined]) {
