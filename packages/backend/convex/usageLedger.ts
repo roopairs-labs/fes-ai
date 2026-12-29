@@ -26,6 +26,7 @@ import {
   internalQuery,
 } from "./_generated/server";
 import { balanceHoldValidator, settleBalanceHold, type BalanceHold } from "./billing/balanceLocks";
+import { isUsageAttempt, usageAssistantAttempt, type UsageAssistantAttempt } from "./billing/usageFunding";
 import {
   AI_COST_FEATURE_ID,
   EXTRA_USAGE_FEATURE_ID,
@@ -110,6 +111,7 @@ export const openCharge = internalMutation({
     amount: v.number(),
     source: v.string(),
     assistantId: v.optional(v.id("messages")),
+    assistantAttempt: v.optional(usageAssistantAttempt),
     messageCost: v.optional(v.number()),
     balanceHold: v.optional(balanceHoldValidator),
     scaleUsage: v.optional(v.boolean()),
@@ -132,7 +134,7 @@ export const openCharge = internalMutation({
 
     if (args.assistantId && args.messageCost && args.messageCost > 0) {
       const assistant = await ctx.db.get(args.assistantId);
-      if (assistant) {
+      if (assistant && isUsageAttempt(assistant, args.assistantAttempt)) {
         await ctx.db.patch(args.assistantId, {
           usageCost: (assistant.usageCost ?? 0) + args.messageCost,
         });
@@ -160,6 +162,7 @@ export const openCharge = internalMutation({
       attempts: 0,
       nextAttemptAt: now + SETTLE_TIMEOUT_MS,
       ...(args.assistantId ? { assistantId: args.assistantId } : {}),
+      ...(args.assistantAttempt ? { assistantAttempt: args.assistantAttempt } : {}),
       source: args.source,
       createdAt: now,
       ...(args.balanceHold ? { balanceHold: args.balanceHold } : {}),
@@ -255,9 +258,11 @@ export const markChargeSettled = internalMutation({
   args: {
     chargeId: v.id("usageCharges"),
     extraPortion: v.optional(v.number()),
+    includedPortion: v.optional(v.number()),
+    freeUnits: v.optional(v.number()),
     token: v.string(),
   },
-  handler: async (ctx, { chargeId, extraPortion, token }) => {
+  handler: async (ctx, { chargeId, extraPortion = 0, includedPortion = 0, freeUnits = 0, token }) => {
     const charge = await ctx.db.get(chargeId);
     if (!charge || charge.status !== "pending" || !ownsChargeAttempt(charge, token)) return;
 
@@ -269,11 +274,13 @@ export const markChargeSettled = internalMutation({
       activeAttemptUntil: undefined,
     });
 
-    if (charge.assistantId && extraPortion && extraPortion > 0) {
+    if (charge.assistantId && (extraPortion > 0 || includedPortion > 0 || freeUnits > 0)) {
       const assistant = await ctx.db.get(charge.assistantId);
-      if (assistant) {
+      if (assistant && isUsageAttempt(assistant, charge.assistantAttempt)) {
         await ctx.db.patch(charge.assistantId, {
-          extraUsageCost: (assistant.extraUsageCost ?? 0) + extraPortion,
+          ...(extraPortion > 0 && { extraUsageCost: (assistant.extraUsageCost ?? 0) + extraPortion }),
+          ...(includedPortion > 0 && { includedUsageCost: (assistant.includedUsageCost ?? 0) + includedPortion }),
+          ...(freeUnits > 0 && { freeUsageUnits: (assistant.freeUsageUnits ?? 0) + freeUnits }),
         });
       }
     }
@@ -413,7 +420,7 @@ async function settleCharge(
     if (expired || Date.now() >= expiresAt) throw new Error("Billing attempt expired.");
   };
   try {
-    const settle = async (): Promise<number> => {
+    const settle = async () => {
       const { customerId, idempotencyKey, feature, amount, balanceHold } = claimed;
       let heldCharge = claimed.heldCharge;
       if (balanceHold && heldCharge === undefined) {
@@ -424,8 +431,15 @@ async function settleCharge(
         await ctx.runMutation(internal.usageLedger.markHoldSettled, { chargeId: charge._id, token, heldCharge });
       }
       const remainder = amount - (heldCharge ?? 0);
+      const heldIncluded = balanceHold?.pool === AI_COST_FEATURE_ID ? heldCharge ?? 0 : 0;
       const heldExtra = balanceHold?.pool === EXTRA_USAGE_FEATURE_ID ? heldCharge ?? 0 : 0;
-      if (!(remainder > 0)) return heldExtra;
+      if (!(remainder > 0)) {
+        return {
+          extraPortion: heldExtra,
+          includedPortion: heldIncluded,
+          freeUnits: balanceHold?.pool === FREE_MESSAGES_FEATURE_ID ? heldCharge ?? 0 : 0,
+        };
+      }
       const track = async (featureId: string, value: number, key: string) => {
         ensureCurrent();
         const { data, error, statusCode } = await autumn.track({
@@ -441,7 +455,7 @@ async function settleCharge(
       };
       if (feature === FREE_MESSAGES_FEATURE_ID) {
         if (!balanceHold) await track(feature, remainder, idempotencyKey);
-        return 0;
+        return { extraPortion: 0, includedPortion: 0, freeUnits: balanceHold ? heldCharge ?? 0 : amount };
       }
       const savedExtra = claimed.extraPortion;
       let extraPortion: number;
@@ -460,10 +474,10 @@ async function settleCharge(
       }
       if (includedPortion > 0) await track(feature, includedPortion, `${idempotencyKey}:usage`);
       if (extraPortion > 0) await track(EXTRA_USAGE_FEATURE_ID, extraPortion, `${idempotencyKey}:extra`);
-      return heldExtra + extraPortion;
+      return { extraPortion: heldExtra + extraPortion, includedPortion: heldIncluded + includedPortion, freeUnits: 0 };
     };
 
-    const extraPortion = await Promise.race([
+    const settled = await Promise.race([
       settle(),
       new Promise<never>((_, reject) => {
         deadline = setTimeout(
@@ -479,10 +493,10 @@ async function settleCharge(
     ensureCurrent();
     await ctx.runMutation(internal.usageLedger.markChargeSettled, {
       chargeId: charge._id,
-      extraPortion,
+      ...settled,
       token,
     });
-    return extraPortion;
+    return settled.extraPortion;
   } catch (error) {
     if (!expired && Date.now() >= expiresAt) return null;
     const message = error instanceof Error ? error.message : String(error);
@@ -519,6 +533,7 @@ type UsageCharge = {
   /** Where the charge came from, for reading the ledger back later. */
   source: string;
   assistantId?: Id<"messages">;
+  assistantAttempt?: UsageAssistantAttempt;
   /** Raw provider cost to show on that message, before any multiplier. */
   messageCost?: number;
   balanceHold?: BalanceHold;
@@ -550,6 +565,7 @@ export async function recordCharge(
         amount,
         source: args.source,
         ...(args.assistantId ? { assistantId: args.assistantId } : {}),
+        ...(args.assistantAttempt ? { assistantAttempt: args.assistantAttempt } : {}),
         ...(args.messageCost ? { messageCost: args.messageCost } : {}),
         ...(balanceHold ? { balanceHold } : {}),
         ...(args.scaleUsage ? { scaleUsage: true } : {}),

@@ -485,6 +485,7 @@ export async function runAssistantTurn(
   }
   const planProvider = route.kind === "plan" ? route.provider : undefined;
   const sharedBalance = usesSharedReplyBalance(route);
+  const personalUsageSource = route.kind === "plan" ? "plan" : sharedBalance ? undefined : "key";
   // What a failed reply says: the add-a-key prompt when OpenRouter refused the
   // user's own key partway (modelKeys/rejection.ts), else what went wrong.
   const failureReply = async (error: unknown) => {
@@ -2055,6 +2056,7 @@ export async function runAssistantTurn(
             runMutation(internal.inference.setAssistantStats, {
               ...attempt,
               durationMs: generationDurationMs,
+              personalUsageSource: billedCost === undefined && !keepImages ? undefined : personalUsageSource,
             }),
           );
 
@@ -3064,6 +3066,7 @@ export async function runAssistantTurn(
                           amount: costDollars * usageFactor,
                           source: "web_fetch",
                           assistantId: requestInfo.assistantId,
+                          assistantAttempt: { kind: "standard", id: requestInfo.streamId },
                           messageCost: costDollars,
                         });
                       }
@@ -3108,6 +3111,7 @@ export async function runAssistantTurn(
                           amount: costDollars * usageFactor,
                           source: "web_search",
                           assistantId: requestInfo.assistantId,
+                          assistantAttempt: { kind: "standard", id: requestInfo.streamId },
                           messageCost: costDollars,
                         });
                       }
@@ -3753,6 +3757,7 @@ export async function runAssistantTurn(
               durationMs: generationDurationMs,
               inputTokens: usage.inputTokens || undefined,
               promptContentTokens,
+              personalUsageSource: usage.steps > 0 || firstTextDeltaSeen ? personalUsageSource : undefined,
             }),
           );
           timings.mark("stopped");
@@ -3951,6 +3956,7 @@ export async function runAssistantTurn(
             cacheWriteTokens: usage?.inputTokenDetails?.cacheWriteTokens,
             totalTokens: usage?.totalTokens,
             promptContentTokens,
+            personalUsageSource,
           }),
         );
 

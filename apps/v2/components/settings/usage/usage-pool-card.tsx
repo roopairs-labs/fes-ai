@@ -83,7 +83,7 @@ export function UsagePoolCard() {
         )}
         {showExtra && (
           <div className="mt-3 flex items-center justify-between gap-4 border-t border-border pt-3 text-[13px]/[18px]">
-            <span className="text-muted-foreground">Extra usage balance</span>
+            <span className="text-muted-foreground">Credits balance</span>
             <span className="shrink-0 font-medium tabular-nums whitespace-nowrap text-foreground">
               {formatUsd(extra.balance)}
             </span>

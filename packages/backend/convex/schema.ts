@@ -1,6 +1,7 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 import { balanceHoldValidator } from "./billing/balanceLocks";
+import { personalUsageSource, usageAssistantAttempt } from "./billing/usageFunding";
 import { freeTierTables } from "./freeTier/tables";
 import { modelKeyTables } from "./modelKeys/tables";
 import { aiPlanTables } from "./aiPlans/tables";
@@ -241,6 +242,9 @@ export default defineSchema({
     thinking: v.optional(v.boolean()),
     search: v.optional(v.boolean()),
     usageCost: v.optional(v.number()),
+    personalUsageSource: v.optional(personalUsageSource),
+    includedUsageCost: v.optional(v.number()),
+    freeUsageUnits: v.optional(v.number()),
     // Of usageCost, the portion billed to the purchased extra-usage bucket
     // (i.e. spent after the plan pool ran dry). 0/absent when the plan covered
     // the whole charge.
@@ -1129,6 +1133,7 @@ export default defineSchema({
     // The assistant message this charge belongs to, when it has one. Its
     // extra-usage part is added to the message once Autumn has taken the charge.
     assistantId: v.optional(v.id("messages")),
+    assistantAttempt: v.optional(usageAssistantAttempt),
     // Which path opened the charge ("assistant_turn", "web_search", …) —
     // purely for reading the ledger back when something looks off.
     source: v.string(),

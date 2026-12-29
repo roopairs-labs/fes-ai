@@ -108,6 +108,7 @@ export const paintImage = internalAction({
             scaleUsage: true,
             source: "image_tool",
             assistantId: args.assistantId,
+            assistantAttempt: { kind: "standard", id: args.streamId },
             messageCost: cost,
           })
         : null;
