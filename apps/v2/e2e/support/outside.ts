@@ -10,6 +10,7 @@ import { pipeline } from "node:stream/promises";
 import type { ReadableStream as WebStream } from "node:stream/web";
 
 import { answerClerk, sessionToken } from "./clerk";
+import { answerAutumn, setBillingFixture } from "./autumn";
 import { answerClerkApi } from "./clerk-api";
 import { clerkScript } from "./clerk-browser";
 import { answerComposio, askedOfComposio, COMPOSIO_HOST } from "./composio";
@@ -37,6 +38,7 @@ const people = new Map<string, Awaited<ReturnType<typeof createPerson>>>();
 const SITES: Record<string, Answer> = {
   [CLERK_HOST]: answerClerk,
   [COMPOSIO_HOST]: answerComposio,
+  "api.useautumn.com": answerAutumn,
   "api.open-meteo.com": answerWeather,
   "api.resend.com": answerResend,
   "fes.directory": answerDirectory,
@@ -139,6 +141,9 @@ async function answerPageOrTest(request: Request): Promise<Response> {
       return new Response(null, { status: 204 });
     case "PUT /replies":
       setReply(await request.json());
+      return new Response(null, { status: 204 });
+    case "PUT /billing-fixture":
+      setBillingFixture(url.searchParams.get("id") ?? "", await request.json());
       return new Response(null, { status: 204 });
     default:
       console.warn(`Refused ${request.method} ${request.url}: it has no stand-in.`);

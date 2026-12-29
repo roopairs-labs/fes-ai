@@ -5,6 +5,7 @@ import type { Doc } from "./_generated/dataModel";
 import { currentSlotPlan, eligible, PERKS } from "./slots/catalog";
 import {
   grantPlan,
+  grantSlotCredits,
   readSlotCustomer,
   slotBillingClient,
   UnconfirmedPlanGrant,
@@ -74,7 +75,7 @@ export const fulfill = internalAction({
     const prize = await ctx.runQuery(internal.slotRewards.getInternal, {
       prizeId,
     });
-    if (!prize || prize.status !== "activating") return null;
+    if (!prize || prize.status !== "activating" || prize.startsAt === undefined) return null;
     const perk = PERKS.find((p) => p.id === prize.sku)!;
     try {
       const autumn = slotBillingClient();
@@ -88,14 +89,14 @@ export const fulfill = internalAction({
         await grantPlan(prize.customerId, perk.plan!, prize.expiresAt!);
       } else {
         const featureId = perk.kind === "messages" ? "messages" : "extra_usage";
-        if (!customer.features[featureId]) {
+        if (!customer.features[featureId] && prize.trackStartedAt === undefined) {
           // A paid customer may never have bought extra usage. Create its first
           // balance rather than silently tracking against a nonexistent bucket.
           // Unlike track, create has no idempotency key; an ambiguous response
           // goes to review and the watchdog knows not to replay it either.
-          await ctx.runMutation(internal.slotRewards.markBalanceCreation, {
+          if (!await ctx.runMutation(internal.slotRewards.markBalanceCreation, {
             prizeId,
-          });
+          })) return null;
           try {
             const { error } = await autumn.balances.create({
               customer_id: prize.customerId,
@@ -109,21 +110,24 @@ export const fulfill = internalAction({
             );
           }
         } else {
-          const { error } = await autumn.track({
-            customer_id: prize.customerId,
-            feature_id: featureId,
-            value: -perk.amount!,
-            idempotency_key: `slot-prize:${prizeId}`,
+          const startedAt = await ctx.runMutation(internal.slotRewards.beginCreditGrant, {
+            prizeId,
+            startsAt: prize.startsAt,
           });
-          if (error)
-            throw new ConvexError(
-              "We couldn’t add your reward balance. Your prize is saved; please try again.",
-            );
+          if (startedAt === null) return null;
+          await grantSlotCredits(autumn, {
+            customerId: prize.customerId,
+            featureId,
+            amount: perk.amount!,
+            prizeId,
+            startedAt,
+          });
         }
       }
     } catch (error) {
       await ctx.runMutation(internal.slotRewards.finishInternal, {
         prizeId,
+        startsAt: prize.startsAt,
         status: error instanceof UnconfirmedPlanGrant ? "review" : "ready",
         error:
           error instanceof ConvexError || error instanceof UnconfirmedPlanGrant
@@ -136,6 +140,7 @@ export const fulfill = internalAction({
     // successful, non-idempotent plan grant retryable. Recovery marks it review.
     await ctx.runMutation(internal.slotRewards.finishInternal, {
       prizeId,
+      startsAt: prize.startsAt,
       status: "active",
     });
     return null;

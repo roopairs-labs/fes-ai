@@ -100,8 +100,9 @@ beforeEach(() => {
   billing.get.mockResolvedValue({
     data: { features: { usage: { balance: 100 } } },
     error: null,
+    statusCode: 200,
   });
-  billing.track.mockResolvedValue({ error: null });
+  billing.track.mockResolvedValue({ data: { code: "event_received" }, error: null, statusCode: 200 });
 });
 afterEach(() => {
   vi.clearAllMocks();

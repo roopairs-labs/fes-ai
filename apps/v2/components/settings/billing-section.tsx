@@ -16,9 +16,11 @@ import { findActivePlanProduct, type PlanId } from "@/lib/plan";
 import { showToast } from "@/lib/toasts";
 import { ConfirmDialog } from "../confirm-dialog";
 import { PlanBadge } from "../plan-badge";
+import { BillingReadNotice } from "./billing-read-notice";
 import { SettingsCard, SettingsHeader, SettingsRow } from "./settings-rows";
 import { UsageCard } from "./usage-card";
 import { FreeMessagesCard } from "./usage/free-messages-card";
+import { useCheckoutConfirmation } from "./use-checkout-confirmation";
 
 const dateLabel = (ms: number) =>
   new Date(ms).toLocaleDateString(undefined, {
@@ -48,8 +50,9 @@ function NoPlans() {
 export function BillingSection() {
   const billing = useBillingState();
   const { user, isLoaded } = useUser();
-  const { customer, openBillingPortal, cancel, refetch, isLoading } =
+  const { customer, openBillingPortal, cancel, refetch, isLoading, error } =
     useCustomer();
+  const confirmation = useCheckoutConfirmation(billing === "on" && !!user, customer, refetch);
   const [busy, setBusy] = useState<"portal" | "cancel" | null>(null);
   const [confirmingCancel, setConfirmingCancel] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
@@ -109,7 +112,7 @@ export function BillingSection() {
           : "Couldn't cancel the subscription. Try again.",
       );
     } finally {
-      await refetch();
+      await refetch().catch(() => null);
       setBusy(null);
     }
   };
@@ -119,7 +122,7 @@ export function BillingSection() {
   const loading =
     !isLoaded ||
     billing === "unknown" ||
-    (billing === "on" && !customer && (isLoading || !!user));
+    (billing === "on" && isLoading && !error && !customer);
 
   return (
     <>
@@ -150,6 +153,18 @@ export function BillingSection() {
         </SettingsCard>
       ) : billing === "off" ? (
         <NoPlans />
+      ) : confirmation ? (
+        <BillingReadNotice
+          message={confirmation.timedOut
+            ? "Your plan change hasn't appeared yet. Check again before starting another checkout."
+            : "Checking your plan after checkout…"}
+          onRetry={confirmation.timedOut ? confirmation.retry : undefined}
+        />
+      ) : !customer ? (
+        <BillingReadNotice
+          message="We couldn't load your plan."
+          onRetry={() => void refetch().catch(() => null)}
+        />
       ) : (
         <div className="flex flex-col gap-4">
           <SettingsCard>
