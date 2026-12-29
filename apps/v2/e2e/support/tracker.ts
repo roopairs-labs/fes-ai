@@ -56,6 +56,12 @@ const ERRORS: Record<string, object> = {
     },
   },
 };
+/** The same two answers for another test: replies to an approved call are found
+ *  by its site. */
+export const LOCKED_SITE = "Locked shop";
+export const HALFWAY_SITE = "Halfway shop";
+ERRORS[LOCKED_SITE] = ERRORS[CLOSED_SITE]!;
+ERRORS[HALFWAY_SITE] = ERRORS[BROKEN_SITE]!;
 
 /** A site with more equipment than fits in front of the model, one where Tracker
  *  sends the first page of its list, and one where it stops at a round number
