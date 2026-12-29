@@ -107,6 +107,17 @@ function parsedOrNull(body: string | undefined): unknown {
   }
 }
 
+/** How long a provider said to wait, from a failed response's headers. Only
+ *  numbers: anything else there is the provider's own words. */
+export function retryTiming(header: (name: string) => string | null | undefined): Record<string, string> {
+  const timing: Record<string, string> = {};
+  for (const name of ["retry-after", "retry-after-ms"]) {
+    const value = header(name);
+    if (value && /^\d{1,9}(\.\d{1,3})?$/.test(value)) timing[name] = value;
+  }
+  return timing;
+}
+
 const PROVIDER_ERROR_FALLBACK = "The model provider returned an error.";
 
 /** The most of a provider's own error text a user is shown. It is the

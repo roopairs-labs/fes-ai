@@ -1,7 +1,7 @@
 import { APICallError, type LanguageModelMiddleware } from "ai";
 
 import type { DirectProvider } from "../inference/directModel";
-import { isProviderError, ProviderStreamError, providerStreamError } from "../inference/turnErrors";
+import { isProviderError, ProviderStreamError, providerStreamError, retryTiming } from "../inference/turnErrors";
 import { directRefusalMessage } from "./refusals";
 import { KEY_PROVIDERS } from "./providers";
 
@@ -13,8 +13,6 @@ type Part = Streamed["stream"] extends ReadableStream<infer P> ? P : never;
    something about the account. On someone's own key it stops here, before it
    can reach a chat, a log or a job. What goes on is our own words for it, the
    status, and what a retry goes by. */
-
-const RETRY_HEADERS = ["retry-after", "retry-after-ms"];
 
 function plain(provider: DirectProvider, error: unknown): unknown {
   if (!isProviderError(error)) return error;
@@ -33,9 +31,7 @@ function plain(provider: DirectProvider, error: unknown): unknown {
     url,
     requestBodyValues: {},
     statusCode,
-    responseHeaders: Object.fromEntries(
-      Object.entries(responseHeaders).filter(([name]) => RETRY_HEADERS.includes(name.toLowerCase())),
-    ),
+    responseHeaders: retryTiming((name) => responseHeaders[name]),
     isRetryable,
   });
 }
