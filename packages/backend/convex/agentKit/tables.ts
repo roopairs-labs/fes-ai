@@ -48,6 +48,7 @@ export const agentTables = {
     // Canonical JSON of the call's full arguments (agentKit/policy.ts),
     // capped by refusing longer calls, never by truncating.
     arguments: v.string(),
+    currentValues: v.optional(v.string()),
     // SHA-256 of `arguments`, the matching key.
     argsHash: v.optional(v.string()),
     status: v.union(

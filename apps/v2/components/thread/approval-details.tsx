@@ -2,7 +2,7 @@
 
 import { useId, useState } from "react";
 import { IconAlertTriangleFilled, IconChevronDown } from "@tabler/icons-react";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, motion, useIsPresent, useReducedMotion } from "motion/react";
 
 import { approvalDetails, type ClosedText } from "@/lib/approval-details";
 import type { MessagePhase } from "@/lib/messages";
@@ -20,7 +20,6 @@ type ExactCallProps = {
 export function ApprovalDetails(props: ExactCallProps) {
   const [open, setOpen] = useState(false);
   const panelId = useId();
-  const reduceMotion = useReducedMotion();
   return (
     <div className="mt-2 min-w-0">
       <button
@@ -40,20 +39,27 @@ export function ApprovalDetails(props: ExactCallProps) {
         />
       </button>
       <AnimatePresence initial={false}>
-        {open ? (
-          <motion.div
-            id={panelId}
-            initial={{ height: 0, opacity: 0 }}
-            animate={{ height: "auto", opacity: 1 }}
-            exit={{ height: 0, opacity: 0 }}
-            transition={{ duration: reduceMotion ? 0 : 0.2, ease: EASE_OUT }}
-            className="overflow-hidden"
-          >
-            <ExactCall {...props} />
-          </motion.div>
-        ) : null}
+        {open ? <DetailsPanel {...props} id={panelId} /> : null}
       </AnimatePresence>
     </div>
+  );
+}
+
+function DetailsPanel({ id, ...props }: ExactCallProps & { id: string }) {
+  const present = useIsPresent();
+  const reduceMotion = useReducedMotion();
+  return (
+    <motion.div
+      id={id}
+      inert={!present}
+      initial={{ height: 0, opacity: 0 }}
+      animate={{ height: "auto", opacity: 1 }}
+      exit={{ height: 0, opacity: 0 }}
+      transition={{ duration: reduceMotion ? 0 : 0.2, ease: EASE_OUT }}
+      className="overflow-hidden"
+    >
+      <ExactCall {...props} />
+    </motion.div>
   );
 }
 

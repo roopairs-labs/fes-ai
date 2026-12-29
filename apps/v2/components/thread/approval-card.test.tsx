@@ -103,9 +103,34 @@ describe("in plain words", () => {
       tool: "GMAIL_FETCH_EMAILS",
       arguments: '{"max_results":5}',
     });
-    expect(card).toContain("FES AI wants to: Read your latest emails in Gmail (dana@acme.test) Show details Approve");
+    expect(card).toContain("FES AI wants to: Read your latest emails in Gmail (dana@acme.test) Max results: 5 Show details Approve");
     expect(card).not.toContain("GMAIL_FETCH_EMAILS");
     expect(card).not.toContain("max_results");
+  });
+
+  test("an older saved card still shows its action, nested fields and decision without preview metadata", () => {
+    const card = shown({
+      tool: "update_job",
+      server: "Acme Jobs",
+      actions: undefined,
+      decision: "approved",
+      arguments: '{"jobId":1042,"changes":{"status":"Ready for review"}}',
+    });
+    expect(card).toContain("Use “Update job” in Acme Jobs");
+    expect(card).toContain("Job id: 1042 Changes: Status: Ready for review");
+    expect(card).toContain("You approved this.");
+    expect(card).not.toContain("Current (reported by the app)");
+  });
+
+  test("an app-reported current value is distinct from the proposed field on the card", () => {
+    const card = shown({
+      tool: "update_job",
+      server: "Acme Jobs",
+      actions: undefined,
+      arguments: '{"jobId":1042,"changes":{"status":"Ready for review"}}',
+      currentValues: '[{"path":["changes","status"],"value":"Scheduled"}]',
+    });
+    expect(card).toContain("Status: Current (reported by the app): Scheduled Requested: Ready for review");
   });
 
   test("who gets it is on the card and next to the buttons", () => {
