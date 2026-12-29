@@ -49,6 +49,9 @@ export type Answer =
   | "broken"
   | "overloaded"
   | "blocked_on_the_way"
+  | "page"
+  | "no_list"
+  | "endless"
   | "down";
 
 /* Each repeats the key back, as a careless provider or proxy might. None of it
@@ -75,6 +78,15 @@ function respond(answer: Exclude<Answer, "down">, key: string): Response {
       return refuse(529, "Overloaded");
     case "blocked_on_the_way":
       return new Response(`<html>Access denied for ${key}</html>`, { status: 403 });
+    /* A 200 that isn't the list, as when something in between answers. */
+    case "page":
+      return new Response(`<html>Back soon (${key})</html>`, { headers: { "content-type": "text/html" } });
+    case "no_list":
+      return Response.json({ status: "ok", message: key });
+    case "endless":
+      return new Response(
+        new ReadableStream({ pull: (controller) => controller.enqueue(new Uint8Array(1024 * 1024)) }),
+      );
   }
 }
 
