@@ -291,6 +291,7 @@ export const phaseValidator = v.union(
   // pending phase can exist before the call resolves.
   v.object({
     kind: v.literal("mcp"),
+    approvalReceipt: v.optional(v.literal(true)),
     server: v.optional(v.string()),
     tool: v.optional(v.string()),
     // Snapshot the store-configured lifecycle phrases so current and historic
