@@ -4,9 +4,11 @@ import { PersistentTextStreaming } from "@convex-dev/persistent-text-streaming";
 import { components, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
-import type { DirectProvider } from "./inference/directNames";
+import { billingWorkspaceAtSend } from "./billing/workspace";
+import type { ModelKeyProvider } from "./modelKeys/tables";
 import { isApproved } from "./integrationListing";
 import { profileFor } from "./membership/guard";
+import type { CompanyKeyFunding } from "./workspaceModelKeys/tables";
 import {
   ATTACHMENTS_TOO_LONG_ERROR,
   EMPTY_MESSAGE_ERROR,
@@ -187,7 +189,9 @@ export function userMessageRow({
   skillMentions,
   now,
   approvalId,
+  appRecordThreadId,
   sentAs,
+  companyKey,
 }: {
   threadId: Id<"threads">;
   userId: string;
@@ -197,8 +201,11 @@ export function userMessageRow({
   skillMentions: SkillMention[] | undefined;
   now: number;
   approvalId?: Id<"agentApprovals">;
+  appRecordThreadId?: Id<"threads">;
   /** What the sending tab said about this send. */
   sentAs?: SentAs;
+  /** The company key this reply was sent to run on, or null for none. */
+  companyKey?: CompanyKeyFunding;
 }) {
   return {
     threadId,
@@ -211,7 +218,9 @@ export function userMessageRow({
     ...(mentions ? { integrations: mentions } : {}),
     ...(skillMentions ? { skills: skillMentions } : {}),
     ...(approvalId ? { approvalContinuation: approvalId } : {}),
+    ...(appRecordThreadId ? { appRecordThreadId } : {}),
     ...sentAsFields(sentAs),
+    ...(companyKey === undefined ? {} : { companyKey }),
   };
 }
 
@@ -331,9 +340,12 @@ export async function appendUserTurn(
     userName,
     now,
     approvalId,
+    appRecordThreadId,
     copied = false,
     sentAs,
+    queuedBillingWorkspace,
     ownKey,
+    companyKey,
   }: {
     threadId: Id<"threads">;
     userId: string;
@@ -347,16 +359,22 @@ export async function appendUserTurn(
     now: number;
     /** Set when this turn continues an approved agent action. */
     approvalId?: Id<"agentApprovals">;
+    appRecordThreadId?: Id<"threads">;
     /** True when the row comes from an existing one (a queued turn) whose
      *  size the caller already checked. */
     copied?: boolean;
     /** What the sending tab said about this send. */
     sentAs?: SentAs;
+    queuedBillingWorkspace?: { workspaceId: Id<"workspaces"> | undefined };
     /** Whose saved key the reply is for (modelKeys/sentOn.ts). */
-    ownKey?: DirectProvider | null;
+    ownKey?: ModelKeyProvider | null;
+    /** The company key this reply was sent to run on, or null for none. */
+    companyKey?: CompanyKeyFunding;
   },
 ) {
-  const row = userMessageRow({ threadId, userId, content, attachments, mentions, skillMentions, now, approvalId, sentAs });
+  const row = userMessageRow({
+    threadId, userId, content, attachments, mentions, skillMentions, now, approvalId, appRecordThreadId, sentAs, companyKey,
+  });
   // The whole row, before anything is written. A queued turn being sent
   // was checked by its drain instead (copiedRowFits): it was held to the
   // send limit when queued, so only the document limit applies now.
@@ -366,6 +384,9 @@ export async function appendUserTurn(
   }
   const status = options?.thinking ? "thinking" : "streaming";
   const streamId = await persistentTextStreaming.createStream(ctx);
+  const billingWorkspaceId = queuedBillingWorkspace
+    ? queuedBillingWorkspace.workspaceId
+    : await billingWorkspaceAtSend(ctx, userId);
 
   const userMessageId = await ctx.db.insert("messages", row);
   // A lock or purge elsewhere must see this chat holds these files.
@@ -387,14 +408,17 @@ export async function appendUserTurn(
     heartbeatAt: now,
     phases: [],
     streamId,
+    billingWorkspaceId,
     model,
     thinking: options?.thinking ?? false,
     search: options?.search ?? false,
     ...(ownKey === undefined ? {} : { ownKey }),
+    ...(appRecordThreadId ? { appRecordThreadId } : {}),
     // The reply carries its send's id too: findSentTurn matches on it,
     // since two sends in the same ms interleave their rows (user rows at
     // `now`, replies at `now + 1`).
     ...(sentAs?.clientSendId ? { clientSendId: sentAs.clientSendId } : {}),
+    ...(companyKey === undefined ? {} : { companyKey }),
   });
 
   await scheduleAssistantTurn(ctx, { streamId, userId, userName });

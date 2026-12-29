@@ -5,8 +5,11 @@ import { inspect } from "node:util";
 import { convexTest } from "convex-test";
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 
+import { seedBillingWorkspace } from "../../tests/fixtures/autumn";
 import { api } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
+import { setOwnConnections, workspace } from "../aiPlans/controls.fixtures";
+import { workspaceBillingTarget } from "../billing/workspace";
 import { DIRECT, KEYS, keysOf, stubKeyEnv, type Direct } from "../modelKeys/ownKeys.fixtures";
 import schema from "../schema";
 
@@ -104,8 +107,8 @@ const ODD_WORDS = "fixture-only provider words";
 type Customer = { plan: string; usage: number; messages: number };
 const NOTHING_LEFT: Customer = { plan: "free", usage: 0, messages: 0 };
 
-const customerWith = ({ plan, usage, messages }: Customer) => ({
-  id: "bob",
+const customerWith = (id: string, { plan, usage, messages }: Customer) => ({
+  id,
   products: [{ id: plan, status: "active" }],
   features: {
     usage: { type: "metered", balance: usage },
@@ -127,6 +130,7 @@ function providers(
   const state = { listing: 200, customer: NOTHING_LEFT };
   /** What was asked of billing beyond reading what someone has. */
   const billed: string[] = [];
+  const balanceReads: string[] = [];
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const { host, pathname } = new URL(String(input));
     const headers = new Headers(init?.headers);
@@ -137,6 +141,7 @@ function providers(
     if (provider && pathname === "/v1/models") {
       return Response.json(state.listing === 200 ? { data: [] } : { error: { message: "No." } }, { status: state.listing });
     }
+    if (pathname === "/api/v1/key") return Response.json({ data: { label: "a-key" } });
     // Titles and other side jobs are not what these tests watch.
     if (!provider && !body.includes('"stream":true')) return Response.json({ error: { message: "No." } }, { status: 400 });
     chats.push({ host, key, body });
@@ -145,13 +150,17 @@ function providers(
     return openRouterStream();
   });
   function answerBilling(pathname: string, body: string) {
-    if (pathname.startsWith("/v1/customers")) return Response.json(customerWith(state.customer));
+    if (pathname.startsWith("/v1/customers/")) {
+      const id = decodeURIComponent(pathname.slice("/v1/customers/".length));
+      balanceReads.push(id);
+      return Response.json(customerWith(id, state.customer));
+    }
     const { product_id, lock } = JSON.parse(body || "{}") as { product_id?: string; lock?: unknown };
     if (pathname === "/v1/check" && !lock) return Response.json({ allowed: product_id === state.customer.plan });
     billed.push(pathname);
     return Response.json({ allowed: state.customer.usage > 0, success: true, id: "event", code: "event_received" });
   }
-  return { chats, state, billed };
+  return { chats, state, billed, balanceReads };
 }
 
 const addModel = (t: T, slug: string) =>
@@ -228,20 +237,26 @@ describe.each(DIRECT)("a model from %s, with a saved key", (provider) => {
     ["someone on a paid plan", { plan: "turbo", usage: 5, messages: 0 }],
   ])("with billing on, %s pays us nothing", async (_, customer) => {
     vi.stubEnv("AUTUMN_SECRET_KEY", "fixture-only");
-    const { t, chats, state, billed } = await withKey(provider, ({ nth }) =>
+    vi.stubEnv("FES_WORKSPACE_BILLING", "on");
+    const { t, chats, state, billed, balanceReads } = await withKey(provider, ({ nth }) =>
       nth === 1 ? SAYS[provider].calculate() : SAYS[provider].text(),
     );
+    const workspace = await t.run((ctx) => seedBillingWorkspace(ctx, BOB.subject));
     state.customer = customer;
     const reply = await ask(t, MODELS[provider]);
 
     expect(reply).toMatchObject({ status: "complete", content: ANSWER });
     expect(chats.map(({ host }) => host)).toEqual([HOSTS[provider], HOSTS[provider]]);
     expect(billed).toEqual([]);
+    expect(balanceReads).toEqual([]);
     expect(await t.run((ctx) => ctx.db.query("usageCharges").collect())).toEqual([]);
 
     // The same message on our key does go through billing.
     await ask(t, "Fast");
-    expect(billed).not.toEqual([]);
+    expect(balanceReads.length).toBeGreaterThan(0);
+    expect(new Set(balanceReads)).toEqual(new Set([workspaceBillingTarget(workspace).customerId]));
+    if (customer.usage > 0) expect(billed).not.toEqual([]);
+    else expect(chats).toHaveLength(2);
   });
 
   test("a key turned down partway asks for a new one, and nothing else answers", async () => {
@@ -375,5 +390,210 @@ describe.each(DIRECT)("a model from %s, with a saved key", (provider) => {
 
     expect(await again("Auto")).toMatchObject({ status: "complete", content: FROM_US });
     expect(await again()).toMatchObject({ status: "complete", content: FROM_US });
+  });
+});
+
+const TURNED_OFF = [
+  {
+    how: "paused",
+    problem: "key_paused",
+    prepare: async () => {},
+    usable: async (t: T, on: boolean) => {
+      await t.withIdentity(BOB).mutation(api.modelKeys.manage.setPaused, { provider: "openai", paused: !on });
+    },
+  },
+  {
+    how: "turned off by the workspace",
+    problem: "key_workspace_off",
+    prepare: async (t: T) => {
+      await workspace(t, { olive: "owner", bob: "member" });
+    },
+    usable: async (t: T, on: boolean) => {
+      await setOwnConnections(t, "olive", on);
+    },
+  },
+];
+
+describe.each(TURNED_OFF)("a saved key that's $how", ({ problem, prepare, usable }) => {
+  const options = { model: MODELS.openai, thinking: false, search: false };
+  const held = { status: "error", content: `__MODEL_KEY__:${problem}:openai` };
+  const rows = async (t: T, role: "user" | "assistant") =>
+    (await t.run((ctx) => ctx.db.query("messages").collect())).filter((message) => message.role === role);
+
+  /** A chat on Bob's OpenAI model. `during` happens once, while the first reply
+   *  is being asked for. */
+  async function chatOnKey(during: (t: T, threadId: Id<"threads">) => Promise<void> = async () => {}) {
+    const t = setup();
+    await prepare(t);
+    await addModel(t, MODELS.openai);
+    let threadId: Id<"threads"> | undefined;
+    let happened = false;
+    const meanwhile = async () => {
+      if (happened || !threadId) return;
+      happened = true;
+      await during(t, threadId);
+    };
+    const world = providers(async () => {
+      await meanwhile();
+      return SAYS.openai.text();
+    }, meanwhile);
+    await keysOf(t, "bob", "openai").save();
+    const send = async () => {
+      ({ threadId } = await t.withIdentity(BOB).mutation(api.messages.sendUserMessage, {
+        threadId, content: "why is the walk-in warm", options,
+      }));
+      await settle(t);
+    };
+    return { t, send, ...world };
+  }
+
+  const queue = (t: T, threadId: Id<"threads">) =>
+    t.withIdentity(BOB).mutation(api.messageQueue.enqueue, { threadId, content: "and the freezer", options });
+
+  async function tryAgain(t: T, nth: number) {
+    const reply = (await rows(t, "assistant"))[nth]!;
+    await t.withIdentity(BOB).mutation(api.messages.resetAssistantMessage, {
+      threadId: reply.threadId, messageId: reply._id,
+    });
+    await settle(t);
+    return await t.run((ctx) => ctx.db.get(reply._id));
+  }
+
+  test("a message that was waiting says so, and nothing else answers it", async () => {
+    vi.stubEnv("AUTUMN_SECRET_KEY", "fixture-only");
+    const { t, send, chats, billed } = await chatOnKey(async (t, threadId) => {
+      await queue(t, threadId);
+      await usable(t, false);
+    });
+    await send();
+
+    expect(await rows(t, "assistant")).toMatchObject([{ status: "complete", content: ANSWER }, held]);
+    expect(chats.map(({ host }) => host)).toEqual([HOSTS.openai]);
+    expect(billed).toEqual([]);
+    expect(await t.run((ctx) => ctx.db.query("freeMessageClaims").collect())).toEqual([]);
+  });
+
+  test("Try again says so too, and works once the key can be used", async () => {
+    const { t, send, chats } = await chatOnKey();
+    await send();
+    await usable(t, false);
+    expect(await tryAgain(t, 0)).toMatchObject(held);
+
+    const [asked] = await rows(t, "user");
+    await t.withIdentity(BOB).mutation(api.messages.prepareAssistantRetryFromUser, {
+      threadId: asked!.threadId, userMessageId: asked!._id,
+    });
+    await settle(t);
+    expect((await rows(t, "assistant")).at(-1)).toMatchObject(held);
+
+    await usable(t, true);
+    expect(await tryAgain(t, 0)).toMatchObject({ status: "complete", content: ANSWER });
+    expect(chats.map(({ host }) => host)).toEqual([HOSTS.openai, HOSTS.openai]);
+  });
+
+  test("a message sent meanwhile stays on ours afterwards, and a new one uses the key", async () => {
+    const { t, send, chats } = await chatOnKey(async (t, threadId) => {
+      await queue(t, threadId);
+      await usable(t, true);
+    });
+    await usable(t, false);
+    await send();
+    expect((await rows(t, "assistant")).map(({ content, ownKey }) => ({ content, ownKey }))).toEqual([
+      { content: FROM_US, ownKey: null },
+      { content: FROM_US, ownKey: null },
+    ]);
+
+    expect(await tryAgain(t, 0)).toMatchObject({ content: FROM_US });
+    await send();
+    expect((await rows(t, "assistant")).at(-1)).toMatchObject({ content: ANSWER, ownKey: "openai" });
+    expect(chats.map(({ key }) => key)).toEqual([SHARED_KEY, SHARED_KEY, SHARED_KEY, KEYS.openai]);
+  });
+});
+
+describe("an OpenRouter key turned off or lost after a message was sent on it", () => {
+  const options = { model: "Auto", thinking: false, search: false };
+
+  async function chatOnOpenRouterKey(during: (t: T, threadId: Id<"threads">) => Promise<void> = async () => {}) {
+    const t = setup();
+    let threadId: Id<"threads"> | undefined;
+    let happened = false;
+    const world = providers(() => SAYS.openai.text(), async () => {
+      if (happened || !threadId) return;
+      happened = true;
+      await during(t, threadId);
+    });
+    await keysOf(t, "bob", "openrouter").save();
+    const send = async () => {
+      ({ threadId } = await t.withIdentity(BOB).mutation(api.messages.sendUserMessage, {
+        threadId, content: "why is the walk-in warm", options,
+      }));
+      await settle(t);
+    };
+    const replies = () => t.run(async (ctx) =>
+      (await ctx.db.query("messages").collect()).filter(({ role }) => role === "assistant"),
+    );
+    const pause = (paused: boolean) =>
+      t.withIdentity(BOB).mutation(api.modelKeys.manage.setPaused, { provider: "openrouter", paused });
+    const again = async (model?: "Auto" | "Fast") => {
+      const [reply] = await replies();
+      await t.withIdentity(BOB).mutation(api.messages.resetAssistantMessage, {
+        threadId: reply!.threadId, messageId: reply!._id, ...(model ? { onDefaultModel: model } : {}),
+      });
+      await settle(t);
+      return (await replies())[0];
+    };
+    return { t, send, replies, pause, again, ...world };
+  }
+  const held = { status: "error", content: "__MODEL_KEY__:key_paused", ownKey: "openrouter" };
+
+  test("a waiting message says so instead of running on ours", async () => {
+    const chat = await chatOnOpenRouterKey(async (t, threadId) => {
+      await t.withIdentity(BOB).mutation(api.messageQueue.enqueue, { threadId, content: "and the freezer", options });
+      await chat.pause(true);
+    });
+    await chat.send();
+    expect((await chat.replies()).at(-1)).toMatchObject(held);
+    expect(chat.chats.map(({ key }) => key)).not.toContain(SHARED_KEY);
+    expect(await chat.t.run((ctx) => ctx.db.query("freeMessageClaims").collect())).toEqual([]);
+  });
+
+  test("Try again says so until they resume it or choose FES AI", async () => {
+    const chat = await chatOnOpenRouterKey();
+    await chat.send();
+    await chat.pause(true);
+    expect(await chat.again()).toMatchObject(held);
+    await chat.pause(false);
+    expect(await chat.again()).toMatchObject({ status: "complete", content: FROM_US });
+    await chat.pause(true);
+    expect(await chat.again()).toMatchObject(held);
+    expect(await chat.again("Auto")).toMatchObject({ status: "complete", content: FROM_US });
+    expect(chat.chats.map(({ key }) => key)).toEqual([KEYS.openrouter, KEYS.openrouter, SHARED_KEY]);
+  });
+
+  test.each<[string, (t: T) => Promise<unknown>]>([
+    ["removed", (t) => keysOf(t, "bob", "openrouter").remove()],
+    ["refused", (t) => t.run(async (ctx) => {
+      const [key] = await ctx.db.query("userModelKeys").collect();
+      await ctx.db.patch(key!._id, { status: "invalid", verifiedAt: Date.now() });
+    })],
+  ])("a key %s before the reply starts stops it, and nobody else pays", async (_, lose) => {
+    vi.stubEnv("AUTUMN_SECRET_KEY", "fixture-only");
+    const chat = await chatOnOpenRouterKey();
+    await chat.t.withIdentity(BOB).mutation(api.messages.sendUserMessage, { content: "why is the walk-in warm", options });
+    await lose(chat.t);
+    await settle(chat.t);
+    const gone = { status: "error", content: "__MODEL_KEY__:key_gone", ownKey: "openrouter" };
+    expect((await chat.replies())[0]).toMatchObject(gone);
+    expect(await chat.again()).toMatchObject(gone);
+    expect(chat.chats).toEqual([]);
+    expect(chat.billed).toEqual([]);
+    expect(await chat.t.run((ctx) => ctx.db.query("freeMessageClaims").collect())).toEqual([]);
+  });
+
+  test("records nothing where keys can't be paused", async () => {
+    vi.stubEnv("FES_OWN_KEYS", "");
+    const chat = await chatOnOpenRouterKey();
+    await chat.send();
+    expect((await chat.replies())[0]).not.toHaveProperty("ownKey");
   });
 });

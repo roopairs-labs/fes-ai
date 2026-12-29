@@ -847,3 +847,49 @@ One line each: when, who, what, why.
 - 2026-12-29 crew (fes-ai#641): A cursor alone means there is more. Some apps give one on the last page too, and then a whole list is called partial. The other way around, a wrong total goes out unmarked.
 - 2026-12-29 crew (fes-ai#641): Text from an app stays data. Names and values stay inside the app's block. A filter only compares words, numbers and dates. It is never a pattern or code.
 - 2026-12-29 crew (fes-ai#641): Two existing tests changed because what they pin changed: the note under a cut answer (`cutAnswers.test.ts`), and the list of tools that go away with Integrations (`integrationsReply.test.ts`).
+- 2026-12-29 FESA-28 (fes-ai#654): The app itself is unchanged. Someone who clicks Save key while the page is still scrolling can miss it too. Nothing is sent then, and a second click works. That's a change to how the form scrolls into view, not to a test, so it's tracked separately.
+- 2026-12-29 FESA-28 (fes-ai#654): `e2e/a11y/keep-focus.e2e.ts` and `e2e/company-key.e2e.ts` also press Save key. The first is about where the cursor goes and the second belongs to the workspace key work, so both are unchanged.
+- 2026-12-29 crew (fes-ai#643): The line doesn't depend on what the model wrote. The first version looked for words that already say it, and ordinary sentences about something else matched them. So a reply can say it twice, and it can't leave it out.
+- 2026-12-29 crew (fes-ai#643): The line is in English, like the rest of the app.
+- 2026-12-29 crew (fes-ai#643): Only text. A document or chart made in the reply isn't changed. The line stands in the reply beside it.
+- 2026-12-29 crew (fes-ai#643): A stopped reply keeps only what was on screen, as today, so it gets no line.
+- 2026-12-29 crew (fes-ai#643): In `inference/stream.ts` this adds four lines and changes none.
+- 2026-12-29 FESA-28 (fes-ai#642): Shared chats carry no model today, so whoever continues one keeps their own pick and never reaches the author's plan. There's no note about it, because that would tell them how the author pays.
+- 2026-12-29 FESA-28 (fes-ai#642): Someone on a paid plan who removes their key keeps the model they picked. It then runs on our key, as every catalog model does for them today.
+- 2026-12-29 FESA-28 (fes-ai#656): Requests say they come from `fes_ai` and go to xAI's public API address.
+- 2026-12-29 FESA-28 (fes-ai#656): The card in Settings also shows the code to type, as it does for ChatGPT, though the link already carries it.
+- 2026-12-29 crew (fes-ai#649): The review receives the link values through the fragment. The backend stores one immutable private attachment, and a message stores a reference rather than another plaintext copy. The model sees the app name, kind and ID as untrusted data, not the label, URL or endpoint.
+- 2026-12-29 crew (fes-ai#649): An ordinary new record chat uses the same server-side workspace rule as any other new chat. Association with a workspace does not expose its private attachment.
+- 2026-12-29 crew (fes-ai#648): The app's code has to be a whole value in `code`, `error_code`, `errorCode` or `error`, or in one field the entry names. The same word inside a sentence, a list, or an answer that worked doesn't count.
+- 2026-12-29 crew (fes-ai#648): Retry goes away on the whole reply, also when another app in it worked. It would ask the same question again and meet the same answer. The next message is the way on.
+- 2026-12-29 crew (fes-ai#648): A batch that partly ran keeps its Retry, as before. The app is blocked for the rest of that reply, and the model tells the person that AI was turned off.
+- 2026-12-29 crew (fes-ai#648): The browser test stack writes its settings in single quotes, because this one is JSON.
+- 2026-12-29 crew (fes-ai#652): Only the machine, part, manual and offer tools. The contract also has company tools. They share names with the ones chat already has, so chat keeps its own.
+- 2026-12-29 crew (fes-ai#652): No tools in agent chats. Incognito chats get them, as they do the company tools. A request carries only the tool's inputs and the service key.
+- 2026-12-29 crew (fes-ai#652): The model never gets a price or a stock figure, so it cannot repeat an old one as current. Only the card shows them, and it checks `staleAfter` each time it draws. `get_offers` gets one added sentence in its description saying so.
+- 2026-12-29 crew (fes-ai#652): An option's own answer is shown only when no input of the tool can take the reply (the motor label above). Offers and replacements never show one: a figure inside an option would skip the age check, and an order inside one has no chain behind it, so those questions list their options by name only.
+- 2026-12-29 crew (fes-ai#652): A card that would break the chat's fire and gas safety rule is not shown.
+- 2026-12-29 crew (fes-ai#652): The contract's rules a JSON Schema cannot hold are checked too. An offer's `staleAfter` must fall inside the contract's days. A replacement's chain must be one connected path, and a confirmed replacement must match what that path leads to: parts, quantities, rework, swap, source and date. An answer that breaks one is refused.
+- 2026-12-29 crew (fes-ai#652): No new dependency. Answers are checked with the zod already here. The contract's OpenAPI file is not copied since nothing uses it.
+- 2026-12-29 crew (fes-ai#652): The address must be `https` (`http` only on this machine), because the key is sent to it.
+- 2026-12-29 crew (fes-ai#663): Opt in by exact MCP address and tool. Only a documented patch operation that leaves omitted changes alone may opt in. Lists may opt into positional patching only; full replacements and bulk writes without enforced field semantics are not supported.
+- 2026-12-29 crew (fes-ai#663): A successful HTTP response by itself does not prove a field changed.
+- 2026-12-29 crew (fes-ai#653): The order is the person's own key, then the company's, then credits, then free. Free is still the deployment key with no paid balance. A company key is not a free-tier turn.
+- 2026-12-29 crew (fes-ai#653): A failed own key still uses the deployment key when one is set. It does not use the company key.
+- 2026-12-29 crew (fes-ai#653): The captured workspace and key row stay the payer for a late status write. They do not by themselves authorize a spend. The seat, the row, and, at paid dispatch, the already-opened cipher are read in one query. The captured billing workspace is a separate field and is not the company-key authorization.
+- 2026-12-29 crew (fes-ai#653): While the switch is off, nothing is stored. Once it is on, a fresh send stores a row or null. Null and a missing field are both not a company key. A retry or a queued drain does not choose one after the switch turns on.
+- 2026-12-29 crew (fes-ai#653): `usesSharedReplyBalance` is not edited here. fes-ai#650 already returns true only for `deployment`. This branch also returns false for a workspace source, so the plan read, hold, and charge do not run.
+- 2026-12-29 crew (fes-ai#653): fes-ai#642's `ownKey` is a separate optional field. This restack keeps both.
+- 2026-12-29 crew (fes-ai#653): Locked replies are a separate entry point and are not routed onto the company key. An approval continuation copies the asking reply's `companyKey` and `ownKey`, and the originating app record.
+- 2026-12-29 FESA-28 (fes-ai#664): There's no box to tick at sign-up. People agree when they connect a plan, where the notice is.
+- 2026-12-29 FESA-28 (fes-ai#664): "A saved API key stays until you remove it" is true today. #645 would change it, and that waits for a decision.
+- 2026-12-29 FESA-28 (fes-ai#664): An OpenRouter key works differently from the others: if OpenRouter refuses it, FES AI goes back to its own. The page says it's used "while OpenRouter accepts it".
+- 2026-12-29 14:52 UTC, Captain: one-time exception to "never re-run anything on main": re-run only the failed backend job of release 96's CI run (a4ac4775). Why: it failed on a clock-dependent test (a timestamp contained 555), and a4ac4775 was still main's tip, so no older code could be deployed. The rule stays otherwise.
+- 2026-12-29 crew (fes-ai#676): The line about an unreadable answer shows on every reply that used one, even when the reply has no number in it.
+- 2026-12-29 crew (fes-ai#676): A marker must be a whole line and match letter for letter. A wrong `answerBlock` setting is ignored with a warning in the log, and the app is then read as if it had none.
+- 2026-12-29 crew (fes-ai#673): Only our own text, letter for letter. `prompts.ts` says why pattern matching on replies was dropped: it killed honest answers. So nothing here looks for things that seem like a leak. If the model was given none of our text, every piece passes straight through.
+- 2026-12-29 crew (fes-ai#673): Only spaces and line breaks may differ, because models wrap lines and lay out JSON.
+- 2026-12-29 crew (fes-ai#673): JSON needs a mark that is ours. `{"ok":false,"error":` can be any app's, so a copy counts once it also has our next key.
+- 2026-12-29 crew (fes-ai#673): A plain fact stays when it stands alone, such as "The request was sent, but we couldn't confirm the result." A good reply may say the same. It goes when it is copied together with our instructions.
+- 2026-12-29 crew (fes-ai#673): Fire and safety replies come first, unchanged. Our fixed fire reply doesn't pass through this. For other replies the fire rules read the text after this step, so what they add is never touched.
+- 2026-12-29 crew (fes-ai#673): The saved step still holds the failure as JSON, because the page and the approval cards read its error code. The step's line in the chat never shows it.

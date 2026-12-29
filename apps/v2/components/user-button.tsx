@@ -130,11 +130,11 @@ function SignedInRow({
    Settings and Log out. */
 export function UserButton() {
   const { user, isLoaded } = useUser();
-  const { customer, isLoading: customerLoading, error } = useCustomer();
+  const { buyer, customer, isLoading: customerLoading, error } = useCustomer();
   /* Errored fetches (the pre-auth window) read as unsettled — the cached
      plan holds the badge instead of a false "Free" flash. */
   const plan = useCachedPlan(
-    user?.id,
+    buyer,
     customer,
     customerLoading || error != null,
   );

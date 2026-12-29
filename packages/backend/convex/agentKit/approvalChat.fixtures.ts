@@ -83,12 +83,12 @@ const textOf = (content: unknown): string =>
       ? content.map((part: { text?: string }) => part.text ?? "").join("\n")
       : "";
 
-function streamed(answer: Answer): Response {
+function streamed(answer: Answer, pieces = Infinity): Response {
   const chunk = (choice: object) =>
     `data: ${JSON.stringify({ id: "gen-1", model: "test/model", choices: [{ index: 0, ...choice }] })}\n\n`;
   const deltas =
     typeof answer === "string"
-      ? [{ content: answer }]
+      ? (Number.isFinite(pieces) ? (answer.match(new RegExp(`[^]{1,${pieces}}`, "g")) ?? []) : [answer]).map((content) => ({ content }))
       : answer.map((call, index) => {
           const { tool, args } = typeof call === "string" ? { tool: SEND, args: call } : call;
           const callArguments = JSON.stringify({ integration: "Gmail", tool, arguments: args });
@@ -214,6 +214,9 @@ export async function gmailChat(options: { agent?: boolean; ownKey?: boolean } =
       ),
     /** What the model answers. Reassign it for the next reply. */
     model: (() => "Done.") as (asked: Asked) => Answer | Promise<Answer>,
+    /** How many characters of a reply the model sends at a time. All at once
+     *  when left out. */
+    pieces: undefined as number | undefined,
     /** The emails Gmail was asked to send. */
     sent: [] as string[],
     /** Every call Gmail got, whatever came of it. */
@@ -288,6 +291,7 @@ export async function gmailChat(options: { agent?: boolean; ownKey?: boolean } =
           told: messages.map((message) => textOf(message.content)).join("\n"),
           results: results.map((message) => textOf(message.content)),
         }),
+        chat.pieces,
       );
     }
     if (url !== GMAIL_URL) throw new Error(`Unexpected request to ${url}`);

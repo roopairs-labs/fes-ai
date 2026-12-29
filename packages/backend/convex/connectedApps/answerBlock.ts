@@ -1,0 +1,56 @@
+/* Some apps don't answer with JSON alone. Theirs has a line or two about the
+   answer first, and then the record as JSON between two marker lines. The app's
+   entry in FES_CONNECTED_APPS names the markers (config.ts). Nothing here sends
+   a request. */
+
+/** Two whole lines, compared letter for letter. */
+export type AnswerBlock = { start: string; end: string };
+
+export type BlockAnswer =
+  | {
+      ok: true;
+      /** The record or list in the block. */
+      json: unknown;
+      /** What stands before and after it, in the same text part. */
+      before: string;
+      after: string;
+    }
+  | { ok: false; why: "missing" | "not closed" | "not JSON" | "more than one" };
+
+const MAX_MARKER_CHARS = 200;
+
+/** The app's `answerBlock` setting, or null when it isn't two different lines. */
+export function parseAnswerBlock(raw: unknown): AnswerBlock | null {
+  if (typeof raw !== "object" || raw === null) return null;
+  const { start, end } = raw as Record<string, unknown>;
+  const isMarker = (value: unknown): value is string =>
+    typeof value === "string" && value.trim() === value && value.length > 0 && value.length <= MAX_MARKER_CHARS && !/[\r\n]/.test(value);
+  return isMarker(start) && isMarker(end) && start !== end ? { start, end } : null;
+}
+
+/** The one marked block in an answer's text parts. Anything but exactly one
+ *  whole block of JSON can't be read, and then nothing may be taken from the
+ *  answer. */
+export function readAnswerBlock(texts: readonly string[], { start, end }: AnswerBlock): BlockAnswer {
+  const parts = texts.map((text) => text.split("\n"));
+  const at = (lines: string[], marker: string) =>
+    lines.flatMap((line, index) => (line.trim() === marker ? [index] : []));
+  const opened = parts.flatMap((lines) => at(lines, start).map((from) => ({ lines, from })));
+  if (opened.length === 0) return { ok: false, why: "missing" };
+  if (opened.length > 1) return { ok: false, why: "more than one" };
+  const { lines, from } = opened[0]!;
+  const ends = parts.flatMap((part) => at(part, end));
+  const to = at(lines, end).find((index) => index > from);
+  if (to === undefined) return { ok: false, why: "not closed" };
+  if (ends.length > 1) return { ok: false, why: "more than one" };
+  try {
+    return {
+      ok: true,
+      json: JSON.parse(lines.slice(from + 1, to).join("\n")),
+      before: lines.slice(0, from).join("\n").trim(),
+      after: lines.slice(to + 1).join("\n").trim(),
+    };
+  } catch {
+    return { ok: false, why: "not JSON" };
+  }
+}

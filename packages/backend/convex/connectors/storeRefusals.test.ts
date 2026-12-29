@@ -3,6 +3,7 @@ import { convexTest } from "convex-test";
 import { ConvexError } from "convex/values";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
+import { seedBillingWorkspace } from "../../tests/fixtures/autumn";
 import { api } from "../_generated/api";
 import type { Doc } from "../_generated/dataModel";
 import schema from "../schema";
@@ -24,10 +25,12 @@ vi.mock("autumn-js", () => ({
   },
 }));
 
-function setup() {
-  return convexTest(schema, modules);
+async function setup() {
+  const t = convexTest(schema, modules);
+  await t.run((ctx) => seedBillingWorkspace(ctx, alice.subject));
+  return t;
 }
-type T = ReturnType<typeof setup>;
+type T = Awaited<ReturnType<typeof setup>>;
 
 async function addListing(t: T, fields: Partial<Doc<"integrations">> = {}) {
   return await t.run(async (ctx) =>
@@ -68,6 +71,8 @@ async function installs(t: T) {
 beforeEach(() => {
   plan.paid = true;
   vi.stubEnv("AUTUMN_SECRET_KEY", "test-only-not-a-key");
+  vi.stubEnv("FES_WORKSPACE_BILLING", "on");
+  vi.stubEnv("FES_GATE_CONNECTED_APPS", "on");
   vi.stubGlobal("fetch", () => Promise.reject(new Error("no network in tests")));
 });
 
@@ -78,20 +83,20 @@ afterEach(() => {
 
 test("without a paid plan", async () => {
   plan.paid = false;
-  const t = setup();
+  const t = await setup();
   expect(await refusal(t, await addListing(t), "key")).toBe("Integrations are a paid feature.");
   expect(await installs(t)).toBe(0);
 });
 
 test("a listing that was switched off while the window was open", async () => {
-  const t = setup();
+  const t = await setup();
   const id = await addListing(t, { enabled: false });
   expect(await refusal(t, id, "key")).toBe("That integration isn't available right now.");
   expect(await installs(t)).toBe(0);
 });
 
 test("an integration installed already, say in another tab", async () => {
-  const t = setup();
+  const t = await setup();
   const id = await addListing(t, { authMode: "none", authFields: undefined });
   expect(await refusal(t, id)).toBe("no error");
   expect(await refusal(t, id)).toBe("You already have this integration installed.");
@@ -99,13 +104,13 @@ test("an integration installed already, say in another tab", async () => {
 });
 
 test("an empty field, named by its label", async () => {
-  const t = setup();
+  const t = await setup();
   expect(await refusal(t, await addListing(t), "   ")).toBe('Fill in "API key" first.');
   expect(await installs(t)).toBe(0);
 });
 
 test("a value past the limit, named by its label", async () => {
-  const t = setup();
+  const t = await setup();
   expect(await refusal(t, await addListing(t), "k".repeat(4097))).toBe('"API key" is too long.');
   expect(await installs(t)).toBe(0);
 });

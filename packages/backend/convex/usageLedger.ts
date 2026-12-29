@@ -27,6 +27,7 @@ import {
 } from "./_generated/server";
 import { balanceHoldValidator, settleBalanceHold, type BalanceHold } from "./billing/balanceLocks";
 import { isUsageAttempt, usageAssistantAttempt, type UsageAssistantAttempt } from "./billing/usageFunding";
+import { workspaceBillingTarget } from "./billing/workspace";
 import {
   AI_COST_FEATURE_ID,
   EXTRA_USAGE_FEATURE_ID,
@@ -106,6 +107,7 @@ function outlivedItsKey({ createdAt }: { createdAt: number }): boolean {
 export const openCharge = internalMutation({
   args: {
     customerId: v.string(),
+    workspaceId: v.optional(v.id("workspaces")),
     idempotencyKey: v.string(),
     feature: usageChargeFeatureValidator,
     amount: v.number(),
@@ -117,6 +119,9 @@ export const openCharge = internalMutation({
     scaleUsage: v.optional(v.boolean()),
   },
   handler: async (ctx, args): Promise<Id<"usageCharges"> | null> => {
+    if (args.workspaceId && workspaceBillingTarget(args.workspaceId).customerId !== args.customerId) {
+      throw new Error("The charge’s billing customer did not match its workspace.");
+    }
     const existing = await ctx.db
       .query("usageCharges")
       .withIndex("by_idempotency_key", (q) =>
@@ -154,6 +159,7 @@ export const openCharge = internalMutation({
     const nothingToSend = !(amount > 0) && !args.balanceHold;
     const chargeId = await ctx.db.insert("usageCharges", {
       customerId: args.customerId,
+      workspaceId: args.workspaceId,
       idempotencyKey: args.idempotencyKey,
       feature: args.feature,
       amount,
@@ -525,6 +531,7 @@ async function settleCharge(
 
 type UsageCharge = {
   customerId: string;
+  workspaceId?: Id<"workspaces">;
   /** Stable per logical charge — this is what Autumn dedupes on. */
   idempotencyKey: string;
   feature: UsageChargeFeature;
@@ -560,6 +567,7 @@ export async function recordCharge(
     const chargeId = await retryTransient(() =>
       ctx.runMutation(internal.usageLedger.openCharge, {
         customerId: args.customerId,
+        workspaceId: args.workspaceId,
         idempotencyKey: args.idempotencyKey,
         feature: args.feature,
         amount,

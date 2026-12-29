@@ -14,7 +14,8 @@ export type Step = {
   cost?: number;
 } & (
   /** Text for the person to read. "{tool:count}" in it is what the last tool
-   *  gave as its "count". */
+   *  gave as its "count", and "{told}" is all of the last message and that
+   *  tool's answer, for a model that repeats what it was told. */
   | { text: string }
   /** A tool call. The reply goes on to its next step once the tool answers. */
   | ToolCall
@@ -29,6 +30,8 @@ export type Reply = {
   to: string;
   /** What the chat is called in the sidebar. */
   title?: string;
+  expectedRecordId?: string;
+  expectedRecordLabel?: string;
   steps: Step[];
 };
 
@@ -90,11 +93,31 @@ export async function answerModel(request: Request): Promise<Response> {
   }
 
   const answered = messages.slice(asked + 1).filter(({ role }) => role === "assistant").length;
-  const step = reply?.steps[answered] ?? { text: "No test wrote a reply to this message." };
+  const systemLines = messages
+    .filter(({ role }) => role === "system" || role === "developer")
+    .flatMap(({ content }) => textOf(content).split("\n"));
+  const records = systemLines
+    .filter((line) => line.startsWith('{"integration":') && line.includes('"kind":"job"'))
+    .flatMap((line) => {
+      try {
+        return [JSON.parse(line) as { id?: string; label?: string }];
+      } catch {
+        return [];
+      }
+    });
+  const recordMatches = reply?.expectedRecordId === undefined ||
+    (records.length === 1 && records[0].id === reply.expectedRecordId);
+  const recordLabelMatches = reply?.expectedRecordLabel === undefined ||
+    (records[0]?.label === reply.expectedRecordLabel &&
+      systemLines.some((line) => line.includes("Use the attached label as the name people see.") &&
+        line.includes("If the result identifies the record only by an internal ID, say “the record”.")));
+  const step = !recordMatches || !recordLabelMatches
+    ? { text: "The fixture did not receive the expected record." }
+    : reply?.steps[answered] ?? { text: "No test wrote a reply to this message." };
   if (match) match.streamed++;
   if (step.wait) await new Promise((done) => setTimeout(done, step.wait));
   const lastResult = textOf(messages.findLast(({ role }) => role === "tool")?.content);
-  return play(model, "text" in step ? { ...step, text: withResults(step.text, lastResult) } : step);
+  return play(model, "text" in step ? { ...step, text: withResults(step.text, lastResult).replace("{told}", () => `${question}\n${lastResult}`) } : step);
 }
 
 const withResults = (text: string, result: string) =>

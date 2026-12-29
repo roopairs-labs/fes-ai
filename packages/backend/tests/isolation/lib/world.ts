@@ -69,6 +69,7 @@ function person(company: string, name: string): Person {
 }
 
 export const platformAdmin = person("Platform", "admin");
+export const PARTS_APP_URL = "https://parts.test";
 
 /** Admins at Acme until they were removed. Both now sit at Beta, and only a seat says what they are called. */
 const LEFT_ACME = [
@@ -89,13 +90,16 @@ export const SETTINGS: Record<string, string> = {
   FES_THREAD_AUDIENCES: "on",
   FES_PLATFORM_ADMIN_USER_IDS: platformAdmin.userId,
   FES_OWNER_EMAILS: platformAdmin.email,
+  FES_CONNECTED_APPS: JSON.stringify([{ mcpUrl: PARTS_APP_URL, partialApprovals: { update_order: { changes: "changes" } } }]),
   OPENROUTER_API_KEY: "placeholder-not-a-key",
   COMPOSIO_API_KEY: "placeholder-not-a-key",
   // No billing, which counts everyone as paid.
   AUTUMN_SECRET_KEY: "",
+  FES_WORKSPACE_BILLING: "on",
   SITE_URL: "https://fes.test",
   FES_COMPANY_KEY: "on",
   FES_INVITE_EMAIL: "on",
+  FES_OWN_KEYS: "openai,anthropic",
   RESEND_API_KEY: "made-up",
   RESEND_FROM_EMAIL: "invites@fes.test",
 };

@@ -1,4 +1,3 @@
-import { Autumn } from "autumn-js";
 import { ConvexError, v } from "convex/values";
 
 import { internal } from "./_generated/api";
@@ -10,7 +9,7 @@ import {
   type MutationCtx,
   type QueryCtx,
 } from "./_generated/server";
-import { isPaidCustomer } from "./inference/billing";
+import { hasCapabilityAccess } from "./billing/entitlements";
 import { captureServerEvent } from "./posthog";
 import {
   addSupermemoryDocument,
@@ -463,12 +462,7 @@ export const start = action({
     if (!identity) throw new ConvexError("Not authenticated");
     const userId = identity.subject;
 
-    const autumnSecretKey = process.env.AUTUMN_SECRET_KEY;
-    if (autumnSecretKey) {
-      const autumn = new Autumn({ secretKey: autumnSecretKey });
-      const paid = await isPaidCustomer({ autumn, customerId: userId });
-      if (!paid) return { started: false, reason: "paid" };
-    }
+    if (!(await hasCapabilityAccess(ctx, userId, "memory"))) return { started: false, reason: "paid" };
 
     const { runId, reason } = await ctx.runMutation(
       internal.memoryIndex.beginRun,

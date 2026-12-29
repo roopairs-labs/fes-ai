@@ -16,8 +16,10 @@ import { stopAssistantStream } from "./assistant-stream";
 import type { AttachmentUpload } from "./attachments";
 import type { ChartSpec } from "./chart-spec";
 import type { AppSays, Wording } from "@whirl/backend/convex/agentKit/plainWords";
+import type { PartialApprovalCard } from "@whirl/backend/convex/agentKit/partialApproval";
 import type { LocatorResult } from "@whirl/backend/convex/fes/locatorTypes";
 import type { FesResult } from "@whirl/backend/convex/fes/schemas";
+import type { FesDataSheet } from "@whirl/backend/convex/fesData/sheet/types";
 import { readPlanSentinel, type PlanProblem } from "@whirl/backend/convex/aiPlans/problems";
 import type { AiPlanProvider } from "@whirl/backend/convex/aiPlans/tables";
 import { MODEL_KEY_PROVIDERS } from "@whirl/backend/convex/modelKeys/providers";
@@ -169,6 +171,7 @@ export type MessagePhase = {
      action): the exact call, what it would do in plain words, and the
      user's decision once they answer (convex/agentApprovals.ts). */
   approvalId?: string;
+  partialApproval?: PartialApprovalCard;
   agentName?: string;
   arguments?: string;
   currentValues?: string;
@@ -194,6 +197,8 @@ export type MessagePhase = {
      manufacturer_locator result instead (convex/fes/locatorTypes.ts), and
      fes_products a store search (convex/storeSearch/types.ts). */
   fes?: FesResult | LocatorResult | StoreSearchResult;
+  /* A FES Data card (fes_data). */
+  sheet?: FesDataSheet;
 };
 
 export type ChatMessage = {
@@ -284,6 +289,8 @@ export type ModelKeyProblem =
   | "locked_no_key"
   | "key_invalid"
   | "key_unverified"
+  | "key_paused"
+  | "key_workspace_off"
   | "key_gone";
 export type FreeCapReason = "user" | "workspace" | "global";
 
@@ -327,6 +334,8 @@ export function parseMessageError(content: string): MessageError {
         problem === "locked_no_key" ||
         problem === "key_invalid" ||
         problem === "key_unverified" ||
+        problem === "key_paused" ||
+        problem === "key_workspace_off" ||
         problem === "key_gone"
           ? problem
           : "no_key",

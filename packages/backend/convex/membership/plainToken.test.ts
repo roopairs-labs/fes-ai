@@ -333,7 +333,8 @@ describe("names and profiles without token claims", () => {
   });
 });
 
-describe("billing and locked chats read the mirror, never token claims", () => {
+describe("billing uses the workspace and locked chats use the mirror, never token claims", () => {
+  beforeEach(() => vi.stubEnv("FES_WORKSPACE_BILLING", "on"));
   type Identity = Parameters<T["withIdentity"]>[0];
   type AnyRef = Parameters<T["query"]>[0];
   /** An action-shaped ctx for identifyCustomer: auth plus runQuery/runMutation
@@ -349,19 +350,19 @@ describe("billing and locked chats read the mirror, never token claims", () => {
     } as unknown as Parameters<typeof identifyCustomer>[0];
   }
 
-  test("Autumn gets the mirrored email and name with the plain token", async () => {
+  test("Autumn gets the workspace name, not the mirrored member email or name", async () => {
     const t = setup();
-    await seedAcme(t);
+    const workspaceId = await seedAcme(t);
     await mirror(t, "ann", "ann@acme.test", { name: "Ann Alvarez" });
     expect(await identifyCustomer(actionCtx(t, ANN))).toEqual({
-      customerId: "ann",
-      customerData: { email: "ann@acme.test", name: "Ann Alvarez" },
+      customerId: `workspace_${workspaceId}`,
+      customerData: { name: "Acme HVAC" },
     });
   });
 
-  test("Autumn never gets token claims: no mirror row means no email or name", async () => {
+  test("Autumn never gets a billing contact from token claims", async () => {
     const t = setup();
-    await seedAcme(t);
+    const workspaceId = await seedAcme(t);
     const claims = {
       ...plain("ann"),
       email: "someone-else@evil.test",
@@ -371,8 +372,8 @@ describe("billing and locked chats read the mirror, never token claims", () => {
       familyName: "Name",
     };
     expect(await identifyCustomer(actionCtx(t, claims))).toEqual({
-      customerId: "ann",
-      customerData: { email: undefined, name: undefined },
+      customerId: `workspace_${workspaceId}`,
+      customerData: { name: "Acme HVAC" },
     });
   });
 
@@ -381,7 +382,7 @@ describe("billing and locked chats read the mirror, never token claims", () => {
     await seedAcme(t);
     await mirror(t, "ann", "ann@acme.test", { verified: false, name: "Ann Alvarez" });
     const result = await identifyCustomer(actionCtx(t, ANN));
-    expect(result?.customerData).toEqual({ email: undefined, name: "Ann Alvarez" });
+    expect(result?.customerData).toEqual({ name: "Acme HVAC" });
   });
 
   test("a locked turn's preflight carries the mirrored name for the prompt", async () => {
@@ -450,4 +451,3 @@ describe("a token email never outranks the seat or the mirror", () => {
     expect(me.member?.email).toBe("david@roopairs.com");
   });
 });
-

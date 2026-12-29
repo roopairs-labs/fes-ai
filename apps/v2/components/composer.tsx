@@ -415,7 +415,7 @@ export function Composer({
     direct: isLocked,
     owner: question?.key,
   });
-  const { allModels, isPaid, locked, freeTier } = useComposerLineup(
+  const { allModels, isPaid, locked, locks, freeTier } = useComposerLineup(
     model,
     isLocked,
   );
@@ -448,23 +448,19 @@ export function Composer({
     allModels[0];
   const freeModel = allModels.find((entry) => entry.key === freeTier?.modelKey);
   const answering = answeringModel(currentModel, freeModel);
-  /* A model on their own plan or key can think whatever the plan with us is.
-     Search is still ours. */
   const sendGates = () =>
-    answering.own
-      ? effectiveGates(
-          answering,
-          { search: searchOn && isPaid !== false, thinking },
-          true,
-        )
-      : effectiveGates(currentModel, { search: searchOn, thinking }, isPaid);
+    effectiveGates(answering, { search: searchOn, thinking }, {
+      search: locks.search,
+      thinking: !answering.own && (locks.thinking || freeModel !== undefined),
+    });
   const rejectionFor = (file: FileLike) =>
     /* Locked chats add one constraint on top of the model's: whatever they
        take has to be readable in the tab, because there's no server-side
        stage to convert it on. */
     (isLocked
       ? directAttachmentRejection(getAttachmentType(file))
-      : null) ?? attachmentRejectionReason(file, answering, isPaid === false);
+      : null) ??
+    attachmentRejectionReason(file, answering, locks.largeUploads);
   const hasInvalidFiles = attachments.drafts.some(
     (draft) => draft.status === "error" || rejectionFor(draft) !== null,
   );
@@ -718,8 +714,12 @@ export function Composer({
   /* The "/" and "@" command palette: models, gates, and mentions without
      leaving the keyboard. It reads the same state the chips edit. */
   const { openPricing } = useView();
-  const integrations = useMentionableIntegrations(isLocked);
-  const mentionableSkills = useMentionableSkills();
+  const integrations = useMentionableIntegrations(isLocked, locks);
+  const installedSkills = useMentionableSkills();
+  const mentionableSkills = useMemo(
+    () => isLocked || locks.skills ? [] : installedSkills,
+    [isLocked, locks.skills, installedSkills],
+  );
   /* Declared after the mention hooks dispatch reads. */
   useImperativeHandle(actionsRef, () => ({
     send: (text: string) => {
@@ -756,6 +756,7 @@ export function Composer({
       favorites,
       isPaid,
       locked,
+      locks,
       onFreeTier: freeTier !== null && !answering.own,
       freeModelKey:
         freeModel && models.some((entry) => entry.own) ? freeModel.key : undefined,
@@ -785,6 +786,7 @@ export function Composer({
       favorites,
       isPaid,
       locked,
+      locks,
       integrations,
       mentionableSkills,
       imageTags,
@@ -1120,6 +1122,7 @@ export function Composer({
                 <div ref={plusRef} className="absolute bottom-2 left-2">
                   <AttachMenu
                     integrations={integrations}
+                    skills={mentionableSkills}
                     onMention={insertMention}
                     onFiles={attachments.addFiles}
                     onVoice={startVoice}

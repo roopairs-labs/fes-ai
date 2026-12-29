@@ -38,7 +38,7 @@ import { useUsablePick } from "@/lib/use-usable-pick";
 import { useView } from "@/lib/view";
 import { CatalogRow } from "./model-menu/catalog-row";
 import { ModelRow, ROW } from "./model-menu/model-row";
-import { PlanTag } from "./model-menu/own-marks";
+import { PlanTag } from "./model-menu/payer-mark";
 import { PlanGroups } from "./model-menu/plan-groups";
 import { filterModels, ModelFilterMenu } from "./model-filter-menu";
 import { ModelGlyph } from "./model-glyph";
@@ -145,7 +145,7 @@ export function ModelSelect({
      pick: free users get locks and upgrade prompts everywhere else. */
   const isLockedChat = lockedPolicy !== undefined;
   const lineup = useComposerLineup(value, isLockedChat);
-  const { allModels, isPaid, locked, freeTier } = lineup;
+  const { allModels, isPaid, locked, locks, freeTier, payer, planProviders } = lineup;
   useUsablePick({ value, onValueChange, lineup, isLockedChat });
   const notice = useModelNotice();
   const { openPricing, openModelKey } = useView();
@@ -191,16 +191,15 @@ export function ModelSelect({
   const level = clampThinking(current, thinking);
   /* Auto and Image run the gates themselves — both rows blank out and the
      chip shows no gate icons. The user's choices survive underneath for
-     when they switch back to a hands-on model. Free plans lock both gates
-     outright: no thinking, no search — those are paid perks (attachments
-     stay open; the attach button lives outside this picker). */
-  const planLocksGates = isPaid === false;
+     when they switch back to a hands-on model. A plan can leave either one
+     out (attachments stay open; the attach button lives outside this
+     picker). */
   const gatesLocked = current.autoGates;
   /* The free tier never thinks (the server forces it off too). A reply the
      person's own plan or key pays for can. */
   const thinkingLocked =
-    !current.own && (planLocksGates || freeModel !== undefined);
-  const searchShown = searchOn && !gatesLocked && !planLocksGates;
+    !current.own && (locks.thinking || freeModel !== undefined);
+  const searchShown = searchOn && !gatesLocked && !locks.search;
   const thinkingOn = level !== "none" && !gatesLocked && !thinkingLocked;
   const thinkingLabel = thinkingLocked
     ? "None"
@@ -440,10 +439,12 @@ export function ModelSelect({
                           key={model.key}
                           model={model}
                           selected={current.key === model.key}
+                          payer={payer(model)}
                           onSelect={() => selectModel(model.key)}
                         />
                       ))}
                       <PlanGroups
+                        providers={planProviders}
                         models={planModels}
                         selectedKey={current.key}
                         onSelect={selectModel}
@@ -462,11 +463,15 @@ export function ModelSelect({
                           }
                         }
                         keyTrouble={keyTrouble}
+                        canAddKey={!lineup.own.state.workspaceOff}
                         rowClassName={ROW}
                         onGoToKey={goToKey}
                       />
                     )}
-                    {isPaid === false && (
+                    {isPaid === false &&
+                      (freeTier !== null ||
+                        locks.largeModels ||
+                        locks.images) && (
                       <button
                         type="button"
                         className={ROW}
@@ -486,13 +491,13 @@ export function ModelSelect({
                         type="button"
                         role="switch"
                         aria-checked={searchShown}
-                        disabled={gatesLocked || planLocksGates}
+                        disabled={gatesLocked || locks.search}
                         onClick={() => onSearchOnChange(!searchOn)}
                         className={`${ROW} justify-between disabled:cursor-default disabled:opacity-50 disabled:hover:bg-transparent`}
                       >
                         Search
                         <span className="flex items-center gap-1.5">
-                          {planLocksGates && (
+                          {locks.search && (
                             <IconLockFilled
                               size={13}
                               className="shrink-0 text-muted-foreground"
@@ -585,6 +590,7 @@ export function ModelSelect({
                     >
                     <div className="flex min-h-full flex-col">
                     <PlanGroups
+                      providers={planProviders}
                       models={planMatches}
                       selectedKey={selectedKey}
                       onSelect={selectModel}
@@ -607,6 +613,7 @@ export function ModelSelect({
                         selected={selectedKey === model.key}
                         isLocked={locked(model.key)}
                         favorite={favorites.has(model.key)}
+                        payer={payer(model)}
                         onSelect={() => selectModel(model.key)}
                         onUpgrade={goUpgrade}
                         onToggleFavorite={() => toggleFavorite(model.key)}
@@ -641,6 +648,7 @@ export function ModelSelect({
                               selected={selectedKey === model.key}
                               isLocked={locked(model.key)}
                               favorite={favorites.has(model.key)}
+                              payer={payer(model)}
                               onSelect={() => selectModel(model.key)}
                               onUpgrade={goUpgrade}
                               onToggleFavorite={() => toggleFavorite(model.key)}

@@ -5,10 +5,13 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 
+import { ACME_JOBS_CONFIG } from "./acme-jobs";
 import { ISSUER } from "./clerk";
+import { FES_DATA_ENV } from "./fes-data";
 import { PLATFORM_ADMIN_ID, WEBHOOK_SECRET } from "./people";
 import { PLANS_URL } from "./plans";
 import { baseURL, CONVEX_SITE_URL, CONVEX_URL, OUTSIDE_URL } from "./server";
+import { AI_OFF_CODE, MARKED_PATH, MARKERS, OPENED_RECORD_META, TRACKER_APPROVED_FIELDS_META, TRACKER_URL } from "./tracker";
 
 /* Convex's own open source backend, the one `convex dev` runs locally. Pinned
    with its checksum, because CI runs what it downloads. */
@@ -34,6 +37,16 @@ const FUNCTION_ENV = {
   CLERK_WEBHOOK_SECRET: WEBHOOK_SECRET,
   COMPOSIO_API_KEY: "e2e",
   FES_ACCESS_MODE: "invite_only",
+  FES_CONNECTED_APPS: JSON.stringify([
+    ...ACME_JOBS_CONFIG,
+    {
+      mcpUrl: `${TRACKER_URL}/mcp`,
+      aiOff: { codes: [AI_OFF_CODE] },
+      openedRecord: { metaKey: OPENED_RECORD_META },
+      partialApprovals: { update_job: { changes: "changes", metaKey: TRACKER_APPROVED_FIELDS_META } },
+    },
+    { mcpUrl: `${TRACKER_URL}${MARKED_PATH}`, answerBlock: MARKERS },
+  ]),
   FES_PLATFORM_ADMIN_USER_IDS: PLATFORM_ADMIN_ID,
   FES_DIRECTORY_MCP_URL: "https://fes.directory/mcp/fes",
   MCP_ENCRYPTION_KEY: randomBytes(32).toString("base64"),
@@ -66,6 +79,31 @@ const OWN_KEYS_ENV = { FES_OWN_KEYS: "openai,anthropic" };
  *  the switch in production, so those tests get a run of their own. */
 const COMPANY_KEY_ENV = {
   FES_COMPANY_KEY: "on",
+};
+
+/** Turns billing on, against the Autumn stand-in (autumn.ts), with one
+ *  customer for each workspace. */
+const BILLING_ENV = {
+  AUTUMN_SECRET_KEY: "browser-fixture-only",
+  FES_WORKSPACE_BILLING: "on",
+};
+
+const GATE_ENV = {
+  FES_GATE_THINKING: "on",
+  FES_GATE_SEARCH: "on",
+  FES_GATE_IMAGES: "on",
+  FES_GATE_LARGE_MODELS: "on",
+  FES_GATE_LARGE_UPLOADS: "on",
+  FES_GATE_COMPACTION: "on",
+};
+
+const REMAINING_GATE_ENV = {
+  FES_GATE_CONNECTED_APPS: "on",
+  FES_GATE_CUSTOM_SERVERS: "on",
+  FES_GATE_SKILLS: "on",
+  FES_GATE_ARTIFACTS: "on",
+  FES_GATE_MEMORY: "on",
+  FES_GATE_LOCKED_CHATS: "on",
 };
 
 /** Starts an empty backend and gives it the functions in this checkout. */
@@ -120,10 +158,14 @@ export async function startBackend({ folder, certificate }: { folder: string; ce
   const settings = {
     ...FUNCTION_ENV,
     ...(process.env.E2E_INVITE_EMAIL === "on" ? INVITE_EMAIL_ENV : {}),
-    ...(process.env.E2E_BILLING === "on" ? { AUTUMN_SECRET_KEY: "browser-fixture-only" } : {}),
+    ...(process.env.E2E_BILLING === "on" ? BILLING_ENV : {}),
+    ...(process.env.E2E_CAPABILITY_GATES ? { EXA_API_KEY: "e2e" } : {}),
+    ...(process.env.E2E_CAPABILITY_GATES === "on" ? GATE_ENV : {}),
+    ...(process.env.E2E_REMAINING_GATES === "on" ? REMAINING_GATE_ENV : {}),
     ...(process.env.E2E_AI_PLANS === "on" ? AI_PLANS_ENV : {}),
     ...(process.env.E2E_OWN_KEYS === "on" ? OWN_KEYS_ENV : {}),
     ...(process.env.E2E_COMPANY_KEY === "on" ? COMPANY_KEY_ENV : {}),
+    ...(process.env.E2E_FES_DATA === "on" ? FES_DATA_ENV : {}),
   };
   writeFileSync(functionEnv, envFile(settings), { mode: 0o600 });
 
@@ -177,6 +219,6 @@ async function answers(url: string) {
 
 function envFile(values: Record<string, string>): string {
   return Object.entries(values)
-    .map(([name, value]) => `${name}="${value}"\n`)
+    .map(([name, value]) => `${name}='${value}'\n`)
     .join("");
 }

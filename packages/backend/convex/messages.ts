@@ -7,7 +7,10 @@ import {
 } from "@convex-dev/persistent-text-streaming";
 
 import { components, internal } from "./_generated/api";
+import type { Id } from "./_generated/dataModel";
+import { recordPageOf } from "./appRecords/value";
 import { resetUsageFunding } from "./billing/usageFunding";
+import { billingWorkspaceAtSend } from "./billing/workspace";
 import { voidUnusedContinuation } from "./agentApprovals";
 import { readableMessage } from "./agentKit/plainWords";
 import { requireAgentForUser } from "./agents";
@@ -23,6 +26,8 @@ import {
 } from "./messageLimits";
 import { ownKeyFor } from "./modelKeys/sentOn";
 import { resolveSendModel } from "./models";
+import { companyKeyChoiceForSend } from "./workspaceModelKeys/funding";
+import { companyKeyOn } from "./workspaceModelKeys/switch";
 import {
   appendUserTurn,
   assertClientSendId,
@@ -785,6 +790,7 @@ export const sendUserMessage = mutationGeneric({
     const model = await resolveSendModel(ctx.db, options?.model);
 
     let resolvedThreadId = threadId;
+    let appRecordThreadId: Id<"threads"> | undefined;
     let scheduleTitleFor: string | null = null;
     if (!resolvedThreadId) {
       if (incognito) {
@@ -815,6 +821,7 @@ export const sendUserMessage = mutationGeneric({
     } else {
       const { thread } = await getOwnedThread(ctx, resolvedThreadId);
       refuseIfLocked(thread);
+      appRecordThreadId = recordPageOf(thread);
       await ctx.db.patch(resolvedThreadId, {
         updatedAt: now,
         model,
@@ -836,8 +843,10 @@ export const sendUserMessage = mutationGeneric({
         model,
         userName: await displayNameFromIdentity(ctx),
         now,
+        appRecordThreadId,
         sentAs: { clientSendId, typed },
         ownKey: await ownKeyFor(ctx, userId, model),
+        companyKey: await companyKeyChoiceForSend(ctx, userId),
       },
     );
 
@@ -967,7 +976,7 @@ export const prepareAssistantRetryFromUser = mutationGeneric({
     userMessageId: v.id("messages"),
   },
   handler: async (ctx, { threadId, userMessageId }) => {
-    const { thread } = await getOwnedThread(ctx, threadId);
+    const { thread, userId } = await getOwnedThread(ctx, threadId);
     refuseIfLocked(thread);
     const userMessage = await getOwnedMessage(
       ctx,
@@ -999,6 +1008,7 @@ export const prepareAssistantRetryFromUser = mutationGeneric({
     }
 
     const now = Date.now();
+    const billingWorkspaceId = await billingWorkspaceAtSend(ctx, userId);
     await reopenTurn(ctx, thread, userMessage);
 
     // A retried continuation reply can't spend the approval its first run
@@ -1020,6 +1030,8 @@ export const prepareAssistantRetryFromUser = mutationGeneric({
         // fresh skeleton — the retry attaches its own.
         attachments: [],
         streamId,
+        billingWorkspaceId,
+        appRecordThreadId: userMessage.appRecordThreadId,
         model: existingAssistant.model ?? "Auto",
         thinking: existingAssistant.thinking ?? false,
         search: existingAssistant.search ?? false,
@@ -1050,9 +1062,12 @@ export const prepareAssistantRetryFromUser = mutationGeneric({
       status: "streaming",
       phases: [],
       streamId,
+      billingWorkspaceId,
+      appRecordThreadId: userMessage.appRecordThreadId,
       model: "Auto",
       thinking: false,
       search: false,
+      ...(userMessage.companyKey === undefined ? {} : { companyKey: userMessage.companyKey }),
     });
 
     await ctx.db.patch(threadId, {
@@ -1079,7 +1094,7 @@ export const resetAssistantMessage = mutationGeneric({
   },
   handler: async (ctx, { threadId, messageId, onDefaultModel }) => {
     const now = Date.now();
-    const { thread } = await getOwnedThread(ctx, threadId);
+    const { thread, userId } = await getOwnedThread(ctx, threadId);
     refuseIfLocked(thread);
     const message = await getOwnedMessage(ctx, threadId, messageId, "assistant");
     // Already running (a second click on Retry before the first one's
@@ -1110,11 +1125,18 @@ export const resetAssistantMessage = mutationGeneric({
       // skeleton doesn't sit above a stale picture.
       attachments: [],
       streamId,
+      billingWorkspaceId: await billingWorkspaceAtSend(ctx, userId),
       model: onDefaultModel ?? message.model ?? "Auto",
       // The free plan's model never thinks.
       thinking: onDefaultModel === "Fast" ? false : (message.thinking ?? false),
       search: message.search ?? false,
       ...(onDefaultModel ? { ownKey: undefined } : {}),
+      // Null only while the switch is on, or when this reply already carries
+      // the field. Writing it onto a row that never had it would block a
+      // revert of the release.
+      ...(onDefaultModel && (companyKeyOn() || message.companyKey !== undefined)
+        ? { companyKey: null }
+        : {}),
       usageCost: 0,
       ...resetUsageFunding,
       addedMemoryIds: [],

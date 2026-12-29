@@ -9,6 +9,7 @@ import {
   IconChevronDown,
   IconChevronRight,
   IconCloud,
+  IconDatabase,
   IconHistory,
   IconMessageQuestion,
   IconPhotoFilled,
@@ -85,6 +86,8 @@ function ActivityGlyph({
       return <IconChartHistogram size={size} stroke={2} />;
     case "image":
       return <IconPhotoFilled size={size} />;
+    case "fes_data":
+      return <IconDatabase size={size} stroke={2} />;
     default:
       return kind && isFesPhaseKind(kind) ? (
         <IconToolsKitchen2 size={size} stroke={2} />
@@ -105,6 +108,7 @@ const GLYPH_KINDS = new Set([
   "weather",
   "chart",
   "image",
+  "fes_data",
   ...FES_PHASE_KINDS,
 ]);
 

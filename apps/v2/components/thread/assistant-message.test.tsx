@@ -4,6 +4,8 @@ import { AppRouterContext, type AppRouterInstance } from "next/dist/shared/lib/a
 import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import { renderToStaticMarkup } from "react-dom/server";
 
+import { planSentinel } from "@whirl/backend/convex/aiPlans/problems";
+
 import type { ChatMessage } from "@/lib/messages";
 
 /** The status of the reader's own OpenRouter key, when they saved one. */
@@ -18,6 +20,10 @@ mock.module("convex/react", () => ({
   useQueries: (requests: { value?: { args: { provider?: string } } }) =>
     ownKey && requests.value?.args.provider ? { value: { key: { status: ownKey } } } : {},
 }));
+
+/* The buttons under a finished reply read the person's plan (lib/billing.ts). */
+const clerk = { ...(await import("@clerk/nextjs")) };
+mock.module("@clerk/nextjs", () => ({ ...clerk, useUser: () => ({ isLoaded: true, isSignedIn: false, user: null }) }));
 
 const { AssistantMessage } = await import("./assistant-message");
 
@@ -38,8 +44,12 @@ afterEach(() => {
 });
 
 function bannerAt(now: number, message: Partial<ChatMessage>): string {
+  return htmlAt(now, message).replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ").trim();
+}
+
+function htmlAt(now: number, message: Partial<ChatMessage>, props: { onUseDefault?: () => void } = {}): string {
   setSystemTime(new Date(now));
-  const html = renderToStaticMarkup(
+  return renderToStaticMarkup(
     <AppRouterContext.Provider value={{} as AppRouterInstance}>
       <PathnameContext.Provider value="/thread/abc">
         <AssistantMessage
@@ -52,11 +62,11 @@ function bannerAt(now: number, message: Partial<ChatMessage>): string {
             ...message,
           }}
           onRetry={() => {}}
+          {...props}
         />
       </PathnameContext.Provider>
     </AppRouterContext.Provider>,
   );
-  return html.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ").trim();
 }
 
 test("before the reset it gives the time and the way to keep going", () => {
@@ -106,4 +116,39 @@ test("a running reply draws a table once it is one, not as loose text", () => {
     bannerAt(REFUSED_AT, { status, content }).replaceAll(" ", "");
   expect(reply("streaming", heading)).not.toContain("Check");
   expect(reply("streaming", heading + "|---|---|\n")).toContain("CheckHowoften");
+});
+
+test("a reply that met an app with AI turned off says so, and has no retry", () => {
+  const reply = (code: string) =>
+    htmlAt(REFUSED_AT, {
+      status: "complete",
+      content: "I couldn't use Acme Jobs.",
+      phases: [{ kind: "mcp", server: "Acme Jobs", tool: "find_jobs", ok: false, error: JSON.stringify({ error: { code } }) }],
+    });
+  const notice = "AI is turned off in Acme Jobs. Ask an admin there to turn it on.";
+  expect(reply("AI_OFF")).toContain(notice);
+  expect(reply("AI_OFF")).not.toContain("Retry message");
+  expect(reply("TIMEOUT")).not.toContain(notice);
+  expect(reply("TIMEOUT")).toContain("Retry message");
+});
+
+test("a plan that couldn't answer keeps its words and its retry, also after an app with AI turned off", () => {
+  const banner = bannerAt(REFUSED_AT, {
+    content: planSentinel("chatgpt", "no_answer"),
+    phases: [{ kind: "mcp", server: "Acme Jobs", tool: "find_jobs", ok: false, error: JSON.stringify({ error: { code: "AI_OFF" } }) }],
+  });
+  expect(banner).toContain("We couldn't reach ChatGPT.");
+  expect(banner).toContain("Try again");
+  expect(banner).toContain("AI is turned off in Acme Jobs.");
+});
+
+test("a message whose OpenRouter key is off or gone offers FES AI, and one that was refused doesn't", () => {
+  const offered = (problem: string) =>
+    htmlAt(REFUSED_AT, { content: `__MODEL_KEY__:${problem}` }, { onUseDefault: () => {} }).includes(
+      "Use FES AI for this chat",
+    );
+  expect(offered("key_paused")).toBe(true);
+  expect(offered("key_workspace_off")).toBe(true);
+  expect(offered("key_gone")).toBe(true);
+  expect(offered("key_invalid")).toBe(false);
 });

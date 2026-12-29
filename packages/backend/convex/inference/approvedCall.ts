@@ -11,6 +11,7 @@ export type ApprovedCall = {
   tool: string;
   /** The full arguments as JSON, as the card shows them. */
   arguments: string;
+  partialApproval?: true;
 };
 
 /** Makes the call through the chat's own tool, so it passes the approval gate
@@ -35,7 +36,9 @@ export async function runApprovedCall(call: ApprovedCall, callTool: Tool["execut
 export function withApprovedResult(messages: ModelMessage[], call: ApprovedCall, result: string): ModelMessage[] {
   const text = [
     "<approved_action>",
-    `FES AI makes an approved call itself, before the reply. This is what came of "${call.tool}" on ${call.integration} with arguments ${call.arguments}. Go by it in your reply, and don't make that call again, reworded or not.`,
+    call.partialApproval
+      ? `FES AI handled the selected fields for "${call.tool}" on ${call.integration}. The saved approval outcome below is authoritative. State only the confirmed changes, say which fields were not approved, and do not call the app again.`
+      : `FES AI makes an approved call itself, before the reply. This is what came of "${call.tool}" on ${call.integration} with arguments ${call.arguments}. Go by it in your reply, and don't make that call again, reworded or not.`,
     result,
     "</approved_action>",
   ].join("\n");

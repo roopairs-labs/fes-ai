@@ -66,6 +66,7 @@ const SHARED: Readonly<Record<string, Shared>> = {
       "aiPlanConnections: removed",
       "aiPlanSignIns: removed",
       "aiPlanRevocations: added (names the victim)",
+      "aiPlanOrders: removed",
       "userModelKeys: removed",
       "modelKeyRemovals: added (names the victim)",
       "modelKeyRemovals: changed",

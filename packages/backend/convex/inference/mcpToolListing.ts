@@ -53,11 +53,13 @@ function compactSchemaDescriptions(node: unknown): void {
  * One tool as a compact JSON line — shared by mcp_list_tools results and the
  * prompt preload for @mentioned integrations, so the model sees the same shape
  * either way. Schemas are shown as text, but they're still prompt context —
- * keep their embedded descriptions compact. Mutating a cached listing is fine:
- * compaction is idempotent and per-turn.
+ * keep their embedded descriptions compact without changing the approval schema.
  */
 function formatToolLine(def: McpToolDef): string {
-  if (def.inputSchema) compactSchemaDescriptions(def.inputSchema);
+  const inputSchema = def.inputSchema
+    ? JSON.parse(JSON.stringify(def.inputSchema)) as Record<string, unknown>
+    : undefined;
+  if (inputSchema) compactSchemaDescriptions(inputSchema);
   return JSON.stringify({
     name: def.name,
     ...(def.description
@@ -68,7 +70,7 @@ function formatToolLine(def: McpToolDef): string {
           ),
         }
       : {}),
-    ...(def.inputSchema ? { inputSchema: def.inputSchema } : {}),
+    ...(inputSchema ? { inputSchema } : {}),
   });
 }
 

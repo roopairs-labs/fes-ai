@@ -2,6 +2,7 @@
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
+import { seedBillingWorkspace } from "../../tests/fixtures/autumn";
 import { api, internal } from "../_generated/api";
 import schema from "../schema";
 
@@ -90,6 +91,8 @@ beforeEach(() => {
   vi.stubEnv("FES_ACCESS_MODE", "invite_only");
   vi.stubEnv("FES_PLATFORM_ADMIN_USER_IDS", "user_david");
   vi.stubEnv("AUTUMN_SECRET_KEY", "test-only-not-a-key");
+  vi.stubEnv("FES_WORKSPACE_BILLING", "on");
+  vi.stubEnv("FES_GATE_CONNECTED_APPS", "on");
   vi.stubGlobal("fetch", () => Promise.reject(new Error("no network in tests")));
   plan.duringCheck = null;
 });
@@ -170,14 +173,16 @@ describe("integrationStore install", () => {
   test("a platform admin installs", async () => {
     const t = setup();
     const { listing } = await seed(t);
+    await t.run((ctx) => seedBillingWorkspace(ctx, "user_david"));
 
     await install(t, "user_david", listing);
 
     expect(await installedListings(t, "user_david")).toEqual([listing]);
   });
 
-  test("public mode still lets any signed-in user install without a seat", async () => {
+  test("public mode without billing still lets any signed-in user install without a seat", async () => {
     vi.stubEnv("FES_ACCESS_MODE", "public");
+    vi.stubEnv("AUTUMN_SECRET_KEY", "");
     const t = setup();
     const { listing } = await seed(t);
     const seatsBefore = await memberships(t);
@@ -186,5 +191,13 @@ describe("integrationStore install", () => {
 
     expect(await installedListings(t, "carol")).toEqual([listing]);
     expect(await memberships(t)).toEqual(seatsBefore);
+  });
+
+  test("public mode with billing cannot inherit a plan without a workspace seat", async () => {
+    vi.stubEnv("FES_ACCESS_MODE", "public");
+    const t = setup();
+    const { listing } = await seed(t);
+    expect(await code(install(t, "carol", listing))).toBe("UNCODED: Integrations are a paid feature.");
+    expect(await installedListings(t, "carol")).toEqual([]);
   });
 });

@@ -11,7 +11,7 @@ import { claimScrollIntent } from "@/lib/scroll-intent";
 import { cn } from "@/lib/utils";
 
 type ExactCallProps = {
-  phase: Pick<MessagePhase, "tool" | "server" | "arguments">;
+  phase: Pick<MessagePhase, "tool" | "server" | "arguments" | "partialApproval">;
   /** Whether to say what the codes are, when the card doesn't already. */
   explainCodes: boolean;
 };
@@ -70,7 +70,7 @@ export function ExactCall({ phase, explainCodes }: ExactCallProps) {
   return (
     <>
       <p className="mt-1 min-w-0 text-[12px]/4 text-muted-foreground [overflow-wrap:anywhere]">
-        Runs <span className="font-medium">{phase.tool}</span>
+        {phase.partialApproval ? "Original request: " : "Runs "}<span className="font-medium">{phase.tool}</span>
         {phase.server ? (
           <>
             {" "}on <span className="font-medium">{phase.server}</span>
@@ -78,6 +78,9 @@ export function ExactCall({ phase, explainCodes }: ExactCallProps) {
         ) : null}
         {details ? " with:" : "."}
       </p>
+      {phase.partialApproval ? (
+        <p className="mt-1 text-[12px]/4 text-muted-foreground">Only approved changes can be sent, along with the fixed fields.</p>
+      ) : null}
       {details ? (
         <pre className="mt-2 min-w-0 max-w-full rounded-lg bg-background/60 px-3 py-2 font-mono text-[12px]/5 whitespace-pre-wrap [line-break:anywhere] text-muted-foreground">
           {details.parts.map((part, at) => (typeof part === "string" ? part : <RestOfText key={at} {...part} />))}

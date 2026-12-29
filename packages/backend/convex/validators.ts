@@ -2,6 +2,8 @@ import { type Infer, v } from "convex/values";
 
 import { approvalPhaseFields } from "./agentKit/validators";
 import { type FesPhaseKind, isFesPhaseKind } from "./fes/kinds";
+import { FES_DATA_PHASE_KIND } from "./fesData/names";
+import { fesDataPhaseValidator } from "./fesData/phaseValidator";
 
 export const attachmentValidator = v.object({
   id: v.string(),
@@ -289,6 +291,7 @@ export const phaseValidator = v.union(
   // pending phase can exist before the call resolves.
   v.object({
     kind: v.literal("mcp"),
+    approvalReceipt: v.optional(v.literal(true)),
     server: v.optional(v.string()),
     tool: v.optional(v.string()),
     // Snapshot the store-configured lifecycle phrases so current and historic
@@ -448,6 +451,7 @@ export const phaseValidator = v.union(
   fesPhaseValidator("fes_compare"),
   fesPhaseValidator("fes_locator"),
   fesPhaseValidator("fes_products"),
+  fesDataPhaseValidator,
   // An agent's request to take an action, and the user's answer
   // (convex/agentApprovals.ts). Written settled, never pending.
   v.object(approvalPhaseFields),
@@ -480,6 +484,7 @@ export function settledPhases(
           phase.kind === "document" ||
           phase.kind === "html" ||
           isFesPhaseKind(phase.kind) ||
+          phase.kind === FES_DATA_PHASE_KIND ||
           (phase.kind === "image" && !phase.prompt)) &&
         phase.pending
       ),

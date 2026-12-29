@@ -1,4 +1,4 @@
-import { completenessOf } from "./completeness";
+import { type Completeness, completenessOf } from "./completeness";
 import { BROKEN_NOTE, completenessNote, type Doubt, doubtNotes, NOT_A_LIST, type Oddities, oddityNotes } from "./notes";
 import {
   addUp,
@@ -37,8 +37,9 @@ type Kept = { answer: AppAnswer; request?: string; partly: boolean; approved: bo
 /** `data` is the app's, `notes` are ours. */
 export type KeptResult = { data: string; notes: string[] };
 
-const judge = ({ json, broken }: ReadShape, list: AnswerList, { answer, request, partly }: Omit<Kept, "approved">) =>
-  completenessOf({
+function judge({ json, broken }: ReadShape, list: AnswerList, { answer, request, partly }: Omit<Kept, "approved">): Completeness {
+  if (list.cutFrom !== undefined) return { state: "partial", total: list.cutFrom };
+  return completenessOf({
     json,
     path: list.path,
     rows: list.rows.length,
@@ -46,6 +47,7 @@ const judge = ({ json, broken }: ReadShape, list: AnswerList, { answer, request,
     request,
     missingParts: partly || answer.unreadable > 0 || broken,
   });
+}
 
 /** The list to warn about: one that is partial, or else the main one when it
  *  may be. All the pages in an answer can still be part of what the app has. */

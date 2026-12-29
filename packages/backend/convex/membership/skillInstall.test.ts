@@ -88,6 +88,8 @@ beforeEach(() => {
   vi.stubEnv("FES_ACCESS_MODE", "invite_only");
   vi.stubEnv("FES_PLATFORM_ADMIN_USER_IDS", "user_david");
   vi.stubEnv("AUTUMN_SECRET_KEY", "test-only-not-a-key");
+  vi.stubEnv("FES_WORKSPACE_BILLING", "on");
+  vi.stubEnv("FES_GATE_SKILLS", "on");
   vi.stubGlobal("fetch", () => Promise.reject(new Error("no network in tests")));
   plan.duringCheck = null;
 });
@@ -125,8 +127,9 @@ describe("skillStore install", () => {
     expect(await memberships(t)).toEqual(seatsBefore);
   });
 
-  test("public mode still lets any signed-in user install without a seat", async () => {
+  test("public mode without billing still lets any signed-in user install without a seat", async () => {
     vi.stubEnv("FES_ACCESS_MODE", "public");
+    vi.stubEnv("AUTUMN_SECRET_KEY", "");
     const t = setup();
     const { listing } = await seed(t);
     const seatsBefore = await memberships(t);
@@ -135,5 +138,13 @@ describe("skillStore install", () => {
 
     expect(await installedListings(t, "carol")).toEqual([listing]);
     expect(await memberships(t)).toEqual(seatsBefore);
+  });
+
+  test("public mode with billing cannot inherit a plan without a workspace seat", async () => {
+    vi.stubEnv("FES_ACCESS_MODE", "public");
+    const t = setup();
+    const { listing } = await seed(t);
+    expect(await code(install(t, "carol", listing))).toBe("UNCODED: Skills are a paid feature.");
+    expect(await installedListings(t, "carol")).toEqual([]);
   });
 });

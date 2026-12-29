@@ -5,11 +5,19 @@ import type { Doubt } from "./notes";
    already did: words can't settle that, and saying it twice does no harm. */
 
 /** What a reply may have to say about one app's answer. */
-export type AppDoubt = { app: string; about: Doubt | "broken" };
+export type AppDoubt = { app: string; about: Doubt | "broken" | "unread" };
 
-/** A number, or a word that stands for one. */
-const COUNTS =
-  /\d|\b(?:all|every|each|any|no|none|nothing|only|total|most|both|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|dozens?|hundreds?|thousands?)\b/i;
+/** A number, or a word that counts or speaks for the whole list. A word too many
+ *  costs a line nobody needed, and one too few hides that rows are missing. */
+const COUNTS = new RegExp(
+  [
+    String.raw`\p{N}`,
+    String.raw`\b(?:all|every\w*|each|any\w*|no|none|nothing|nobody|never|only|just|total\w*|sum|average|whole|entire\w*|full|complete\w*)\b`,
+    String.raw`\b(?:most\w*|many|several|few\w*|some|more|less|least|both|half|couple|pair|single|once|twice|dozens?|hundreds?|thousands?|millions?)\b`,
+    String.raw`\b(?:zero|one|two|three|five|ten|eleven|twelve|(?:four|six|seven|eight|nine)(?:teen|ty)?|thirteen|fifteen|eighteen|twenty|thirty|forty|fifty|eighty)\b`,
+  ].join("|"),
+  "iu",
+);
 
 const rows = (count: number) => (count === 1 ? "1 row" : `${count.toLocaleString("en-US")} rows`);
 /** The name someone gave their app, as words and nothing else. */
@@ -18,6 +26,7 @@ const plainName = (app: string) => app.replace(/[^\p{L}\p{N} .,&'-]+/gu, " ").tr
 function line({ app, about }: AppDoubt): string {
   const name = plainName(app);
   if (about === "broken") return `${name}'s answer broke off, so part of it may be missing.`;
+  if (about === "unread") return `FES AI couldn't read ${name}'s answer, so no count or total here comes from it.`;
   const { completeness, sent } = about;
   if (completeness.state !== "partial") {
     return `There may be more than this: ${name} sent exactly ${rows(sent)} and doesn't say whether that's all.`;
@@ -34,7 +43,7 @@ function line({ app, about }: AppDoubt): string {
 export function partialListLine(reply: string, doubts: readonly AppDoubt[]): string {
   if (!reply.trim()) return "";
   const matters = doubts.filter(
-    ({ about }) => about === "broken" || about.completeness.state === "partial" || COUNTS.test(reply),
+    ({ about }) => typeof about === "string" || about.completeness.state === "partial" || COUNTS.test(reply),
   );
   const lines = new Set(matters.map(line));
   return lines.size > 0 ? `\n\n${[...lines].join(" ")}` : "";

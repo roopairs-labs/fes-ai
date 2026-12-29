@@ -2,11 +2,16 @@ import type { UserContent } from "ai";
 
 import { MCP_LIST_TOOLS_NAME } from "./mcpToolListing";
 import type { Id } from "../_generated/dataModel";
+import type { PartialApprovalCard } from "../agentKit/partialApproval";
+import { partialApprovalSummary } from "../agentKit/partialApprovalOutcome";
+import { appsWithAiOff, isAiOffStep } from "../connectedApps/aiOff";
 import { isFesPhaseKind } from "../fes/kinds";
 import { summarizeLocatorForModel } from "../fes/locatorSummary";
 import { LOCATOR_TOOL_NAME, type LocatorResult } from "../fes/locatorTypes";
 import type { FesResult } from "../fes/schemas";
 import { summarizeForModel } from "../fes/summary";
+import { fesDataHistory } from "../fesData/forModel";
+import type { FesDataSheet } from "../fesData/sheet/types";
 import { storesForModel, waitingForModel } from "../storeSearch/forModel";
 import { STORE_SEARCH_TOOL_NAME, type StoreSearchResult } from "../storeSearch/types";
 
@@ -236,11 +241,15 @@ export type AssistantHistoryPhase = {
   answered?: boolean;
   arguments?: string;
   approvalId?: string;
+  approvalReceipt?: true;
+  partialApproval?: PartialApprovalCard;
   decision?: string;
   outcome?: string;
   reason?: string;
   expiresAt?: number;
   fes?: FesResult | LocatorResult | StoreSearchResult;
+  /** A FES Data card. */
+  sheet?: FesDataSheet;
 };
 
 export type HistoryEventOptions = {
@@ -402,8 +411,13 @@ export function assistantHistoryEvents(
   // Without this note, a terse "continue" after a tool-heavy reply makes it
   // start the same searches from scratch. Reading an app's tool list is left
   // out: the list is gone on the next turn, so it has to be read again.
+  for (const app of appsWithAiOff(message.phases)) {
+    events.push(
+      `AI was turned off in ${app} when the reply above was written, so nothing was done there. That may have changed since. If the user's next message needs ${app}, use it as usual.`,
+    );
+  }
   for (const phase of message.phases ?? []) {
-    if (phase.kind !== "mcp" || phase.pending) continue;
+    if (phase.kind !== "mcp" || phase.pending || phase.approvalReceipt || isAiOffStep(phase)) continue;
     if (phase.tool === MCP_LIST_TOOLS_NAME) continue;
     const label = [phase.server, phase.tool].filter(Boolean).join(" · ");
     if (!label) continue;
@@ -432,6 +446,7 @@ export function assistantHistoryEvents(
         : `whirl ran ${asked} for the reply above. The results are no longer listed here; run it again if the user refers to them.`,
     );
   }
+  events.push(...fesDataHistory(message.phases ?? []));
   // Approval cards (agents that may take actions), with their exact arguments.
   // An approved call runs in the reply that approval started, and our own code
   // makes it (approvedCall.ts), so the model is never asked to.
@@ -447,6 +462,14 @@ export function assistantHistoryEvents(
       phase.expiresAt < now;
     const mine = options?.runNow === undefined || options.runNow === phase.approvalId;
     const dead = options?.deadCards?.get(phase.approvalId ?? "");
+    if (phase.partialApproval?.approved?.length && phase.arguments) {
+      const outcome = phase.outcome ?? (dead ? "cancelled" : unconfirmed ? "unknown" : undefined);
+      const summary = partialApprovalSummary(phase.arguments, phase.partialApproval, outcome, phase.reason);
+      events.push(
+        `Approval card for "${phase.tool}" on ${phase.server ?? "an integration"}: ${summary}`,
+      );
+      continue;
+    }
     if (dead && !phase.outcome) {
       events.push(
         `whirl asked to run ${call}; it did not run, and its approval card can't run it any more. The reason, as the user would read it: "${dead}" If the user says yes or still wants it, call it again, which puts up a new card. If you can't call it, tell them what to do first.`,

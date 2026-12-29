@@ -1,6 +1,8 @@
 import { ConvexError, v } from "convex/values";
+import { recordPageOf } from "./appRecords/value";
 
 import type { Doc, Id } from "./_generated/dataModel";
+import { billingWorkspaceAtSend } from "./billing/workspace";
 import {
   internalMutation,
   type MutationCtx,
@@ -9,6 +11,7 @@ import {
 import { drainApprovalContinuation } from "./agentApprovals";
 import { ownKeyFor } from "./modelKeys/sentOn";
 import { resolveSendModel } from "./models";
+import { companyKeyChoiceForSend } from "./workspaceModelKeys/funding";
 import {
   appendUserTurn,
   assertClientSendId,
@@ -189,14 +192,18 @@ export const enqueue = mutation({
       skills,
     );
     const ownKey = await ownKeyFor(ctx, userId, options?.model);
+    const companyKey = await companyKeyChoiceForSend(ctx, userId);
     const queued = {
       threadId,
+      appRecordThreadId: recordPageOf(thread),
       userId,
+      billingWorkspaceId: await billingWorkspaceAtSend(ctx, userId),
       content,
       attachments,
       ...(mentions ? { integrations: mentions } : {}),
       ...(skillMentions ? { skills: skillMentions } : {}),
       options,
+      ...(companyKey === undefined ? {} : { companyKey }),
       // Captured now, while there's an identity to read it from: the drain
       // runs from a settle with no caller behind it.
       userName: await displayNameFromIdentity(ctx),
@@ -308,7 +315,9 @@ export async function drainQueuedMessages(
     mentions: next.integrations,
     skillMentions: next.skills,
     now,
+    appRecordThreadId: next.appRecordThreadId,
     sentAs,
+    ...(next.companyKey === undefined ? {} : { companyKey: next.companyKey }),
   });
   if (!copiedRowFits(row)) {
     await failQueuedTurn(ctx, next, tooLargeFiles(next), model, now);
@@ -330,8 +339,11 @@ export async function drainQueuedMessages(
     userName: next.userName,
     now,
     copied: true,
+    appRecordThreadId: next.appRecordThreadId,
     sentAs,
+    queuedBillingWorkspace: { workspaceId: next.billingWorkspaceId },
     ownKey: next.ownKey,
+    ...(next.companyKey === undefined ? {} : { companyKey: next.companyKey }),
   });
   // After the message records this chat on the files, so it never frees them.
   await releaseQueueHold(ctx, next.userId, fileIds);
@@ -432,7 +444,7 @@ const MAX_KEPT_URL = 2048;
  */
 export function failedQueuedUserRow(
   next: Pick<Doc<"queuedMessages">, "threadId" | "userId" | "content"> &
-    Partial<Pick<Doc<"queuedMessages">, "_id" | "clientSendId" | "typed">>,
+    Partial<Pick<Doc<"queuedMessages">, "_id" | "clientSendId" | "typed" | "appRecordThreadId">>,
   failure: Pick<QueuedFailure, "attachments" | "reply">,
   now: number,
 ) {
@@ -440,6 +452,7 @@ export function failedQueuedUserRow(
     threadId: next.threadId,
     userId: next.userId,
     role: "user" as const,
+    ...(next.appRecordThreadId ? { appRecordThreadId: next.appRecordThreadId } : {}),
     content: next.content,
     attachments: failure.attachments,
     createdAt: now,
@@ -489,7 +502,8 @@ export function failedQueuedUserRow(
 /** The failed reply for a queued turn: always small, and if a reason were
  *  ever too long for a row, a plain fixed one instead. */
 export function failedQueuedReplyRow(
-  next: Pick<Doc<"queuedMessages">, "threadId" | "userId"> & Partial<Pick<Doc<"queuedMessages">, "clientSendId">>,
+  next: Pick<Doc<"queuedMessages">, "threadId" | "userId"> &
+    Partial<Pick<Doc<"queuedMessages">, "clientSendId" | "appRecordThreadId">>,
   reply: string,
   model: string,
   now: number,
@@ -498,6 +512,7 @@ export function failedQueuedReplyRow(
     threadId: next.threadId,
     userId: next.userId,
     role: "assistant" as const,
+    ...(next.appRecordThreadId ? { appRecordThreadId: next.appRecordThreadId } : {}),
     content: reply,
     status: "error" as const,
     model,

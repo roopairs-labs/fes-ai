@@ -1,75 +1,15 @@
 "use client";
 
-import { useEffect, useMemo } from "react";
-
-import {
-  PAID_PLAN_IDS,
-  readUsageSummary,
-  type CustomerLike,
-  type PlanId,
-} from "@/lib/plan";
-import { useStoredString } from "@/lib/use-stored-string";
-
-/* Autumn answers noticeably later than Clerk, so the plan badge used to pop
-   in after the rest of the user row. Cache the last known plan per user in
-   localStorage: repeat visits paint it immediately and the live answer
-   replaces it silently (it almost always matches). */
+import type { CustomerLike, PlanId } from "@/lib/plan";
+import { useCachedUsage } from "@/lib/usage-cache";
 
 export type PlanSummary = { planId: PlanId | null; planName: string };
 
-const cacheKey = (userId: string) => `plan-summary:${userId}`;
-
-function parsePlan(raw: string | null): PlanSummary | null {
-  if (!raw) return null;
-  try {
-    const parsed = JSON.parse(raw) as Partial<PlanSummary>;
-    const planId =
-      parsed.planId != null &&
-      (PAID_PLAN_IDS as readonly string[]).includes(parsed.planId)
-        ? (parsed.planId as PlanId)
-        : null;
-    if (typeof parsed.planName !== "string") return null;
-    return { planId, planName: parsed.planName };
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Last known plan for `userId`, or null while it's still unknown (first
- * visit, Autumn pending). Resolution order: live Autumn answer, then the
- * cache, then "Free" once Autumn has genuinely finished without a
- * customer. `customerUnsettled` must cover errors as well as loading —
- * a failed fetch (the pre-auth window on reload) means UNKNOWN, not
- * "Free": claiming Free here once tricked the model picker into
- * downgrading a paid user's stored pick on every reload.
- */
 export function useCachedPlan(
-  userId: string | undefined,
+  buyer: string | null,
   customer: CustomerLike,
   customerUnsettled: boolean,
 ): PlanSummary | null {
-  const stored = useStoredString(userId ? cacheKey(userId) : null);
-  const cached = useMemo(() => parsePlan(stored), [stored]);
-
-  useEffect(() => {
-    if (!userId || !customer) return;
-    const { planId, planName } = readUsageSummary(customer);
-    try {
-      localStorage.setItem(
-        cacheKey(userId),
-        JSON.stringify({ planId, planName } satisfies PlanSummary),
-      );
-    } catch {
-      // private mode etc. — next visit just loads the slow way
-    }
-  }, [userId, customer]);
-
-  if (customer) {
-    const { planId, planName } = readUsageSummary(customer);
-    return { planId, planName };
-  }
-  if (cached) return cached;
-  if (!customerUnsettled) return { planId: null, planName: "Free" };
-  return null;
+  const usage = useCachedUsage(buyer, customer, customerUnsettled);
+  return usage && { planId: usage.planId, planName: usage.planName };
 }

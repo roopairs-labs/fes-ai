@@ -5,9 +5,12 @@ import { components, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { internalMutation, internalQuery } from "./_generated/server";
 import { personalUsageSource, resetUsageFunding } from "./billing/usageFunding";
+import { billingWorkspaceAtSend, holdsBillingSeat } from "./billing/workspace";
 import { releaseThreadFiles, threadFilesOf } from "./uploads/ownership";
 import { deleteDocumentBody, deleteHtmlBody } from "./artifactContent";
 import { deleteApprovalsForThread } from "./agentApprovals";
+import { openedAppRecordArg, openAppRecordPatch, sealedAppRecordArg, sealAppRecordPatch } from "./appRecords/lock";
+import { recordPageOf } from "./appRecords/value";
 import { clearCompactionSummary } from "./threadCompaction";
 import { closedToOwner } from "./sharing/chatCompany";
 import { isBeingDeleted } from "./sharing/threadAccess";
@@ -104,7 +107,7 @@ async function replyAfter(
 async function reopenReply(
   ctx: any,
   threadId: string,
-  reply: { _id: string; thinking?: boolean },
+  reply: { _id: string; userId: string; thinking?: boolean },
   attemptId: string | undefined,
   now: number,
 ) {
@@ -116,6 +119,7 @@ async function reopenReply(
     phases: [],
     usageCost: 0,
     ...resetUsageFunding,
+    billingWorkspaceId: await billingWorkspaceAtSend(ctx, reply.userId),
     heartbeatAt: now,
     updatedAt: now,
     // Always replaced: any earlier attempt is over. (Undefined only on a
@@ -322,8 +326,9 @@ export const lockThread = mutationGeneric({
      *  this list means the client read a different thread than the one
      *  being locked, and the lock is refused rather than guessed at. */
     bodies: bodiesValidator,
+    sealedAppRecord: sealedAppRecordArg,
   },
-  handler: async (ctx, { threadId, lock, lockedTitle, bodies }) => {
+  handler: async (ctx, { threadId, lock, lockedTitle, bodies, sealedAppRecord }) => {
     const { thread } = await getOwnedThread(ctx, threadId);
     if (thread.lock) throw new ConvexError("This chat is already locked.");
     if (thread.incognito) {
@@ -370,6 +375,7 @@ export const lockThread = mutationGeneric({
        silent data loss to save the user one retry, so: stop. Checked
        before the scrub, so a refusal leaves the thread untouched. */
     assertTranscriptCovered(preScrub, bodies, "lock");
+    const appRecordPatch = await sealAppRecordPatch(thread, sealedAppRecord);
 
     const messages = await scrubUnsealable(ctx, threadId);
 
@@ -395,6 +401,7 @@ export const lockThread = mutationGeneric({
     }
 
     await ctx.db.patch(threadId, {
+      ...appRecordPatch,
       lock,
       lockedTitle,
       // The row still has to be drawable without the key.
@@ -488,8 +495,9 @@ export const removeLock = mutationGeneric({
     /** The thread's real title, opened. */
     title: v.string(),
     bodies: bodiesValidator,
+    openedAppRecord: openedAppRecordArg,
   },
-  handler: async (ctx, { threadId, title, bodies }) => {
+  handler: async (ctx, { threadId, title, bodies, openedAppRecord }) => {
     const { thread } = await getOwnedThread(ctx, threadId);
     if (!thread.lock) return null;
 
@@ -510,6 +518,7 @@ export const removeLock = mutationGeneric({
     // would stay sealed with no lock left to open it, and a row edited after
     // the client read it would be overwritten with stale text.
     assertTranscriptCovered(current, bodies, "unlock");
+    const appRecordPatch = await openAppRecordPatch(thread, openedAppRecord);
 
     const now = Date.now();
     for (const body of bodies) {
@@ -523,6 +532,7 @@ export const removeLock = mutationGeneric({
     }
 
     await ctx.db.patch(threadId, {
+      ...appRecordPatch,
       lock: undefined,
       lockedTitle: undefined,
       title: title.trim() || LOCKED_THREAD_TITLE,
@@ -598,8 +608,10 @@ export const sendLockedMessage = mutationGeneric({
 
     const now = Date.now();
     const attemptId = attempts ? newAttemptId() : undefined;
+    const appRecordThreadId = recordPageOf(thread);
     const userMessageId = await ctx.db.insert("messages", {
       threadId,
+      appRecordThreadId,
       userId,
       role: "user",
       content,
@@ -609,6 +621,7 @@ export const sendLockedMessage = mutationGeneric({
     });
     const assistantId = await ctx.db.insert("messages", {
       threadId,
+      appRecordThreadId,
       userId,
       role: "assistant",
       // Stays empty until the tab seals the finished reply onto it. A locked
@@ -616,6 +629,7 @@ export const sendLockedMessage = mutationGeneric({
       content: "",
       createdAt: now + 1,
       updatedAt: now + 1,
+      billingWorkspaceId: await billingWorkspaceAtSend(ctx, userId),
       status: thinking ? "thinking" : "streaming",
       phases: [],
       model,
@@ -904,6 +918,7 @@ export const turnPreflight = internalQuery({
       status: message.status ?? "complete",
       // Identifies this attempt for turnState and failTurn (isLiveAttempt).
       attemptId: message.lockedAttemptId ?? null,
+      billingWorkspaceId: message.billingWorkspaceId,
       // For the system prompt. The plain Clerk session token has no name
       // claim, so the name comes from the webhook mirror.
       userName: await mirroredName(ctx, userId),
@@ -952,12 +967,16 @@ export const turnState = internalQuery({
     threadId: v.id("threads"),
     assistantId: v.id("messages"),
     attemptId: v.union(v.string(), v.null()),
+    billingWorkspaceId: v.optional(v.id("workspaces")),
   },
   returns: v.union(v.literal("ok"), v.literal("settled"), v.literal("denied")),
-  handler: async (ctx, { userId, threadId, assistantId, attemptId }) => {
+  handler: async (ctx, { userId, threadId, assistantId, attemptId, billingWorkspaceId }) => {
     const message = await ctx.db.get(assistantId);
     if (!isLiveAttempt(message, threadId, attemptId)) return "settled";
     if (!(await isStillAllowed(ctx, userId))) return "denied";
+    if (billingWorkspaceId &&
+        (message?.billingWorkspaceId !== billingWorkspaceId ||
+          !(await holdsBillingSeat(ctx, userId, billingWorkspaceId)))) return "denied";
     const thread = await ctx.db.get(threadId);
     if (!thread || thread.userId !== userId || !thread.lock) return "denied";
     return "ok";

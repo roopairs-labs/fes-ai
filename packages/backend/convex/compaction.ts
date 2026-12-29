@@ -6,6 +6,13 @@ import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import {
+  activeBillingTarget,
+  holdsBillingSeat,
+  WORKSPACE_BILLING_UNAVAILABLE,
+  workspaceBillingEnabled,
+  workspaceBillingTarget,
+} from "./billing/workspace";
+import {
   COMPACTION_STALE_MS,
   COMPACTION_TIMEOUT_MS,
   endCompaction,
@@ -23,7 +30,10 @@ import {
   AI_COST_FEATURE_ID,
   hasUsageBalance,
   isPaidCustomer,
+  readReplyBalanceCustomer,
+  snapshotIsPaid,
 } from "./inference/billing";
+import { readCapabilityGates } from "./inference/capabilityGates";
 import { APP_NAME, siteUrl } from "./site";
 import { freeJobsUsedUp, mayRunFreeJob } from "./freeTier/jobs";
 import { resolveOpenRouterKey } from "./modelKeys/resolve";
@@ -210,6 +220,7 @@ async function beginCompaction(
   threadId: Id<"threads">,
   customerId: string,
   skipBalanceCharge?: boolean,
+  billingWorkspaceId?: Id<"workspaces">,
 ) {
   const startedAt = Date.now();
   await ctx.db.patch(threadId, {
@@ -219,6 +230,7 @@ async function beginCompaction(
   await ctx.scheduler.runAfter(0, internal.compaction.runCompaction, {
     threadId,
     customerId,
+    billingWorkspaceId,
     startedAt,
     ...(skipBalanceCharge ? { skipBalanceCharge } : {}),
   });
@@ -257,8 +269,11 @@ export const markCompacting = internalMutation({
   args: {
     threadId: v.id("threads"),
     customerId: v.string(),
+    billingWorkspaceId: v.optional(v.id("workspaces")),
+    skipBalanceCharge: v.optional(v.boolean()),
+    unpaid: v.optional(v.boolean()),
   },
-  handler: async (ctx, { threadId, customerId }) => {
+  handler: async (ctx, { threadId, customerId, billingWorkspaceId, skipBalanceCharge, unpaid }) => {
     const thread = await ctx.db.get(threadId);
     if (!thread) {
       throw new Error("Thread not found");
@@ -274,10 +289,13 @@ export const markCompacting = internalMutation({
     if (thread.incognito) {
       throw new ConvexError("You cannot compact an incognito chat.");
     }
-    if (await freeJobsUsedUp(ctx, { userId: customerId, job: "summary" })) {
+    if (await freeJobsUsedUp(ctx, { userId: customerId, job: "summary" }, { unpaid })) {
       throw appError("COMPACT_LIMIT", "You can compact more chats tomorrow.");
     }
-    await beginCompaction(ctx, threadId, customerId);
+    if (billingWorkspaceId && !(await holdsBillingSeat(ctx, customerId, billingWorkspaceId))) {
+      throw appError("WORKSPACE_BILLING_UNAVAILABLE", WORKSPACE_BILLING_UNAVAILABLE);
+    }
+    await beginCompaction(ctx, threadId, customerId, skipBalanceCharge, billingWorkspaceId);
     return { started: true };
   },
 });
@@ -361,6 +379,20 @@ function formatMessagesForSummary(
     .join("\n\n");
 }
 
+async function compactionPlan(secretKey: string | undefined, payer: string | undefined, shared: boolean) {
+  if (!secretKey) return "unbilled";
+  const paidOnly = readCapabilityGates().compaction;
+  if (!shared && !paidOnly) return "unbilled";
+  if (!payer) return "workspace_required";
+  const autumn = new Autumn({ secretKey });
+  if (!shared) {
+    return await isPaidCustomer({ autumn, customerId: payer }) ? "unbilled" : "plan_required";
+  }
+  const customer = await readReplyBalanceCustomer(autumn, payer);
+  if (!customer) return "unavailable";
+  return snapshotIsPaid(customer) ? "paid" : paidOnly ? "plan_required" : "free";
+}
+
 export const runCompaction = internalAction({
   args: {
     threadId: v.id("threads"),
@@ -368,8 +400,9 @@ export const runCompaction = internalAction({
     // Missing on runs scheduled before runs carried it.
     startedAt: v.optional(v.number()),
     skipBalanceCharge: v.optional(v.boolean()),
+    billingWorkspaceId: v.optional(v.id("workspaces")),
   },
-  handler: async (ctx, { threadId, customerId, startedAt, skipBalanceCharge }) => {
+  handler: async (ctx, { threadId, customerId, startedAt, skipBalanceCharge, billingWorkspaceId }) => {
     // The thread owner's own key when they've added one (modelKeys/resolve.ts).
     const openRouterKey = await resolveOpenRouterKey(ctx, customerId);
     const autumnSecretKey = process.env.AUTUMN_SECRET_KEY;
@@ -381,17 +414,21 @@ export const runCompaction = internalAction({
       return;
     }
     const openRouterApiKey = openRouterKey.apiKey;
+    const shared = !skipBalanceCharge && openRouterKey.source === "deployment";
+    const billingTarget = billingWorkspaceId && workspaceBillingEnabled()
+      ? workspaceBillingTarget(billingWorkspaceId)
+      : null;
+    const access = accessGateFor(ctx, customerId, { billingWorkspaceId });
 
-    if (autumnSecretKey) {
-      const autumn = new Autumn({ secretKey: autumnSecretKey });
-      const paid = await isPaidCustomer({ autumn, customerId });
-      if (!paid) {
-        await ctx.runMutation(internal.compaction.clearCompactionStatus, {
-          threadId,
-          startedAt,
-        });
-        return;
-      }
+    if (!(await access.allowed())) {
+      await ctx.runMutation(internal.compaction.clearCompactionStatus, { threadId, startedAt });
+      return;
+    }
+
+    const plan = await compactionPlan(autumnSecretKey, billingTarget?.customerId, shared);
+    if (plan === "workspace_required" || plan === "plan_required" || plan === "unavailable") {
+      await ctx.runMutation(internal.compaction.clearCompactionStatus, { threadId, startedAt });
+      return;
     }
 
     let payload: {
@@ -447,7 +484,6 @@ export const runCompaction = internalAction({
 
     // Scheduled after a turn; the seat may be gone by now. Checked right
     // before dispatch, and again on every request the SDK sends (retries).
-    const access = accessGateFor(ctx, customerId);
     if (!(await access.allowed())) {
       await ctx.runMutation(internal.compaction.clearCompactionStatus, {
         threadId,
@@ -457,10 +493,11 @@ export const runCompaction = internalAction({
     }
 
     try {
-      const allowed = await mayRunFreeJob(ctx, {
+      const allowed = plan === "paid" || await mayRunFreeJob(ctx, {
         userId: customerId,
         job: "summary",
         keySource: openRouterKey.source,
+        billingCustomerId: plan === "free" ? null : billingTarget?.customerId ?? null,
       });
       if (!allowed) {
         await ctx.runMutation(internal.compaction.clearCompactionStatus, {
@@ -516,13 +553,13 @@ export const runCompaction = internalAction({
       }
 
       let extraCost = 0;
-      if (!skipBalanceCharge && autumnSecretKey && openRouterKey.source === "deployment" && cost > 0) {
+      if (plan === "paid" && billingTarget && cost > 0) {
         // Compaction is AI token spend, so it bills plan-first via `ai_cost`
         // and overflows into the extra-usage bucket — same as inference. A retry
         // can lead to a second summary up to the same message, which is paid for
         // again, so the run's start is part of the key.
         extraCost = await chargeUsage(ctx, {
-          customerId,
+          ...billingTarget,
           idempotencyKey: `${threadId}:compact:${boundary}:${startedAt ?? 0}`,
           feature: AI_COST_FEATURE_ID,
           amount: cost,
@@ -535,7 +572,7 @@ export const runCompaction = internalAction({
         threadId,
         summary,
         boundary,
-        cost,
+        cost: !autumnSecretKey || plan === "paid" ? cost : 0,
         extraCost,
         startedAt,
       });
@@ -584,23 +621,35 @@ export const compactThread = action({
       throw new ConvexError("You cannot compact an incognito chat.");
     }
 
+    const openRouterKey = await resolveOpenRouterKey(ctx, userId);
+    const skipBalanceCharge = openRouterKey.ok && openRouterKey.source === "user";
     const autumnSecretKey = process.env.AUTUMN_SECRET_KEY;
-    if (autumnSecretKey) {
+    const billingTarget = autumnSecretKey ? await activeBillingTarget(ctx, userId) : null;
+    const plan = await compactionPlan(autumnSecretKey, billingTarget?.customerId, !skipBalanceCharge);
+    if (plan === "workspace_required") {
+      throw appError("WORKSPACE_BILLING_UNAVAILABLE", WORKSPACE_BILLING_UNAVAILABLE);
+    }
+    if (plan === "plan_required") {
+      throw appError("COMPACT_PLAN_REQUIRED", "Compaction is on paid plans.");
+    }
+    if (plan === "unavailable") {
+      throw appError("COMPACT_UNAVAILABLE", "We couldn’t confirm your plan. Try compacting again shortly.");
+    }
+    if (plan === "paid" && autumnSecretKey && billingTarget) {
       const autumn = new Autumn({ secretKey: autumnSecretKey });
-      const paid = await isPaidCustomer({ autumn, customerId: userId });
-      if (!paid) {
-        throw new Error("Compaction is on paid plans.");
-      }
       // Allowed while either the plan pool or the extra-usage bucket has budget.
-      const allowed = await hasUsageBalance({ autumn, customerId: userId });
+      const allowed = await hasUsageBalance({ autumn, customerId: billingTarget.customerId });
       if (!allowed) {
-        throw new Error("Not enough usage to compact this thread.");
+        throw appError("COMPACT_BALANCE", "Not enough usage to compact this thread.");
       }
     }
 
     return await ctx.runMutation(internal.compaction.markCompacting, {
       threadId,
       customerId: userId,
+      billingWorkspaceId: billingTarget?.workspaceId,
+      skipBalanceCharge,
+      ...(plan === "free" ? { unpaid: true } : {}),
     });
   },
 });
@@ -610,21 +659,26 @@ export const maybeScheduleCompaction = internalMutation({
     threadId: v.id("threads"),
     customerId: v.string(),
     skipBalanceCharge: v.optional(v.boolean()),
+    billingWorkspaceId: v.optional(v.id("workspaces")),
+    unpaid: v.optional(v.boolean()),
   },
-  handler: async (ctx, { threadId, customerId, skipBalanceCharge }) => {
+  handler: async (ctx, { threadId, customerId, skipBalanceCharge, billingWorkspaceId, unpaid }) => {
     const thread = await ctx.db.get(threadId);
     // The chat can be locked between its reply and this step.
     if (!thread || thread.lock || thread.incognito) {
       return { scheduled: false };
     }
     // The composer can't send while a chat is compacting, not even for a moment.
-    if (await freeJobsUsedUp(ctx, { userId: customerId, job: "summary" })) {
+    if (await freeJobsUsedUp(ctx, { userId: customerId, job: "summary" }, { unpaid })) {
       return { scheduled: false };
     }
     if (isCompacting(thread)) {
       return { scheduled: false };
     }
     if (!(await isStillAllowed(ctx, customerId))) {
+      return { scheduled: false };
+    }
+    if (billingWorkspaceId && !(await holdsBillingSeat(ctx, customerId, billingWorkspaceId))) {
       return { scheduled: false };
     }
 
@@ -652,7 +706,7 @@ export const maybeScheduleCompaction = internalMutation({
       return { scheduled: false };
     }
 
-    await beginCompaction(ctx, threadId, customerId, skipBalanceCharge);
+    await beginCompaction(ctx, threadId, customerId, skipBalanceCharge, billingWorkspaceId);
     return { scheduled: true };
   },
 });

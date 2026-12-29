@@ -42,6 +42,7 @@ controls it can't honor instead of letting them fail.
 | Billing              | Convex | `AUTUMN_SECRET_KEY`                        | Everyone gets every feature, nothing is metered, and plan UI hides |
 | AI plans             | Convex | `FES_AI_PLANS`, `AI_PLAN_ENCRYPTION_KEY`   | Nobody can connect a plan of their own, and nothing about it shows  |
 | Own OpenAI and Anthropic keys | Convex | `FES_OWN_KEYS`                    | Only an OpenRouter key can be saved, under Advanced in Settings > Models |
+| FES Data             | Convex | `FES_DATA_ENABLED`, `FES_DATA_URL`, `FES_DATA_KEY` | Chat has no machine, part, manual or offer tools, and nothing about it shows |
 | Composio integrations| Convex | `COMPOSIO_API_KEY`                         | Composio listings can't be installed                                |
 
 ### Integrations
@@ -90,9 +91,11 @@ and never moves to another key by itself. The built-in choices (Auto, Fast and
 the rest), locked chats, voice input, image painting, titles and compaction
 stay with OpenRouter.
 
-**Don't set it on a deployment people use yet.** On the shared key the model
-menu still offers only the free model, so someone there can't pick the models
-their key is for.
+Once an AI plan or one of those keys can be used here, people can pause a plan
+or a key without removing it, and a workspace's owners and admins can turn
+members' own plans and keys off in Settings > Workspace. A message that was
+sent on a plan or key that is off by the time it's answered says so. Without
+either switch, none of this shows or has any effect.
 
 A key is checked by listing the provider's models, which costs nothing and
 can't tell whether the account has money left. A key the provider turns down
@@ -120,7 +123,7 @@ New tokens use the first key, and the others still open what they encrypted.
 Once the old key is taken out, anyone whose plan hasn't been used since has to
 sign in to it again.
 
-Only ChatGPT is built in so far, so naming the others does nothing yet.
+ChatGPT and Grok are built in so far, so naming `claude` does nothing yet.
 `FES_AI_PLANS_STAND_IN` holds the address of a made-up provider that takes the
 place of all three, for tests and for working locally. Only an address on the
 same machine counts. With any other address every provider is off.
@@ -167,8 +170,14 @@ which reply took each message. Older days are pruned daily.
 ### Billing
 
 Billing runs on [Autumn](https://useautumn.com), with Stripe behind it. If
-you set `AUTUMN_SECRET_KEY`, your Autumn account needs these products and
-features, because the gates in
+you configure `AUTUMN_SECRET_KEY`, enable `FES_WORKSPACE_BILLING=on` only
+after the billing account and its products are ready. Without workspace
+billing, shared paid routes refuse to spend. With it, the sender's active
+workspace pays, owners and admins manage its subscription and buy credits,
+and other members see the remaining allowance. Billing never moves an
+existing charge to another customer when someone changes workspaces.
+
+Your Autumn account needs these products and features, because the gates in
 [`convex/inference/billing.ts`](../packages/backend/convex/inference/billing.ts)
 look them up by id.
 
@@ -191,8 +200,36 @@ look them up by id.
 | `basic`, `pro`, `max`            | Boolean             | Plan entitlements (any one means "paid")       |
 | `reasoning`, `can_search`        | Boolean             | Thinking and web search entitlements           |
 
-The pricing page reads its plans from Autumn, so names, prices, and
-allowances are yours to set.
+Public pricing shows the flat monthly amounts reported by Autumn, not
+hardcoded plan prices. Credits are purchased through hosted checkout.
+Keep automatic top-up disabled: a reply reservation can trigger it before
+the work is settled.
+
+#### Optional paid-only capabilities
+
+Each Convex variable is off by default. Set it to `on` only to restrict that
+one capability with billing configured. An unrecognized value leaves the
+capability open and logs the variable name.
+
+| Variable | What changes for a free plan when on |
+| --- | --- |
+| `FES_GATE_THINKING` | FES AI's thinking controls require reasoning entitlement. The shared free tier already runs without thinking. This does not control how a connected plan's or direct key's provider reasons internally. |
+| `FES_GATE_SEARCH` | The web search tool requires a paid plan. Opening a specific URL remains separate. |
+| `FES_GATE_IMAGES` | Generating images through the Image tier or chat tool requires image entitlement. Existing image passes remain valid. |
+| `FES_GATE_LARGE_MODELS` | The console's restricted model tiers and text models from the catalog require a paid plan. |
+| `FES_GATE_LARGE_UPLOADS` | Non-image files over 1 MB cannot be sent; an old oversized attachment is replaced by a note in model context, not deleted. |
+| `FES_GATE_COMPACTION` | Both manual and automatic chat summaries require a paid plan. |
+| `FES_GATE_CONNECTED_APPS` | Connecting or reconnecting catalog and store apps, and using their tools in chat, requires a paid plan. Existing connections are not deleted. |
+| `FES_GATE_CUSTOM_SERVERS` | Testing, signing in to, or using a custom MCP server in chat requires a paid plan. Existing servers are not deleted. |
+| `FES_GATE_SKILLS` | Installing store skills and using store or custom skills in chat requires a paid plan. Built-in playbooks still work. |
+| `FES_GATE_ARTIFACTS` | Asking chat to create or edit HTML and React artifacts requires a paid plan. People can still open existing artifacts. Charts and documents are separate. |
+| `FES_GATE_MEMORY` | Memory settings, sync, and use in chat require a paid plan. The switch doesn't delete memory or change incognito behavior. |
+| `FES_GATE_LOCKED_CHATS` | New replies in locked chats require a paid plan. People can always open an existing locked chat they have access to, using its password or recovery key. Model and retention checks still apply. |
+
+An open capability is not unlimited. The shared free tier still selects its
+configured model and enforces its daily caps. The app keeps provider and
+upload limits, workspace access checks, and locked/incognito chat rules.
+Free deployment-funded summaries still have a daily cap.
 
 ## Observability
 
@@ -254,4 +291,3 @@ when it's set.
 | `VITE_CLERK_PUBLISHABLE_KEY` | Same Clerk instance as the web app         |
 | `VITE_APP_URL`               | The web app's address, for "Open Whirl"    |
 | `VITE_POSTHOG_PROJECT_TOKEN`, `VITE_POSTHOG_HOST` | Optional analytics    |
-

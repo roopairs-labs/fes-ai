@@ -1,5 +1,6 @@
 import { api, internal } from "../../../convex/_generated/api";
 import type { Doc, Id } from "../../../convex/_generated/dataModel";
+import { sealAppRecordPatch } from "../../../convex/appRecords/lock";
 import { defineArea } from "../lib/cases";
 import { fillChat } from "../lib/chat";
 import { NOW } from "../lib/world";
@@ -12,6 +13,8 @@ const lockOf = (text: string) => ({
   version: 1, salt: `${text} salt`, iterations: 1000, passwordWrapped: `${text} password`, recoveryWrapped: `${text} recovery key`,
 });
 const NEW_LOCK = lockOf("new");
+const RECORD_SEALED = `wlk1.${"x".repeat(16)}.${"y".repeat(24)}`;
+const RECORD_OPENING = "f".repeat(32);
 /** What the tab opened with the password, sent along for the model to answer. */
 const PROMPT = { role: "user", content: "Is the door seal worn?" };
 const isAskedForAKey = (answer: unknown) => (answer as { status: number }).status === 402;
@@ -51,7 +54,24 @@ export const lockedChats = defineArea({
     const oldTabs = await say(busy, "assistant", unfinished);
 
     const lockId = lockOf(tag).salt;
-    return { unlocked, everything: [question, reply, followUp, running], locked, lockId, prompt, answer, busy, writing, attempt, oldTabs };
+    const origin = `https://${tag}.jobs.example`;
+    const recordServer = await ctx.db.insert("mcpServers", {
+      ...own, name: `${tag} record app`, url: `${origin}/mcp`, enabled: true,
+    });
+    const record = {
+      serverId: recordServer, endpoint: `${origin}/mcp`, kind: "job", id: "1042", label: `${tag} Job 1042`, url: `${origin}/jobs/1042`,
+    };
+    const recordThread = await ctx.db.insert("threads", {
+      ...own, title: "New chat", workspaceId, appRecord: { kind: "record", value: record },
+    });
+    const lockedRecordThread = await addLocked();
+    await ctx.db.patch(lockedRecordThread, await sealAppRecordPatch({ appRecord: { kind: "record", value: record } }, {
+      sealed: RECORD_SEALED, opening: RECORD_OPENING,
+    }));
+    return {
+      unlocked, everything: [question, reply, followUp, running], locked, lockId, prompt, answer, busy, writing,
+      attempt, oldTabs, record, recordThread, lockedRecordThread,
+    };
   },
 
   cases: (on) => [
@@ -73,6 +93,14 @@ export const lockedChats = defineArea({
     on.mutation(api.lockedThreads.removeLock, (side) => ({
       threadId: side.locked, title: "Opened", bodies: bodiesOf([side.prompt, side.answer]),
     })),
+    on.mutation(api.lockedThreads.lockThread, (side) => ({
+      threadId: side.recordThread, lock: NEW_LOCK, lockedTitle: SEALED, bodies: [],
+      sealedAppRecord: { sealed: RECORD_SEALED, opening: RECORD_OPENING },
+    }), { when: "with a record attached" }),
+    on.mutation(api.lockedThreads.removeLock, (side) => ({
+      threadId: side.lockedRecordThread, title: "Opened", bodies: [],
+      openedAppRecord: { sealed: RECORD_SEALED, opening: RECORD_OPENING, value: side.record },
+    }), { when: "with a record attached" }),
     on.mutation(api.lockedThreads.setLockEnvelope, (side) => ({ threadId: side.locked, lock: NEW_LOCK, lockId: side.lockId })),
     on.mutation(
       api.lockedThreads.setLockEnvelope,

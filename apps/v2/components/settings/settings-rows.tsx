@@ -130,6 +130,7 @@ export function SettingsRow({
   description,
   control,
   stackOnPhone = false,
+  wrapTitle = false,
   children,
 }: {
   icon?: Icon;
@@ -143,6 +144,8 @@ export function SettingsRow({
   /** For a control too wide to share a phone's width with the copy: there it
    *  goes below, still pinned right. */
   stackOnPhone?: boolean;
+  /** For a title that is a sentence, which shouldn't be cut off. */
+  wrapTitle?: boolean;
   children?: React.ReactNode;
 }) {
   return (
@@ -165,7 +168,7 @@ export function SettingsRow({
             stackOnPhone && "basis-[calc(100%-3rem)] sm:basis-0",
           )}
         >
-          <div className="truncate text-sm font-medium">{title}</div>
+          <div className={cn("text-sm font-medium", !wrapTitle && "truncate")}>{title}</div>
           {/* Descriptions carry hostnames, URLs and raw server errors —
               without a break they'd sail straight out of the card. */}
           {description && (

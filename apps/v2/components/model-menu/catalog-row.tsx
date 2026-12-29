@@ -12,10 +12,11 @@ import {
 } from "@tabler/icons-react";
 
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import type { Payer } from "@/lib/model-payer";
 import type { ComposerModel } from "@/lib/models";
 import { FesLogo } from "../fes-logo";
 import { ModelGlyph } from "../model-glyph";
-import { KeyMark } from "./own-marks";
+import { PayerMark } from "./payer-mark";
 
 function CapabilityIcon({
   label,
@@ -94,13 +95,14 @@ function ModelTags({ model }: { model: ComposerModel }) {
 
 /* One catalog list row: the model button (a locked row still shows off the
    model — the click just leads to billing instead of selecting) plus the
-   favorite star. Shared by the main list and the legacy shelf. A model on the
-   person's own key says so. */
+   favorite star. Shared by the main list and the legacy shelf. It says who
+   pays where that can be told. */
 export function CatalogRow({
   model,
   selected,
   isLocked,
   favorite,
+  payer,
   onSelect,
   onUpgrade,
   onToggleFavorite,
@@ -109,6 +111,7 @@ export function CatalogRow({
   selected: boolean;
   isLocked: boolean;
   favorite: boolean;
+  payer?: Payer | null;
   onSelect: () => void;
   onUpgrade: () => void;
   onToggleFavorite: () => void;
@@ -133,7 +136,7 @@ export function CatalogRow({
             className="shrink-0 text-muted-foreground"
           />
           <span className="truncate">{model.fullName ?? model.name}</span>
-          {model.own?.kind === "key" && <KeyMark />}
+          {payer && <PayerMark payer={payer} />}
           {isLocked && (
             <IconLockFilled
               size={13}

@@ -9,12 +9,14 @@ import { buffer } from "node:stream/consumers";
 import { pipeline } from "node:stream/promises";
 import type { ReadableStream as WebStream } from "node:stream/web";
 
+import { ACME_JOBS_HOST, acmeJobState, answerAcmeJobs, askedOfAcmeJobs, holdAcmeJobReceipt } from "./acme-jobs";
 import { answerClerk, sessionToken } from "./clerk";
 import { answerAutumn, billingFixture, setBillingFixture } from "./autumn";
 import { answerClerkApi } from "./clerk-api";
 import { clerkScript } from "./clerk-browser";
 import { answerComposio, askedOfComposio, COMPOSIO_HOST } from "./composio";
 import { answerDirectory } from "./directory";
+import { answerFesData, FES_DATA_HOST } from "./fes-data";
 import { ANTHROPIC_HOST, answerKeyProvider, OPENAI_HOST } from "./key-providers";
 import { answerLimble } from "./limble";
 import { answerModel, replyCalls, setReply } from "./model";
@@ -23,7 +25,7 @@ import { answerPlans, askedOfPlans, decidePlanSignIn, PLANS_HOST, slowPlanStart 
 import { answerResend, emailsTo } from "./resend";
 import { CLERK_HOST, OUTSIDE_URL } from "./server";
 import { answerStores } from "./stores";
-import { answerTracker, askedOfTracker, takeTrackerDown, TRACKER_HOST } from "./tracker";
+import { answerTracker, askedOfTracker, lastRecordCall, setTrackerAi, takeTrackerDown, TRACKER_HOST } from "./tracker";
 import { answerWeather } from "./weather";
 
 /* Everything outside this machine, as far as the app can tell. The backend
@@ -37,6 +39,7 @@ type Answer = (request: Request) => Response | Promise<Response>;
 const people = new Map<string, Awaited<ReturnType<typeof createPerson>>>();
 
 const SITES: Record<string, Answer> = {
+  [ACME_JOBS_HOST]: answerAcmeJobs,
   [ANTHROPIC_HOST]: answerKeyProvider,
   [CLERK_HOST]: answerClerk,
   [COMPOSIO_HOST]: answerComposio,
@@ -44,6 +47,7 @@ const SITES: Record<string, Answer> = {
   "api.open-meteo.com": answerWeather,
   "api.resend.com": answerResend,
   "fes.directory": answerDirectory,
+  [FES_DATA_HOST]: answerFesData,
   "geocoding-api.open-meteo.com": answerWeather,
   "mcp.limblecmms.com": answerLimble,
   [OPENAI_HOST]: answerKeyProvider,
@@ -127,14 +131,23 @@ async function answerPageOrTest(request: Request): Promise<Response> {
       return new Response(null, { status: 204 });
     case "GET /asked":
       return Response.json({
+        acmeJobs: askedOfAcmeJobs(url.searchParams.get("secret") ?? ""),
+        acmeJobState: acmeJobState(url.searchParams.get("secret") ?? ""),
         composio: askedOfComposio(url.searchParams.get("person")),
         plans: askedOfPlans(url.searchParams.get("code")),
         tracker: askedOfTracker(url.searchParams.get("secret")),
+        trackerRecordCall: lastRecordCall(url.searchParams.get("secret")),
       });
+    case "PUT /acme-job-receipt":
+      holdAcmeJobReceipt(await request.json());
+      return new Response(null, { status: 204 });
     case "GET /emails":
       return Response.json(emailsTo(url.searchParams.get("to")));
     case "DELETE /tracker":
       takeTrackerDown(url.searchParams.get("secret") ?? "");
+      return new Response(null, { status: 204 });
+    case "PUT /tracker/ai":
+      setTrackerAi(url.searchParams.get("secret") ?? "", (await request.json()).on);
       return new Response(null, { status: 204 });
     case "PUT /plans":
       decidePlanSignIn(await request.json());

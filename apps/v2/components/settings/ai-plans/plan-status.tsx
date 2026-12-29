@@ -2,6 +2,8 @@ import {
   IconAlertTriangleFilled,
   IconCircleCheckFilled,
   IconClockFilled,
+  IconLockFilled,
+  IconPlayerPauseFilled,
   type Icon,
 } from "@tabler/icons-react";
 import type { AiPlanView } from "@whirl/backend/convex/aiPlans/connections";
@@ -32,6 +34,13 @@ const WARNING = "text-amber-600 dark:text-amber-400";
 
 /** One line on where a plan stands. The words say it; the color only helps. */
 export function PlanStatus({ plan, limited }: { plan: AiPlanView; limited: boolean }) {
+  if (plan.workspaceOff) {
+    return (
+      <Marked icon={IconLockFilled} tone="text-muted-foreground">
+        {plan.status === "not_connected" ? "Not connected" : "Connected, but not in use"}
+      </Marked>
+    );
+  }
   switch (plan.status) {
     case "not_connected":
       return "Not connected";
@@ -51,6 +60,13 @@ export function PlanStatus({ plan, limited }: { plan: AiPlanView; limited: boole
       );
     case "connected": {
       const label = plan.label ? ` · ${plan.label}` : "";
+      if (plan.paused) {
+        return (
+          <Marked icon={IconPlayerPauseFilled} tone="text-muted-foreground">
+            Paused{label}
+          </Marked>
+        );
+      }
       return limited ? (
         <Marked icon={IconClockFilled} tone={WARNING}>
           Limit reached until {resetTime(plan.limitedUntil!)}

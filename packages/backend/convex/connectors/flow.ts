@@ -3,6 +3,7 @@ import { ConvexError, v } from "convex/values";
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import { internalAction, type ActionCtx } from "../_generated/server";
+import { hasCapabilityAccess } from "../billing/entitlements";
 import { withSmallestAccess } from "./authConfigs";
 import { curatedToolkit, normalizeToolkitSlug } from "./catalog";
 import {
@@ -33,6 +34,7 @@ export const CALLBACK_PATH = "/composio/oauth/callback";
 export const PIN_RETRY_DELAYS_MS = [10_000, 60_000, 5 * 60_000];
 
 const CONNECT_REFUSED = "This connection can't be set up right now. Ask your workspace admin for help.";
+const CONNECT_PAID_ONLY = "Connected apps are available on paid plans.";
 
 /**
  * Give a connected row an execution session pinned to its committed account
@@ -449,6 +451,9 @@ export async function startConnect(
 ): Promise<{ redirectUrl: string | null }> {
   await refuseWhenTurnedOff(ctx, userId, "integrations");
   const config = await ownConnectConfig(ctx, userId, serverId);
+  if (!(await hasCapabilityAccess(ctx, userId, "connectedApps"))) {
+    throw new ConvexError(CONNECT_PAID_ONLY);
+  }
   await takeOrRefuse(ctx, userId, "connect");
   try {
     return await beginConnect(ctx, requireComposioClient(), userId, serverId, config);
@@ -468,6 +473,9 @@ export const connect = action({
     await refuseWhenTurnedOff(ctx, userId, "integrations");
     const toolkit = normalizeToolkitSlug(args.toolkit);
     if (!toolkit) throw new ConvexError("Pick a connector first.");
+    if (!(await hasCapabilityAccess(ctx, userId, "connectedApps"))) {
+      throw new ConvexError(CONNECT_PAID_ONLY);
+    }
     // Refuse a new row past the per-user server cap before any Composio call
     // (the name lookup below can reach Composio). Reconnects always pass.
     const allowed: boolean = await ctx.runQuery(internal.connectors.rows.connectorRowAllowed, {
