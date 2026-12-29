@@ -45,6 +45,7 @@ import type * as axiom from "../axiom.js";
 import type * as billing_balanceLocks from "../billing/balanceLocks.js";
 import type * as billing_creditsCheckout from "../billing/creditsCheckout.js";
 import type * as billing_replyHolds from "../billing/replyHolds.js";
+import type * as billing_usageFunding from "../billing/usageFunding.js";
 import type * as braintrust from "../braintrust.js";
 import type * as braintrustContext from "../braintrustContext.js";
 import type * as builtinSkills_brandResources from "../builtinSkills/brandResources.js";
@@ -375,6 +376,7 @@ declare const fullApi: ApiFromModules<{
   "billing/balanceLocks": typeof billing_balanceLocks;
   "billing/creditsCheckout": typeof billing_creditsCheckout;
   "billing/replyHolds": typeof billing_replyHolds;
+  "billing/usageFunding": typeof billing_usageFunding;
   braintrust: typeof braintrust;
   braintrustContext: typeof braintrustContext;
   "builtinSkills/brandResources": typeof builtinSkills_brandResources;

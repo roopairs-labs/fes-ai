@@ -73,6 +73,26 @@ test("free, unlimited, and signed-out customers cannot open checkout", async () 
   expect(payloads).toHaveLength(0);
 });
 
+test("only an active seat reaches checkout in an invite-only deployment", async () => {
+  vi.stubEnv("FES_ACCESS_MODE", "invite_only");
+  const t = convexTest(schema, files);
+  const session = t.withIdentity({ subject: "buyer" });
+  await expect(session.action(start, { amount: 5 })).rejects.toThrow();
+  expect(payloads).toHaveLength(0);
+
+  await t.run(async (ctx) => {
+    const workspaceId = await ctx.db.insert("workspaces", {
+      name: "Test workspace", ownerUserId: "buyer", kind: "company", createdAt: 1,
+    });
+    await ctx.db.insert("memberships", {
+      workspaceId, userId: "buyer", email: "buyer@example.test", role: "owner",
+      status: "active", createdAt: 1, updatedAt: 1,
+    });
+  });
+  await expect(session.action(start, { amount: 5 })).resolves.toEqual({ url: fixtureUrl });
+  expect(payloads).toHaveLength(1);
+});
+
 test.each([
   [202, fixtureUrl],
   [200, null],
