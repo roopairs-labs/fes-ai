@@ -17,7 +17,7 @@ import { ALL_MODULES } from "./registry";
 
 const modules = import.meta.glob("/convex/**/*.ts");
 const CHAT_COMPLETIONS = "https://openrouter.ai/api/v1/chat/completions";
-const APP_TOOLS = ["mcp_list_tools", "mcp_call_tool", "suggestIntegrations"];
+const APP_TOOLS = ["mcp_list_tools", "mcp_call_tool", "read_app_answer", "suggestIntegrations"];
 
 type Content = string | { text?: string }[];
 type ChatRequest = {

@@ -51,6 +51,24 @@ const ERRORS: Record<string, object> = {
   },
 };
 
+/** A site with more equipment than fits in front of the model, and one where
+ *  Tracker sends the first page of its list. */
+export const LONG_SITE = "Long site";
+export const PAGED_SITE = "Paged site";
+export const LONG_LIST = 1_203;
+const assets = (count: number) =>
+  Array.from({ length: count }, (_, index) => ({
+    id: `asset-${index + 1}`,
+    kind: index % 3 === 0 ? "Boiler" : "Cooler",
+    repairs: index % 2 === 0 ? 19.99 : "-0.50",
+    note: "Checked in the spring, runs as it should",
+  }));
+const LISTS: Record<string, () => object> = {
+  [LONG_SITE]: () => ({ assets: assets(LONG_LIST), has_more: false }),
+  [PAGED_SITE]: () => ({ assets: assets(100), total_count: 320 }),
+};
+const listed = (list: object) => ({ result: { content: [{ type: "text", text: JSON.stringify(list) }] } });
+
 export async function answerTracker(request: Request): Promise<Response> {
   switch (new URL(request.url).pathname) {
     case "/":
@@ -91,8 +109,9 @@ async function answerMcp(request: Request): Promise<Response> {
   note(secret, method);
   if (!good || revoked.has(secret)) return new Response("Unauthorized", { status: 401 });
   if (id === undefined) return new Response(null, { status: 202 });
-  const error = method === "tools/call" ? ERRORS[params?.arguments?.site ?? ""] : undefined;
-  return Response.json({ jsonrpc: "2.0", id, ...(error ?? { result: RESULTS[method] }) });
+  const site = method === "tools/call" ? (params?.arguments?.site ?? "") : "";
+  const list = LISTS[site]?.();
+  return Response.json({ jsonrpc: "2.0", id, ...(ERRORS[site] ?? (list ? listed(list) : { result: RESULTS[method] })) });
 }
 
 /** The page someone allows FES AI on. The browser shows it, not this server,
