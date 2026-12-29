@@ -4,7 +4,7 @@ import { bestEffort } from "../inference/bestEffort";
 import type { ModelRoute } from "../inference/modelRoute";
 import type { ReplyAttempt } from "../inference/replyAttempt";
 import { isOutOfMoney } from "../modelKeys/plainRefusals";
-import { modelKeySentinel, resolveOpenRouterKey, savedKeyProblem } from "../modelKeys/resolve";
+import { modelKeySentinel, resolveOpenRouterKey } from "../modelKeys/resolve";
 import { resolveReplyKey, type ReplyKeyDecision } from "../workspaceModelKeys/reply";
 import type { CompanyKeyFunding } from "../workspaceModelKeys/tables";
 import { planProblemOf } from "./chat";
@@ -54,21 +54,15 @@ export async function moveIfRanOut(
   await bestEffort("reply move", ctx.runMutation(internal.aiPlans.runOut.move, { ...reply, ranOut }));
 }
 
-/** The OpenRouter key for a reply. One that hasn't moved goes by
- *  workspaceModelKeys/reply.ts. One that moved to credits runs on FES AI's key
- *  only, and one that moved to their own key runs on no other. */
+/** The OpenRouter key for a reply no saved key was bound to
+ *  (modelKeys/direct.ts). One that moved to credits runs on FES AI's key only. */
 export async function replyKeyFor(
   ctx: ActionCtx,
   userId: string,
   { movedTo, companyKey }: { movedTo?: SwitchedReply["to"]; companyKey?: CompanyKeyFunding },
 ): Promise<ReplyKeyDecision> {
-  if (!movedTo) return await resolveReplyKey(ctx, userId, companyKey);
-  const onCredits = movedTo.kind === "credits";
-  const key = await resolveOpenRouterKey(ctx, onCredits ? null : userId);
+  if (movedTo?.kind !== "credits") return await resolveReplyKey(ctx, userId, companyKey);
+  const key = await resolveOpenRouterKey(ctx, null);
   if (!key.ok) return { outcome: "stop", content: modelKeySentinel(key.problem) };
-  if (!onCredits && key.source !== "user") {
-    const problem = (await savedKeyProblem(ctx, userId)) ?? "key_gone";
-    return { outcome: "stop", content: modelKeySentinel(problem) };
-  }
   return { outcome: "use", route: { kind: "openrouter", apiKey: key.apiKey, source: key.source } };
 }

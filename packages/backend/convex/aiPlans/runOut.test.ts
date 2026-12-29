@@ -1,7 +1,7 @@
 /// <reference types="vite/client" />
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 
-import { api } from "../_generated/api";
+import { api, internal } from "../_generated/api";
 import { as, KEYS } from "../modelKeys/ownKeys.fixtures";
 import { planSentinel } from "./problems";
 import {
@@ -149,6 +149,27 @@ describe("Use my next plan or key", () => {
     expect(reply).toMatchObject({ status: "complete", model: SLUG, ownKey: "openrouter" });
     expect(asked.at(-1)).toMatchObject({ who: "openrouter", key: KEYS.openrouter });
     expect(asked.map(({ key }) => key)).not.toContain(SHARED_KEY);
+  });
+
+  test("passes over an OpenRouter key that isn't known to work", async () => {
+    const t = await setup();
+    const { who } = startProviders();
+    await listModel(t);
+    await saveKey(t, "openai");
+    await saveKey(t, "openrouter");
+    await t.run(async (ctx) => {
+      const keys = await ctx.db.query("userModelKeys").collect();
+      await ctx.db.patch(keys.find((key) => key.provider === "openrouter")!._id, { status: "unverified" });
+    });
+    await connect(t, "chatgpt");
+    await inOrder(t, "openai", "openrouter", "chatgpt");
+    await choose(t, "next");
+    const { assistantId, streamId } = await send(t, SLUG);
+    const move = { assistantId, streamId: streamId!, ranOut: { kind: "key" as const, provider: "openai" as const } };
+    await t.mutation(internal.aiPlans.runOut.move, move);
+
+    expect((await replies(t))[0]!.switched?.to).toEqual({ kind: "plan", provider: "chatgpt" });
+    expect(who()).toEqual([]);
   });
 
   test("goes on past a second one that's out, and says both", async () => {

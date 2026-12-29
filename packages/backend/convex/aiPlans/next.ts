@@ -66,7 +66,9 @@ async function onPlan(
   return model ? planModelName({ provider, modelId: model.id }) : null;
 }
 
-/** As onPlan, for a saved key. OpenRouter serves Auto whatever else it has. */
+/** As onPlan, for a saved key. OpenRouter serves Auto whatever else it has, and
+ *  as for a message sent on it (modelKeys/sentOn.ts), only a key known to work
+ *  will do. */
 async function onKey(
   ctx: QueryCtx,
   userId: string,
@@ -74,7 +76,8 @@ async function onKey(
   wanted: Wanted | null,
 ): Promise<string | null> {
   const key = await findKey(ctx, userId, provider);
-  if (!key || key.status === "invalid" || (await holdOn(ctx, userId, key))) return null;
+  if (!key || (await holdOn(ctx, userId, key))) return null;
+  if (key.status === "invalid" || (provider === "openrouter" && key.status !== "valid")) return null;
   const listed = await listedModels(ctx);
   if (provider === "openrouter") {
     return listed.find(({ slug }) => slug === wanted?.slug)?.slug ?? "Auto";
