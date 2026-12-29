@@ -135,6 +135,7 @@ import type * as inference_appAnswers_amounts from "../inference/appAnswers/amou
 import type * as inference_appAnswers_completeness from "../inference/appAnswers/completeness.js";
 import type * as inference_appAnswers_keptAnswers from "../inference/appAnswers/keptAnswers.js";
 import type * as inference_appAnswers_notes from "../inference/appAnswers/notes.js";
+import type * as inference_appAnswers_partialReply from "../inference/appAnswers/partialReply.js";
 import type * as inference_appAnswers_query from "../inference/appAnswers/query.js";
 import type * as inference_appAnswers_readKept from "../inference/appAnswers/readKept.js";
 import type * as inference_appAnswers_shape from "../inference/appAnswers/shape.js";
@@ -503,6 +504,7 @@ declare const fullApi: ApiFromModules<{
   "inference/appAnswers/completeness": typeof inference_appAnswers_completeness;
   "inference/appAnswers/keptAnswers": typeof inference_appAnswers_keptAnswers;
   "inference/appAnswers/notes": typeof inference_appAnswers_notes;
+  "inference/appAnswers/partialReply": typeof inference_appAnswers_partialReply;
   "inference/appAnswers/query": typeof inference_appAnswers_query;
   "inference/appAnswers/readKept": typeof inference_appAnswers_readKept;
   "inference/appAnswers/shape": typeof inference_appAnswers_shape;
