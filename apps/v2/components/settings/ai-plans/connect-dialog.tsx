@@ -35,7 +35,7 @@ export function ConnectForm({
   const [error, setError] = useState<string | null>(null);
   const { paragraphs, agreement } = planNotice(provider);
 
-  /* Someone who closes this while it's starting still has to hear if it failed. */
+  /* Someone who goes to another page while it's starting still has to hear if it failed. */
   const here = useRef(true);
   useEffect(() => {
     here.current = true;
@@ -104,16 +104,23 @@ export type Asking = { provider: AiPlanProvider; open: boolean };
 export function ConnectDialog({
   asking,
   onConnect,
+  onCancel,
   onClose,
 }: {
   asking: Asking | null;
   onConnect: (provider: AiPlanProvider) => Promise<unknown>;
+  /** Closed by the person, also while the sign-in is starting. */
+  onCancel: (provider: AiPlanProvider) => void;
   onClose: () => void;
 }) {
   if (!asking) return null;
   const { provider, open } = asking;
+  const cancel = () => {
+    onCancel(provider);
+    onClose();
+  };
   return (
-    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
+    <Dialog open={open} onOpenChange={(next) => !next && cancel()}>
       <DialogContent
         className="top-[12vh] max-h-[80dvh] overflow-y-auto"
         /* The button that opened this goes away once the sign-in starts. */
@@ -123,7 +130,7 @@ export function ConnectDialog({
           provider={provider}
           onConnect={onConnect}
           onDone={onClose}
-          onCancel={onClose}
+          onCancel={cancel}
         />
       </DialogContent>
     </Dialog>
