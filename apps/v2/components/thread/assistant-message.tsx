@@ -531,7 +531,7 @@ function ErrorBanner({
         />
         <div className="min-w-0">
           <div className="text-[14px]/5 font-medium">{headline}</div>
-          <div className="mt-0.5 text-[13px]/5 text-muted-foreground">
+          <div className="mt-0.5 text-[13px]/5 break-words text-muted-foreground">
             {subline}
             {error.kind === "ai_plan" && error.problem === "limit_reached" && (
               <PlanLimitEnds provider={error.provider} />
