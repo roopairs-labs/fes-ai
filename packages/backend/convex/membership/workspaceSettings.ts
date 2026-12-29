@@ -41,7 +41,8 @@ export const ownConnections = query({
   },
 });
 
-/** Turning it off deletes nothing: what members saved is kept and not used. */
+/** Turning it off deletes nothing: what members saved is kept and not used.
+ *  Writes nothing while there is no such thing to allow. */
 export const setOwnConnections = existingSeatMutation({
   args: { expectedWorkspaceId: v.id("workspaces"), allowed: v.boolean() },
   returns: v.null(),
@@ -50,6 +51,7 @@ export const setOwnConnections = existingSeatMutation({
     if (member.workspaceId !== expectedWorkspaceId) {
       throw appError("WORKSPACE_CHANGED", "Your workspace changed. Reload and try again.");
     }
+    if (!hasControls(member.userId)) return null;
     const workspace = (await ctx.db.get(member.workspaceId))!;
     if ((workspace.allowOwnConnections !== false) === allowed) return null;
     await ctx.db.patch(member.workspaceId, { allowOwnConnections: allowed });
