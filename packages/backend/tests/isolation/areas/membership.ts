@@ -103,6 +103,12 @@ export const membership = defineArea({
     on.mutation(api.membership.workspaceSettings.rename, (side) => ({
       expectedWorkspaceId: side.workspaceId, name: "Night Shift Refrigeration",
     })),
+    on.query(api.membership.workspaceSettings.ownConnections, () => ({}), {
+      acmeGets: (answer) => (answer as { allowed: boolean } | null)?.allowed === true,
+    }),
+    on.mutation(api.membership.workspaceSettings.setOwnConnections, (side) => ({
+      expectedWorkspaceId: side.workspaceId, allowed: false,
+    })),
     on.query(api.membership.members.list, () => ({})),
     on.mutation(api.membership.members.setRole, (side) => ({ membershipId: side.memberSeat, role: "admin" })),
     on.mutation(

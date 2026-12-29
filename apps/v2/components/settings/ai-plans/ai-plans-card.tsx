@@ -10,12 +10,14 @@ import { showToast } from "@/lib/toasts";
 import { SettingsCard, SettingsGroupHeader, SettingsRow } from "../settings-rows";
 import { ConnectDialog, type Asking } from "./connect-dialog";
 import { PlanRow } from "./plan-row";
+import { PlanUsagePlaceholder } from "./plan-usage";
 import { useAiPlans } from "./use-ai-plans";
 
 /* Settings > Models: the AI plans a person can connect. Not there at all while
    no provider is switched on for them. */
 export function AiPlansCard() {
-  const { plans, expected, failed, retry, connect, giveUp, cancel, disconnect } = useAiPlans();
+  const { plans, expected, limits, failed, retry, connect, giveUp, cancel, disconnect, setPaused } =
+    useAiPlans();
   const [asking, setAsking] = useState<Asking | null>(null);
 
   /* A page that's left stays mounted off screen, and the dialog would still be
@@ -42,11 +44,20 @@ export function AiPlansCard() {
 
   return (
     <div className="mb-6">
-      <SettingsGroupHeader title="Your AI plans" description="Use a plan you already pay for." />
+      <SettingsGroupHeader
+        title="Your AI plans"
+        description={
+          plans?.some((plan) => plan.workspaceOff)
+            ? "Your workspace turned off using your own plans. Nothing was deleted."
+            : "Use a plan you already pay for."
+        }
+      />
       <SettingsCard>
         {!plans &&
           expected.map((provider) => (
-            <SettingsRow key={provider} title={planName(provider)} description={"\u00a0"} />
+            <SettingsRow key={provider} title={planName(provider)} description={"\u00a0"}>
+              {limits[provider] ? <PlanUsagePlaceholder lines={limits[provider]} /> : null}
+            </SettingsRow>
           ))}
         {plans?.map((plan) => {
           const { provider } = plan;
@@ -58,6 +69,12 @@ export function AiPlansCard() {
               onConnect={() => setAsking({ provider, open: true })}
               onCancel={() => attempt(cancel(provider), `Couldn't cancel the ${name} sign-in. Try again?`)}
               onDisconnect={() => attempt(disconnect(provider), `Couldn't disconnect ${name}. Try again?`)}
+              onPause={(paused) =>
+                attempt(
+                  setPaused(provider, paused),
+                  `Couldn't ${paused ? "pause" : "resume"} ${name}. Try again?`,
+                )
+              }
             />
           );
         })}

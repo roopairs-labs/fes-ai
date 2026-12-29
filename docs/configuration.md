@@ -91,9 +91,11 @@ and never moves to another key by itself. The built-in choices (Auto, Fast and
 the rest), locked chats, voice input, image painting, titles and compaction
 stay with OpenRouter.
 
-**Don't set it on a deployment people use yet.** On the shared key the model
-menu still offers only the free model, so someone there can't pick the models
-their key is for.
+Once an AI plan or one of those keys can be used here, people can pause a plan
+or a key without removing it, and a workspace's owners and admins can turn
+members' own plans and keys off in Settings > Workspace. A message that was
+sent on a plan or key that is off by the time it's answered says so. Without
+either switch, none of this shows or has any effect.
 
 A key is checked by listing the provider's models, which costs nothing and
 can't tell whether the account has money left. A key the provider turns down

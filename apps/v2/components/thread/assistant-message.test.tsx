@@ -47,7 +47,7 @@ function bannerAt(now: number, message: Partial<ChatMessage>): string {
   return htmlAt(now, message).replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ").trim();
 }
 
-function htmlAt(now: number, message: Partial<ChatMessage>): string {
+function htmlAt(now: number, message: Partial<ChatMessage>, props: { onUseDefault?: () => void } = {}): string {
   setSystemTime(new Date(now));
   return renderToStaticMarkup(
     <AppRouterContext.Provider value={{} as AppRouterInstance}>
@@ -62,6 +62,7 @@ function htmlAt(now: number, message: Partial<ChatMessage>): string {
             ...message,
           }}
           onRetry={() => {}}
+          {...props}
         />
       </PathnameContext.Provider>
     </AppRouterContext.Provider>,
@@ -139,4 +140,15 @@ test("a plan that couldn't answer keeps its words and its retry, also after an a
   expect(banner).toContain("We couldn't reach ChatGPT.");
   expect(banner).toContain("Try again");
   expect(banner).toContain("AI is turned off in Acme Jobs.");
+});
+
+test("a message whose OpenRouter key is off or gone offers FES AI, and one that was refused doesn't", () => {
+  const offered = (problem: string) =>
+    htmlAt(REFUSED_AT, { content: `__MODEL_KEY__:${problem}` }, { onUseDefault: () => {} }).includes(
+      "Use FES AI for this chat",
+    );
+  expect(offered("key_paused")).toBe(true);
+  expect(offered("key_workspace_off")).toBe(true);
+  expect(offered("key_gone")).toBe(true);
+  expect(offered("key_invalid")).toBe(false);
 });

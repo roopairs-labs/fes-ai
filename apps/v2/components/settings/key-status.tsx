@@ -2,6 +2,8 @@ import {
   IconAlertTriangle,
   IconAlertTriangleFilled,
   IconCheck,
+  IconLockFilled,
+  IconPlayerPauseFilled,
 } from "@tabler/icons-react";
 import type { ModelKeyView } from "@whirl/backend/convex/modelKeys/manage";
 import { KEY_PROVIDERS } from "@whirl/backend/convex/modelKeys/providers";
@@ -10,8 +12,30 @@ import { formatRelative } from "@/lib/relative-time";
 
 /** One line on where a saved key stands. The words say it; the color only
  *  helps. */
-export function KeyStatus({ saved }: { saved: ModelKeyView }) {
+export function KeyStatus({ saved, workspaceOff }: { saved: ModelKeyView; workspaceOff?: boolean }) {
   const ending = <span>Ends in {saved.last4}</span>;
+  if (workspaceOff) {
+    return (
+      <>
+        {ending} ·{" "}
+        <span>
+          <IconLockFilled size={11} className="mr-0.5 -mt-px inline" />
+          Not in use
+        </span>
+      </>
+    );
+  }
+  if (saved.paused) {
+    return (
+      <>
+        {ending} ·{" "}
+        <span>
+          <IconPlayerPauseFilled size={11} className="mr-0.5 -mt-px inline" />
+          Paused
+        </span>
+      </>
+    );
+  }
   if (saved.status === "valid") {
     return (
       <>
