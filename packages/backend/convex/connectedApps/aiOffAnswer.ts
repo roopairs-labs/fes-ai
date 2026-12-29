@@ -38,6 +38,11 @@ export function throwIfAiOff(url: string, operation: string, refusal: unknown): 
   if (saysAiOff(url, [refusal])) throw new McpAiOffError(operation);
 }
 
+/** Whether the app cut a call off and says it can't tell if it ran. Its code for
+ *  AI being off then doesn't mean that nothing happened. */
+export const mayHaveRun = (error: { data?: unknown }): boolean =>
+  (error.data as { outcome?: unknown } | null | undefined)?.outcome === "unknown";
+
 /** What went wrong with a request that got an HTTP error. Throws McpAiOffError
  *  when that is AI being off. */
 export async function httpFailure(url: string, operation: string, response: Response): Promise<McpFailureDiagnostic> {

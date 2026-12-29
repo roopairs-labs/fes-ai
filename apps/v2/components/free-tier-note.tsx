@@ -17,6 +17,7 @@ export function FreeTierNote({
   modelName,
   keyTrouble,
   own,
+  canAddKey = true,
   rowClassName,
   onGoToKey,
 }: {
@@ -27,6 +28,8 @@ export function FreeTierNote({
   keyTrouble?: string | null;
   /** The picked model, when the person's plan or key pays for it. */
   own?: { modelName: string; source: string };
+  /** False where their workspace doesn't let them use a key of their own. */
+  canAddKey?: boolean;
   rowClassName: string;
   onGoToKey: () => void;
 }) {
@@ -41,10 +44,12 @@ export function FreeTierNote({
           : `${keyTrouble ? `${keyTrouble}, so every` : "Every"} reply runs on ${name}, a fast model.`}{" "}
         {freeMessagesLeftLabel(freeTier)} Resets {resets}.
       </div>
-      <button type="button" className={rowClassName} onClick={onGoToKey}>
-        <IconKeyFilled size={15} className="shrink-0 text-muted-foreground" />
-        {keyTrouble ? "Check your key" : "Add your key"} for every model
-      </button>
+      {canAddKey && (
+        <button type="button" className={rowClassName} onClick={onGoToKey}>
+          <IconKeyFilled size={15} className="shrink-0 text-muted-foreground" />
+          {keyTrouble ? "Check your key" : "Add your key"} for every model
+        </button>
+      )}
     </>
   );
 }

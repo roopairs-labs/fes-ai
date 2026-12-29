@@ -1,4 +1,5 @@
 import type { MutationCtx, QueryCtx } from "../_generated/server";
+import { holdOn } from "../aiPlans/controls";
 import { activeMembershipFor } from "../membership/guard";
 import type { CompanyKeyFunding } from "./tables";
 import { companyKeyOn } from "./switch";
@@ -9,7 +10,8 @@ import { companyKeyOn } from "./switch";
    and the field is not written, so a release can still be reverted. A
    missing field is not a company key: a later retry does not pick one up.
    Once the switch is on, null means the same, and is what a fresh send
-   stores when this reply is not on a company key. Does not open a cipher. */
+   stores when this reply is not on a company key. Their own key comes first,
+   unless it is turned off (aiPlans/controls.ts). Does not open a cipher. */
 
 const PROVIDER = "openrouter";
 
@@ -22,7 +24,7 @@ export async function companyKeyChoiceForSend(
     .query("userModelKeys")
     .withIndex("by_userId_and_provider", (q) => q.eq("userId", userId).eq("provider", PROVIDER))
     .unique();
-  if (own) return null;
+  if (own && !(await holdOn(ctx, userId, own))) return null;
   const seat = await activeMembershipFor(ctx, userId);
   if (!seat) return null;
   const [row] = await ctx.db

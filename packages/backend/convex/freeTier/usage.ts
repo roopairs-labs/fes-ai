@@ -1,6 +1,7 @@
 import { v } from "convex/values";
 
 import { internal } from "../_generated/api";
+import { holdOn } from "../aiPlans/controls";
 import {
   internalMutation,
   type DatabaseReader,
@@ -252,7 +253,9 @@ export const status = query({
         q.eq("userId", identity.subject).eq("provider", "openrouter"),
       )
       .unique();
-    if (ownKey?.status === "valid") return { active: false };
+    if (ownKey?.status === "valid" && !(await holdOn(ctx, identity.subject, ownKey))) {
+      return { active: false };
+    }
 
     const config = readFreeTierConfig();
     const [override, pool] = await Promise.all([

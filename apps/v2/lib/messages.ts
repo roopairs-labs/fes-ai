@@ -22,6 +22,7 @@ import type { FesResult } from "@whirl/backend/convex/fes/schemas";
 import type { FesDataSheet } from "@whirl/backend/convex/fesData/sheet/types";
 import { readPlanSentinel, type PlanProblem } from "@whirl/backend/convex/aiPlans/problems";
 import type { AiPlanProvider } from "@whirl/backend/convex/aiPlans/tables";
+import { readHeldReply, type SignedOutApp } from "@whirl/backend/convex/connectedApps/heldReply";
 import { MODEL_KEY_PROVIDERS } from "@whirl/backend/convex/modelKeys/providers";
 import type { ModelKeyProvider } from "@whirl/backend/convex/modelKeys/tables";
 import type { StoreSearchResult } from "@whirl/backend/convex/storeSearch/types";
@@ -289,6 +290,8 @@ export type ModelKeyProblem =
   | "locked_no_key"
   | "key_invalid"
   | "key_unverified"
+  | "key_paused"
+  | "key_workspace_off"
   | "key_gone";
 export type FreeCapReason = "user" | "workspace" | "global";
 
@@ -298,6 +301,7 @@ export type MessageError =
   | { kind: "model_key"; problem: ModelKeyProblem; provider: ModelKeyProvider }
   | { kind: "ai_plan"; problem: PlanProblem; provider: AiPlanProvider }
   | { kind: "free_cap"; reason: FreeCapReason }
+  | { kind: "sign_in_first"; apps: SignedOutApp[] }
   | { kind: "generic"; detail?: string };
 
 /* Isolate/system errors read like stack traces to a person. Map the known
@@ -321,6 +325,8 @@ export function parseMessageError(content: string): MessageError {
     };
   }
   if (content === OVERLOAD_SENTINEL) return { kind: "overload" };
+  const heldFor = readHeldReply(content);
+  if (heldFor) return { kind: "sign_in_first", apps: heldFor };
   const plan = readPlanSentinel(content);
   if (plan) return { kind: "ai_plan", ...plan };
   if (content.startsWith(MODEL_KEY_SENTINEL_PREFIX)) {
@@ -332,6 +338,8 @@ export function parseMessageError(content: string): MessageError {
         problem === "locked_no_key" ||
         problem === "key_invalid" ||
         problem === "key_unverified" ||
+        problem === "key_paused" ||
+        problem === "key_workspace_off" ||
         problem === "key_gone"
           ? problem
           : "no_key",

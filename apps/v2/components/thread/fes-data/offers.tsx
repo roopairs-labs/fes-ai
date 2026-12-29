@@ -44,8 +44,9 @@ export function Offers({ offers }: { offers: FesDataOffer[] }) {
     <ul className={cn(WELL, "flex flex-col divide-y divide-border/60 px-4")}>
       {offers.map((offer, index) => {
         const current = offerIsCurrent(offer.staleAfter, now);
-        /* A figure that isn't a value can't carry its own date, so the offer does. */
-        const undated = !current && [offer.price, offer.availability].some(({ certainty }) => certainty !== "confirmed");
+        /* An old value carries its own day below. A current one doesn't, and
+           nor does anything that isn't a value, so the offer says it. */
+        const dayNeeded = current || [offer.price, offer.availability].some(({ certainty }) => certainty !== "confirmed");
         return (
           <li key={index} className="flex flex-col gap-2 py-3.5">
             <p className="text-[13px]/5 break-words">
@@ -54,9 +55,9 @@ export function Offers({ offers }: { offers: FesDataOffer[] }) {
               </span>
               <span className="text-muted-foreground"> · {offer.condition}</span>
             </p>
-            {undated && (
+            {dayNeeded && (
               <p className="text-[12.5px]/5 text-muted-foreground">
-                Seen {formatDay(offer.seenAt)}. It may have changed since.
+                Seen {formatDay(offer.seenAt)}.{!current && " It may have changed since."}
               </p>
             )}
             <Figure name="Price" answer={offer.price} current={current} seenAt={offer.seenAt} />

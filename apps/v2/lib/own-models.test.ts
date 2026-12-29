@@ -3,15 +3,19 @@
 import { describe, expect, test } from "bun:test";
 
 import { CHAT_MODELS, wireModel, type ComposerModel } from "./models";
-import { answeringModel, composerLineup, lostPickNotice, type OwnModels } from "./own-models";
+import { answeringModel, composerLineup, lostPickNotice, NO_KEY_STATE, type OwnModels } from "./own-models";
 
 const PLAN_MODEL = "chatgpt:gpt-5.5";
 const SLUG = "openai/gpt-5.4";
 const PLAN = { id: "gpt-5.5", name: "GPT-5.5", vision: true, reasoning: true };
 
 const catalog: ComposerModel = { ...CHAT_MODELS[0]!, key: SLUG, name: "GPT-5.4" };
-const none: OwnModels = { plans: [], keyed: [] };
-const planned: OwnModels = { plans: [{ provider: "chatgpt", models: [PLAN] }], keyed: [] };
+const none: OwnModels = { plans: [], keyed: [], state: NO_KEY_STATE };
+const planned: OwnModels = { ...none, plans: [{ provider: "chatgpt", models: [PLAN] }] };
+const held = (reason: "paused" | "workspace_off"): OwnModels => ({
+  ...none,
+  state: { ...NO_KEY_STATE, controls: true, held: [{ slug: SLUG, provider: "openai", reason }] },
+});
 
 describe("the name a model is sent by", () => {
   test("a plan's model and a catalog slug ride as they are", () => {
@@ -39,6 +43,10 @@ describe("the composer's lineup", () => {
     expect(lineup(none)).toEqual([catalog]);
   });
 
+  test("leaves out a model whose key is turned off", () => {
+    expect(lineup(held("paused"), SLUG)).toEqual([]);
+  });
+
   test("keeps a picked plan model's name while the server hasn't answered", () => {
     expect(lineup(none, PLAN_MODEL, false).map((model) => model.key)).toEqual([SLUG, PLAN_MODEL]);
     expect(lineup(none, PLAN_MODEL, true).map((model) => model.key)).toEqual([SLUG]);
@@ -62,6 +70,13 @@ describe("a pick that can't be used any more", () => {
     expect(ask(PLAN_MODEL, planned)).toBeNull();
     expect(ask(PLAN_MODEL, none)).toBe("No ChatGPT plan is ready to use, so you're on Auto.");
     expect(ask("chatgpt:gpt-9", planned)).toBe("Your ChatGPT plan doesn't include gpt-9 now, so you're on Auto.");
+  });
+
+  test("says so for a key that is turned off, whatever else could reach the model", () => {
+    expect(ask(SLUG, held("paused"))).toBe("Your OpenAI key is paused, so you're on Auto.");
+    expect(ask(SLUG, held("workspace_off"))).toBe(
+      "Your workspace turned off using your own keys, so you're on Auto.",
+    );
   });
 
   test("says so for a removed key only when the model is out of reach without it", () => {

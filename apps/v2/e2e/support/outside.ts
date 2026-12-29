@@ -25,7 +25,15 @@ import { answerPlans, askedOfPlans, decidePlanSignIn, PLANS_HOST, slowPlanStart 
 import { answerResend, emailsTo } from "./resend";
 import { CLERK_HOST, OUTSIDE_URL } from "./server";
 import { answerStores } from "./stores";
-import { answerTracker, askedOfTracker, setTrackerAi, takeTrackerDown, TRACKER_HOST } from "./tracker";
+import {
+  answerTracker,
+  askedOfTracker,
+  endTrackerSignIn,
+  lastRecordCall,
+  setTrackerAi,
+  takeTrackerDown,
+  TRACKER_HOST,
+} from "./tracker";
 import { answerWeather } from "./weather";
 
 /* Everything outside this machine, as far as the app can tell. The backend
@@ -136,6 +144,7 @@ async function answerPageOrTest(request: Request): Promise<Response> {
         composio: askedOfComposio(url.searchParams.get("person")),
         plans: askedOfPlans(url.searchParams.get("code")),
         tracker: askedOfTracker(url.searchParams.get("secret")),
+        trackerRecordCall: lastRecordCall(url.searchParams.get("secret")),
       });
     case "PUT /acme-job-receipt":
       holdAcmeJobReceipt(await request.json());
@@ -144,6 +153,9 @@ async function answerPageOrTest(request: Request): Promise<Response> {
       return Response.json(emailsTo(url.searchParams.get("to")));
     case "DELETE /tracker":
       takeTrackerDown(url.searchParams.get("secret") ?? "");
+      return new Response(null, { status: 204 });
+    case "DELETE /tracker/sign-in":
+      endTrackerSignIn(url.searchParams.get("secret") ?? "");
       return new Response(null, { status: 204 });
     case "PUT /tracker/ai":
       setTrackerAi(url.searchParams.get("secret") ?? "", (await request.json()).on);

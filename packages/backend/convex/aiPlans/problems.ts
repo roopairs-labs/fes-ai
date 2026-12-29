@@ -8,6 +8,8 @@ export type PlanProblem =
   | "needs_reconnect"
   /** Signed in again since the reply started. */
   | "reconnected"
+  | "paused"
+  | "workspace_off"
   | "limit_reached"
   | "not_included"
   | "no_answer";
@@ -17,6 +19,8 @@ const PROBLEMS: Record<PlanProblem, (name: string) => string> = {
   not_connected: (name) => `Your ${name} plan isn't connected.`,
   needs_reconnect: (name) => `Sign in to your ${name} plan again in Settings > Models.`,
   reconnected: (name) => `Your ${name} plan was connected again during this reply. Try again.`,
+  paused: (name) => `Your ${name} plan is paused.`,
+  workspace_off: (name) => `Your workspace turned off using your own ${name} plan.`,
   limit_reached: (name) => `Your ${name} plan has reached its limit.`,
   not_included: (name) => `Your ${name} plan doesn't include this.`,
   no_answer: (name) => `We couldn't reach ${name}. Try again in a moment.`,

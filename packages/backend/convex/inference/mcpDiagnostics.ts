@@ -761,6 +761,10 @@ export function isAuthFailure(diagnostic: McpFailureDiagnostic): boolean {
   return connecting && (status === 403 || code === "FORBIDDEN");
 }
 
+/** Whether the app turned the sign-in itself down, and not only this request:
+ *  HTTP 401, which is what MCP servers send for that. */
+export const isRefusedSignIn = ({ status }: McpFailureDiagnostic): boolean => status === 401;
+
 /** Failures whose reason is already a sentence for the person. */
 const PLAIN_REASONS = new Set(["BAD_ADDRESS", "RESPONSE_TOO_LARGE", MISSING_PERMISSION, APP_CALLS_USED_UP, AI_OFF]);
 /** JSON-RPC's code for a protocol version the server doesn't speak. */
