@@ -410,13 +410,6 @@ describe("a reply keeps the company key it was sent on", () => {
 
     await ownKey(t, "invalid");
     expect(await t.run((ctx) => companyKeyChoiceForSend(ctx, "ann"))).toBeNull();
-
-    vi.stubEnv("FES_COMPANY_KEY", "");
-    const other = convexTest(schema, modules);
-    const elsewhere = await workspace(other);
-    await seat(other, elsewhere);
-    await companyKey(other, elsewhere, "valid");
-    expect(await other.run((ctx) => companyKeyChoiceForSend(ctx, "ann"))).toBeNull();
   });
 
   test("moving a failed reply to FES AI drops the company key it was sent on", async () => {
@@ -464,6 +457,101 @@ describe("a reply keeps the company key it was sent on", () => {
     const picked = await resolveReplyKey(actionCtx(t), "ann", moved?.companyKey);
     expect(picked).toMatchObject({ outcome: "use", route: { source: "deployment" } });
     expect(await t.run((ctx) => ctx.db.get(keyId))).not.toBeNull();
+  });
+
+  test("with the switch off, a send, a waiting message and Use FES AI store no companyKey field", async () => {
+    vi.stubEnv("FES_COMPANY_KEY", "");
+    vi.stubEnv("OPENROUTER_API_KEY", DEPLOYMENT);
+    const t = convexTest(schema, modules);
+    streaming.register(t);
+    const acme = await workspace(t);
+    await seat(t, acme);
+    await companyKey(t, acme, "valid");
+    const as = t.withIdentity({ subject: "ann", issuer: ISSUER, tokenIdentifier: `${ISSUER}|ann` });
+
+    const sent = await as.mutation(api.messages.sendUserMessage, { content: "the condenser is loud" });
+    const queued = await as.mutation(api.messageQueue.enqueue, {
+      threadId: sent.threadId,
+      content: "and the fan too",
+    });
+    expect(queued.sentNow).toBe(false);
+
+    const rows = await t.run(async (ctx) => ({
+      messages: await ctx.db.query("messages").collect(),
+      waiting: await ctx.db.query("queuedMessages").collect(),
+    }));
+    expect(rows.messages.length).toBeGreaterThan(0);
+    expect(rows.waiting).toHaveLength(1);
+    for (const row of [...rows.messages, ...rows.waiting]) {
+      expect(row).not.toHaveProperty("companyKey");
+    }
+
+    const user = rows.messages.find((row) => row.role === "user");
+    const whileOff = await resolveReplyKey(actionCtx(t), "ann", user?.companyKey);
+    expect(whileOff).toMatchObject({ outcome: "use", route: { source: "deployment" } });
+    vi.stubEnv("FES_COMPANY_KEY", "on");
+    const onceOn = await resolveReplyKey(actionCtx(t), "ann", user?.companyKey);
+    expect(onceOn).toMatchObject({ outcome: "use", route: { source: "workspace", workspaceId: acme } });
+
+    vi.stubEnv("FES_COMPANY_KEY", "");
+    const failed = await t.run((ctx) =>
+      ctx.db.insert("messages", {
+        threadId: sent.threadId,
+        userId: "ann",
+        role: "assistant",
+        content: "stopped",
+        status: "error",
+        createdAt: 4,
+        updatedAt: 4,
+      }),
+    );
+    await as.mutation(api.messages.resetAssistantMessage, {
+      threadId: sent.threadId,
+      messageId: failed,
+      onDefaultModel: "Auto",
+    });
+    const moved = await t.run((ctx) => ctx.db.get(failed));
+    expect(moved).not.toHaveProperty("companyKey");
+    expect(moved?.model).toBe("Auto");
+  });
+
+  test("Use FES AI still clears a company key the reply already carries when the switch is off", async () => {
+    vi.stubEnv("FES_COMPANY_KEY", "");
+    const t = convexTest(schema, modules);
+    streaming.register(t);
+    const acme = await workspace(t);
+    await seat(t, acme);
+    const keyId = await companyKey(t, acme, "valid");
+    const threadId = await t.run((ctx) =>
+      ctx.db.insert("threads", {
+        userId: "ann",
+        title: "Cooler",
+        titleStatus: "ready",
+        createdAt: 1,
+        updatedAt: 1,
+      }),
+    );
+    const failed = await t.run((ctx) =>
+      ctx.db.insert("messages", {
+        threadId,
+        userId: "ann",
+        role: "assistant",
+        content: "The workspace key was removed, so this reply was not sent.",
+        status: "error",
+        companyKey: { workspaceId: acme, keyId },
+        createdAt: 2,
+        updatedAt: 2,
+      }),
+    );
+    const as = t.withIdentity({ subject: "ann", issuer: ISSUER, tokenIdentifier: `${ISSUER}|ann` });
+
+    await as.mutation(api.messages.resetAssistantMessage, {
+      threadId,
+      messageId: failed,
+      onDefaultModel: "Auto",
+    });
+
+    expect((await t.run((ctx) => ctx.db.get(failed)))?.companyKey).toBeNull();
   });
 
   test("a seat that ends after the route was chosen cannot spend that key", async () => {

@@ -192,6 +192,7 @@ export const enqueue = mutation({
       skills,
     );
     const ownKey = await ownKeyFor(ctx, userId, options?.model);
+    const companyKey = await companyKeyChoiceForSend(ctx, userId);
     const queued = {
       threadId,
       appRecordThreadId: recordPageOf(thread),
@@ -202,7 +203,7 @@ export const enqueue = mutation({
       ...(mentions ? { integrations: mentions } : {}),
       ...(skillMentions ? { skills: skillMentions } : {}),
       options,
-      companyKey: await companyKeyChoiceForSend(ctx, userId),
+      ...(companyKey === undefined ? {} : { companyKey }),
       // Captured now, while there's an identity to read it from: the drain
       // runs from a settle with no caller behind it.
       userName: await displayNameFromIdentity(ctx),

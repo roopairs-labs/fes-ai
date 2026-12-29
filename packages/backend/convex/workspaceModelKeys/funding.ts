@@ -5,21 +5,23 @@ import { companyKeyOn } from "./switch";
 
 /* Which company key a reply is sent on. Chosen once, when the person sends,
    and kept with the message. A later save, removal or seat move does not
-   move a reply that is waiting. Null means this reply is not on a company
-   key, even if one is saved before it runs. Does not open a cipher. */
+   move a reply that is waiting. While the switch is off this is undefined
+   and the field is not written, so a release can still be reverted. Once
+   the switch is on, null means this reply is not on a company key, even if
+   one is saved before it runs. Does not open a cipher. */
 
 const PROVIDER = "openrouter";
 
 export async function companyKeyChoiceForSend(
   ctx: QueryCtx | MutationCtx,
   userId: string,
-): Promise<CompanyKeyFunding> {
+): Promise<CompanyKeyFunding | undefined> {
+  if (!companyKeyOn()) return undefined;
   const own = await ctx.db
     .query("userModelKeys")
     .withIndex("by_userId_and_provider", (q) => q.eq("userId", userId).eq("provider", PROVIDER))
     .unique();
   if (own) return null;
-  if (!companyKeyOn()) return null;
   const seat = await activeMembershipFor(ctx, userId);
   if (!seat) return null;
   const [row] = await ctx.db

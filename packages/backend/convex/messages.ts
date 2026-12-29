@@ -27,6 +27,7 @@ import {
 import { ownKeyFor } from "./modelKeys/sentOn";
 import { resolveSendModel } from "./models";
 import { companyKeyChoiceForSend } from "./workspaceModelKeys/funding";
+import { companyKeyOn } from "./workspaceModelKeys/switch";
 import {
   appendUserTurn,
   assertClientSendId,
@@ -1129,7 +1130,13 @@ export const resetAssistantMessage = mutationGeneric({
       // The free plan's model never thinks.
       thinking: onDefaultModel === "Fast" ? false : (message.thinking ?? false),
       search: message.search ?? false,
-      ...(onDefaultModel ? { ownKey: undefined, companyKey: null } : {}),
+      ...(onDefaultModel ? { ownKey: undefined } : {}),
+      // Null only while the switch is on, or when this reply already carries
+      // the field. Writing it onto a row that never had it would block a
+      // revert of the release.
+      ...(onDefaultModel && (companyKeyOn() || message.companyKey !== undefined)
+        ? { companyKey: null }
+        : {}),
       usageCost: 0,
       ...resetUsageFunding,
       addedMemoryIds: [],
