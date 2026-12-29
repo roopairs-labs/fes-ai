@@ -270,6 +270,7 @@ describe("a free person on their own key, with billing on", () => {
       const at = { createdAt: 1, updatedAt: 1 };
       const integrationId = await ctx.db.insert("integrations", {
         userId: "author", name: "Fixture wiring app", enabled: true, status: "approved", ...at,
+        mcpUrl: "https://wiring.example.test/mcp",
       });
       await ctx.db.insert("mcpServers", {
         userId: BOB.subject, name: "Fixture wiring app", url: "https://wiring.example.test/mcp",
@@ -288,6 +289,40 @@ describe("a free person on their own key, with billing on", () => {
 
     expect(await ask(t)).toMatchObject({ status: "complete" });
     expect(JSON.stringify(modelRequests[0]?.messages)).toContain(removed);
+    close(capability);
+    modelRequests = [];
+    expect(await ask(t)).toMatchObject({ status: "complete" });
+    const prompt = JSON.stringify(modelRequests[0]?.messages);
+    expect(prompt).not.toContain(removed);
+    expect(prompt).toContain(kept);
+  });
+
+  test.each([
+    ["connectedApps", "Fixture catalog connection", "Fixture edited install"],
+    ["customServers", "Fixture edited install", "Fixture catalog connection"],
+  ] as const)("%s follows the saved endpoint, not spelling or an old install link", async (capability, removed, kept) => {
+    const t = await setup();
+    await saveOwnKey(t);
+    await t.run(async (ctx) => {
+      const at = { createdAt: 1, updatedAt: 1 };
+      const integrationId = await ctx.db.insert("integrations", {
+        userId: "author", name: "Fixture store listing", enabled: true, status: "approved", ...at,
+        mcpUrl: "https://wiring.example.test/mcp",
+      });
+      await ctx.db.insert("mcpServers", {
+        userId: BOB.subject, name: "Fixture catalog connection", url: "https://MCP.maintainx.com/mcp/?region=test",
+        enabled: true, ...at,
+      });
+      await ctx.db.insert("mcpServers", {
+        userId: BOB.subject, name: "Fixture edited install", url: "https://parts.example.test/mcp",
+        enabled: true, integrationId, ...at,
+      });
+    });
+
+    expect(await ask(t)).toMatchObject({ status: "complete" });
+    const openPrompt = JSON.stringify(modelRequests[0]?.messages);
+    expect(openPrompt).toContain(removed);
+    expect(openPrompt).toContain(kept);
     close(capability);
     modelRequests = [];
     expect(await ask(t)).toMatchObject({ status: "complete" });

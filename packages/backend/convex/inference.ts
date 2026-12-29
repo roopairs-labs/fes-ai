@@ -5,7 +5,7 @@ import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import { recordContextForTurn } from "./appRecords/prompt";
 import { personalUsageSource } from "./billing/usageFunding";
-import { serverCapability } from "./inference/capabilityGates";
+import { serverCapability } from "./integrationRegistry/serverIdentity";
 import {
   markAttached,
   recordFileThreads,
@@ -329,7 +329,11 @@ export const getRequestForStream = internalQuery({
           return {
             id: row._id,
             revision: await mcpServerRevision(row),
-            capability: serverCapability(row),
+            capability: serverCapability({
+              url: row.url,
+              fromComposio: row.composio !== undefined,
+              storeUrl: listing?.mcpUrl,
+            }),
             ...(row.composio && "toolkit" in row.composio
               ? { preset: row.composio.toolkit.toLowerCase() }
               : {}),

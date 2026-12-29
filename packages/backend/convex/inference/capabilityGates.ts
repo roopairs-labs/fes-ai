@@ -1,6 +1,3 @@
-import type { Doc } from "../_generated/dataModel";
-import { INTEGRATIONS } from "../integrationRegistry/entries";
-
 /* Which capabilities need a paid plan once billing is configured. Each has
    its own switch, off unless it says "on", so configuring billing takes
    nothing away by itself. Without billing nobody is asked for a plan.
@@ -49,14 +46,4 @@ export function readCapabilityGates(env: Env = process.env): CapabilityGates {
       capability, capabilityGateOn(capability, env),
     ]),
   ) as CapabilityGates;
-}
-
-export function serverCapability({
-  url, integrationId, composio,
-}: Pick<Doc<"mcpServers">, "url" | "integrationId" | "composio">): "connectedApps" | "customServers" {
-  if (integrationId !== undefined || composio !== undefined) return "connectedApps";
-  const known = INTEGRATIONS.some((app) =>
-    app.status === "live" && app.connect.kind !== "composio" && app.connect.url === url,
-  );
-  return known ? "connectedApps" : "customServers";
 }

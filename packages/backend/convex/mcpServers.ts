@@ -6,7 +6,8 @@ import { internalMutation, internalQuery } from "./_generated/server";
 import { mcpServerRevision } from "./agentKit/binding";
 import { decryptSecret, encryptSecret } from "./inference/crypto";
 import { hasCapabilityAccess } from "./billing/entitlements";
-import { serverCapability } from "./inference/capabilityGates";
+import { reviewedListing } from "./integrationListing";
+import { serverCapability, type ServerCapability } from "./integrationRegistry/serverIdentity";
 import { McpCallRefusedError, mcpListTools, type McpHeader } from "./inference/mcp";
 import {
   describeMcpFailure,
@@ -82,6 +83,7 @@ type ServerView = {
   // True for rows installed from the integration store — the settings list
   // shows those as integrations, not as hand-added servers.
   fromStore: boolean;
+  capability: ServerCapability;
   authMode: "headers" | "oauth";
   headers: { key: string; hasValue: boolean }[];
   // OAuth status (no tokens/secrets): whether a valid grant is stored.
@@ -117,7 +119,7 @@ function describeForRow(row: Doc<"mcpServers">, failure: McpFailureDiagnostic): 
   });
 }
 
-function toView(row: Doc<"mcpServers">): ServerView {
+function toView(row: Doc<"mcpServers">, storeUrl?: string): ServerView {
   return {
     id: row._id,
     name: row.name,
@@ -126,6 +128,7 @@ function toView(row: Doc<"mcpServers">): ServerView {
     // Composio connectors have their own list, apart from the hand-added
     // servers.
     fromStore: isFromStore(row),
+    capability: serverCapability({ url: row.url, fromComposio: row.composio !== undefined, storeUrl }),
     authMode: row.authMode ?? "headers",
     headers: (row.headers ?? []).map((h) => ({
       key: h.key,
@@ -296,7 +299,9 @@ export const listServers = query({
       .query("mcpServers")
       .withIndex("by_user", (q) => q.eq("userId", identity.subject))
       .collect();
-    return rows.sort((a, b) => a.createdAt - b.createdAt).map(toView);
+    return Promise.all(rows.sort((a, b) => a.createdAt - b.createdAt).map(async (row) =>
+      toView(row, (await reviewedListing(ctx, row.integrationId))?.mcpUrl),
+    ));
   },
 });
 
@@ -446,11 +451,14 @@ export const removeServer = mutation({
 
 // --- Internal helpers used by the action + stream path ----------------------
 
-/** Fetch one server row (with ciphertext) for an owner check inside an action. */
+/** Read the server and its approved Store endpoint in the same snapshot. */
 export const getServerInternal = internalQuery({
   args: { id: v.id("mcpServers") },
-  handler: async (ctx, { id }): Promise<Doc<"mcpServers"> | null> => {
-    return await ctx.db.get(id);
+  handler: async (ctx, { id }): Promise<{ row: Doc<"mcpServers">; storeUrl?: string } | null> => {
+    const row = await ctx.db.get(id);
+    if (!row) return null;
+    const listing = await reviewedListing(ctx, row.integrationId);
+    return { row, storeUrl: listing?.mcpUrl };
   },
 });
 
@@ -617,18 +625,20 @@ export const testConnection = action({
     await refuseWhenTurnedOff(ctx, customerId, "integrations");
 
     let row: Doc<"mcpServers"> | null = null;
+    let storeUrl: string | undefined;
     if (id) {
-      row = await ctx.runQuery(internal.mcpServers.getServerInternal, { id });
-      if (!row || row.userId !== customerId) {
+      const saved = await ctx.runQuery(internal.mcpServers.getServerInternal, { id });
+      if (!saved || saved.row.userId !== customerId) {
         throw new ConvexError(SERVER_GONE_MESSAGE);
       }
+      ({ row, storeUrl } = saved);
     }
     if (row?.composio !== undefined) {
       return { ok: false, toolCount: 0, tools: [], error: CONNECTOR_MESSAGE };
     }
 
     const normalizedUrl = url.trim() === row?.url ? row.url : normalizeUrl(url);
-    const capability = serverCapability(row?.url === normalizedUrl ? row : { url: normalizedUrl });
+    const capability = serverCapability({ url: normalizedUrl, storeUrl });
     if (!(await hasCapabilityAccess(ctx, customerId, capability))) {
       throw new ConvexError(capability === "connectedApps"
         ? "Connected apps are available on paid plans."

@@ -9,8 +9,8 @@ import {
 } from "./_generated/server";
 import { decryptSecret, encryptSecret } from "./inference/crypto";
 import { hasCapabilityAccess } from "./billing/entitlements";
-import { serverCapability } from "./inference/capabilityGates";
 import { INTEGRATIONS } from "./integrationRegistry/entries";
+import { serverCapability } from "./integrationRegistry/serverIdentity";
 import {
   answerIsFrom,
   buildAuthorizationUrl,
@@ -320,13 +320,18 @@ export const startOAuth = action({
     const customerId = identity.subject;
     await refuseWhenTurnedOff(ctx, customerId, "integrations");
 
-    const server = await ctx.runQuery(internal.mcpServers.getServerInternal, {
+    const saved = await ctx.runQuery(internal.mcpServers.getServerInternal, {
       id,
     });
-    if (!server || server.userId !== customerId) {
+    if (!saved || saved.row.userId !== customerId) {
       throw new ConvexError(SERVER_GONE);
     }
-    const capability = serverCapability(server);
+    const { row: server, storeUrl } = saved;
+    const capability = serverCapability({
+      url: server.url,
+      fromComposio: server.composio !== undefined,
+      storeUrl,
+    });
     if (!(await hasCapabilityAccess(ctx, customerId, capability))) {
       throw new ConvexError(capability === "connectedApps"
         ? "Connected apps are available on paid plans."
