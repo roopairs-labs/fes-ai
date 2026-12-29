@@ -231,6 +231,16 @@ const WARM = [
   "walk-in is down",
   "power went out and the walk-in is full",
   "el refrigerador no está enfriando",
+  "the fridge is hotter than yesterday",
+  "the walk-in is heating up",
+  "the fridge won't get cold",
+  "the cooler can't stay cold",
+  "the walk-in is at 180",
+  "walk-in at 200",
+  "walk-in temps keep climbing",
+  "the reach-in stopped working",
+  "the walk-in smells sour and feels off",
+  "el cuarto frío se está calentando",
 ];
 
 /** The cooler in one message, the reading in the next. */

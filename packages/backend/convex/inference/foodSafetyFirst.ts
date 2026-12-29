@@ -1,7 +1,7 @@
 import { findBuiltinSkill } from "../builtinSkills";
 import { fireTopic, speaksOfShock } from "./fireTalk";
 import { hasEmergencySearchTerms } from "./searchSafety";
-import { reportsWarmCooler } from "./warmCooler";
+import { mayBeWarmFood } from "./warmCooler";
 
 /* A warm cooler with food in it leads with food safety. That is an emergency
    rule, so on a reply shaped by a person's own skill the app sees to it instead
@@ -50,19 +50,16 @@ const hasOwnFirstLine = (text: string) =>
   hasEmergencySearchTerms(text.replace(/\balarm\b/gi, "")) ||
   INJURY_OR_GAS.test(text);
 
-/** A message that reads out what the one beside it was about: "it's at 50". */
-const POINTS_BACK = /^\W*(?:it(?:'?s| is| says| reads| shows)?|now|at|reading|reads|temp)\b/i;
-
-/** Whether the warm cooler is in the latest message, in the one before it, or in neither. */
+/** Whether the warm cooler is in the latest message, only in what came before
+ *  it, or in neither. The check is the one that holds the skill reminder back. */
 export function warmCoolerTurn(said: readonly string[]): "latest" | "before" | null {
   const [latest = "", before = ""] = said.slice(-2).reverse();
   if (said.slice(-2).some(hasOwnFirstLine)) return null;
-  if (reportsWarmCooler(latest)) return "latest";
-  // A follow-up with no reading of its own is still about that cooler.
-  if (reportsWarmCooler(before)) return /\d/.test(latest) ? null : "before";
+  if (mayBeWarmFood(latest)) return "latest";
+  // Reported before: does this message report more trouble with it?
+  if (mayBeWarmFood(before)) return mayBeWarmFood(`cooler\n${latest}`) ? "latest" : "before";
   // The cooler can be named in one message and read out in the other.
-  const split = [latest, before].some((text) => POINTS_BACK.test(text));
-  return split && reportsWarmCooler(`${before}\n${latest}`) ? "latest" : null;
+  return mayBeWarmFood(`${before}\n${latest}`) ? "latest" : null;
 }
 
 const spanish = (text: string) =>

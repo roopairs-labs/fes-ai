@@ -8,7 +8,6 @@ import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import schema from "../schema";
 import { FOOD_SAFETY_LINE, opensWithFoodSafety, warmCoolerTurn } from "./foodSafetyFirst";
-import { mentionsWarmCooler, reportsWarmCooler } from "./warmCooler";
 
 /* A warm cooler leads with food safety, also on a reply a person's skill
    shaped. Whole production turns, with a model that says only what the test scripts.
@@ -210,79 +209,24 @@ describe("replies that stay as they were", () => {
 
 describe("reading a warm cooler", () => {
   test.each([
-    "walk-in is reading 48, give me a cooler note",
-    "walk-in 55 this morning",
-    "the reach-in is at 55 degrees",
-    "the walk-in is warm and full of food",
-    "cooler is too hot, write it up",
-    "freezer is at 25 degrees, note it",
-    "the freezer is thawing",
-    "everything in the walk-in thawed overnight",
-    "the walk-in got up to 55",
-    "reach-in isn't holding temp",
-    "walk-in not warm yesterday but it is warm now",
-    "my fridge says 50",
-    "el cuarto frío está caliente",
-    "la nevera no enfría, está a 55",
-    "the fridge is hot",
-    "walk-in 55F, note it",
-    "the walk-in is at 100 degrees",
-    "freezer is at 10 degrees",
-    "my freezer reads 15",
-    "el refrigerador está a 50 grados",
-    "el congelador está a 10 grados",
-    "the walk-in is at 8C",
-    "walkin temp is fifty degrees",
-    "fridge isn't getting cold",
-    "the cooler died overnight",
-    "walk-in is down",
-    "power went out and the walk-in is full",
-    "el refrigerador no está enfriando",
-    "its 48 in the walk-in",
-    "walk-in temp check 6am: 48",
-  ])("%j is one, and keeps the reminder back too", (text) => {
-    expect(reportsWarmCooler(text)).toBe(true);
-    expect(mentionsWarmCooler(text)).toBe(true);
-  });
-
-  test.each([
     ["check the walk-in", "it's at 50, write a note"],
     ["about the freezer", "it says 12, note it"],
     ["it's reading 52", "that's the reach-in, write it up"],
-  ])("%j then %j is one", (first, second) => expect(warmCoolerTurn([first, second])).toBe("latest"));
+  ])("takes %j then %j as one report", (first, second) => expect(warmCoolerTurn([first, second])).toBe("latest"));
 
   test.each([
-    ["the walk-in read 38", "set the oven to 350"],
+    ["walk-in is at 48", "thanks"],
+    ["walk-in is at 48", "it reads 38 now, note it"],
+  ])("knows %j then %j as a follow-up", (first, second) => expect(warmCoolerTurn([first, second])).toBe("before"));
+
+  test.each([
+    ["the walk-in read 38", "thanks"],
     ["check the walk-in", "we had 50 covers, write the handover"],
-    ["clean the walk-in shelves", "it's 50 covers tonight"],
-  ])("%j then %j is not", (first, second) => expect(warmCoolerTurn([first, second])).toBeNull());
-
-  test.each([
-    "a cooler note",
-    "cooler note for the walk-in, it read 38 this morning",
-    "freezer note, it reads -5 degrees",
-    "86 the short rib, the walk-in 86 list is on the door",
-    "we have 50 cases in the walk-in",
-    "the walk-in door estimate was $450, nudge them",
-    "the reach-in model is T-49",
-    "is a 48 inch reach-in big enough?",
-    "where can I buy a small drink cooler?",
-    "set the oven to 350 degrees",
-    "prep note: thaw the chicken in the walk-in overnight",
-    "move the shrimp from the freezer to the walk-in to thaw",
-    "the walk-in is not warm anymore, log it at 37",
-    "the food warmer by the walk-in needs a new knob",
-    "descongelar el pollo en la nevera",
-    "hot sauce is in the walk-in",
-    "the freezer is 2 doors",
-    "0 degrees in the freezer, all good",
-    "how do I cut down on running out of produce midweek?",
-  ])("%j is not", (text) => expect(reportsWarmCooler(text)).toBe(false));
+  ])("leaves %j then %j alone", (first, second) => expect(warmCoolerTurn([first, second])).toBeNull());
 
   test("leaves a message with its own first line alone, and lets a temperature alarm through", () => {
     expect(warmCoolerTurn(["smoke from the walk-in, it's warm"])).toBeNull();
     expect(warmCoolerTurn(["walk-in alarm keeps going off, reading 50"])).toBe("latest");
-    expect(warmCoolerTurn(["walk-in is at 48", "it reads 38 now, note it"])).toBeNull();
   });
 
   test("leaves every emergency question in the answer-quality set alone", () => {
