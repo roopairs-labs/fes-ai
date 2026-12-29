@@ -47,6 +47,7 @@ import {
   isBeingDeleted,
   type ThreadCapability,
 } from "./sharing/threadAccess";
+import { newChatCompany } from "./sharing/chatCompany";
 import { formatMessageForViewer } from "./sharing/viewer";
 import { reopenTurn } from "./threadCompaction";
 import { claimUploads, clientAttachments, issueUploadUrl } from "./uploads/ownership";
@@ -807,6 +808,7 @@ export const sendUserMessage = mutationGeneric({
           updatedAt: now,
           model,
           ...(agent ? { agentId: agent.key } : {}),
+          ...(await newChatCompany(ctx, userId)),
         });
       }
     } else {

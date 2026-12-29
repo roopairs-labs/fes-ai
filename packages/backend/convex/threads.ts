@@ -31,6 +31,7 @@ import { isApprovalLine } from "./agentKit/plainWords";
 import { hiddenFiles, sharedWords } from "./sharing/hiddenFiles";
 import { leftOutCards, withLeftOutNotes } from "./sharing/leftOutCards";
 import { chartsIn } from "./sharing/sharedCharts";
+import { newChatCompany } from "./sharing/chatCompany";
 import { canUseThread, decideThreadAccess, isBeingDeleted } from "./sharing/threadAccess";
 import { codeWithoutOwnFiles, ownFilesIn, withoutOwnFiles, withoutTaggedNames, type OwnFile } from "./sharing/ownFiles";
 import { messageFileRefs, recordFileThreads } from "./uploads/ownership";
@@ -884,6 +885,7 @@ export const forkSharedThread = mutationGeneric({
       createdAt: now,
       updatedAt: now,
       model: "Auto",
+      ...(await newChatCompany(ctx, userId)),
     });
 
     // Deep-copy the artifacts into new owned rows so the forked thread's cards
@@ -1070,6 +1072,7 @@ export const branchThread = mutationGeneric({
       model: thread.model ?? "Auto",
       ...(thread.agentId ? { agentId: thread.agentId } : {}),
       branchedFromThreadId: threadId,
+      ...(await newChatCompany(ctx, userId)),
     });
 
     // Only artifacts the copied turns actually reference come along — a doc

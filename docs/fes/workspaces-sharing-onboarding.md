@@ -36,7 +36,7 @@ All new thread fields are optional, so every existing row validates unchanged an
 
 | Field | Type | Meaning | Slice |
 |---|---|---|---|
-| `workspaceId` | `v.optional(v.id("workspaces"))` | Absent: personal chat (all existing chats). Present: the workspace that governs audience and admin read. | 1 |
+| `workspaceId` | `v.optional(v.id("workspaces"))` | Absent: personal chat (all chats from before Dec 29, 2026). Present: the workspace that governs audience and admin read. Written by the server from the maker's active seat on new ordinary chats. | 1 |
 | `audience` | `v.optional("private" \| "selected" \| "team" \| "workspace")` | Absent reads as `private`. | 1 |
 | `teamId` | `v.optional(v.id("teams"))` | Only when `audience === "team"`, and only a team in the same workspace counts. | 1 |
 
@@ -154,6 +154,7 @@ Each moves to `decideThreadAccess` (or a viewer-specific variant) with an owner/
 
 [decided] Current links stay exactly as they are (`shareId`, any member in invite-only mode, anyone in public mode).
 [decided] Guest invites replace the broad link for sending a chat to one outside person.
+Recording a chat's company (`threads.workspaceId`) doesn't change who opens a link, and won't until David decides otherwise (section 10, item 10).
 [OPEN] Public snapshot links: not decided; nothing builds them.
 [proposal] Once guests ship, narrow `getSharedThread` in invite-only mode to members of the sharer's workspace, and say so in the share popover. Needs David.
 
@@ -169,7 +170,7 @@ How legacy links are revoked today, and the gap:
 Admin read stays disabled (`ADMIN_READ_SHIPPED = false`) until all of this ships and David says go:
 1. Audience pill on every workspace chat reads "You and workspace admins" for Private. Personal chats read "Only you" because no admin can read them.
 2. A one-time in-app notice to every active member of each workspace, explaining that admins can read workspace chats, that pre-join chats stay personal, and how to keep a chat personal. Acknowledgment stored per user and workspace (`adminReadNotices` table, slice 7).
-3. Admin read applies only to chats created in the workspace after the notice date. [OPEN] whether to also cover chats created after the workspace existed but before the notice; this design says no.
+3. Admin read applies only to chats created in the workspace after the notice date. In code: `adminReadMayCover` (`adminRead/coverage.ts`), which also leaves out a chat holding any message written before that date (a branch or copy of an older chat). Chats record their workspace from Dec 29, 2026, before any notice, so this rule is what keeps them unreadable. [OPEN] whether to also cover chats created after the workspace existed but before the notice; this design says no.
 4. [OPEN] notice period between the announcement and the first admin read, and whether workspace admins get a matching notice about the audit trail.
 5. Workspace members can see that admin reads happen (count per chat or a workspace log). [OPEN] which.
 
@@ -195,7 +196,7 @@ Every slice: flags default off, backend bun suite, vitest twice in parallel mode
 
 1. **Schema and access function (this branch).** Optional `threads.workspaceId`, `threads.audience`, index; `adminReadAudit`; `sharing/threadAccess.ts`; `teams`, `teamMembers` and `sharing/teams.ts` (teamIdsFor, isTeamMember, addTeamMember, removeTeamMember) with the Team read grant; wire threads.ts, messages.ts, messageQueue.ts and agents.ts; reader payload and `/sharing/attachment`; team rows end with the seat; `tests/threadAccessCoverage.test.ts` fails on any new hand-written ownership decision. Tests: existing threads (no new fields) behave identically for owner and stranger on every wired function; share links unchanged; decision function denies cross-workspace, personal, locked, incognito, platform admin; flag off denies everything but owner; admin read constant is false.
 2. **Wire every call site in 4.2.** Each lowers its count in the coverage test. Tests: owner, reader and outsider matrix per function, plus the R5 re-check for deferred work.
-3. **Audience writes and picker UI** behind `FES_THREAD_AUDIENCES`. New chats get `workspaceId` only after section 6 ships (stamping it is what makes a chat admin readable). Tests: workspace member of A reads a Workspace chat, member of B denied, removed member denied, personal chat never changes audience without an explicit move.
+3. **Audience writes and picker UI** behind `FES_THREAD_AUDIENCES`. New chats already get `workspaceId` (`sharing/chatCompany.ts`); admin read is limited by date, not by when stamping began (section 6, item 3). Tests: workspace member of A reads a Workspace chat, member of B denied, removed member denied, personal chat never changes audience without an explicit move.
 4. **Selected people** (`threadParticipants`, "Shared with me" paginated list, full-history disclosure). Tests: participant reads and posts, turn runs as the poster with the poster's connectors, removal cuts access mid-turn (R5).
 5. **Team admin screens and writers** (tables, helpers and the Team read grant are already in slice 1). Tests: only admins create, add, remove or archive; removal and archive revoke at once; chat tool and screen call the same internal mutations.
 6. **Guests** (`threadGuests`, accept through Clerk-verified mirror, guest read view, email behind flag off, `threadGuestEvents`). Tests: wrong address, unverified address, forwarded link, expiry boundary, revoke, double accept, guest cannot reach any other thread, module, agent, settings or API; fetch never called with flag off. Guest post stays off until guest AI billing is decided.
@@ -208,7 +209,7 @@ Before slice 2 and 3:
 1. Who leaves with a chat when its owner leaves the workspace: the chat stays in the workspace (company record) or follows the person? This design assumes it stays, readable by admins, and the departed person loses access. Cases to decide:
    - Today the owner rule comes first, so a departed owner keeps full access to a workspace chat, including when they now hold an active seat in another workspace. If the chat stays with the company, ownership must transfer (to whom: an admin, the workspace owner?) or the owner rule must also require an active seat in `thread.workspaceId`.
    - Personal chats (no `workspaceId`) always stay with the person.
-2. Do new chats of a workspace member land in the workspace by default (admin readable after the notice), or start personal? The decided label suggests workspace; confirm, because this is what makes chats admin readable.
+2. Do new chats of a workspace member land in the workspace by default (admin readable after the notice), or start personal? Built as the workspace (the Captain's call, Dec 29, following the decided label). Nothing made before a company's notice can become admin readable, so starting personal instead is still open to David.
 3. Do Team and Workspace audiences let members post, or only read? Owner/Participant/Viewer roles are not decided.
 
 Before later slices:
@@ -223,7 +224,7 @@ Before later slices:
 
 ## 11. Risks
 
-- **Silent exposure through stamping.** Writing `workspaceId` on a chat is what makes it admin readable. Mitigation: no backfill, no stamping until section 6, a test that existing rows never gain the field.
+- **Silent exposure through stamping.** A chat with a `workspaceId` is one admin read could cover. Mitigation: no backfill, a test that existing chats never gain the field, admin read unbuilt, and its date rule already in code (section 6, item 3).
 - **Missed call site.** One hand-written owner check left behind either blocks a participant or, worse, a widened copy leaks. Mitigation: the coverage test (explicit list, fails on anything new), the 4.2 list as a flag-on gate, and the owner/reader/outsider matrix.
 - **Whose tools run.** A participant's message must run the turn with the poster's identity, agent permissions, connectors and quota, never the owner's. Mitigation: slice 4 tests assert the actor on every tool call and approval.
 - **Memory and search leakage.** Owner memory and history search read the owner's threads; once others post there, their words could flow into the owner's memory. Mitigation: memory indexes only the owner's own messages in shared chats [proposal].
