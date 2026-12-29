@@ -39,6 +39,7 @@ test("two people in a workspace share its balances, and a member can only look",
   await page.keyboard.press("Escape");
   await showsPlanBalance(member.page, "50% left");
   await expect(member.page.getByRole("button", { name: PLAN_BUTTONS })).toHaveCount(0);
+  await expect(member.page.getByRole("main").getByText("Active", { exact: true })).toHaveCount(0);
 
   await showsCredits(page, "$3.00");
   await expect(page.getByRole("button", { name: /Continue to checkout/ })).toBeVisible();

@@ -15,6 +15,7 @@ test("search and context tools keep their place and only ask free users to upgra
   await composer.fill("What should I check on this cooler?");
   await composer.press("Enter");
   await expect(page.getByText("Start with the door seal.")).toBeVisible();
+  await expect(page.getByRole("button", { name: /Sam Rivera.*Free/i })).toBeVisible();
 
   const menu = page.getByRole("menu", { name: "Composer commands" });
   const search = menu.getByRole("menuitem", { name: /^Web search/ });
@@ -25,6 +26,8 @@ test("search and context tools keep their place and only ask free users to upgra
   if (gates === "on") {
     await expect(search).toContainText("Upgrade");
     await expect(compact).toContainText("Upgrade");
+    await search.click();
+    await expect(page.getByRole("dialog", { name: "Choose a plan" })).toBeVisible();
   } else {
     await expect(search).not.toContainText("Upgrade");
     await expect(compact).not.toContainText("Upgrade");
@@ -32,6 +35,7 @@ test("search and context tools keep their place and only ask free users to upgra
 
   await account.set({ plan: "mini", balances: { usage: 1 } });
   await page.reload();
+  await expect(page.getByRole("img", { name: "mini plan" })).toBeVisible();
   await composer.fill("/");
   await expect(search).not.toContainText("Upgrade");
   await expect(compact).not.toContainText("Upgrade");
