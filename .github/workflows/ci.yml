@@ -147,6 +147,16 @@ jobs:
           E2E_INVITE_EMAIL: "on"
         run: bun run test:e2e invite-email --project=${{ matrix.engine }}
 
+      # ai-plans.e2e.ts needs a backend with AI plans switched on, from a made-up
+      # provider. They are off in the runs above, which skip the file.
+      - name: Test AI plans in the browser
+        if: startsWith(matrix.part, '1/')
+        working-directory: apps/v2
+        env:
+          E2E_SKIP_BUILD: 1
+          E2E_AI_PLANS: "on"
+        run: bun run test:e2e ai-plans --project=${{ matrix.engine }}
+
   secrets-scan:
     runs-on: ubuntu-latest
     timeout-minutes: 10

@@ -18,6 +18,7 @@ import { revealInPane } from "@/lib/reveal";
 import { useFreeTier } from "@/lib/use-free-tier";
 import { useKeySection } from "@/lib/use-key-section";
 import { ToggleSwitch } from "../toggle-switch";
+import { AiPlansCard } from "./ai-plans/ai-plans-card";
 import { FreeModelNote } from "./free-model-note";
 import { ModelKeyCard } from "./model-key-card";
 import {
@@ -41,8 +42,8 @@ function capabilityBlurb(model: ComposerModel): string {
   return blurb.charAt(0).toUpperCase() + blurb.slice(1);
 }
 
-/* Settings > Models: which models the chat's menu offers, then the person's
-   own OpenRouter key under Advanced. */
+/* Settings > Models: the AI plans a person can connect, which models the
+   chat's menu offers, then their own OpenRouter key under Advanced. */
 export function ModelsSection() {
   const { isPaid } = useModelAccess();
   const freeTier = useFreeTier(isPaid);
@@ -70,6 +71,7 @@ export function ModelsSection() {
         status={key?.status}
         onGoToKey={open ? showKey : openAtKey}
       />
+      <AiPlansCard />
       <ModelList isPaid={isPaid} />
       <div className="mt-4">
         <Disclosure
