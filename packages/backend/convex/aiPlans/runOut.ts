@@ -11,6 +11,7 @@ import { isOpenAttempt } from "../inference/replyAttempt";
 import { isStillAllowed, mutation, query, requireUserId } from "../membership/guard";
 import { isBeingDeleted } from "../sharing/threadAccess";
 import { scheduleAssistantTurn } from "../turns";
+import { companyKeyOn } from "../workspaceModelKeys/switch";
 import { hasControls, workspaceAllows } from "./controls";
 import { nextConnection, type Destination } from "./next";
 import { connectionsOf, findOrder } from "./order";
@@ -121,9 +122,12 @@ export const move = internalMutation({
       switched: {
         ranOut: allRanOut,
         to: next.to,
-        sent: reply.switched?.sent ?? { model: reply.model, ownKey: reply.ownKey },
+        sent: reply.switched?.sent ?? { model: reply.model, ownKey: reply.ownKey, companyKey: reply.companyKey },
         replaced: [...(reply.switched?.replaced ?? []), streamId],
       },
+      // A reply that moved is never on the workspace's key. Written as
+      // messages.ts writes it for "Use FES AI for this chat".
+      ...(companyKeyOn() || reply.companyKey !== undefined ? { companyKey: null } : {}),
       usageCost: 0,
       ...resetUsageFunding,
       heartbeatAt: now,

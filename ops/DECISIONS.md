@@ -872,3 +872,12 @@ One line each: when, who, what, why.
 - 2026-12-29 crew (fes-ai#652): The contract's rules a JSON Schema cannot hold are checked too. An offer's `staleAfter` must fall inside the contract's days. A replacement's chain must be one connected path, and a confirmed replacement must match what that path leads to: parts, quantities, rework, swap, source and date. An answer that breaks one is refused.
 - 2026-12-29 crew (fes-ai#652): No new dependency. Answers are checked with the zod already here. The contract's OpenAPI file is not copied since nothing uses it.
 - 2026-12-29 crew (fes-ai#652): The address must be `https` (`http` only on this machine), because the key is sent to it.
+- 2026-12-29 crew (fes-ai#663): Opt in by exact MCP address and tool. Only a documented patch operation that leaves omitted changes alone may opt in. Lists may opt into positional patching only; full replacements and bulk writes without enforced field semantics are not supported.
+- 2026-12-29 crew (fes-ai#663): A successful HTTP response by itself does not prove a field changed.
+- 2026-12-29 crew (fes-ai#653): The order is the person's own key, then the company's, then credits, then free. Free is still the deployment key with no paid balance. A company key is not a free-tier turn.
+- 2026-12-29 crew (fes-ai#653): A failed own key still uses the deployment key when one is set. It does not use the company key.
+- 2026-12-29 crew (fes-ai#653): The captured workspace and key row stay the payer for a late status write. They do not by themselves authorize a spend. The seat, the row, and, at paid dispatch, the already-opened cipher are read in one query. The captured billing workspace is a separate field and is not the company-key authorization.
+- 2026-12-29 crew (fes-ai#653): While the switch is off, nothing is stored. Once it is on, a fresh send stores a row or null. Null and a missing field are both not a company key. A retry or a queued drain does not choose one after the switch turns on.
+- 2026-12-29 crew (fes-ai#653): `usesSharedReplyBalance` is not edited here. fes-ai#650 already returns true only for `deployment`. This branch also returns false for a workspace source, so the plan read, hold, and charge do not run.
+- 2026-12-29 crew (fes-ai#653): fes-ai#642's `ownKey` is a separate optional field. This restack keeps both.
+- 2026-12-29 crew (fes-ai#653): Locked replies are a separate entry point and are not routed onto the company key. An approval continuation copies the asking reply's `companyKey` and `ownKey`, and the originating app record.

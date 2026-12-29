@@ -4,7 +4,7 @@ import { balanceHoldValidator } from "./billing/balanceLocks";
 import { personalUsageSource, usageAssistantAttempt } from "./billing/usageFunding";
 import { freeTierTables } from "./freeTier/tables";
 import { modelKeyProvider, modelKeyTables } from "./modelKeys/tables";
-import { workspaceModelKeyTables } from "./workspaceModelKeys/tables";
+import { companyKeyFunding, workspaceModelKeyTables } from "./workspaceModelKeys/tables";
 import { aiPlanTables, switchedReply } from "./aiPlans/tables";
 import { slotTables } from "./slots/tables";
 import { connectorTables } from "./connectors/tables";
@@ -246,6 +246,10 @@ export default defineSchema({
     model: v.optional(v.string()),
     thinking: v.optional(v.boolean()),
     search: v.optional(v.boolean()),
+    /** The company key this reply was sent to run on. Null is an explicit no,
+     *  including Use FES AI, and must not be chosen again. Absent means the
+     *  path did not store a choice (workspaceModelKeys/funding.ts). */
+    companyKey: v.optional(companyKeyFunding),
     usageCost: v.optional(v.number()),
     billingWorkspaceId: v.optional(v.id("workspaces")),
     personalUsageSource: v.optional(personalUsageSource),
@@ -340,6 +344,8 @@ export default defineSchema({
     integrations: v.optional(v.array(integrationMentionValidator)),
     skills: v.optional(v.array(skillMentionValidator)),
     options: v.optional(sendOptionsValidator),
+    /** The company key this reply was sent to run on, or null for none. */
+    companyKey: v.optional(companyKeyFunding),
     // The sender's display name, captured while there was an identity to
     // read it from — the send happens from a settle with no caller behind it.
     userName: v.optional(v.string()),

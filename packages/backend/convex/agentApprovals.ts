@@ -6,13 +6,22 @@ import {
   type MutationCtx,
   type QueryCtx,
 } from "./_generated/server";
+import { cardOf, patchCard } from "./agentKit/approvalCardState";
 import { MAX_CURRENT_VALUES_CHARS } from "./agentKit/approvalCurrentValues";
 import { asSent } from "./aiPlans/moved";
 import { mcpServerRevision, sha256Hex } from "./agentKit/binding";
 import {
-  actionKey,
+  partialSettingsChanged,
+  partialSnapshotFor,
+  samePartialApproval,
+  selectPartialApproval,
+  type PartialSnapshot,
+} from "./agentKit/partialApprovalLedger";
+import { UNCONFIRMED_CHANGES } from "./agentKit/partialApprovalOutcome";
+import {
   canonicalArguments,
   filterServersForAgent,
+  type ConsumedApproval,
   MAX_GATED_ARGUMENTS_CHARS,
   type NoCard,
   PLAIN_CHAT_APPROVAL_KEY,
@@ -37,6 +46,8 @@ import {
 } from "./turns";
 import { assertStillAllowed, isStillAllowed, mutation } from "./membership/guard";
 import { isTurnedOff, refuseWhenTurnedOff, turnedOffText } from "./workspaceModules";
+
+export { ranActions } from "./agentKit/approvalCardState";
 
 /* The approval gate's ledger (see agentKit/policy.ts). When an agent that
    may take actions reaches for an integration call its server does not mark
@@ -90,14 +101,13 @@ export const APPROVAL_RETENTION_MS = PENDING_TTL_MS + APPROVAL_TTL_MS;
 const MATCH_LIMIT = 10;
 const PRUNE_BATCH = 200;
 
-type CardOutcome = "executed" | "failed" | "cancelled" | "expired" | "unknown";
-
 const ASK_AGAIN = "Ask again if you still want it.";
 const AGENT_SWITCHED = `This chat's agent was changed. ${ASK_AGAIN}`;
 const REPLY_STOPPED = `The reply was stopped or started over before it ran. ${ASK_AGAIN}`;
 const REPLY_ENDED = `The reply ended before it ran. ${ASK_AGAIN}`;
 const ON_ANOTHER_CARD = "You already approved this on another card.";
 const ON_NEWER_CARD = "A newer card took its place.";
+const SCHEMA_CHANGED = "The app changed which fields it accepts. Ask again to review the new request.";
 const appPaused = (integration: string) =>
   `${integration} is paused. Resume it on the Integrations page, then ask again.`;
 /** Whether the person is signed in to this app. If not, no reply gets it. */
@@ -131,6 +141,8 @@ export async function approvalBindingProblem(
     | "integration"
     | "serverId"
     | "serverRevision"
+    | "partialApproval"
+    | "tool"
   >,
 ): Promise<string | null> {
   const thread = await ctx.db.get(row.threadId);
@@ -168,16 +180,11 @@ export async function approvalBindingProblem(
   if ((await mcpServerRevision(server)) !== row.serverRevision) {
     return `${row.integration} was reconnected or its settings changed. ${ASK_AGAIN}`;
   }
+  if (row.partialApproval && partialSettingsChanged(server.url, row.tool, row.partialApproval)) {
+    return `This app's field approval settings changed. ${ASK_AGAIN}`;
+  }
   if (filterServersForAgent([server], agent).length === 0) {
     return `${row.integration} is now called "${server.name}", so this agent can't find it. Add it to the agent, then ask again.`;
-  }
-  return null;
-}
-
-/** The approval's card, while this reply still shows it. */
-function cardOf(message: Doc<"messages"> | null, approvalId: Id<"agentApprovals">) {
-  for (const phase of message?.phases ?? []) {
-    if (phase.kind === "approval" && phase.approvalId === approvalId) return phase;
   }
   return null;
 }
@@ -199,30 +206,6 @@ type Call = Pick<Doc<"agentApprovals">, "serverId" | "tool" | "arguments">;
 /** The same action, even if its app was reconnected or renamed in between. */
 function sameAction(a: Call, b: Call) {
   return a.serverId === b.serverId && a.tool === b.tool && a.arguments === b.arguments;
-}
-
-/** Update this approval's card on its reply. */
-async function patchCard(
-  ctx: MutationCtx,
-  row: Doc<"agentApprovals">,
-  fields: {
-    decision?: "approved" | "denied";
-    outcome?: CardOutcome;
-    reason?: string;
-    expiresAt?: number;
-  },
-) {
-  const message = await ctx.db.get(row.assistantId);
-  if (!message?.phases) return;
-  let changed = false;
-  const phases = message.phases.map((phase): MessagePhase => {
-    if (phase.kind !== "approval" || phase.approvalId !== row._id) return phase;
-    changed = true;
-    return { ...phase, ...fields };
-  });
-  if (changed) {
-    await ctx.db.patch(row.assistantId, { phases, updatedAt: Date.now() });
-  }
 }
 
 async function revoke(
@@ -252,13 +235,22 @@ async function deadReason(
   if (!card) return REPLY_STOPPED;
   // A card that warned about that (`repeat`) was asked for after another one
   // ran the action, so it may run it again.
-  if (!card.repeat && hasRun(used, row)) return ON_ANOTHER_CARD;
+  const projected = row.partialApproval?.selection?.arguments;
+  if (!card.repeat && (
+    hasRun(used, row) || (projected && hasRun(used, { ...row, arguments: projected }))
+  )) {
+    return ON_ANOTHER_CARD;
+  }
   return await approvalBindingProblem(ctx, row);
 }
 
 /** Whether one of these used approvals ran this action, or may have. */
 function hasRun(used: Doc<"agentApprovals">[], call: Call) {
-  return used.some((row) => sameAction(row, call) && row.outcome !== "failed");
+  return used.some((row) => row.outcome !== "failed" &&
+    (sameAction(row, call) || (
+      row.serverId === call.serverId && row.tool === call.tool &&
+      row.partialApproval?.selection?.arguments === call.arguments
+    )));
 }
 
 /** This chat's cards for an action that are open, or approved and not used. */
@@ -289,11 +281,12 @@ async function closeOtherCards(
 async function onLiveCard(
   ctx: MutationCtx,
   threadId: Id<"threads">,
-  call: Call & Pick<Doc<"agentApprovals">, "currentValues">,
+  call: Call & Pick<Doc<"agentApprovals">, "currentValues" | "partialApproval">,
   used: Doc<"agentApprovals">[],
 ): Promise<NoCard | null> {
   for (const row of await openCardsFor(ctx, threadId, call)) {
     if (row.currentValues !== call.currentValues) continue;
+    if (!samePartialApproval(row.partialApproval, call.partialApproval)) continue;
     if (await deadReason(ctx, row, used)) continue;
     return row.status === "approved" ? "approved" : "waiting";
   }
@@ -315,6 +308,7 @@ export const requestApproval = internalMutation({
     tool: v.string(),
     arguments: v.string(),
     currentValues: v.optional(v.string()),
+    inputSchema: v.optional(v.string()),
     contentOffset: v.optional(v.number()),
     idempotencyKey: v.optional(v.string()),
     // Plain-word lines for the card (agentKit/plainWords.ts describeGatedCall).
@@ -347,11 +341,17 @@ export const requestApproval = internalMutation({
     if (args.currentValues && args.currentValues.length > MAX_CURRENT_VALUES_CHARS) {
       throw new ConvexError("The app reported too much information about the current values to show it all.");
     }
+    const connectedServer = await ctx.db.get(args.serverId);
+    const server = connectedServer?.userId === args.userId ? connectedServer : null;
+    const partialApproval = server
+      ? partialSnapshotFor(server.url, args.tool, canonical, args.inputSchema)
+      : undefined;
     const call = {
       serverId: args.serverId,
       tool: args.tool,
       arguments: canonical,
       currentValues: args.currentValues,
+      ...(partialApproval ? { partialApproval } : {}),
     };
     // A retried call returns the card it already raised. Some models number
     // their calls the same way in every reply, so a redone reply can repeat a
@@ -372,6 +372,7 @@ export const requestApproval = internalMutation({
         existing.agentKey === args.agentKey &&
         existing.serverRevision === args.serverRevision &&
         existing.currentValues === call.currentValues &&
+        samePartialApproval(existing.partialApproval, partialApproval) &&
         sameAction(existing, call) &&
         cardOf(await ctx.db.get(existing.assistantId), existing._id)
       ) {
@@ -416,8 +417,7 @@ export const requestApproval = internalMutation({
       };
     }
     await refuseWhenTurnedOff(ctx, args.userId, "integrations");
-    const server = await ctx.db.get(args.serverId);
-    if (!server || server.userId !== args.userId) {
+    if (!server) {
       throw new ConvexError(`${args.integration} was not found`);
     }
     if (!server.enabled) throw new ConvexError(appPaused(args.integration));
@@ -425,7 +425,6 @@ export const requestApproval = internalMutation({
     if (serverRevision !== args.serverRevision) {
       throw new ConvexError("This integration's settings changed. Try again.");
     }
-
     const used = await approvalsWith(ctx, args.threadId, "used");
     const repeat = args.ranBefore === true || hasRun(used, call);
     // Nobody asked for anything else in a reply an approval started, so it
@@ -473,6 +472,7 @@ export const requestApproval = internalMutation({
       // The full arguments: exactly what runs if the user approves.
       arguments: canonical,
       ...(call.currentValues ? { currentValues: call.currentValues } : {}),
+      ...(partialApproval ? { partialApproval: { changes: partialApproval.changes, fields: partialApproval.fields } } : {}),
       ...(args.actions && args.actions.length > 0
         ? { actions: args.actions.slice(0, 50).map((line) => (line.length > 300 ? `${line.slice(0, 299)}…` : line)) }
         : {}),
@@ -508,12 +508,13 @@ export const consumeApproval = internalMutation({
     tool: v.string(),
     arguments: v.string(),
     currentValues: v.optional(v.string()),
+    inputSchema: v.optional(v.string()),
     now: v.optional(v.number()),
   },
   handler: async (
     ctx,
     args,
-  ): Promise<Id<"agentApprovals"> | null | { accessDenied: true }> => {
+  ): Promise<ConsumedApproval> => {
     // The approval may be used up to APPROVAL_TTL_MS after it was given.
     // Someone who lost their seat since then gets nothing run, and the
     // answer is distinct from "no approval" so no new card goes up.
@@ -546,12 +547,26 @@ export const consumeApproval = internalMutation({
       await revoke(ctx, row, "cancelled", problem);
       return null;
     }
+    const partial = row.partialApproval;
+    if (partial && (!partial.selection || !partial.inputSchema || partial.inputSchema !== args.inputSchema)) {
+      await revoke(ctx, row, "cancelled", SCHEMA_CHANGED);
+      return { refused: SCHEMA_CHANGED };
+    }
     await ctx.db.patch(row._id, {
       status: "used",
       usedAt: now,
       continuation: undefined,
     });
-    return row._id;
+    return partial?.selection ? {
+      approvalId: row._id,
+      projection: {
+        changes: partial.changes,
+        ...(partial.metaKey ? { metaKey: partial.metaKey } : {}),
+        arguments: partial.selection.arguments,
+        fields: partial.fields,
+        approved: partial.selection.fields,
+      },
+    } : row._id;
   },
 });
 
@@ -667,20 +682,32 @@ export const recordApprovalOutcome = internalMutation({
     ok: v.boolean(),
     delivery: v.optional(v.union(v.literal("not_sent"), v.literal("unknown"))),
     reason: v.optional(v.string()),
+    confirmedFields: v.optional(v.array(v.string())),
   },
-  handler: async (ctx, { approvalId, ok, delivery, reason }) => {
+  handler: async (ctx, { approvalId, ok, delivery, reason, confirmedFields }) => {
     const row = await ctx.db.get(approvalId);
     // The first answer stays. A second one comes from the reply failing
     // afterwards, and says nothing about the action.
     if (!row || row.outcome) return null;
     if (delivery === "not_sent") {
       const problem = row.bindingVoidedAt ? AGENT_SWITCHED : await approvalBindingProblem(ctx, row);
-      await revoke(ctx, row, "cancelled", problem ?? REPLY_STOPPED);
+      await revoke(ctx, row, "cancelled", problem ?? (row.partialApproval ? reason : undefined) ?? REPLY_STOPPED);
       return null;
     }
-    const outcome = delivery === "unknown" ? "unknown" : ok ? "executed" : "failed";
+    const partial = row.partialApproval;
+    const approved = partial?.selection?.fields;
+    const confirmed = approved?.filter((field) => confirmedFields?.includes(field));
+    const unconfirmed = ok && approved && confirmed?.length !== approved.length;
+    const outcome = delivery === "unknown" || unconfirmed ? "unknown" : ok ? "executed" : "failed";
+    const settledReason = reason ?? (unconfirmed ? UNCONFIRMED_CHANGES : undefined);
     await ctx.db.patch(approvalId, { outcome });
-    await patchCard(ctx, row, { outcome, ...(reason ? { reason } : {}) });
+    await patchCard(ctx, row, {
+      outcome,
+      ...(settledReason ? { reason: settledReason } : {}),
+      ...(partial && approved ? {
+        partialApproval: { changes: partial.changes, fields: partial.fields, approved, confirmed },
+      } : {}),
+    });
     return null;
   },
 });
@@ -693,64 +720,97 @@ export const decideApproval = mutation({
     approvalId: v.id("agentApprovals"),
     decision: v.union(v.literal("approved"), v.literal("denied")),
   },
-  handler: async (
-    ctx,
-    { approvalId, decision },
-  ): Promise<{ status: "approved" | "denied" | "cancelled" | "expired" }> => {
-    const identity = await ctx.auth.getUserIdentity();
-    if (!identity) throw new ConvexError("Sign in to answer this.");
-    const row = await ctx.db.get(approvalId);
-    if (!row || row.userId !== identity.subject) {
-      throw new ConvexError("That approval request doesn't exist.");
-    }
-    if (row.status === "revoked") {
-      throw new ConvexError("This request was cancelled. Ask the agent again.");
-    }
-    if (row.status !== "pending") {
-      throw new ConvexError("You already answered this one.");
-    }
-    // The card must still be where it was raised: in this chat, on its reply.
-    const message = await ctx.db.get(row.assistantId);
-    const thread = await ctx.db.get(row.threadId);
-    if (
-      !thread ||
-      !message ||
-      message.threadId !== row.threadId ||
-      !cardOf(message, row._id)
-    ) {
-      throw new ConvexError("That approval request doesn't exist anymore.");
-    }
-    const now = Date.now();
-    if (now - row.createdAt > PENDING_TTL_MS) {
-      await revoke(ctx, row, "expired");
-      return { status: "expired" };
-    }
-    if (decision === "denied") {
-      await ctx.db.patch(approvalId, { status: "denied", decidedAt: now });
-      await patchCard(ctx, row, { decision });
-      return { status: "denied" };
-    }
-    const problem = await deadReason(ctx, row, await approvalsWith(ctx, row.threadId, "used"));
-    if (problem) {
-      await revoke(ctx, row, "cancelled", problem);
+  handler: (ctx, { approvalId, decision }) => decideApprovalInChat(ctx, approvalId, decision),
+});
+
+export async function decideApprovalInChat(
+  ctx: MutationCtx,
+  approvalId: Id<"agentApprovals">,
+  decision: "approved" | "denied",
+  fieldSelection?: { names: string[]; schemaAccepts: (schema: string, input: unknown) => boolean },
+): Promise<{ status: "approved" | "denied" | "cancelled" | "expired" }> {
+  const identity = await ctx.auth.getUserIdentity();
+  if (!identity) throw new ConvexError("Sign in to answer this.");
+  const row = await ctx.db.get(approvalId);
+  if (!row || row.userId !== identity.subject) {
+    throw new ConvexError("That approval request doesn't exist.");
+  }
+  if (row.status === "revoked") {
+    throw new ConvexError("This request was cancelled. Ask the agent again.");
+  }
+  if (row.status !== "pending") {
+    throw new ConvexError("You already answered this one.");
+  }
+  // The card must still be where it was raised: in this chat, on its reply.
+  const message = await ctx.db.get(row.assistantId);
+  const thread = await ctx.db.get(row.threadId);
+  const card = cardOf(message, row._id);
+  if (
+    !thread ||
+    !message ||
+    message.threadId !== row.threadId ||
+    !card
+  ) {
+    throw new ConvexError("That approval request doesn't exist anymore.");
+  }
+  const now = Date.now();
+  if (now - row.createdAt > PENDING_TTL_MS) {
+    await revoke(ctx, row, "expired");
+    return { status: "expired" };
+  }
+  if (decision === "denied") {
+    await ctx.db.patch(approvalId, { status: "denied", decidedAt: now });
+    await patchCard(ctx, row, { decision });
+    return { status: "denied" };
+  }
+  const used = await approvalsWith(ctx, row.threadId, "used");
+  const problem = await deadReason(ctx, row, used);
+  if (problem) {
+    await revoke(ctx, row, "cancelled", problem);
+    return { status: "cancelled" };
+  }
+  const partial = row.partialApproval;
+  let selection: PartialSnapshot["selection"];
+  if (partial) {
+    if (!fieldSelection) throw new ConvexError("Choose the changes on this card before approving.");
+    const answer = selectPartialApproval(partial, row.arguments, fieldSelection.names, fieldSelection.schemaAccepts);
+    if ("refused" in answer) {
+      await revoke(ctx, row, "cancelled", answer.refused);
       return { status: "cancelled" };
     }
-    // Chats from before this rule can hold two cards for one action.
-    await closeOtherCards(ctx, row.threadId, row, ON_ANOTHER_CARD, row._id);
-    const userName = await displayNameFromIdentity(ctx);
-    await ctx.db.patch(approvalId, {
-      status: "approved",
-      decidedAt: now,
-      continuation: "queued",
-      ...(userName ? { userName } : {}),
-    });
-    await patchCard(ctx, row, { decision, expiresAt: now + APPROVAL_TTL_MS });
-    // Starts the continuation now if nothing is generating; otherwise the
-    // settle of the current reply does (messageQueue.ts).
-    await drainQueuedMessages(ctx, row.threadId);
-    return { status: "approved" };
-  },
-});
+    selection = answer;
+    if (!card.repeat && hasRun(used, { ...row, arguments: answer.arguments })) {
+      await revoke(
+        ctx, row, "cancelled",
+        "This exact selection was already approved. Ask for just these changes if you want to repeat them.",
+      );
+      return { status: "cancelled" };
+    }
+  } else if (fieldSelection) {
+    throw new ConvexError("This card does not accept a selection of fields.");
+  }
+  // Chats from before this rule can hold two cards for one action.
+  await closeOtherCards(ctx, row.threadId, row, ON_ANOTHER_CARD, row._id);
+  const userName = await displayNameFromIdentity(ctx);
+  await ctx.db.patch(approvalId, {
+    status: "approved",
+    decidedAt: now,
+    continuation: "queued",
+    ...(userName ? { userName } : {}),
+    ...(partial && selection ? { partialApproval: { ...partial, selection } } : {}),
+  });
+  await patchCard(ctx, row, {
+    decision,
+    expiresAt: now + APPROVAL_TTL_MS,
+    ...(partial && selection ? {
+      partialApproval: { changes: partial.changes, fields: partial.fields, approved: selection.fields },
+    } : {}),
+  });
+  // Starts the continuation now if nothing is generating; otherwise the
+  // settle of the current reply does (messageQueue.ts).
+  await drainQueuedMessages(ctx, row.threadId);
+  return { status: "approved" };
+}
 
 /** Whether the reply tried the approved call and the app didn't answer. FES AI
  *  asks an app for its tools first, so the approval wasn't used yet. */
@@ -848,7 +908,9 @@ export async function drainApprovalContinuation(
       threadId,
       userId: row.userId,
       // For people. The model reads the exact call instead (inference.ts).
-      content: approvedLine(actions, row.integration),
+      content: row.partialApproval?.selection
+        ? approvedLine([`Run the selected changes on ${row.integration}`], row.integration)
+        : approvedLine(actions, row.integration),
       attachments: undefined,
       mentions: undefined,
       skillMentions: undefined,
@@ -859,30 +921,13 @@ export async function drainApprovalContinuation(
       approvalId: row._id,
       ownKey: sent?.ownKey,
       appRecordThreadId: asked?.appRecordThreadId,
+      ...(sent?.companyKey === undefined ? {} : { companyKey: sent.companyKey }),
     });
     // Bound to this exact stream: a retried or edited reply gets a new one.
     await ctx.db.patch(row._id, { continuationStreamId: turn.streamId });
     return true;
   }
   return false;
-}
-
-/** The actions these replies' cards say have run, or may have (actionKey). The
- *  cards outlast the ledger, which is cleared after a day, come along to a
- *  branch, and still name an app that was removed and added again. */
-export function ranActions(replies: Pick<Doc<"messages">, "phases">[]) {
-  const now = Date.now();
-  return replies.flatMap((reply) =>
-    (reply.phases ?? []).flatMap((phase) => {
-      if (phase.kind !== "approval") return [];
-      // Approved and lapsed with no outcome: it was used, and its result was
-      // never saved.
-      const ran = phase.outcome
-        ? phase.outcome === "executed" || phase.outcome === "unknown"
-        : phase.decision === "approved" && (phase.expiresAt ?? now) < now;
-      return ran ? [actionKey({ ...phase, integration: phase.server })] : [];
-    }),
-  );
 }
 
 /** What a reply has to know about the cards still open, or approved and not

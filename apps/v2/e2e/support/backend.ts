@@ -5,6 +5,7 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 
+import { ACME_JOBS_CONFIG } from "./acme-jobs";
 import { ISSUER } from "./clerk";
 import { FES_DATA_ENV } from "./fes-data";
 import { PLATFORM_ADMIN_ID, WEBHOOK_SECRET } from "./people";
@@ -36,7 +37,10 @@ const FUNCTION_ENV = {
   CLERK_WEBHOOK_SECRET: WEBHOOK_SECRET,
   COMPOSIO_API_KEY: "e2e",
   FES_ACCESS_MODE: "invite_only",
-  FES_CONNECTED_APPS: JSON.stringify([{ mcpUrl: `${TRACKER_URL}/mcp`, aiOff: { codes: [AI_OFF_CODE] } }]),
+  FES_CONNECTED_APPS: JSON.stringify([
+    ...ACME_JOBS_CONFIG,
+    { mcpUrl: `${TRACKER_URL}/mcp`, aiOff: { codes: [AI_OFF_CODE] } },
+  ]),
   FES_PLATFORM_ADMIN_USER_IDS: PLATFORM_ADMIN_ID,
   FES_DIRECTORY_MCP_URL: "https://fes.directory/mcp/fes",
   MCP_ENCRYPTION_KEY: randomBytes(32).toString("base64"),

@@ -4,13 +4,13 @@ import type { Doc } from "../_generated/dataModel";
    key that had run out (runOut.ts). The move is for that run only, so anything
    that follows from the reply starts again from what was sent. */
 
-type Reply = Pick<Doc<"messages">, "model" | "ownKey" | "switched">;
+type Reply = Pick<Doc<"messages">, "model" | "ownKey" | "companyKey" | "switched">;
 
 /** A reply with the model and key it was sent with. */
 export function asSent<Row extends Reply>(reply: Row): Row {
   if (!reply.switched) return reply;
-  const { model, ownKey } = reply.switched.sent;
-  return { ...reply, model, ownKey };
+  const { model, ownKey, companyKey } = reply.switched.sent;
+  return { ...reply, model, ownKey, companyKey };
 }
 
 /** Whether this is a run the reply has since moved off. A Stop pressed on one

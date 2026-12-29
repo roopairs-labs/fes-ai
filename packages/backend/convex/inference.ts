@@ -273,6 +273,7 @@ export const getRequestForStream = internalQuery({
           integration: server?.name ?? approval.integration,
           tool: approval.tool,
           arguments: approval.arguments,
+          ...(approval.partialApproval ? { partialApproval: true } : {}),
         };
       }
       // Rows are deleted after a day; the card still says how it ended.
@@ -538,7 +539,12 @@ export const getRequestForStream = internalQuery({
     // The chat shows an approval in plain words. The model needs the exact call.
     const modelHistory = hydratedHistory.map((message) => {
       const card = isOurApprovalLine(message) && approvalCards.get(message.approvalContinuation!);
-      return card ? { ...message, content: approvedInstruction(card) } : message;
+      return card ? {
+        ...message,
+        content: card.partialApproval
+          ? "Approved selected fields only. Read the saved approval outcome; do not make the call yourself."
+          : approvedInstruction(card),
+      } : message;
     });
     for (const message of quoteCopiedMessages(withPraiseInPlainWords(modelHistory), { shareLinks, answering: true })) {
       if (message.role === "assistant") {
@@ -671,6 +677,7 @@ export const getRequestForStream = internalQuery({
       movedTo: assistant.switched?.to,
       thinking: assistant.thinking ?? false,
       search: assistant.search ?? false,
+      companyKey: assistant.companyKey,
       // Incognito turns still cost money (the user is billed normally), but the
       // conversation is never written to memory and never auto-compacts.
       incognito: thread.incognito ?? false,
@@ -1314,7 +1321,10 @@ export const finalizeLastPendingMcp = internalMutation({
     for (let i = phases.length - 1; i >= 0; i -= 1) {
       const phase = phases[i];
       if (phase.kind === "mcp" && phase.pending) {
-        phases[i] = buildPhase(phase.contentOffset);
+        phases[i] = {
+          ...buildPhase(phase.contentOffset),
+          ...(phase.approvalReceipt ? { approvalReceipt: true } : {}),
+        };
         await ctx.db.patch(assistantId, { phases, updatedAt: Date.now() });
         return;
       }

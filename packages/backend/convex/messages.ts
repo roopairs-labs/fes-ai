@@ -27,6 +27,8 @@ import {
 } from "./messageLimits";
 import { ownKeyFor } from "./modelKeys/sentOn";
 import { resolveSendModel } from "./models";
+import { companyKeyChoiceForSend } from "./workspaceModelKeys/funding";
+import { companyKeyOn } from "./workspaceModelKeys/switch";
 import {
   appendUserTurn,
   assertClientSendId,
@@ -846,6 +848,7 @@ export const sendUserMessage = mutationGeneric({
         appRecordThreadId,
         sentAs: { clientSendId, typed },
         ownKey: await ownKeyFor(ctx, userId, model),
+        companyKey: await companyKeyChoiceForSend(ctx, userId),
       },
     );
 
@@ -1034,6 +1037,7 @@ export const prepareAssistantRetryFromUser = mutationGeneric({
         appRecordThreadId: userMessage.appRecordThreadId,
         model: sent.model ?? "Auto",
         ownKey: sent.ownKey,
+        companyKey: sent.companyKey,
         switched: undefined,
         thinking: existingAssistant.thinking ?? false,
         search: existingAssistant.search ?? false,
@@ -1069,6 +1073,7 @@ export const prepareAssistantRetryFromUser = mutationGeneric({
       model: "Auto",
       thinking: false,
       search: false,
+      ...(userMessage.companyKey === undefined ? {} : { companyKey: userMessage.companyKey }),
     });
 
     await ctx.db.patch(threadId, {
@@ -1133,7 +1138,14 @@ export const resetAssistantMessage = mutationGeneric({
       thinking: onDefaultModel === "Fast" ? false : (message.thinking ?? false),
       search: message.search ?? false,
       ownKey: onDefaultModel ? undefined : sent.ownKey,
+      companyKey: sent.companyKey,
       switched: undefined,
+      // Null only while the switch is on, or when this reply already carries
+      // the field. Writing it onto a row that never had it would block a
+      // revert of the release.
+      ...(onDefaultModel && (companyKeyOn() || message.companyKey !== undefined)
+        ? { companyKey: null }
+        : {}),
       usageCost: 0,
       ...resetUsageFunding,
       addedMemoryIds: [],

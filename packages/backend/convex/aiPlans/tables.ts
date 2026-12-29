@@ -2,6 +2,7 @@ import { defineTable } from "convex/server";
 import { v, type Infer } from "convex/values";
 
 import { modelKeyProvider } from "../modelKeys/tables";
+import { companyKeyFunding } from "../workspaceModelKeys/tables";
 
 /* The AI plans people connect to their own account. Tokens are encrypted for
    one person and provider (vault.ts), are only read on the server, and are
@@ -78,6 +79,7 @@ export const switchedReply = v.object({
   sent: v.object({
     model: v.optional(v.string()),
     ownKey: v.optional(v.union(modelKeyProvider, v.null())),
+    companyKey: v.optional(companyKeyFunding),
   }),
   /** The runs it moved off. A Stop pressed on one still counts. */
   replaced: v.array(v.string()),

@@ -1,11 +1,16 @@
 import type { Tool } from "ai";
 
+import { ConvexError } from "convex/values";
+
 import { ACCESS_ENDED_TOOL_RESULT } from "../inference/accessGuard";
 import { isFesToolName } from "../fes/kinds";
 import { LOCATOR_TOOL_NAME } from "../fes/locatorTypes";
 import { READ_APP_ANSWER_NAME } from "../inference/appAnswers/notes";
 import type { McpCallAuthorizer, McpCallOutcome } from "../inference/mcp";
 import { currentValuesForCall, MAX_CURRENT_VALUES_CHARS } from "./approvalCurrentValues";
+import { partialApprovalFor } from "./partialApprovalConfig";
+import type { ApprovedProjection } from "./partialApprovalOutcome";
+import { MAX_APPROVAL_SCHEMA_CHARS } from "./partialApproval";
 import {
   type AppSays,
   appSays,
@@ -229,6 +234,7 @@ export type GatedAction = {
   /** Canonical JSON (sorted keys) of the call's arguments. */
   arguments: string;
   currentValues?: string;
+  inputSchema?: string;
   /** What it would do, in plain words, for the card (describeGatedCall). */
   actions: string[];
   /** Where each of those lines comes from. */
@@ -311,7 +317,8 @@ export type ApprovalGateDeps = {
   ) => Promise<void>;
 };
 
-export type ConsumedApproval = string | null | { accessDenied: true };
+export type ConsumedApproval = string | null | { accessDenied: true } | { refused: string } |
+  { approvalId: string; projection: ApprovedProjection };
 
 /** Why a call that needs approval put no new card up. An action never has two
  *  cards that could each run it (agentApprovals.ts).
@@ -386,14 +393,24 @@ const UNVERIFIED_SERVER_REFUSAL =
  */
 export function createApprovalGate(deps: ApprovalGateDeps): McpCallAuthorizer {
   return async ({ server, tool, rawArguments, toolCallId }) => {
-    if (isAuditedCall(server.preset, tool.name, rawArguments, deps.allowlist)) {
-      return { allow: true };
-    }
     const named = { integration: server.name, tool: tool.name };
     const block = async (reason: string, message: string) => {
       await deps.onBlocked?.(named, reason);
       return { allow: false as const, message };
     };
+    let inputSchema: string | undefined;
+    try {
+      if (partialApprovalFor(server.url, tool.name)) {
+        const listed = tool.inputSchema ? JSON.stringify(tool.inputSchema) : "";
+        inputSchema = listed.length <= MAX_APPROVAL_SCHEMA_CHARS ? canonicalArguments(listed) ?? "" : "";
+      }
+    } catch (error) {
+      if (!(error instanceof ConvexError) || typeof error.data !== "string") throw error;
+      return block(error.data, cannotAskRefusal(named, error.data));
+    }
+    if (inputSchema === undefined && isAuditedCall(server.preset, tool.name, rawArguments, deps.allowlist)) {
+      return { allow: true };
+    }
     if (deps.mode !== "ask_before_actions") {
       return block("Blocked: this agent is read-only", readOnlyRefusal(named));
     }
@@ -425,22 +442,28 @@ export function createApprovalGate(deps: ApprovalGateDeps): McpCallAuthorizer {
       serverRevision: server.revision,
       arguments: args,
       ...(currentValues ? { currentValues } : {}),
+      ...(inputSchema !== undefined ? { inputSchema } : {}),
       ...described,
       ...(says ? { appSays: says } : {}),
       ...(toolCallId ? { toolCallId } : {}),
       ...(tool.readOnlyHint ? { onlyReads: true } : {}),
     };
-    const approvalId = await deps.consumeApproval(action);
-    if (approvalId !== null && typeof approvalId === "object") {
+    const approval = await deps.consumeApproval(action);
+    if (approval && typeof approval === "object" && "accessDenied" in approval) {
       await deps.onAccessDenied?.();
       return { allow: false, message: ACCESS_ENDED_TOOL_RESULT };
     }
-    if (approvalId) {
+    if (approval && typeof approval === "object" && "refused" in approval) {
+      return block(approval.refused, changedAfterApprovalRefusal(named, approval.refused));
+    }
+    if (approval) {
+      const approvalId = typeof approval === "string" ? approval : approval.approvalId;
       const recheckApproval = deps.recheckApproval;
       return {
         allow: true,
+        ...(typeof approval === "string" ? {} : { projection: approval.projection }),
         settle: async ({ ok, ...detail }) => {
-          await deps.recordOutcome?.(approvalId, ok, ...(detail.delivery || detail.reason ? [detail] : []));
+          await deps.recordOutcome?.(approvalId, ok, ...(Object.keys(detail).length ? [detail] : []));
         },
         ...(recheckApproval
           ? {
@@ -467,7 +490,9 @@ export function createApprovalGate(deps: ApprovalGateDeps): McpCallAuthorizer {
     }
     return {
       allow: false,
-      message: noCard ? noCardMessage(named, noCard) : approvalPendingMessage(action),
+      message: noCard ? noCardMessage(named, noCard) : `${approvalPendingMessage(action)}${inputSchema !== undefined
+        ? " The user may approve only some fields; do not assume every proposed field will be sent."
+        : ""}`,
     };
   };
 }

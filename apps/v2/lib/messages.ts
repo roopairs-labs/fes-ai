@@ -17,6 +17,7 @@ import type { AttachmentUpload } from "./attachments";
 import type { ChartSpec } from "./chart-spec";
 import type { AppSays, Wording } from "@whirl/backend/convex/agentKit/plainWords";
 import type { shownSwitch } from "@whirl/backend/convex/aiPlans/moved";
+import type { PartialApprovalCard } from "@whirl/backend/convex/agentKit/partialApproval";
 import type { LocatorResult } from "@whirl/backend/convex/fes/locatorTypes";
 import type { FesResult } from "@whirl/backend/convex/fes/schemas";
 import type { FesDataSheet } from "@whirl/backend/convex/fesData/sheet/types";
@@ -171,6 +172,7 @@ export type MessagePhase = {
      action): the exact call, what it would do in plain words, and the
      user's decision once they answer (convex/agentApprovals.ts). */
   approvalId?: string;
+  partialApproval?: PartialApprovalCard;
   agentName?: string;
   arguments?: string;
   currentValues?: string;
