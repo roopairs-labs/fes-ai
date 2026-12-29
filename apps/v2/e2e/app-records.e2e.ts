@@ -10,8 +10,8 @@ const label = "Job 1042";
 const recordUrl = `${TRACKER_URL}/jobs/1042`;
 const endpoint = `${TRACKER_URL}/mcp`;
 
-function recordLink(url = recordUrl) {
-  const params = new URLSearchParams({ endpoint, kind: "job", id: "1042", label, url });
+function recordLink(url = recordUrl, id = "1042") {
+  const params = new URLSearchParams({ endpoint, kind: "job", id, label: `Job ${id}`, url });
   return `/open-record#${params}`;
 }
 
@@ -140,4 +140,38 @@ test("a missing connection and a mismatched record address cannot be attached", 
   await expect(main.getByRole("alert")).toContainText("doesn't match");
   await page.goto(recordLink("javascript:void(0)"));
   await expect(main.getByRole("alert")).toContainText("invalid");
+});
+
+test("two windows send from their own record, and retry uses that same record", async ({
+  browserName, context, page, setReply, signIn,
+}) => {
+  await signIn();
+  await connectFixture(page, `${TRACKER_KEY}-records-pair-${browserName}`);
+  const other = await context.newPage();
+  const scenes = [
+    { tab: page, id: "1042" },
+    { tab: other, id: "2098" },
+  ];
+  await Promise.all(scenes.map(async ({ tab, id }) => {
+    const question = `Review the attached record for window ${id} (${browserName})`;
+    await setReply({ to: question, expectedRecordId: id, steps: [{ text: `Reviewed job ${id}.` }] });
+    await tab.goto(recordLink(`${TRACKER_URL}/jobs/${id}`, id));
+    await tab.getByRole("button", { name: "Start chat with record" }).click();
+    await expect(tab.getByRole("link", { name: `Open attached record: Job ${id} (opens in a new tab)` })).toBeVisible();
+    await tab.getByPlaceholder("Ask anything").fill(question);
+  }));
+  await Promise.all(scenes.map(async ({ tab }) => {
+    await tab.getByRole("button", { name: "Send message" }).click();
+  }));
+  await Promise.all(scenes.map(async ({ tab, id }) => {
+    await expect(tab.getByText(`Reviewed job ${id}.`)).toBeVisible();
+  }));
+  await setReply({
+    to: `Review the attached record for window 1042 (${browserName})`,
+    expectedRecordId: "1042",
+    steps: [{ text: "Reviewed the first job again." }],
+  });
+  await page.getByRole("button", { name: "Retry message" }).click();
+  await expect(page.getByText("Reviewed the first job again.")).toBeVisible();
+  await expect(other.getByText("Reviewed job 2098.")).toBeVisible();
 });

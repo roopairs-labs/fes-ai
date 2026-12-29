@@ -1,4 +1,4 @@
-import type { Doc } from "../_generated/dataModel";
+import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
 import { canUseThread } from "../sharing/threadAccess";
 import { isRecordConnection } from "./connection";
@@ -15,9 +15,10 @@ export async function recordContextForTurn(
   thread: Doc<"threads">,
   userId: string,
   servers: Doc<"mcpServers">[],
+  appRecordThreadId?: Id<"threads">,
 ): Promise<RecordContext | undefined> {
   if (
-    thread.lock || thread.appRecord?.kind !== "record" ||
+    appRecordThreadId !== thread._id || thread.lock || thread.appRecord?.kind !== "record" ||
     !(await canUseThread(ctx, thread, userId, "manage"))
   ) return;
   const record = thread.appRecord.value;

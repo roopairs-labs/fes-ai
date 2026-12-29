@@ -25,3 +25,12 @@ The recipient must already have one active matching connection. The record
 isn't attached until they review the app and record and choose **Start chat with
 record**. The chat starts without a message or tool call. If chat messages are
 shared, the record attachment itself does not appear on the shared page.
+
+Each message and reply keeps a server-written reference to the page of the
+confirmed chat when the message is sent (or queued). A retry uses that same
+reference, not the newest chat the person opened. The attachment is immutable;
+the reference points to that private chat's attachment instead of duplicating
+the label, URL, or record ID on every message. A locked chat seals the attachment
+and does not send record context to the model. An owner-created branch has its
+own private copy; shared readers and copies made from a shared link do not get
+the reference or attachment.

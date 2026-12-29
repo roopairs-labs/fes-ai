@@ -1,4 +1,5 @@
 import { ConvexError, v } from "convex/values";
+import { recordPageOf } from "./appRecords/value";
 
 import type { Doc, Id } from "./_generated/dataModel";
 import {
@@ -189,6 +190,7 @@ export const enqueue = mutation({
     );
     const queued = {
       threadId,
+      appRecordThreadId: recordPageOf(thread),
       userId,
       content,
       attachments,
@@ -305,6 +307,7 @@ export async function drainQueuedMessages(
     mentions: next.integrations,
     skillMentions: next.skills,
     now,
+    appRecordThreadId: next.appRecordThreadId,
     sentAs,
   });
   if (!copiedRowFits(row)) {
@@ -327,6 +330,7 @@ export async function drainQueuedMessages(
     userName: next.userName,
     now,
     copied: true,
+    appRecordThreadId: next.appRecordThreadId,
     sentAs,
   });
   // After the message records this chat on the files, so it never frees them.
@@ -428,7 +432,7 @@ const MAX_KEPT_URL = 2048;
  */
 export function failedQueuedUserRow(
   next: Pick<Doc<"queuedMessages">, "threadId" | "userId" | "content"> &
-    Partial<Pick<Doc<"queuedMessages">, "_id" | "clientSendId" | "typed">>,
+    Partial<Pick<Doc<"queuedMessages">, "_id" | "clientSendId" | "typed" | "appRecordThreadId">>,
   failure: Pick<QueuedFailure, "attachments" | "reply">,
   now: number,
 ) {
@@ -436,6 +440,7 @@ export function failedQueuedUserRow(
     threadId: next.threadId,
     userId: next.userId,
     role: "user" as const,
+    ...(next.appRecordThreadId ? { appRecordThreadId: next.appRecordThreadId } : {}),
     content: next.content,
     attachments: failure.attachments,
     createdAt: now,
@@ -485,7 +490,8 @@ export function failedQueuedUserRow(
 /** The failed reply for a queued turn: always small, and if a reason were
  *  ever too long for a row, a plain fixed one instead. */
 export function failedQueuedReplyRow(
-  next: Pick<Doc<"queuedMessages">, "threadId" | "userId"> & Partial<Pick<Doc<"queuedMessages">, "clientSendId">>,
+  next: Pick<Doc<"queuedMessages">, "threadId" | "userId"> &
+    Partial<Pick<Doc<"queuedMessages">, "clientSendId" | "appRecordThreadId">>,
   reply: string,
   model: string,
   now: number,
@@ -494,6 +500,7 @@ export function failedQueuedReplyRow(
     threadId: next.threadId,
     userId: next.userId,
     role: "assistant" as const,
+    ...(next.appRecordThreadId ? { appRecordThreadId: next.appRecordThreadId } : {}),
     content: reply,
     status: "error" as const,
     model,

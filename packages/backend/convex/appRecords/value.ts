@@ -1,4 +1,5 @@
 import { v, type Infer } from "convex/values";
+import type { Doc } from "../_generated/dataModel";
 
 const recordFields = {
   kind: v.string(),
@@ -23,6 +24,11 @@ const storedAppRecord = v.union(
 );
 
 export const threadAppRecordFields = { appRecord: v.optional(storedAppRecord) };
+export const messageAppRecordFields = { appRecordThreadId: v.optional(v.id("threads")) };
+
+export function recordPageOf(thread: Pick<Doc<"threads">, "_id" | "appRecord">) {
+  return thread.appRecord ? thread._id : undefined;
+}
 
 export type AppRecord = Infer<typeof appRecordValue>;
 export type AppRecordInput = Infer<typeof appRecordInput>;

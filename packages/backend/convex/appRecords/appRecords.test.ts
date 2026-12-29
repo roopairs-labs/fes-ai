@@ -1,9 +1,11 @@
 /// <reference types="vite/client" />
 import streaming from "@convex-dev/persistent-text-streaming/test";
+import type { StreamId } from "@convex-dev/persistent-text-streaming";
 import { convexTest } from "convex-test";
 import { expect, test, vi } from "vitest";
 
 import { api, internal } from "../_generated/api";
+import { drainQueuedMessages } from "../messageQueue";
 import schema from "../schema";
 import { ALL_MODULES } from "../workspaceModules/registry";
 import { withAppRecordPrompt } from "./prompt";
@@ -167,6 +169,57 @@ test("record context never contains the display label or link and survives a new
     });
     expect(await alice.query(api.appRecords.attachment.forOwner, { threadId: branchId }))
       .toEqual(await alice.query(api.appRecords.attachment.forOwner, { threadId }));
+    const copied = await t.run((ctx) =>
+      ctx.db.query("messages").withIndex("by_thread_created_at", (q) => q.eq("threadId", branchId)).first(),
+    );
+    expect(copied?.appRecordThreadId).toBe(branchId);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("simultaneous sends and a queued reply keep their original chat page", async () => {
+  vi.useFakeTimers();
+  try {
+    const { t, alice, serverId } = await setup();
+    const ids = ["1042", "2098"];
+    const threads = await Promise.all(ids.map((id) => alice.mutation(api.appRecords.openFromRecord, {
+      serverId, record: { ...record, id, label: `Job ${id}`, url: `https://jobs.acme.example/jobs/${id}` },
+    })));
+    const turns = await Promise.all(threads.map(({ threadId }, index) => alice.mutation(api.messages.sendUserMessage, {
+      threadId, content: "Review this job", clientSendId: `record-window-${index}`,
+    })));
+    const readRequest = (streamId: (typeof turns)[number]["streamId"]) =>
+      t.query(internal.inference.getRequestForStream, { streamId, userId: "alice" });
+
+    for (const [index, { threadId }] of threads.entries()) {
+      const { userMessageId, assistantId, streamId } = turns[index]!;
+      const rows = await t.run((ctx) => Promise.all([ctx.db.get(userMessageId), ctx.db.get(assistantId)]));
+      expect(rows.map((row) => row?.appRecordThreadId)).toEqual([threadId, threadId]);
+      expect((await readRequest(streamId)).appRecord?.id).toBe(ids[index]!);
+    }
+
+    const [{ threadId }, other] = threads;
+    const [first] = turns;
+    if (!threadId || !other || !first) throw new Error("Missing record fixture");
+    const queued = await alice.mutation(api.messageQueue.enqueue, {
+      threadId, content: "Review it one more time", clientSendId: "record-window-queued",
+    });
+    expect(queued.sentNow).toBe(false);
+    expect((await t.run((ctx) => ctx.db.get(queued.queuedId)))?.appRecordThreadId).toBe(threadId);
+    await t.run(async (ctx) => {
+      await ctx.db.patch(first.assistantId, { status: "complete" });
+      await drainQueuedMessages(ctx, threadId);
+    });
+    const messages = await t.run((ctx) => ctx.db.query("messages")
+      .withIndex("by_thread_created_at", (q) => q.eq("threadId", threadId)).collect());
+    const queuedReply = messages.find((message) => message.role === "assistant" && message.clientSendId === "record-window-queued");
+    if (!queuedReply?.streamId) throw new Error("Missing queued reply");
+    expect((await readRequest(queuedReply.streamId as StreamId)).appRecord?.id).toBe("1042");
+    await t.run((ctx) => ctx.db.patch(first.assistantId, { status: "error", appRecordThreadId: other.threadId }));
+    expect((await readRequest(first.streamId)).appRecord).toBeUndefined();
+    const retry = await alice.mutation(api.messages.prepareAssistantRetryFromUser, { threadId, userMessageId: first.userMessageId });
+    expect((await readRequest(retry!.streamId)).appRecord?.id).toBe("1042");
   } finally {
     vi.useRealTimers();
   }

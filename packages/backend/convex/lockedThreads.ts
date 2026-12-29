@@ -9,6 +9,7 @@ import { releaseThreadFiles, threadFilesOf } from "./uploads/ownership";
 import { deleteDocumentBody, deleteHtmlBody } from "./artifactContent";
 import { deleteApprovalsForThread } from "./agentApprovals";
 import { openedAppRecordArg, openAppRecordPatch, sealedAppRecordArg, sealAppRecordPatch } from "./appRecords/lock";
+import { recordPageOf } from "./appRecords/value";
 import { clearCompactionSummary } from "./threadCompaction";
 import { closedToOwner } from "./sharing/chatCompany";
 import { isBeingDeleted } from "./sharing/threadAccess";
@@ -605,8 +606,10 @@ export const sendLockedMessage = mutationGeneric({
 
     const now = Date.now();
     const attemptId = attempts ? newAttemptId() : undefined;
+    const appRecordThreadId = recordPageOf(thread);
     const userMessageId = await ctx.db.insert("messages", {
       threadId,
+      appRecordThreadId,
       userId,
       role: "user",
       content,
@@ -616,6 +619,7 @@ export const sendLockedMessage = mutationGeneric({
     });
     const assistantId = await ctx.db.insert("messages", {
       threadId,
+      appRecordThreadId,
       userId,
       role: "assistant",
       // Stays empty until the tab seals the finished reply onto it. A locked

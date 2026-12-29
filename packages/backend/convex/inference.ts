@@ -698,7 +698,7 @@ export const getRequestForStream = internalQuery({
       // Another person's question must not be saved as something the user said.
       memoryEnabled: (memorySettings?.enabled ?? true) && !lastUserMessage?.fromSharedChat,
       agent,
-      appRecord: await recordContextForTurn(ctx, thread, userId, enabledServers),
+      appRecord: await recordContextForTurn(ctx, thread, userId, enabledServers, assistant.appRecordThreadId),
       mcpServers,
       signedOutServers,
       integrationsOff,
