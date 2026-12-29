@@ -12,10 +12,11 @@ function subscribe(onChange: () => void) {
 
 const isLinked = () => window.location.hash === MODEL_KEY_HASH;
 
-/* The Advanced part of Settings > Models, which holds the OpenRouter key. It
-   starts closed because most people never need it. It opens by itself when a
-   link asked for the key (useView's openModelKey), or when chat is stuck
-   until this person does something about theirs. */
+/* Where Settings > Models keeps the OpenRouter key: under Advanced, or in
+   "Your API keys" where other providers are switched on too. It starts closed
+   because most people never need it. It opens by itself when a link asked for
+   the key (useView's openModelKey), or when chat is stuck until this person
+   does something about theirs. */
 export function useKeySection() {
   const { settings, failed, retry } = useModelKey();
   const linked = useSyncExternalStore(subscribe, isLinked, () => false);
@@ -33,6 +34,7 @@ export function useKeySection() {
 
   return {
     key: settings?.key ?? null,
+    providers: settings?.providers,
     failed,
     retry,
     open: section?.open ?? false,

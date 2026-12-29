@@ -128,6 +128,7 @@ const CONFIGURED: Record<string, string> = {
   EXA_API_KEY: "authz-placeholder",
   FES_DIRECTORY_MCP_URL: "https://directory.authz.test/mcp",
   FES_DIRECTORY_MCP_TOKEN: "authz-placeholder",
+  FES_OWN_KEYS: "openai,anthropic",
   FES_AI_PLANS: "chatgpt,grok,claude",
   FES_AI_PLANS_STAND_IN: "https://plans.authz.invalid",
   MCP_ENCRYPTION_KEY: placeholderKey("m"),
