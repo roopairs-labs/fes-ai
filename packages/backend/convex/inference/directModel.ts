@@ -3,35 +3,11 @@ import { createOpenAI, type OpenAILanguageModelResponsesOptions } from "@ai-sdk/
 import { defaultSettingsMiddleware, wrapLanguageModel } from "ai";
 
 import { plainRefusals } from "../modelKeys/plainRefusals";
+import type { DirectModel } from "./directNames";
 import type { ReplyModel } from "./modelRoute";
 
 /* A chat model asked at its maker, on a person's own OpenAI or Anthropic key,
    instead of through OpenRouter. */
-
-export type DirectProvider = "openai" | "anthropic";
-export type DirectModel = { provider: DirectProvider; modelId: string };
-
-/* Not served under this name by the maker, or not made for a chat with tools. */
-const OPENAI_ELSEWHERE = /^gpt-oss|image|audio|search-preview|deep-research/;
-const ANTHROPIC_ELSEWHERE = /^claude-3|-fast$/;
-
-/** The maker's own name for a model the catalog lists by its OpenRouter slug.
- *  Null when the maker can't serve it, or when the slug is a variant that only
- *  OpenRouter has (":free"). */
-export function directModelFor(slug: string): DirectModel | null {
-  const [, provider, name] = /^(openai|anthropic)\/([\w.-]+)$/.exec(slug) ?? [];
-  if (!name) return null;
-  if (provider === "openai") {
-    if (OPENAI_ELSEWHERE.test(name)) return null;
-    return { provider, modelId: name.endsWith("-chat") ? `${name}-latest` : name };
-  }
-  if (ANTHROPIC_ELSEWHERE.test(name)) return null;
-  const modelId = name.replaceAll(".", "-");
-  return {
-    provider: "anthropic",
-    modelId: /-4$/.test(modelId) ? `${modelId}-0` : modelId,
-  };
-}
 
 /* Claude models up to 4.5 think within a token budget. Later ones decide for
    themselves how long to think. */

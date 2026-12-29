@@ -5,6 +5,7 @@ import type { ActionCtx } from "../_generated/server";
 import type { ModelRoute, PlanModelBuilder } from "../inference/modelRoute";
 import { readProviderRefusal } from "../inference/turnErrors";
 import { chatgptModel } from "./chatgptModel";
+import { grokModel } from "./grokModel";
 import { parsePlanModel } from "./modelNames";
 import { PlanError, type PlanProblem } from "./problems";
 import { planFetch } from "./request";
@@ -16,7 +17,10 @@ import type { AiPlanProvider } from "./tables";
 
 type ChatModel = typeof chatgptModel;
 
-const CHAT_MODELS: Partial<Record<AiPlanProvider, ChatModel>> = { chatgpt: chatgptModel };
+const CHAT_MODELS: Partial<Record<AiPlanProvider, ChatModel>> = {
+  chatgpt: chatgptModel,
+  grok: grokModel,
+};
 
 /** The made-up provider talks the way ChatGPT does. */
 function chatModelFor(provider: AiPlanProvider): ChatModel | undefined {
@@ -31,6 +35,8 @@ function chatModelFor(provider: AiPlanProvider): ChatModel | undefined {
 const STREAMED_PROBLEMS: Record<string, PlanProblem> = {
   usage_limit_reached: "limit_reached",
   usage_not_included: "not_included",
+  "subscription:free-usage-exhausted": "limit_reached",
+  "personal-team-blocked:spending-limit": "limit_reached",
 };
 
 /** Whether a reply failed because of the plan. Null when something else did. */
@@ -40,6 +46,9 @@ export function planProblemOf(error: unknown): PlanProblem | null {
   const code = readProviderRefusal(last)?.codes.find((name) => Object.hasOwn(STREAMED_PROBLEMS, name));
   return code ? STREAMED_PROBLEMS[code]! : null;
 }
+
+/** Whether a connected plan from this provider can answer a chat. */
+export const canAnswerChats = (provider: AiPlanProvider) => chatModelFor(provider) !== undefined;
 
 const LIST_LASTS_MS = 60 * 60_000;
 

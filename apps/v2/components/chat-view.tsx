@@ -59,6 +59,7 @@ import {
   type ChatMessage,
 } from "@/lib/messages";
 import { useModelPref } from "@/lib/model-pref";
+import type { DefaultModel } from "@/lib/models";
 import { EASE_OUT, pinRasterPath, SHED_BLUR } from "@/lib/motion";
 import { OpenChat } from "@/lib/open-chat";
 import { overlayOpen } from "@/lib/open-overlay";
@@ -1011,7 +1012,8 @@ const LiveThread = memo(function LiveThread({
      and a handler rebuilt on every streamed chunk would defeat that for
      every message in the thread. */
   const handleRetry = useCallback(
-    (message: ChatMessage) => run(retryAssistant(threadId, message.id)),
+    (message: ChatMessage, onDefaultModel?: DefaultModel) =>
+      run(retryAssistant(threadId, message.id, onDefaultModel)),
     [retryAssistant, threadId],
   );
   const handleEdit = useCallback(

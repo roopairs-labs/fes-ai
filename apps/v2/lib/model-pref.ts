@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useSyncExternalStore } from "react";
+import { useSyncExternalStore } from "react";
 
+import { setModelNotice } from "@/lib/model-notice";
 import { DEFAULT_MODEL_KEY, FREE_MODEL_KEY } from "@/lib/models";
 
 /* The composer's model, remembered across visits. The stored value is a
@@ -25,6 +26,8 @@ import { DEFAULT_MODEL_KEY, FREE_MODEL_KEY } from "@/lib/models";
 
 const KEY = "composer-model";
 const EXPLICIT_KEY = "composer-model-explicit";
+/** The last pick that ran on the person's own key, to tell them when it stops. */
+const KEY_PICK = "composer-model-key-pick";
 const CHANGE_EVENT = "whirl:composer-model";
 
 /** How a write got here — a pick in the picker, or the app arranging
@@ -73,27 +76,52 @@ function subscribe(onChange: () => void) {
   };
 }
 
+export const setModelPref: SetModelPref = (next, options) => {
+  const arranged = options?.explicit === false;
+  cached = next;
+  try {
+    /* An arranged model rides this visit but never overwrites a pick —
+       otherwise picking Heavy and sending would un-pick it the moment
+       the reply came back wearing the model you just chose. With nothing
+       picked there's nothing to protect, so it persists unmarked and
+       reads back as Auto (or stays put, if it's the free tier). */
+    if (!arranged || localStorage.getItem(EXPLICIT_KEY) !== "1") {
+      localStorage.setItem(KEY, next);
+      localStorage.setItem(EXPLICIT_KEY, arranged ? "0" : "1");
+    }
+  } catch {
+    // private mode etc. — the pick still applies for this visit
+  }
+  if (!arranged) setModelNotice(null);
+  window.dispatchEvent(new Event(CHANGE_EVENT));
+};
+
+/** Whether this model is a pick the person made and this browser keeps. */
+export function isSavedPick(model: string): boolean {
+  try {
+    return localStorage.getItem(KEY) === model && localStorage.getItem(EXPLICIT_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function rememberKeyPick(model: string) {
+  try {
+    localStorage.setItem(KEY_PICK, model);
+  } catch {
+    // private mode etc. — then nothing is said when the key goes
+  }
+}
+
+export function wasKeyPick(model: string): boolean {
+  try {
+    return localStorage.getItem(KEY_PICK) === model;
+  } catch {
+    return false;
+  }
+}
+
 export function useModelPref() {
   const model = useSyncExternalStore(subscribe, snapshot, serverSnapshot);
-
-  const set = useCallback<SetModelPref>((next, options) => {
-    const arranged = options?.explicit === false;
-    cached = next;
-    try {
-      /* An arranged model rides this visit but never overwrites a pick —
-         otherwise picking Heavy and sending would un-pick it the moment
-         the reply came back wearing the model you just chose. With nothing
-         picked there's nothing to protect, so it persists unmarked and
-         reads back as Auto (or stays put, if it's the free tier). */
-      if (!arranged || localStorage.getItem(EXPLICIT_KEY) !== "1") {
-        localStorage.setItem(KEY, next);
-        localStorage.setItem(EXPLICIT_KEY, arranged ? "0" : "1");
-      }
-    } catch {
-      // private mode etc. — the pick still applies for this visit
-    }
-    window.dispatchEvent(new Event(CHANGE_EVENT));
-  }, []);
-
-  return [model, set] as const;
+  return [model, setModelPref] as const;
 }

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useConvex, useMutation, useQuery } from "convex/react";
 import { api } from "@whirl/backend/convex/_generated/api";
 import type { Id } from "@whirl/backend/convex/_generated/dataModel";
+import { openAttachedRecord, sealAttachedRecord } from "@/components/app-records/locked-record";
 
 import type { ChatMessage } from "../messages";
 import { inReadingOrder } from "../paged-lists";
@@ -232,6 +233,7 @@ export function useLockActions() {
       const messages = await retryWhileTranscriptChanges(async () => {
         const read = await readWholeTranscript(convex, threadId);
         const title = await readThreadTitle(convex, threadId);
+        const appRecord = await convex.query(api.appRecords.attachment.forOwner, { threadId: threadId as Id<"threads"> });
         const bodies = await Promise.all(
           read.map(async (message) => ({
             messageId: message.id as Id<"messages">,
@@ -244,6 +246,7 @@ export function useLockActions() {
           lock: minted.envelope,
           lockedTitle: await seal(minted.contentKey, title),
           bodies,
+          ...(await sealAttachedRecord(minted.contentKey, appRecord)),
         });
         return read;
       });
@@ -337,8 +340,16 @@ export function useLockActions() {
             "Unlocked chat"
           );
         },
-        removeLock: ({ title, bodies }) =>
-          removeLock({ threadId: threadId as Id<"threads">, title, bodies }),
+        removeLock: async ({ title, bodies }) => {
+          const id = threadId as Id<"threads">;
+          const record = await convex.query(api.appRecords.attachment.forOwner, { threadId: id });
+          return removeLock({
+            threadId: id,
+            title,
+            bodies,
+            ...(record?.kind === "sealed" ? await openAttachedRecord(key, record.value) : {}),
+          });
+        },
       });
       forgetKey(threadId);
       forgetLocked(threadId);

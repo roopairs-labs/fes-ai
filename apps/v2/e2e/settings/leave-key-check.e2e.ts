@@ -3,6 +3,7 @@ import { api } from "@whirl/backend/convex/_generated/api";
 
 import { interceptConvex } from "../support/convex-traffic";
 import { expect, test } from "../support/fixtures";
+import { sendKey } from "./helpers";
 
 /* Leaving the key card before OpenRouter has answered about a key. The card
    takes a moment to go, and the answer can come during that. What it is, is in
@@ -38,7 +39,7 @@ for (const { way, screen, press } of WAYS_OUT) {
       const convex = await openKey(page, signIn);
       await field(page).fill("refused-key-0001");
       convex.hold(save);
-      await button(page, "Save key").click();
+      await sendKey(page);
       await expect.poll(() => convex.isHeld(save)).toBe(true);
 
       await button(page, press).click();
@@ -54,7 +55,7 @@ test("the pop-up doesn't wait for a slow machine to put the card away", async ({
   const convex = await openKey(page, signIn);
   await field(page).fill("refused-key-0001");
   convex.hold(save);
-  await button(page, "Save key").click();
+  await sendKey(page);
   await expect.poll(() => convex.isHeld(save)).toBe(true);
 
   /* Nothing that fades gets any further from here. */
@@ -68,7 +69,7 @@ test("the pop-up doesn't wait for a slow machine to put the card away", async ({
 test("a key that was refused while the card was open isn't brought up again after leaving", async ({ page, signIn }) => {
   await openKey(page, signIn);
   await field(page).fill("refused-key-0001");
-  await button(page, "Save key").click();
+  await sendKey(page);
   await expect(page.getByRole("alert").filter({ hasText: "OpenRouter didn't accept that key." })).toBeVisible();
   await button(page, "Back").click();
   await expect(field(page)).toHaveCount(0);
@@ -79,7 +80,7 @@ test("a new key that's refused once the card has gone says so in a pop-up", asyn
   const convex = await openKey(page, signIn);
   await field(page).fill("refused-key-0001");
   convex.hold(save);
-  await button(page, "Save key").click();
+  await sendKey(page);
   await button(page, "Back").click();
   await expect(field(page)).toHaveCount(0);
 
@@ -91,7 +92,7 @@ test("a connection that drops after a key was saved doesn't say it wasn't", asyn
   const convex = await openKey(page, signIn);
   await field(page).fill("good-key-0001");
   convex.hold(save);
-  await button(page, "Save key").click();
+  await sendKey(page);
   await expect.poll(() => convex.isHeld(save)).toBe(true);
   await button(page, "Back").click();
   await convex.disconnect();
@@ -107,7 +108,7 @@ test("a connection that drops after a key was saved doesn't say it wasn't", asyn
 test("Check again says a key was refused in the card, and in a pop-up only if the card goes", async ({ page, signIn }) => {
   const convex = await openKey(page, signIn);
   await field(page).fill(`outage-refused-${crypto.randomUUID()}`);
-  await button(page, "Save key").click();
+  await sendKey(page);
   await expect(page.getByText("Not checked yet")).toBeVisible();
   await button(page, "Check again").click();
   await expect(page.getByText("OpenRouter turned this key down")).toBeVisible();
@@ -125,7 +126,7 @@ test("Check again says a key was refused in the card, and in a pop-up only if th
 test("back at the card before Check again has its answer, only the card says it", async ({ page, signIn }) => {
   const convex = await openKey(page, signIn);
   await field(page).fill(`outage-refused-${crypto.randomUUID()}`);
-  await button(page, "Save key").click();
+  await sendKey(page);
   await expect(page.getByText("Not checked yet")).toBeVisible();
 
   convex.hold(recheck);

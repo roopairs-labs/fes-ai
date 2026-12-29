@@ -24,7 +24,7 @@ const OPENROUTER_API_BASE = "https://openrouter.ai/api/v1";
 
 // Bound on catalog reads. Also a soft cap on how many custom models admins
 // can add — the picker is a scroll list, not a database browser.
-const MAX_MODELS = 100;
+export const MAX_MODELS = 100;
 const MAX_BULK_MODELS = 50;
 const MAX_PROVIDERS = 100;
 

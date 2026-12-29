@@ -56,12 +56,13 @@ export type Answer =
 
 /* Each repeats the key back, as a careless provider or proxy might. None of it
    may reach the person or a log. */
-function respond(answer: Exclude<Answer, "down">, key: string): Response {
+function respond(answer: Exclude<Answer, "down">, url: string, key: string): Response {
   const refuse = (status: number, message: string) =>
     Response.json({ error: { type: "error", message: `${message} (${key})` } }, { status });
   switch (answer) {
+    /* OpenRouter tells about the key itself, the others list their models. */
     case "valid":
-      return Response.json({ data: [{ id: "a-model" }] });
+      return Response.json({ data: url.endsWith("/api/v1/key") ? { label: "a-key" } : [{ id: "a-model" }] });
     case "unknown_key":
       return refuse(401, "Incorrect API key provided");
     case "cannot_list":
@@ -99,7 +100,7 @@ export function providersSay(answer: Answer): Sent[] {
     const headers = Object.fromEntries(new Headers(init?.headers));
     sent.push({ url: String(input), method: init?.method ?? "GET", headers });
     if (answer === "down") throw new TypeError("network down");
-    return respond(answer, (headers.authorization ?? "").replace("Bearer ", ""));
+    return respond(answer, String(input), (headers.authorization ?? "").replace("Bearer ", ""));
   });
   return sent;
 }

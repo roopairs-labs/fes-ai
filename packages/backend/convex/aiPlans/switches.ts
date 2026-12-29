@@ -1,4 +1,5 @@
 import { chatgpt } from "./chatgpt";
+import { grok } from "./grok";
 import type { PlanProvider } from "./providers";
 import { standInFor, usesStandIn } from "./standIn";
 import type { AiPlanProvider, PlanOwner } from "./tables";
@@ -16,7 +17,7 @@ function isPlanOn({ userId, provider }: PlanOwner): boolean {
   return !testers || listed(testers).includes(userId);
 }
 
-const PROVIDERS: Partial<Record<AiPlanProvider, PlanProvider>> = { chatgpt };
+const PROVIDERS: Partial<Record<AiPlanProvider, PlanProvider>> = { chatgpt, grok };
 
 /** How a provider is reached, or null when there is no way yet. With a stand-in
  *  set, nothing here ever reaches a real one. */

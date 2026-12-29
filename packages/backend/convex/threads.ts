@@ -1076,6 +1076,7 @@ export const branchThread = mutationGeneric({
       ...(thread.agentId ? { agentId: thread.agentId } : {}),
       branchedFromThreadId: threadId,
       ...(await newChatCompany(ctx, userId)),
+      appRecord: thread.appRecord,
     });
 
     // Only artifacts the copied turns actually reference come along — a doc
@@ -1164,6 +1165,7 @@ export const branchThread = mutationGeneric({
         ...(message.skills ? { skills: message.skills } : {}),
         ...(message.fromSharedChat ? { fromSharedChat: true } : {}),
         ...(message.typed === undefined ? {} : { typed: message.typed }),
+        ...(thread.appRecord && message.appRecordThreadId === threadId ? { appRecordThreadId: newThreadId } : {}),
         ...(message.role === "assistant"
           ? {
               // A stopped reply stays visibly cut short; everything else copied
@@ -1174,6 +1176,7 @@ export const branchThread = mutationGeneric({
                   : ("complete" as const),
               phases,
               ...(message.model ? { model: message.model } : {}),
+              ...(message.ownKey === undefined ? {} : { ownKey: message.ownKey }),
               ...(message.thinking !== undefined
                 ? { thinking: message.thinking }
                 : {}),
