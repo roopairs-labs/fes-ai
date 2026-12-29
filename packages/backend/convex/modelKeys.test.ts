@@ -242,6 +242,38 @@ describe("saving and resolving a user key", () => {
       expect(await key()).toEqual(before);
     });
 
+    const page = (status: number) =>
+      new Response("<html>Back soon</html>", { status, headers: { "content-type": "text/html" } });
+    test.each<[string, () => Response]>([
+      ["a page", () => page(200)],
+      ["an answer without the key's details", () => Response.json({ status: "ok" })],
+      ["an answer with empty details", () => Response.json({ data: {} })],
+      ["an answer with a list for details", () => Response.json({ data: [] })],
+      ["an answer with a blank label", () => Response.json({ data: { label: "" } })],
+      ["an answer with a number for its label", () => Response.json({ data: { label: 42, is_management_key: "true" } })],
+      ["an answer with text for a yes or no", () => Response.json({ data: { label: "sk-or-...0002", is_management_key: "true" } })],
+      ["a page that blocks the way", () => page(403)],
+      ["someone else's refusal", () => Response.json({ error: "proxy access policy" }, { status: 403 })],
+      ["someone else's refusal with a message", () => Response.json({ error: { message: "Blocked by policy." } }, { status: 403 })],
+    ])("%s says nothing about a key", async (_name, answer) => {
+      const { as, save, key } = await savedKey();
+      const before = await key();
+      vi.stubGlobal("fetch", async () => answer());
+      await expect(save(NEW_KEY)).rejects.toThrow(/Couldn't reach OpenRouter.*kept your current one/);
+      await expect(as.action(api.modelKeys.manage.recheck, { provider: "openrouter" })).rejects.toThrow(/Couldn't reach OpenRouter/);
+      expect(await key()).toEqual(before);
+
+      await as.mutation(api.modelKeys.manage.remove, { provider: "openrouter" });
+      await save(NEW_KEY);
+      expect(await key()).toMatchObject({ last4: "0002", status: "unverified" });
+    });
+
+    test("a refusal in OpenRouter's own words still turns it down", async () => {
+      const { save } = await savedKey();
+      vi.stubGlobal("fetch", async () => Response.json({ error: { code: 403, message: "No." } }, { status: 403 }));
+      await expect(save(NEW_KEY)).rejects.toThrow(/didn't accept that key/);
+    });
+
     test("one that doesn't work is replaced even when OpenRouter is down", async () => {
       const { as, save, key } = await savedKey();
       openRouterSays("invalid");
