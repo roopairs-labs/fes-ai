@@ -44,8 +44,11 @@ The code has to be the whole value of `code`, `error_code`, `errorCode` or
 `error`, or of `aiOff.field` when that is set. The same word inside a sentence,
 inside a list, or in an answer that isn't an error doesn't count. The app may
 only use the code for a request it did nothing for, because FES AI then tells
-the person that nothing ran. The one exception is a batch whose answer shows
-that some of its actions worked: the card and the reply keep that result.
+the person that nothing ran. There are two exceptions. A batch whose answer shows
+that some of its actions worked keeps that result, on the card and in the reply.
+And an app that cuts a call off without knowing whether it ran can say so with
+`"outcome": "unknown"` in the JSON-RPC error's `data`: the card then says that
+the outcome is unknown, and the call isn't sent again.
 
 **What FES AI does.**
 

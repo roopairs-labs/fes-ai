@@ -161,6 +161,18 @@ describe("the app lists its tools and refuses the call", () => {
     expect((await chat.cards())[0]).toMatchObject({ outcome: "failed", reason: SAYS });
   });
 
+  test("a call it cut off, and can't say whether it ran, isn't shown as one that did nothing", async () => {
+    const chat = await gmailChat();
+    const { requests } = appRefuses({ error: { code: -32001, message: "Cut off.", data: { code: OFF, outcome: "unknown" } } }, ["tools/call"]);
+    const { heard } = await ask(chat, "Tell ops the walk-in is warm.", WARM);
+    await chat.approve((await chat.openCards())[0]!);
+    const [card] = await chat.cards();
+    expect(card).toMatchObject({ decision: "approved", outcome: "unknown" });
+    expect(card!.reason).not.toBe(SAYS);
+    expect(heard()).not.toContain("This request did nothing");
+    expect(requests.filter((method) => method === "tools/call")).toHaveLength(1);
+  });
+
   test("after that, the same reply puts up no card for it", async () => {
     const chat = await gmailChat();
     await ask(chat, "Tell ops the walk-in is warm.", WARM);

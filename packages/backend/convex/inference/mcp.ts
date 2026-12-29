@@ -11,7 +11,7 @@ import {
 import { ACCESS_ENDED_TOOL_RESULT } from "./accessGuard";
 import { AccessEndedError, isAccessDenial } from "../membership/accessGate";
 import { checksSignIn } from "../connectedApps/signInCheck";
-import { aiOffFromHere, httpFailure, isAiOff, McpAiOffError, saysAiOff, throwIfAiOff } from "../connectedApps/aiOffAnswer";
+import { aiOffFromHere, httpFailure, isAiOff, mayHaveRun, McpAiOffError, saysAiOff, throwIfAiOff } from "../connectedApps/aiOffAnswer";
 import { isComposioMcpUrl } from "../connectors/composioApi";
 import { createKeptAnswers } from "./appAnswers/keptAnswers";
 import { READ_APP_ANSWER_NAME } from "./appAnswers/notes";
@@ -775,7 +775,7 @@ export async function mcpCallTool(
     }
     answered = true;
     if (msg?.error) {
-      throwIfAiOff(url, toolName, msg.error);
+      if (!mayHaveRun(msg.error)) throwIfAiOff(url, toolName, msg.error);
       const Failure = isNotAccepted(msg.error.code) ? McpCallTurnedDownError : McpCallAnsweredError;
       throw new Failure(
         explainExpiredSignIn(
