@@ -65,6 +65,9 @@ const TOOL_NAME = /^[\w./:-]{1,128}$/;
 const MAX_LIST_PAGES = 5;
 /** Per-call cap on how much tool output we hand back to the model. */
 const MAX_TOOL_RESULT_CHARS = 16_000;
+/** Our line under an answer the cap cut. A call may change something, so it
+ *  only asks for less after one that just looked something up. */
+const CUT_ANSWER_NOTE = `FES AI cut this answer at ${MAX_TOOL_RESULT_CHARS.toLocaleString("en-US")} characters, so it isn't all the app sent. If the call only looked something up, ask the app for less (fewer items, a narrower search or one page). Never repeat a call that sends or changes something.`;
 /** The most of one MCP answer (JSON or SSE) we will buffer: initialize,
  *  tools/list and tools/call alike. A bigger answer is refused unread. */
 export const MAX_MCP_BODY_BYTES = 4 * 1024 * 1024;
@@ -1298,7 +1301,8 @@ export function createMcpGatewayTools({
           ...(failure ? reconnecting(failure, server.id) : {}),
         });
         if (failure) return failureForModel(server.name, approved?.forModel ?? failure);
-        const answer = frameIntegrationData(server.name, result.text);
+        const framed = frameIntegrationData(server.name, result.text);
+        const answer = result.truncated ? `${framed}\n${CUT_ANSWER_NOTE}` : framed;
         return partly && settle ? `${answer}\n${PARTLY_RAN_GUIDANCE}` : answer;
       } catch (error) {
         if (isAccessDenial(error)) return endedForAccess();
