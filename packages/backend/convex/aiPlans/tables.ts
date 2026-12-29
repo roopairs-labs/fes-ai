@@ -34,6 +34,14 @@ export type SignInFailure = Infer<typeof signInFailure>;
 
 /** The two secrets that can be revoked. */
 export const revocable = v.union(v.literal("access"), v.literal("refresh"));
+export type Revocable = Infer<typeof revocable>;
+
+export const planModel = v.object({
+  id: v.string(),
+  name: v.string(),
+  vision: v.boolean(),
+  reasoning: v.boolean(),
+});
 
 export const aiPlanTables = {
   /* One row per person and provider. */
@@ -52,6 +60,8 @@ export const aiPlanTables = {
     ),
     /** When the plan's limit ends, while it's reached. */
     limitedUntil: v.optional(v.number()),
+    /** The models it can use, and when the provider last said so (models.ts). */
+    models: v.optional(v.object({ list: v.array(planModel), checkedAt: v.number() })),
     createdAt: v.number(),
   }).index("by_userId_and_provider", ["userId", "provider"]),
 

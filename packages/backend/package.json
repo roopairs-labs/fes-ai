@@ -10,6 +10,7 @@
     "test:slots": "vitest run"
   },
   "dependencies": {
+    "@ai-sdk/openai": "4.0.11",
     "@convex-dev/persistent-text-streaming": "^0.3.3",
     "@fes/connectors": "workspace:*",
     "@firecrawl/anydoc": "^0.1.7",

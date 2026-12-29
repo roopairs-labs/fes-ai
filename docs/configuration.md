@@ -91,9 +91,10 @@ New tokens use the first key, and the others still open what they encrypted.
 Once the old key is taken out, anyone whose plan hasn't been used since has to
 sign in to it again.
 
-No real provider is built in yet. `FES_AI_PLANS_STAND_IN` holds the address of
-a made-up one, for tests and for working locally. Only an address on the same
-machine counts, and without one every provider stays off.
+Only ChatGPT is built in so far, so naming the others does nothing yet.
+`FES_AI_PLANS_STAND_IN` holds the address of a made-up provider that takes the
+place of all three, for tests and for working locally. Only an address on the
+same machine counts. With any other address every provider is off.
 
 A request runs on the user's own key when OpenRouter accepted it, else on
 `OPENROUTER_API_KEY` when that's set, else the reply asks the user to add a

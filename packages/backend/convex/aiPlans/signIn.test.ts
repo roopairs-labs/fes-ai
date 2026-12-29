@@ -295,7 +295,7 @@ describe("switched off", () => {
     const t = setup();
     startStandIn();
     await team(t, ["ann"]);
-    for (const [name, value] of [["FES_AI_PLANS", ""], ["FES_AI_PLANS_STAND_IN", ""], ["AI_PLAN_ENCRYPTION_KEY", ""]]) {
+    for (const [name, value] of [["FES_AI_PLANS", ""], ["FES_AI_PLANS_STAND_IN", "https://example.com"], ["AI_PLAN_ENCRYPTION_KEY", ""]]) {
       stubPlanEnv();
       vi.stubEnv(name, value);
       expect(await as(t, "ann").query(plans.connections.list, {})).toEqual([]);
@@ -321,7 +321,7 @@ describe("switched off", () => {
     await connect(t, provider, "bob");
     vi.stubEnv("FES_AI_PLANS_TESTERS", "someone, bob");
     expect(await status(t, "bob")).toMatchObject({ status: "connected" });
-    expect(await usableToken(actionCtx(t), { userId: "bob", provider: "chatgpt" })).toBe("secret-access-2");
+    expect(await usableToken(actionCtx(t), { userId: "bob", provider: "chatgpt" })).toMatchObject({ token: "secret-access-2" });
 
     expect(await as(t, "ann").query(plans.connections.list, {})).toEqual([]);
     await expect(usableToken(actionCtx(t), { userId: "ann", provider: "chatgpt" })).rejects.toMatchObject({ problem: "off" });
@@ -393,7 +393,7 @@ describe("someone else's plan", () => {
     for (const owner of copies) {
       await expect(usableToken(actionCtx(t), owner)).rejects.toMatchObject({ problem: "needs_reconnect" });
     }
-    expect(await usableToken(actionCtx(t), { userId: "ann", provider: "chatgpt" })).toBe("secret-access-1");
+    expect(await usableToken(actionCtx(t), { userId: "ann", provider: "chatgpt" })).toMatchObject({ token: "secret-access-1" });
   });
 
   test("someone without a seat, or signed out, gets nothing", async () => {
