@@ -3,13 +3,15 @@
    with it. It keeps what was asked with each code, for a test to read. Once
    connected it answers chats. To a message with OVER_THE_LIMIT in it, it says
    the plan's limit is reached, and with PARTWAY in it, it says so only once
-   the answer has started. */
+   the answer has started. With TELL_USAGE in it, the answer also says what is
+   used of the plan's limits, as ChatGPT's headers do. */
 
 import { failedAnswer, lastAsked, streamedAnswer } from "./responses";
 
 export const PLAN_ANSWER = "Answered on your own plan.";
 export const OVER_THE_LIMIT = "past the plan limit";
 export const PARTWAY = "stop me partway";
+export const TELL_USAGE = "say what is used";
 
 export const PLANS_HOST = "plans.e2e.invalid";
 export const PLANS_URL = `https://${PLANS_HOST}`;
@@ -113,7 +115,23 @@ const refusal = (error: string, status = 400) => Response.json({ error }, { stat
 
 function answerChat(message: string): Response {
   if (message.includes(OVER_THE_LIMIT)) return limitReached();
-  return message.includes(PARTWAY) ? failedAnswer("usage_limit_reached") : streamedAnswer(PLAN_ANSWER);
+  if (message.includes(PARTWAY)) return failedAnswer("usage_limit_reached");
+  const answer = streamedAnswer(PLAN_ANSWER);
+  if (message.includes(TELL_USAGE)) tellUsage(answer.headers);
+  return answer;
+}
+
+/** 40% of a five hour limit and 10% of a weekly one. */
+function tellUsage(headers: Headers) {
+  const now = Math.floor(Date.now() / 1000);
+  for (const [which, used, minutes, resetsIn] of [
+    ["primary", 40, 300, 3600],
+    ["secondary", 10, 10_080, 86_400],
+  ] as const) {
+    headers.set(`x-codex-${which}-used-percent`, String(used));
+    headers.set(`x-codex-${which}-window-minutes`, String(minutes));
+    headers.set(`x-codex-${which}-reset-at`, String(now + resetsIn));
+  }
 }
 
 /** ChatGPT's answer once a plan is used up, with when it starts again. */
