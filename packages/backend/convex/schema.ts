@@ -10,6 +10,7 @@ import { slotTables } from "./slots/tables";
 import { connectorTables } from "./connectors/tables";
 import { procurementTables } from "./procurement/tables";
 import { agentTables } from "./agentKit/tables";
+import { messageAppRecordFields, threadAppRecordFields } from "./appRecords/value";
 import { membershipTables } from "./membership/tables";
 import { sharingTables } from "./sharing/tables";
 import { guestTables } from "./guests/tables";
@@ -63,6 +64,7 @@ export default defineSchema({
   ...modulePreferenceTables,
   ...workspaceModuleTables,
   threads: defineTable({
+    ...threadAppRecordFields,
     userId: v.string(),
     title: v.string(),
     titleStatus: v.optional(
@@ -198,6 +200,7 @@ export default defineSchema({
 
   messages: defineTable({
     threadId: v.id("threads"),
+    ...messageAppRecordFields,
     userId: v.string(),
     role: v.union(v.literal("user"), v.literal("assistant")),
     content: v.string(),
@@ -326,6 +329,7 @@ export default defineSchema({
   // Same payload sendUserMessage takes, held until it's this message's go.
   queuedMessages: defineTable({
     threadId: v.id("threads"),
+    ...messageAppRecordFields,
     userId: v.string(),
     content: v.string(),
     attachments: v.optional(v.array(attachmentValidator)),

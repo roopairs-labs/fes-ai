@@ -2,9 +2,9 @@
 
 Kept by the release owner (FESA-53) and updated with each release. Assignments come from the Captain's roster.
 
-Last change: 2026-12-29 04:30 PT.
+Last change: 2026-12-29 04:50 PT.
 
-67 threads: 44 working, 23 stopped. PRs into `fes/cloud-integration`: 10 open, 546 merged, 4 closed.
+67 threads: 44 working, 23 stopped. PRs into `fes/cloud-integration`: 11 open, 546 merged, 4 closed.
 
 ## Releases to production
 
@@ -103,6 +103,7 @@ Last change: 2026-12-29 04:30 PT.
 | 87 | Dec 29, 03:34 | fes-ai#634 chat on your own OpenAI or Anthropic key, switched off | `6d1ee9e` | Live. All 42 smoke checks pass with nothing new against release 86, and the live styles match a clean build. Switched off, and no real OpenAI or Anthropic key was tested. It touches the code every reply runs through, and how a person's own OpenRouter key is read. No stored data changes, so it can simply be reverted. |
 | 88 | Dec 29, 03:53 | fes-ai#636 new chats record which company they belong to; fes-ai#638 a check for people who leave a company, switched off | `1ffbdda` | Live. All 42 smoke checks pass with nothing new against release 87, and the live styles match a clean build. Nothing visible changes, and nobody can read more than before. A revert leaves the company on chats that already have it, which the schema has allowed since release 7. |
 | 89 | Dec 29, 04:10 | fes-ai#640 approval cards show every field an app action sends; fes-ai#635 chat on your own AI plan, switched off; fes-ai#639 a workspace's own OpenRouter key, switched off | `0d93100` | Live. All 42 smoke checks pass with nothing new against release 88, and the live styles match a clean build. No real app was asked for an approval, and no real ChatGPT plan or key was tested. One new optional field on approvals and approval cards, two new tables and three new kinds of workspace event; keep them in a rollback once any row has them. |
+| 90 | Dec 29, 04:29 | fes-ai#641 count and add up everything a connected app sent, not only the part that fits | `be6bbd4` | Live. All 42 smoke checks pass with nothing new against release 89, and the live styles match a clean build. The tests used a made-up app and a stand-in model, so how well a real model uses the new tool and passes on the warning about a partial list isn't proved. No schema change; it can simply be reverted. |
 
 ## Threads
 
