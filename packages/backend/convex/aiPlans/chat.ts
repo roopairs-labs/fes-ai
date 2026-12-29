@@ -3,7 +3,7 @@ import { RetryError } from "ai";
 import { internal } from "../_generated/api";
 import type { ActionCtx } from "../_generated/server";
 import type { ModelRoute, PlanModelBuilder } from "../inference/modelRoute";
-import { ProviderStreamError } from "../inference/turnErrors";
+import { readProviderRefusal } from "../inference/turnErrors";
 import { chatgptModel } from "./chatgptModel";
 import { parsePlanModel } from "./modelNames";
 import { PlanError, type PlanProblem } from "./problems";
@@ -27,7 +27,7 @@ function chatModelFor(provider: AiPlanProvider): ChatModel | undefined {
     : undefined;
 }
 
-/** What a provider calls a problem that comes up partway through an answer. */
+/** What a provider calls a problem it reports in the answer's stream. */
 const STREAMED_PROBLEMS: Record<string, PlanProblem> = {
   usage_limit_reached: "limit_reached",
   usage_not_included: "not_included",
@@ -37,8 +37,8 @@ const STREAMED_PROBLEMS: Record<string, PlanProblem> = {
 export function planProblemOf(error: unknown): PlanProblem | null {
   const last = RetryError.isInstance(error) ? error.lastError : error;
   if (last instanceof PlanError) return last.problem;
-  if (last instanceof ProviderStreamError) return STREAMED_PROBLEMS[last.code ?? ""] ?? null;
-  return null;
+  const code = readProviderRefusal(last)?.codes.find((name) => Object.hasOwn(STREAMED_PROBLEMS, name));
+  return code ? STREAMED_PROBLEMS[code]! : null;
 }
 
 const LIST_LASTS_MS = 60 * 60_000;
