@@ -119,6 +119,7 @@ const placeholderKey = (character: string) => btoa(character.repeat(32));
    checks its caller, so none may. fetch is blocked, so none is ever sent.
    A feature with an on/off switch stays at its default. */
 const CONFIGURED: Record<string, string> = {
+  AI_PLAN_ENCRYPTION_KEY: placeholderKey("p"),
   AUTUMN_SECRET_KEY: "authz-placeholder",
   COMPOSIO_API_KEY: "authz-placeholder",
   COMPOSIO_WEBHOOK_SECRET: "authz-placeholder",
@@ -127,6 +128,8 @@ const CONFIGURED: Record<string, string> = {
   EXA_API_KEY: "authz-placeholder",
   FES_DIRECTORY_MCP_URL: "https://directory.authz.test/mcp",
   FES_DIRECTORY_MCP_TOKEN: "authz-placeholder",
+  FES_AI_PLANS: "chatgpt,grok,claude",
+  FES_AI_PLANS_STAND_IN: "https://plans.authz.invalid",
   MCP_ENCRYPTION_KEY: placeholderKey("m"),
   MODEL_KEY_ENCRYPTION_KEY: placeholderKey("k"),
   OPENROUTER_API_KEY: "authz-placeholder",

@@ -50,7 +50,8 @@ const SHARED: Readonly<Record<string, Shared>> = {
   "membership/invites:resend": { by: ADMINS, changes: ["invites: changed"] },
   "membership/invites:revoke": { by: ADMINS, changes: ["invites: changed"] },
   "membership/invites:setRole": { by: ["owner"], changes: ["invites: changed"] },
-  // Removing someone also disconnects their apps (connectors/seatEnd.ts).
+  // Removing someone also disconnects their apps (connectors/seatEnd.ts) and
+  // their AI plans (aiPlans/end.ts).
   "membership/members:remove": {
     by: ADMINS,
     changes: [
@@ -61,6 +62,9 @@ const SHARED: Readonly<Record<string, Shared>> = {
       "integrationScanFlows: removed",
       "composioCleanup: added (names the victim)",
       "endedSignIns: added (names the victim)",
+      "aiPlanConnections: removed",
+      "aiPlanSignIns: removed",
+      "aiPlanRevocations: added (names the victim)",
     ],
   },
   "membership/members:setRole": { by: ["owner"], changes: ["memberships: changed", LOGGED] },
