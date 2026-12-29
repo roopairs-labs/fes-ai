@@ -15,6 +15,9 @@ import type { AiPlanProvider } from "./tables";
 
 const HOUR_MS = 60 * 60_000;
 
+/** Whether every provider is made up here, also when the address is no good. */
+export const usesStandIn = () => Boolean(process.env.FES_AI_PLANS_STAND_IN);
+
 function standInUrl(): URL | null {
   const address = process.env.FES_AI_PLANS_STAND_IN;
   if (!address || !URL.canParse(address)) return null;

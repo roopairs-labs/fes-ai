@@ -1,4 +1,4 @@
-import type { AiPlanProvider } from "./tables";
+import type { AiPlanProvider, Revocable } from "./tables";
 
 /* What a provider has to do for its plan to be connected and used. None of
    these ever throws for something the provider said, puts a token in an error,
@@ -33,6 +33,12 @@ export type RefreshAnswer =
   | { kind: "refused" }
   | { kind: "no_answer" };
 
+/** Why the plan can't take this request. `until` is when its limit ends. */
+export type PlanRefusal = { kind: "limit_reached"; until?: number } | { kind: "not_included" };
+
+/** A model the person's plan can use. */
+export type PlanModel = { id: string; name: string; vision: boolean; reasoning: boolean };
+
 export type PlanProvider = {
   /** The one place its tokens may be sent with a model request. */
   apiOrigin: string;
@@ -43,7 +49,13 @@ export type PlanProvider = {
   /** Answers within REFRESH_TIMEOUT_MS, well inside a lease (refresh.ts). */
   refresh(refreshToken: string): Promise<RefreshAnswer>;
   /** Whether it's done. Left out when the provider can't revoke. */
-  revoke?(token: string): Promise<boolean>;
+  revoke?(token: string, secret: Revocable): Promise<boolean>;
+  /** What a model request needs besides the token. */
+  requestHeaders?(accessToken: string): Record<string, string>;
+  /** Reads a failed model request's body. Null when it isn't about the plan. */
+  readRefusal?(status: number, body: unknown): PlanRefusal | null;
+  /** What the plan can use, best first. Null without a usable answer. */
+  listModels?(send: typeof fetch): Promise<PlanModel[] | null>;
 };
 
 export const POLL_TIMEOUT_MS = 4_000;

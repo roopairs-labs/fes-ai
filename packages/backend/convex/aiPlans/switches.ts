@@ -1,5 +1,6 @@
+import { chatgpt } from "./chatgpt";
 import type { PlanProvider } from "./providers";
-import { standInFor } from "./standIn";
+import { standInFor, usesStandIn } from "./standIn";
 import type { AiPlanProvider, PlanOwner } from "./tables";
 import { canStorePlans } from "./vault";
 
@@ -15,9 +16,12 @@ function isPlanOn({ userId, provider }: PlanOwner): boolean {
   return !testers || listed(testers).includes(userId);
 }
 
-/** How a provider is reached, or null. Only the stand-in exists so far. */
+const PROVIDERS: Partial<Record<AiPlanProvider, PlanProvider>> = { chatgpt };
+
+/** How a provider is reached, or null when there is no way yet. With a stand-in
+ *  set, nothing here ever reaches a real one. */
 export const providerFor = (provider: AiPlanProvider): PlanProvider | null =>
-  standInFor(provider);
+  usesStandIn() ? standInFor(provider) : (PROVIDERS[provider] ?? null);
 
 /** Switched on for this person, and everything it needs is here. Asked before
  *  a sign-in and again before every model request. */
