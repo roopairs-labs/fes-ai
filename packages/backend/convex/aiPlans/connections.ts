@@ -75,12 +75,12 @@ const LONGEST_LIMIT_MS = 40 * 24 * 60 * 60_000;
 
 /** The plan's limit is reached until then. */
 export const limited = internalMutation({
-  args: { ...ownerFields, until: v.number() },
-  handler: async (ctx, { until, ...owner }): Promise<null> => {
+  args: { id: v.id("aiPlanConnections"), until: v.number() },
+  handler: async (ctx, { id, until }): Promise<null> => {
     const now = Date.now();
     if (until <= now || until > now + LONGEST_LIMIT_MS) return null;
-    const row = await findConnection(ctx, owner);
-    if (row?.state.kind === "connected") await ctx.db.patch(row._id, { limitedUntil: until });
+    const row = await ctx.db.get(id);
+    if (row?.state.kind === "connected") await ctx.db.patch(id, { limitedUntil: until });
     return null;
   },
 });

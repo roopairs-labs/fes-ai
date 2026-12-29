@@ -1,6 +1,8 @@
 import { internal } from "../_generated/api";
+import type { Id } from "../_generated/dataModel";
 import type { ActionCtx } from "../_generated/server";
 import { readJsonCapped } from "../inference/urlSafety";
+import { plainFailure } from "./failures";
 import { PlanError } from "./problems";
 import { dropToken, usableToken } from "./refresh";
 import { providerFor } from "./switches";
@@ -11,12 +13,20 @@ import type { PlanOwner } from "./tables";
  * Each one first reads the switch and the connection again, so a reply that is
  * already running stops with its next step once the provider is switched off or
  * the plan disconnected. A refused token is refreshed and tried once more.
+ * It stays with one connection, `connection` or else the first it finds, so
+ * nothing asked under one sign-in is sent, or written down, under the next.
  * Throws a PlanError when it's the plan that can't go on, and leaves every
- * other failure to the model client. `send` is the access gate's fetch
- * (membership/accessGate.ts).
+ * other failure to the model client, without the provider's words. `send` is
+ * the access gate's fetch (membership/accessGate.ts).
  */
-export function planFetch(ctx: ActionCtx, owner: PlanOwner, send: typeof fetch): typeof fetch {
-  const { userId, provider } = owner;
+export function planFetch(
+  ctx: ActionCtx,
+  owner: PlanOwner,
+  send: typeof fetch,
+  connection?: Id<"aiPlanConnections">,
+): typeof fetch {
+  const { provider } = owner;
+  let id = connection;
 
   const ask = async (input: RequestInfo | URL, init: RequestInit | undefined, token: string) => {
     const address = new URL(input instanceof Request ? input.url : input);
@@ -40,12 +50,13 @@ export function planFetch(ctx: ActionCtx, owner: PlanOwner, send: typeof fetch):
   };
 
   return (async (input: RequestInfo | URL, init?: RequestInit) => {
-    const token = await usableToken(ctx, owner);
-    let response = await ask(input, init, token);
+    const first = await usableToken(ctx, owner, { id });
+    id ??= first.id;
+    let response = await ask(input, init, first.token);
     if (await isTokenRefused(response)) {
       await response.body?.cancel();
-      const newer = await usableToken(ctx, owner, token);
-      response = await ask(input, init, newer);
+      const newer = await usableToken(ctx, owner, { id, refused: first.token });
+      response = await ask(input, init, newer.token);
       if (await isTokenRefused(response)) {
         await response.body?.cancel();
         await dropToken(ctx, owner, newer);
@@ -60,11 +71,11 @@ export function planFetch(ctx: ActionCtx, owner: PlanOwner, send: typeof fetch):
       throw new PlanError(provider, "no_answer");
     }
     const body = await readJsonCapped(response.clone()).catch(() => null);
-    const refusal = providerFor(provider)?.readRefusal?.(response.status, body, response.headers);
-    if (!refusal) return response;
     await response.body?.cancel();
+    const refusal = providerFor(provider)?.readRefusal?.(response.status, body, response.headers);
+    if (!refusal) return plainFailure(provider, response, body);
     if (refusal.kind === "limit_reached" && refusal.until) {
-      await ctx.runMutation(internal.aiPlans.connections.limited, { userId, provider, until: refusal.until });
+      await ctx.runMutation(internal.aiPlans.connections.limited, { id, until: refusal.until });
     }
     throw new PlanError(provider, refusal.kind);
   }) as typeof fetch;

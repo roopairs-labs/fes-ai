@@ -110,6 +110,7 @@ const PLAN_ADVICE: Record<PlanProblem, string> = {
   off: "Pick another model to keep going.",
   not_connected: "Connect it in Settings > Models, or pick another model.",
   needs_reconnect: "Then try again, or pick another model.",
+  reconnected: "The next reply uses the new sign-in.",
   limit_reached: "Try again later, or pick another model.",
   not_included: "Pick another model to keep going.",
   no_answer: "You can also pick another model.",
