@@ -14,6 +14,7 @@ import { NO_PAID_PLANS } from "@/lib/free-tier";
 import { formatUsd } from "@/lib/money";
 import { useRecentUsage } from "@/lib/usage-data";
 import { UsageMeter } from "../../usage-meter";
+import { BillingReadNotice } from "../billing-read-notice";
 import { SettingsCard, SettingsHeader, SettingsRow } from "../settings-rows";
 import { ExtraUsageActivity } from "./extra-usage-activity";
 import { TopUpCard } from "./topup-card";
@@ -23,7 +24,7 @@ import { TopUpCard } from "./topup-card";
 export function ExtraUsageSection() {
   const billing = useBillingState();
   const { user, isLoaded } = useUser();
-  const { customer, isLoading } = useCustomer();
+  const { customer, isLoading, error, refetch } = useCustomer();
   const rows = useRecentUsage(200);
   const [authOpen, setAuthOpen] = useState(false);
 
@@ -39,7 +40,7 @@ export function ExtraUsageSection() {
   const loading =
     !isLoaded ||
     billing === "unknown" ||
-    (billing === "on" && !customer && (isLoading || !!user));
+    (billing === "on" && isLoading && !error && !customer);
   if (loading) {
     return (
       <>
@@ -87,6 +88,18 @@ export function ExtraUsageSection() {
             description={NO_PAID_PLANS}
           />
         </SettingsCard>
+      </>
+    );
+  }
+
+  if (!customer) {
+    return (
+      <>
+        {header}
+        <BillingReadNotice
+          message="We couldn't load your balance."
+          onRetry={() => void refetch().catch(() => null)}
+        />
       </>
     );
   }

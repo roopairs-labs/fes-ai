@@ -1113,6 +1113,9 @@ export default defineSchema({
     // How much of `amount` comes out of extra usage. Saved before the first
     // send, so a resend asks for the same split.
     extraPortion: v.optional(v.number()),
+    includedPortion: v.optional(v.number()),
+    activeAttemptToken: v.optional(v.string()),
+    activeAttemptUntil: v.optional(v.number()),
     status: usageChargeStatusValidator,
     attempts: v.number(),
     // Earliest the sweeper may try again — backs off after each failure.
@@ -1139,6 +1142,7 @@ export default defineSchema({
   })
     .index("by_idempotency_key", ["idempotencyKey"])
     .index("by_status_and_next_attempt", ["status", "nextAttemptAt"])
+    .index("by_customer_and_active_attempt", ["customerId", "status", "activeAttemptUntil"])
     // A reply's charges, for refunding one.
     .index("by_assistant_id", ["assistantId"]),
 

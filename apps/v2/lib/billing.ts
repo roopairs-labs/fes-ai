@@ -19,6 +19,7 @@ export type BillingError = { message: string; code: string };
 
 const BILLING_OFF: BillingError = { message: "Billing is off.", code: "billing_off" };
 const SIGNED_OUT: BillingError = { message: "Nobody is signed in.", code: "signed_out" };
+const BILLING_READ_TIMEOUT_MS = 8_000;
 
 /** Whose billing to ask about. Convex has to know them too, or it refuses.
  *  With nobody to ask about, `reason` says why, or is null while that can
@@ -53,10 +54,26 @@ async function ask<Action extends FunctionReference<"action">>(
 function useSaved<T>(key: (buyer: string) => string[], load: () => Promise<{ data: T; error: BillingError | null }>) {
   const { buyer, reason } = useBuyer();
   const saved = useSWR<T, BillingError>(buyer && key(buyer), async () => {
-    const { data, error } = await load();
-    if (error) throw error;
-    return data;
-  });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const { data, error } = await Promise.race([
+        load(),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(
+            () => reject({ message: "Billing did not answer in time.", code: "billing_timeout" } satisfies BillingError),
+            BILLING_READ_TIMEOUT_MS,
+          );
+        }),
+      ]);
+      if (error) throw error;
+      if (data == null) {
+        throw { message: "Billing sent an empty answer.", code: "empty_billing_response" } satisfies BillingError;
+      }
+      return data;
+    } finally {
+      clearTimeout(timer);
+    }
+  }, { shouldRetryOnError: false });
   return {
     buyer,
     data: saved.data ?? null,
@@ -81,7 +98,7 @@ export function useCustomer() {
       customer: error ? null : data,
       isLoading,
       error,
-      refetch: () => refetch(),
+      refetch,
       checkout: (args: FunctionArgs<typeof api.autumn.checkout>) => ask(convex, api.autumn.checkout, args),
       cancel: (args: FunctionArgs<typeof api.autumn.cancel>) => ask(convex, api.autumn.cancel, args),
       openBillingPortal: (args: FunctionArgs<typeof api.autumn.billingPortal>) =>
@@ -105,5 +122,5 @@ export function useCustomer() {
 export function usePricingTable() {
   const convex = useConvex();
   const { data, isLoading, error, refetch } = useSaved(plansKey, () => ask(convex, api.autumn.listProducts, {}));
-  return { products: data?.list ?? [], isLoading, error, refetch: () => refetch() };
+  return { products: data?.list ?? [], isLoading, error, refetch };
 }

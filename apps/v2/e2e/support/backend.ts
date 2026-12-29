@@ -97,7 +97,11 @@ export async function startBackend({ folder, certificate }: { folder: string; ce
   const cli = { CONVEX_SELF_HOSTED_URL: CONVEX_URL, CONVEX_SELF_HOSTED_ADMIN_KEY: adminKey };
   writeFileSync(target, envFile(cli), { mode: 0o600 });
   const functionEnv = join(folder, "functions.env");
-  const settings = process.env.E2E_INVITE_EMAIL === "on" ? { ...FUNCTION_ENV, ...INVITE_EMAIL_ENV } : FUNCTION_ENV;
+  const settings = {
+    ...FUNCTION_ENV,
+    ...(process.env.E2E_INVITE_EMAIL === "on" ? INVITE_EMAIL_ENV : {}),
+    ...(process.env.E2E_BILLING === "on" ? { AUTUMN_SECRET_KEY: "browser-fixture-only" } : {}),
+  };
   writeFileSync(functionEnv, envFile(settings), { mode: 0o600 });
 
   /* Always with --env-file. Without it the CLI prefers a deploy key from the
