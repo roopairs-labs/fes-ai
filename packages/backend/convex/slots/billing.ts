@@ -23,6 +23,36 @@ export async function readSlotCustomer(autumn: Autumn, customerId: string) {
 
 export class UnconfirmedPlanGrant extends Error {}
 
+const RECEIPT_REPLAY_WINDOW_MS = 23 * 60 * 60 * 1000;
+
+export async function grantSlotCredits(
+  autumn: Autumn,
+  { customerId, featureId, amount, prizeId, startedAt }: {
+    customerId: string;
+    featureId: "messages" | "extra_usage";
+    amount: number;
+    prizeId: string;
+    startedAt: number;
+  },
+) {
+  if (Date.now() - startedAt >= RECEIPT_REPLAY_WINDOW_MS) {
+    throw new UnconfirmedPlanGrant(
+      "Billing needs to check this reward. Contact support with your prize ID; your prize is saved.",
+    );
+  }
+  const { error, statusCode } = await autumn.track({
+    customer_id: customerId,
+    feature_id: featureId,
+    value: -amount,
+    idempotency_key: `slot-prize:${prizeId}`,
+  });
+  if (error && !(statusCode === 409 && error.code === "duplicate_idempotency_key")) {
+    throw new ConvexError(
+      "We couldn’t add your reward balance. Your prize is saved; please try again.",
+    );
+  }
+}
+
 /**
  * Use the documented REST endpoint: the pinned SDK predates ends_at.
  * A free custom price + no billing changes + a hard end prevent renewals/charges.

@@ -25,7 +25,7 @@ const CHARGE = {
 
 /** The keys Autumn was sent, repeats included. */
 let sent: string[] = [];
-let autumn: "answers" | "is down" | "never answers" | "takes it, but the answer is lost" = "answers";
+let autumn: "answers" | "is down" | "never answers" | "takes it, but the answer is lost" | "cannot confirm" = "answers";
 /** What bob has left at Autumn, and the keys it took a charge for. */
 let left = { usage: 5, extra_usage: 5, messages: 30 };
 let unlimited = false;
@@ -34,6 +34,7 @@ let taken = new Set<string>();
 let refuses: "reads" | "extra_usage" | undefined;
 /** Runs before Autumn says what bob has left. */
 let beforeRead = async () => {};
+let beforeTrack = async () => {};
 
 const down = () => Response.json({ message: "unavailable", code: "unavailable" }, { status: 503 });
 
@@ -42,7 +43,9 @@ type Track = { feature_id: string; value: number; idempotency_key: string };
 /** Autumn takes a charge once per key, and answers a repeat with a 409. */
 async function track({ feature_id, value, idempotency_key: key }: Track): Promise<Response> {
   sent.push(key);
+  await beforeTrack();
   if (autumn === "is down" || refuses === feature_id) return down();
+  if (autumn === "cannot confirm") return Response.json({ code: "event_received" }, { status: 202 });
   if (autumn === "never answers") return await new Promise<never>(() => {});
   const repeat = taken.has(key);
   if (!repeat) {
@@ -65,6 +68,7 @@ beforeEach(() => {
   taken = new Set();
   refuses = undefined;
   beforeRead = async () => {};
+  beforeTrack = async () => {};
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const request = new Request(input, init);
     const { host, pathname } = new URL(request.url);
@@ -109,6 +113,53 @@ async function sweepIn(t: T, seconds: number) {
 }
 
 describe("a charge", () => {
+  test("only deducts the amount available across both balances", async () => {
+    const t = setup();
+    left.usage = 0.002;
+    left.extra_usage = 0.005;
+    const extra = await t.action((ctx) => chargeUsage(ctx, CHARGE));
+    expect(extra).toBe(0.005);
+    expect(left.usage).toBeCloseTo(0, 9);
+    expect(left.extra_usage).toBeCloseTo(0, 9);
+    expect(await ledger(t)).toMatchObject([{
+      amount: CHARGE.amount, includedPortion: 0.002, extraPortion: 0.005, status: "settled",
+    }]);
+  });
+
+  test("only settles after Autumn confirms the deduction", async () => {
+    const t = setup();
+    autumn = "cannot confirm";
+    await t.action((ctx) => chargeUsage(ctx, CHARGE));
+    expect(await ledger(t)).toMatchObject([{ status: "pending" }]);
+    expect(left.usage).toBe(5);
+    autumn = "answers";
+    await sweepIn(t, 60);
+    expect(await ledger(t)).toMatchObject([{ status: "settled" }]);
+    expect(sent).toEqual([`${KEY}:usage`, `${KEY}:usage`]);
+  });
+
+  test("overlapping charges settle the included and prepaid balances in order", async () => {
+    left.usage = 0.03;
+    let complete = () => {};
+    beforeTrack = async () => {
+      if (sent.length === 1) await new Promise<void>((resolve) => { complete = resolve; });
+    };
+    const t = setup();
+    await t.action(async (ctx) => {
+      const first = chargeUsage(ctx, CHARGE);
+      await vi.waitFor(() => expect(sent).toHaveLength(1));
+      try {
+        await chargeUsage(ctx, { ...CHARGE, idempotencyKey: "reply-2:ai" });
+      } finally {
+        complete();
+        await first;
+      }
+    });
+    await sweepIn(t, 60);
+    expect(left.usage).toBeCloseTo(0, 9);
+    expect(left.extra_usage).toBeCloseTo(4.99, 9);
+  });
+
   test("is on the books before it is sent", async () => {
     const t = setup();
     const charge = await t.action((ctx) => recordCharge(ctx, CHARGE));

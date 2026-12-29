@@ -148,6 +148,17 @@ describe("reward fulfillment", () => {
     expect((await prize(t, prizeId))?.status).toBe("active");
   });
 
+  test("a provider-confirmed receipt completes the prize", async () => {
+    const { t, prizeId } = await prepare("messages");
+    billing.track.mockResolvedValueOnce({
+      data: null,
+      error: { code: "duplicate_idempotency_key" },
+      statusCode: 409,
+    });
+    await t.action(internal.slotActions.fulfill, { prizeId });
+    expect((await prize(t, prizeId))?.status).toBe("active");
+  });
+
   test("creates an extra-usage bucket for paid users who never bought credits", async () => {
     const { t, prizeId } = await prepare("credits");
     billing.get.mockResolvedValue({ data: paid, error: null });

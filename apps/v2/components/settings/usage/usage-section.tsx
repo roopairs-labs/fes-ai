@@ -6,8 +6,10 @@ import { IconLogin2 } from "@tabler/icons-react";
 
 import { AuthModal } from "@/components/auth/auth-modal";
 import { Button } from "@/components/ui/button";
+import { useCustomer } from "@/lib/billing";
 import { useBillingState } from "@/lib/deployment-features";
 import { useRecentUsage } from "@/lib/usage-data";
+import { BillingReadNotice } from "../billing-read-notice";
 import { SettingsCard, SettingsHeader, SettingsRow } from "../settings-rows";
 import { FreeMessagesCard } from "./free-messages-card";
 import { MeterCardSkeleton } from "./meter-card-skeleton";
@@ -36,6 +38,7 @@ export function UsageSection() {
   const rows = useRecentUsage(USAGE_WINDOW);
   const [authOpen, setAuthOpen] = useState(false);
   const billing = useBillingState();
+  const { error, refetch } = useCustomer();
 
   if (isLoaded && !user) {
     return (
@@ -67,10 +70,17 @@ export function UsageSection() {
           {/* What's left leads on a phone, where the columns stack. */}
           <div className="order-first flex flex-col gap-4 md:order-none">
             {billing === "on" ? (
-              <>
-                <UsagePoolCard />
-                <UsageTrendCard rows={rows} />
-              </>
+              error ? (
+                <BillingReadNotice
+                  message="We couldn't load your usage balance."
+                  onRetry={() => void refetch().catch(() => null)}
+                />
+              ) : (
+                <>
+                  <UsagePoolCard />
+                  <UsageTrendCard rows={rows} />
+                </>
+              )
             ) : billing === "off" ? (
               <FreeMessagesCard />
             ) : (

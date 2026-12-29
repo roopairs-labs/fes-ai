@@ -3,6 +3,7 @@ import { v } from "convex/values";
 import { freeTierTables } from "./freeTier/tables";
 import { modelKeyTables } from "./modelKeys/tables";
 import { slotTables } from "./slots/tables";
+import { balanceHoldValidator, billingTables } from "./billing/tables";
 import { connectorTables } from "./connectors/tables";
 import { procurementTables } from "./procurement/tables";
 import { agentTables } from "./agentKit/tables";
@@ -1101,6 +1102,7 @@ export default defineSchema({
   // it. Now the row is the source of truth: the sweeper (convex/crons.ts)
   // retries anything still `pending`, and Autumn's idempotency keys make a
   // replay a no-op. See convex/usageLedger.ts.
+  ...billingTables,
   usageCharges: defineTable({
     customerId: v.string(),
     // What Autumn dedupes on — stable per logical charge, so retrying one can
@@ -1113,6 +1115,9 @@ export default defineSchema({
     // How much of `amount` comes out of extra usage. Saved before the first
     // send, so a resend asks for the same split.
     extraPortion: v.optional(v.number()),
+    includedPortion: v.optional(v.number()),
+    balanceHold: v.optional(balanceHoldValidator),
+    holdReleased: v.optional(v.boolean()),
     status: usageChargeStatusValidator,
     attempts: v.number(),
     // Earliest the sweeper may try again — backs off after each failure.
