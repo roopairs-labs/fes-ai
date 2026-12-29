@@ -250,6 +250,8 @@ describe("a failed plan reply moves to FES AI only when they press for it", () =
     await connect(t, "ann");
     const reply = (await ask(t))!;
     expect(reply).toMatchObject(problem("limit_reached"));
+    /* As it is once the plan has got some words out. */
+    await t.run((ctx) => ctx.db.patch(reply._id, { personalUsageSource: "plan" }));
     asked.length = 0;
     const again = async (args: { onDefaultModel?: "Auto" | "Fast" } = {}, who = "ann") => {
       await as(t, who).mutation(api.messages.resetAssistantMessage, {
@@ -280,6 +282,7 @@ describe("a failed plan reply moves to FES AI only when they press for it", () =
     expect(addresses()).toEqual([OPENROUTER]);
     const { reply, thread } = await now();
     expect(reply.model).toBe("Auto");
+    expect(reply.personalUsageSource).toBeUndefined();
     expect(thread.model).toBe("Auto");
   });
 
