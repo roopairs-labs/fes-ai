@@ -141,6 +141,18 @@ describe("a sign-in that ended for good", () => {
     ]);
   });
 
+  test("waiting for them doesn't use up one of the day's free messages", async () => {
+    vi.stubEnv("FES_FREE_DAILY_LIMIT", "1");
+    const { chat, app, reply, signInAgain, answerNow } = await acmeChat();
+    app.answer = "ended";
+    await chat.say(QUESTION);
+    await signInAgain();
+    await answerNow();
+    expect((await reply()).content).toBe("Three jobs are open.");
+    await chat.say("And tomorrow?");
+    expect((await reply()).content).toBe("__FREE_CAP__:user");
+  });
+
   test("they can have the answer without the app, and aren't stopped again for it", async () => {
     const { chat, app, reply, answerNow } = await acmeChat();
     app.answer = "ended";

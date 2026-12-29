@@ -70,7 +70,7 @@ function InstallWindow({
   const startOAuth = useAction(api.mcpOAuthFlow.startOAuth);
   const startComposio = useAction(api.integrationStore.startComposioConnect);
   const reconnect = useAction(api.connectors.flow.reconnect);
-  const { isPaid } = useModelAccess();
+  const { locks } = useModelAccess();
   const { openPricing } = useView();
 
   const [step, setStep] = useState<Step>("details");
@@ -169,7 +169,7 @@ function InstallWindow({
   const installed = listing.installedConnected;
   // An install that never finished connecting: offer to pick it up.
   const pendingAuth = listing.installedServerId !== null && !installed;
-  const locked = isPaid === false && !installed;
+  const locked = locks.connectedApps && !installed;
 
   return (
     <StoreModal

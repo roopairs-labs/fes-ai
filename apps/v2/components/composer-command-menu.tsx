@@ -426,10 +426,10 @@ export function buildCommands(
               <IconLockFilled size={15} className="text-muted-foreground" />
             ),
             keywords: ["lock", "encrypt", "private", "password", "secure"],
-            hint: ctx.isPaid === false ? "Upgrade" : undefined,
-            locked: ctx.isPaid === false,
+            hint: ctx.locks.lockedChats ? "Upgrade" : undefined,
+            locked: ctx.locks.lockedChats,
             onSelect: () =>
-              ctx.isPaid === false ? ctx.openBilling() : ctx.onLock?.(),
+              ctx.locks.lockedChats ? ctx.openBilling() : ctx.onLock?.(),
           },
         ]
       : [];

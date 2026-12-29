@@ -14,17 +14,43 @@ export type ConnectedApp = {
   /** Ask it whether the person is still signed in before each reply
    *  (signInCheck.ts). */
   checkSignIn?: true;
-  /** As written. agentKit reads these two. */
   partialApprovals?: unknown;
   openedRecord?: unknown;
+  answerBlock?: unknown;
 };
+
+type OauthClientSetting =
+  | { kind: "unconfigured" }
+  | { kind: "invalid" }
+  | { kind: "registered"; id: string };
 
 export function connectedAppFor(url: string): ConnectedApp | undefined {
   const address = httpsAddress(url);
-  return address ? connectedApps().find(({ mcpUrl }) => mcpUrl === address) : undefined;
+  const apps = address ? configEntries().flatMap((entry, index) => readEntry(entry, index) ?? []) : [];
+  return apps.find(({ mcpUrl }) => mcpUrl === address);
 }
 
-function connectedApps(): ConnectedApp[] {
+export function connectedAppOauthClientFor(url: string): OauthClientSetting {
+  const address = httpsAddress(url);
+  if (!address) return { kind: "unconfigured" };
+  const matches = configEntries().flatMap((entry, index) => (
+    entryAddress(entry) === address ? [{ entry: entry as Record<string, unknown>, index }] : []
+  ));
+  const named = matches.find(({ entry }) => Object.hasOwn(entry, "oauthClientId"));
+  if (!named) return { kind: "unconfigured" };
+  if (matches.length > 1) {
+    console.warn(`[connected apps] entries ${matches.map(({ index }) => index).join(", ")} have an ambiguous oauthClientId`);
+    return { kind: "invalid" };
+  }
+  const id = named.entry.oauthClientId;
+  if (typeof id !== "string" || id.length === 0 || id.length > 512 || /[^!-~]/.test(id)) {
+    console.warn(`[connected apps] entry ${named.index} has an unreadable oauthClientId`);
+    return { kind: "invalid" };
+  }
+  return { kind: "registered", id };
+}
+
+function configEntries(): unknown[] {
   const raw = process.env.FES_CONNECTED_APPS?.trim();
   if (!raw) return [];
   let entries: unknown;
@@ -37,18 +63,18 @@ function connectedApps(): ConnectedApp[] {
     console.warn("[connected apps] FES_CONNECTED_APPS isn't a JSON list, so it is ignored");
     return [];
   }
-  return entries.flatMap((entry: unknown, index) => readEntry(entry, index) ?? []);
+  return entries;
 }
 
 /** The entry, or null when it has no usable address. A part that can't be read
  *  is left out, and the rest of the entry still counts. */
 function readEntry(entry: unknown, index: number): ConnectedApp | null {
-  const { mcpUrl, aiOff, checkSignIn, partialApprovals, openedRecord } = (entry ?? {}) as Record<string, unknown>;
-  const address = typeof mcpUrl === "string" ? httpsAddress(mcpUrl) : null;
+  const address = entryAddress(entry);
   if (!address) {
     console.warn(`[connected apps] entry ${index} has no https mcpUrl, so it is ignored`);
     return null;
   }
+  const { aiOff, checkSignIn, partialApprovals, openedRecord, answerBlock } = entry as Record<string, unknown>;
   const rule = parseAiOffRule(aiOff);
   if (aiOff !== undefined && !rule) {
     console.warn(`[connected apps] entry ${index} has an aiOff that can't be read, so it is ignored`);
@@ -62,7 +88,13 @@ function readEntry(entry: unknown, index: number): ConnectedApp | null {
     ...(checkSignIn === true ? { checkSignIn } : {}),
     ...(partialApprovals !== undefined ? { partialApprovals } : {}),
     ...(openedRecord !== undefined ? { openedRecord } : {}),
+    ...(answerBlock !== undefined ? { answerBlock } : {}),
   };
+}
+
+function entryAddress(entry: unknown): string | null {
+  const { mcpUrl } = (entry ?? {}) as Record<string, unknown>;
+  return typeof mcpUrl === "string" ? httpsAddress(mcpUrl) : null;
 }
 
 function httpsAddress(url: string): string | null {

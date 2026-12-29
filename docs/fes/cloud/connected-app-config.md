@@ -23,10 +23,17 @@ public, so real apps go in the variable and never in a file here.
 | `checkSignIn` | Optional, `true` or `false`. Checks the saved sign-in before each reply. See "Sign-ins that end for good" |
 | `partialApprovals` | Read by the approval cards |
 | `openedRecord` | Read by chats that were opened from a record in the app |
+| `answerBlock` | Optional exact opening and closing lines (`start` and `end`) for a marked data block in an app reply |
+| `oauthClientId` | Optional public ID for a client already registered with the app. Never put a client secret here |
 
 The code that reads it is `packages/backend/convex/connectedApps/config.ts`. An
 entry or a part that can't be read is ignored, and the backend log says which
-one by its position. A change works from the next request on, without a deploy.
+one by its position. The registered client is the exception: an unreadable
+`oauthClientId` blocks sign-in instead of trying dynamic client registration.
+An ID must be 1 to 512 visible ASCII characters, with no spaces. If more than
+one entry names the same normalized address and any specifies `oauthClientId`,
+sign-in also stops. Duplicate entries with no `oauthClientId` keep their
+existing sign-in behavior. A change applies on the next request without a deploy.
 
 ## AI turned off in the app
 

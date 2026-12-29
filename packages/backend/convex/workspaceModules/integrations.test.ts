@@ -107,6 +107,8 @@ for (const mode of ["public", "invite_only"] as const) {
       vi.stubEnv("FES_ACCESS_MODE", mode);
       vi.stubEnv("AUTUMN_SECRET_KEY", "test-only-not-a-key");
       vi.stubEnv("FES_WORKSPACE_BILLING", "on");
+      vi.stubEnv("FES_GATE_CONNECTED_APPS", "on");
+      vi.stubEnv("FES_GATE_CUSTOM_SERVERS", "on");
       vi.stubEnv("COMPOSIO_API_KEY", "test-only-not-a-key");
       plan.checks = 0;
       sent = [];
