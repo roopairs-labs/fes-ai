@@ -18,14 +18,14 @@ import { errorText } from "@/lib/integrations-data";
 import type { MessagePhase } from "@/lib/messages";
 import { showToast } from "@/lib/toasts";
 import { ApprovalDetails, HiddenCharactersNote } from "./approval-details";
-import { AppsOwnWords, Reaches, RequestedActions } from "./approval-request";
+import { AppsOwnWords, Fields, Reaches, RequestedActions } from "./approval-request";
 
 /* An agent, or FES AI in a plain chat, asking to take an action
    (convex/agentApprovals.ts). Nothing has happened yet when this card
    shows: the server holds the call until you approve this exact one. The
    card says in plain words what the call would do and on whose account, with
-   who gets it and what it says. The tool's own name and the exact values are
-   behind "Show details". Who gets it is also next to the buttons: in a tall
+   who gets it and what it says. "Show details" repeats the call as JSON.
+   Who gets it is also next to the buttons: in a tall
    card on a small phone, the top is above the screen. Approving continues
    the chat so the call can run (after the current reply, if one is still
    being written); denying closes the card, nothing is sent, and the next
@@ -136,6 +136,12 @@ export function ApprovalCardView({
         </span>
       </div>
       <RequestedActions actions={request.actions} account={phase.account === app ? undefined : phase.account} />
+      {request.batchFields.length ? (
+        <div className="mt-2 min-w-0">
+          <p className="text-[13px]/[18px] font-medium">Fields sent with these actions</p>
+          <Fields fields={request.batchFields} />
+        </div>
+      ) : null}
       {phase.appSays ? <AppsOwnWords app={app} says={phase.appSays} /> : null}
       {request.code ? <HiddenCharactersNote code={request.code} /> : null}
       <ApprovalDetails phase={phase} explainCodes={!request.code} />
@@ -157,12 +163,13 @@ export function ApprovalCardView({
       ) : null}
       {status ? null : (
         <div className="mt-3 flex min-w-0 flex-wrap items-center gap-2">
-          <Button size="sm" disabled={busy !== null} onClick={() => onDecide?.("approved")}>
+          <Button size="sm" aria-label={approveLabel(request.actions.length)} disabled={busy !== null} onClick={() => onDecide?.("approved")}>
             {busy === "approved" ? <Spinner /> : approveLabel(request.actions.length)}
           </Button>
           <Button
             size="sm"
             variant="ghost"
+            aria-label="Deny"
             disabled={busy !== null}
             onClick={() => onDecide?.("denied")}
           >
