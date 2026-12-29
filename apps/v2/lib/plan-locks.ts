@@ -16,6 +16,12 @@ export const NO_PLAN_LOCKS: PlanLocks = {
   largeModels: false,
   largeUploads: false,
   compaction: false,
+  connectedApps: false,
+  customServers: false,
+  skills: false,
+  artifacts: false,
+  memory: false,
+  lockedChats: false,
 };
 
 /** Only someone known to have no plan is locked out of anything. An unknown

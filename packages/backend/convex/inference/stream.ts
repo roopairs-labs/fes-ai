@@ -7,6 +7,7 @@ import { bestEffort } from "./bestEffort";
 import {
   AccessEndedError,
   accessGateFor,
+  createAccessGate,
   gatedFetch,
   isAccessDenial,
 } from "../membership/accessGate";
@@ -27,7 +28,7 @@ import { EMPTY_REPLY_FAILURE, repairFinalReply } from "./replyRepair";
 import { createTurnUsageMeter } from "./turnUsage";
 import { OutboundTimeoutError } from "../outbound/call";
 import { chargeUsage } from "../usageLedger";
-import { createReplyBilling, usesSharedReplyBalance } from "../billing/replyHolds";
+import { createReplyBilling } from "../billing/replyHolds";
 import { WORKSPACE_BILLING_UNAVAILABLE, workspaceBillingEnabled, workspaceBillingTarget } from "../billing/workspace";
 import { readCapabilityGates } from "./capabilityGates";
 import { buildSystemPrompt } from "../prompts";
@@ -78,7 +79,8 @@ import { planSentinel } from "../aiPlans/problems";
 import { resolveDirectRoute } from "../modelKeys/direct";
 import { plainRefusalMessage } from "../modelKeys/plainRefusals";
 import { rejectedKeyProblem } from "../modelKeys/rejection";
-import { modelKeySentinel, resolveOpenRouterKey } from "../modelKeys/resolve";
+import { modelKeySentinel } from "../modelKeys/resolve";
+import { authorizeBoundSpend, resolveReplyKey, sharedReplyBalance, workspaceKeyRefused } from "../workspaceModelKeys/reply";
 import {
   chatTurnModel,
   freeCapSentinel,
@@ -204,6 +206,7 @@ import {
 // the race essentially always). The lookup starts before the gate checks and
 // runs concurrently with them, so the ceiling rarely costs first-token time.
 const MEMORY_LOOKUP_TIMEOUT_MS = 5_000;
+const HTML_ARTIFACT_TOOLS = ["createInlineHtml", "createHtmlPage", "createReactArtifact", "editHtml"];
 const SERVER_LOAD_REFRESH_AFTER_MS = 60_000;
 const SLOW_STREAM_LOG_THRESHOLD_MS = 2_000;
 // Per-call bounds for directory and locator lookups (toolDeadline.ts). The FES
@@ -422,6 +425,10 @@ export async function runAssistantTurn(
   // first denial is final and ends the turn (onTurnAccessEnded, wired to
   // the abort controller once the stream writer starts).
   let onTurnAccessEnded: () => void = () => {};
+  // Set when a company-key dispatch is refused because the original workspace
+  // no longer authorizes this person. The per-step gate otherwise only checks
+  // FES AI entitlement, including the captured billing workspace.
+  let workspaceStop: string | null = null;
 
   // Retried on Convex's 1 s timeout: losing this read used to end the turn
   // before anything could mark the reply as failed (QA prompt 27).
@@ -432,7 +439,7 @@ export async function runAssistantTurn(
       userName,
     }),
   );
-  const access = accessGateFor(ctx, userId, {
+  let access = accessGateFor(ctx, userId, {
     onDenied: () => onTurnAccessEnded(),
     billingWorkspaceId: requestInfo.billingWorkspaceId,
   });
@@ -476,8 +483,10 @@ export async function runAssistantTurn(
   // A model on the user's own AI plan runs on that plan (aiPlans/chat.ts). One
   // from a provider they have their own key with runs on that key
   // (modelKeys/direct.ts). Everything else goes to OpenRouter on the user's
-  // own key, else the deployment's (modelKeys/resolve.ts). With neither, the
-  // message becomes the add-a-key prompt instead of being left to the watchdog.
+  // own key, else the company's, else the deployment's
+  // (workspaceModelKeys/reply.ts). A failed own key does not move to the
+  // company key. A failed company key stops, and does not move to credits or
+  // free. With none of those, the message becomes the add-a-key prompt.
   let route: ModelRoute;
   const picked = givenPlan
     ? null
@@ -514,24 +523,43 @@ export async function runAssistantTurn(
     });
     return;
   } else {
-    const key = await resolveOpenRouterKey(ctx, userId);
-    if (!key.ok) {
-      console.warn("assistant_turn_needs_model_key", { streamId, problem: key.problem });
+    const key = await resolveReplyKey(ctx, userId, requestInfo.companyKey);
+    if (key.outcome === "stop") {
+      console.warn("assistant_turn_needs_model_key", { streamId });
       await ctx.runMutation(internal.inference.setAssistantStatus, {
         ...attempt,
         status: "error",
-        content: modelKeySentinel(key.problem),
+        content: key.content,
       });
       return;
     }
-    route = { kind: "openrouter", apiKey: key.apiKey, source: key.source };
+    route = key.route;
+  }
+  const companyRoute = route.kind === "openrouter" && route.source === "workspace" ? route : null;
+  if (companyRoute) {
+    const entitlement = access;
+    access = createAccessGate(
+      async () => {
+        if (!(await entitlement.allowed())) return false;
+        const spend = await authorizeBoundSpend(ctx, {
+          userId,
+          workspaceId: companyRoute.workspaceId,
+          keyId: companyRoute.keyId,
+          keyCipher: companyRoute.keyCipher,
+        });
+        if (spend.ok) return true;
+        workspaceStop = spend.content;
+        return false;
+      },
+      { onDenied: () => onTurnAccessEnded() },
+    );
   }
   const planProvider = route.kind === "plan" ? route.provider : undefined;
   const keyProvider = route.kind === "key" ? route.model.provider : undefined;
   // The provider bills the user itself, so no plan of ours covers the model and
   // no price comes back.
   const billedElsewhere = route.kind !== "openrouter";
-  const sharedBalance = usesSharedReplyBalance(route);
+  const sharedBalance = sharedReplyBalance(route);
   const personalUsageSource = route.kind === "plan" ? "plan" : sharedBalance ? undefined : "key";
   // What a failed reply says: the add-a-key prompt when the provider refused the
   // user's own key partway (modelKeys/rejection.ts), else what went wrong.
@@ -540,9 +568,26 @@ export async function runAssistantTurn(
       const problem = planProblemOf(error);
       return problem ? planSentinel(route.provider, problem) : turnErrorMessage(error, privacy);
     }
-    const key = route.kind === "key"
-      ? { apiKey: route.apiKey, source: "user" as const, provider: route.model.provider }
-      : route;
+    if (route.kind === "openrouter") {
+      if (route.source === "workspace") {
+        const refused = companyRoute
+          ? await workspaceKeyRefused(ctx, { error, binding: companyRoute })
+          : null;
+        return refused ?? turnErrorMessage(error, privacy);
+      }
+      const problem = await rejectedKeyProblem(ctx, {
+        error,
+        userId,
+        key: { apiKey: route.apiKey, source: route.source },
+      });
+      if (problem) return modelKeySentinel(problem);
+      return turnErrorMessage(error, privacy);
+    }
+    const key = {
+      apiKey: route.apiKey,
+      source: "user" as const,
+      provider: route.model.provider,
+    };
     const problem = await rejectedKeyProblem(ctx, { error, userId, key });
     if (problem) return modelKeySentinel(problem, keyProvider);
     const said = turnErrorMessage(error, privacy);
@@ -554,7 +599,8 @@ export async function runAssistantTurn(
   // this only catches a stale tab.
   const searchEnabled = requestInfo.search && exaApiKey !== undefined;
   // Billing is optional (see createBillingClient): without it every gate
-  // below stays open and nothing is deducted.
+  // below stays open and nothing is deducted. A company key is not the shared
+  // balance, so readsCompanyPlan stays false and Autumn is not opened.
   const billing = createBillingClient();
   const billingTarget = workspaceBillingEnabled() && requestInfo.billingWorkspaceId
     ? workspaceBillingTarget(requestInfo.billingWorkspaceId)
@@ -598,6 +644,11 @@ export async function runAssistantTurn(
     : customer
       ? snapshotPlanState(customer)
       : await readPlanState({ autumn, customerId: billingCustomerId });
+  const artifactsEnabled = isPaid || !paidOnly.artifacts;
+  if (!isPaid && (paidOnly.connectedApps || paidOnly.customServers)) {
+    requestInfo.mcpServers = requestInfo.mcpServers.filter(({ capability }) => !paidOnly[capability]);
+    if (paidOnly.connectedApps) requestInfo.signedOutServers = [];
+  }
   // The free tier (freeTier/policy.ts): a turn on the shared OpenRouter key
   // from someone who isn't paying runs on the free model whatever the picker
   // says, never thinks, and counts against a daily cap claimed below.
@@ -656,14 +707,14 @@ export async function runAssistantTurn(
   const usageFactor = multiplierEvent?.multiplier ?? 1;
   const scaleFreeMessages = multiplierEvent?.applyToFreeMessages === true;
 
-  // Supermemory is a paid perk and can be switched off per user. When it's not
+  // Supermemory can be switched off per user. When it's not
   // active we neither retrieve profile context nor store completed turns.
   // Incognito turns force it off regardless of the user's setting — an ephemeral
   // chat must never leak into long-term memory.
   // Memory is optional for the deployment too: without a Supermemory key it
   // simply stays off rather than failing the turn.
   const memoryActive =
-    isPaid &&
+    (isPaid || !paidOnly.memory) &&
     requestInfo.memoryEnabled &&
     !requestInfo.incognito &&
     isSupermemoryConfigured();
@@ -982,7 +1033,7 @@ export async function runAssistantTurn(
           await runMutation(internal.inference.setAssistantStatus, {
             ...attempt,
             status: "complete",
-            content: [text.trimEnd(), ACCESS_ENDED_NOTICE].filter(Boolean).join("\n\n"),
+            content: [text.trimEnd(), workspaceStop ?? ACCESS_ENDED_NOTICE].filter(Boolean).join("\n\n"),
           });
         }
         terminalStatusWritten = true;
@@ -1722,7 +1773,7 @@ export async function runAssistantTurn(
         }
       };
 
-      // --- HTML streaming (paid-only) ----------------------------------------
+      // --- HTML streaming ----------------------------------------------------
       // createInlineHtml and createHtmlPage both work just like createDocument:
       // the body arrives as the tool call's JSON input. Open the row on
       // tool-input-start so the card (and, for full pages, the auto-opened side
@@ -2290,7 +2341,7 @@ export async function runAssistantTurn(
         return;
       }
 
-      // MCP (paid-only): the model gets each connected integration's name +
+      // MCP: the model gets each available integration's name +
       // description in the prompt, plus two gateway tools — mcp_list_tools to
       // discover what an integration offers and mcp_call_tool to run one. No
       // per-turn tools/list round trips; header decryption and OAuth refresh
@@ -2308,7 +2359,8 @@ export async function runAssistantTurn(
       // The model can call a tool this agent wasn't given: the prompt describes
       // most of them. The SDK refuses that call, so it opens nothing either.
       const withheld = (toolName: string) =>
-        activeAgent !== null && !isToolAllowedForAgent(activeAgent, toolName);
+        (!artifactsEnabled && HTML_ARTIFACT_TOOLS.includes(toolName)) ||
+        (activeAgent !== null && !isToolAllowedForAgent(activeAgent, toolName));
       const approvalGate: McpCallAuthorizer = createChatApprovalGate({
         runMutation,
         userId: customerId,
@@ -2425,7 +2477,7 @@ export async function runAssistantTurn(
         | Promise<{ server: string; toolLines: string[] }[]>
         | undefined;
       const { signedOutServers } = requestInfo;
-      if (isPaid && requestInfo.mcpServers.length + signedOutServers.length > 0) {
+      if (requestInfo.mcpServers.length + signedOutServers.length > 0) {
         mcpIntegrations = [
           ...requestInfo.mcpServers.map((server) => ({
             name: server.name,
@@ -2438,9 +2490,8 @@ export async function runAssistantTurn(
           })),
         ];
 
-        // Shared with artifact data bindings (convex/artifactData.ts), so the
-        // model and a running dashboard can never disagree about which
-        // integrations are reachable. A server whose grant is missing or whose
+        // Uses the same connection validation as artifact data bindings
+        // (convex/artifactData.ts). A server whose grant is missing or whose
         // refresh fails drops out rather than failing the turn. The gateway
         // tells the model about the ones left out here.
         const skippedServers: SkippedMcpServer[] = signedOutServers.map((server) => ({
@@ -2550,10 +2601,10 @@ export async function runAssistantTurn(
       // Skills: name + description in the prompt, one load_skill gateway
       // tool to pull a skill's text on demand. FES AI's built-in FM
       // playbooks (convex/builtinSkills) are listed for everyone, free or
-      // paid; store and custom installs ride the paid gate like integrations.
+      // paid; store and custom installs follow the skills switch.
       // @mentioned installs arrive with their instructions inlined: those go
       // straight into the prompt, and the tool treats them as already loaded.
-      const userSkills = isPaid ? requestInfo.installedSkills : [];
+      const userSkills = isPaid || !paidOnly.skills ? requestInfo.installedSkills : [];
       const installedSkills: { name: string; description?: string }[] =
         withBuiltinSkills(
           userSkills.map(({ name, description }) => ({ name, description })),
@@ -2645,7 +2696,7 @@ export async function runAssistantTurn(
         mentionedSkills:
           mentionedSkills.length > 0 ? mentionedSkills : undefined,
         threadDocuments: requestInfo.threadDocuments,
-        htmlEnabled: isPaid,
+        htmlEnabled: artifactsEnabled,
         imageToolEnabled: imageToolAllowed,
         threadHtmlArtifacts: requestInfo.threadHtmlArtifacts,
         now: Date.now(),
@@ -2876,6 +2927,7 @@ export async function runAssistantTurn(
                 pending: true,
                 server: integration,
                 tool,
+                ...(approvedCall.partialApproval ? { approvalReceipt: true } : {}),
                 ...resolveMcpLifecycleMetadata(requestInfo.mcpServers, integration, tool),
               },
               idempotencyKey: `approved:${approvalId}`,
@@ -3061,12 +3113,11 @@ export async function runAssistantTurn(
                 );
               },
             }),
-            // HTML artifacts (paid-only): an inline visualization streamed into
+            // HTML artifacts: an inline visualization streamed into
             // the chat, a full standalone page streamed into the side panel —
             // both written directly by the main agent — and a find/replace
-            // reviser for either. Withheld entirely for free users so the
-            // model never offers a feature they can't use.
-            ...(isPaid
+            // reviser for either.
+            ...(artifactsEnabled
               ? {
                   createInlineHtml: createInlineHtmlTool({
                     finalize: (args) =>
@@ -3223,8 +3274,7 @@ export async function runAssistantTurn(
                 }
               : {}),
             // The gateway to the user's own integrations (MCP servers):
-            // mcp_list_tools + mcp_call_tool. Empty unless paid + the user has
-            // enabled servers; the real tools are discovered on demand.
+            // mcp_list_tools + mcp_call_tool. The real tools are discovered on demand.
             ...mcpTools,
             // The skills gateway: load_skill pulls a skill's instruction text
             // in on demand. Always wired, since the built-in FM playbooks are

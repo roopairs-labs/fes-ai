@@ -76,10 +76,14 @@ export function IntegrationsView() {
 
 function IntegrationsPage() {
   const { user, isLoaded } = useUser();
-  const { isPaid } = useModelAccess();
+  const { locks } = useModelAccess();
   const { integrationsOpen, openHome, openPricing } = useView();
   const signedOut = isLoaded && !user;
-  const locked = !signedOut && isPaid === false;
+  const appsLocked = !signedOut && locks.connectedApps;
+  const serversLocked = !signedOut && locks.customServers;
+  const paidFeatures = appsLocked
+    ? serversLocked ? "Integrations" : "Connected apps"
+    : "Custom MCP servers";
 
   const overview = useConnectorsOverview();
   const store = useIntegrationStore();
@@ -121,7 +125,7 @@ function IntegrationsPage() {
   };
 
   const { busy, actions } = useCardActions({
-    blocked: signedOut ? () => setAuthOpen(true) : locked ? openPricing : null,
+    blocked: signedOut ? () => setAuthOpen(true) : appsLocked ? openPricing : null,
     openDialog: setDialog,
   });
 
@@ -221,12 +225,14 @@ function IntegrationsPage() {
           </div>
         )}
 
-        {locked && (
+        {(appsLocked || serversLocked) && (
           <SettingsCard className="mt-6">
             <SettingsRow
               icon={IconSparkles}
-              title="Integrations are part of the paid plan"
-              description="Upgrade to connect your apps and use them in chat."
+              title={`${paidFeatures} are part of the paid plan`}
+              description={appsLocked
+                ? "Upgrade to connect your apps and use them in chat."
+                : "Upgrade to connect your own MCP server and use it in chat."}
               control={<Button onClick={openPricing}>See plans</Button>}
             />
           </SettingsCard>
@@ -306,7 +312,7 @@ function IntegrationsPage() {
               )}
             </motion.div>
           </AnimatePresence>
-          {!signedOut && !locked && <AdvancedServers own={own} filter={filter} />}
+          {!signedOut && !serversLocked && <AdvancedServers own={own} filter={filter} />}
         </div>
 
         <PageDialogs

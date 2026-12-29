@@ -250,8 +250,31 @@ describe("pressing Connect", () => {
 
   test("says so on a plan without MCP servers", async () => {
     vi.stubEnv("AUTUMN_SECRET_KEY", "test-only-not-a-key");
+    vi.stubEnv("FES_GATE_CUSTOM_SERVERS", "on");
     const t = setup();
-    expect(await refusal(t, await addServer(t))).toBe("MCP servers are a paid feature.");
+    expect(await refusal(t, await addServer(t))).toBe("Custom MCP servers are available on paid plans.");
+  });
+
+  test.each([
+    ["FES_GATE_CONNECTED_APPS", "https://MCP.maintainx.com/mcp/?region=test", "Connected apps"],
+    ["FES_GATE_CUSTOM_SERVERS", `${MCP}/mcp`, "Custom MCP servers"],
+  ])("applies %s to the current OAuth endpoint before discovery", async (gate, url, label) => {
+    vi.stubEnv("AUTUMN_SECRET_KEY", "test-only-not-a-key");
+    vi.stubEnv(gate, "on");
+    const t = setup();
+    const id = await addServer(t);
+    await t.run(async (ctx) => {
+      const integrationId = await ctx.db.insert("integrations", {
+        userId: "author", name: "Fixture Store app", enabled: true, status: "approved",
+        mcpUrl: "https://listed.example.com/mcp", createdAt: 1, updatedAt: 1,
+      });
+      await ctx.db.patch(id, { url, integrationId });
+    });
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+    expect(await refusal(t, id)).toBe(`${label} are available on paid plans.`);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(await openSignIns(t)).toEqual([]);
   });
 
   test("says so when the server was deleted", async () => {

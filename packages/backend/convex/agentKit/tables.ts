@@ -49,6 +49,17 @@ export const agentTables = {
     // capped by refusing longer calls, never by truncating.
     arguments: v.string(),
     currentValues: v.optional(v.string()),
+    partialApproval: v.optional(v.object({
+      changes: v.string(),
+      metaKey: v.optional(v.string()),
+      listMode: v.optional(v.literal("positional-patch")),
+      fields: v.array(v.string()),
+      inputSchema: v.string(),
+      selection: v.optional(v.object({
+        fields: v.array(v.string()),
+        arguments: v.string(),
+      })),
+    })),
     // SHA-256 of `arguments`, the matching key.
     argsHash: v.optional(v.string()),
     status: v.union(

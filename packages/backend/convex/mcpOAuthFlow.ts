@@ -8,9 +8,10 @@ import {
   type MutationCtx,
 } from "./_generated/server";
 import { decryptSecret, encryptSecret } from "./inference/crypto";
-import { hasWorkspacePaidPlan } from "./billing/entitlements";
+import { hasCapabilityAccess } from "./billing/entitlements";
 import { connectedAppOauthClientFor } from "./connectedApps/config";
 import { INTEGRATIONS } from "./integrationRegistry/entries";
+import { serverCapability } from "./integrationRegistry/serverIdentity";
 import {
   answerIsFrom,
   buildAuthorizationUrl,
@@ -313,7 +314,7 @@ export const updateOAuthTokens = internalMutation({
 /**
  * Kick off the OAuth flow for a server: discover its authorization server,
  * select a client, and return the consent URL for the browser to open.
- * Paid-only. The browser opens the URL; the provider redirects to the callback,
+ * The browser opens the URL; the provider redirects to the callback,
  * and finishOAuth does the rest.
  */
 export const startOAuth = action({
@@ -324,14 +325,22 @@ export const startOAuth = action({
     const customerId = identity.subject;
     await refuseWhenTurnedOff(ctx, customerId, "integrations");
 
-    const server = await ctx.runQuery(internal.mcpServers.getServerInternal, {
+    const saved = await ctx.runQuery(internal.mcpServers.getServerInternal, {
       id,
     });
-    if (!server || server.userId !== customerId) {
+    if (!saved || saved.row.userId !== customerId) {
       throw new ConvexError(SERVER_GONE);
     }
-    if (!(await hasWorkspacePaidPlan(ctx, customerId))) {
-      throw new ConvexError("MCP servers are a paid feature.");
+    const { row: server, storeUrl } = saved;
+    const capability = serverCapability({
+      url: server.url,
+      fromComposio: server.composio !== undefined,
+      storeUrl,
+    });
+    if (!(await hasCapabilityAccess(ctx, customerId, capability))) {
+      throw new ConvexError(capability === "connectedApps"
+        ? "Connected apps are available on paid plans."
+        : "Custom MCP servers are available on paid plans.");
     }
 
     const prepare = async () => {

@@ -30,12 +30,12 @@ export function serversToReconnect(phases: readonly MessagePhase[] = []): string
 
 export function ReconnectCards({ serverIds, animate }: { serverIds: string[]; animate: boolean }) {
   const { openIntegrations, openPricing } = useView();
-  const { isPaid } = useModelAccess();
+  const { locks } = useModelAccess();
   const off = useTurnedOff("integrations");
   const connected = useConnectedItems();
   const [dialog, setDialog] = useState<PageDialog | null>(null);
   const { busy, actions } = useCardActions({
-    blocked: isPaid === false ? openPricing : null,
+    blocked: null,
     openDialog: setDialog,
   });
 
@@ -49,6 +49,10 @@ export function ReconnectCards({ serverIds, animate }: { serverIds: string[]; an
   });
 
   const reconnect = (item: IntegrationItem) => {
+    if (item.id.startsWith("server:") ? locks.customServers : locks.connectedApps) {
+      openPricing();
+      return;
+    }
     const signIn = item.connection?.signIn;
     // One of the person's own servers, whose key is edited on that page.
     if (!signIn || (signIn === "keys" && !item.keys)) return openIntegrations();

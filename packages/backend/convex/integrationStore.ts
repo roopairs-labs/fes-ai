@@ -11,7 +11,7 @@ import {
 } from "./_generated/server";
 import { startConnect } from "./connectors/flow";
 import { composioStatus } from "./connectors/state";
-import { hasWorkspacePaidPlan } from "./billing/entitlements";
+import { hasCapabilityAccess } from "./billing/entitlements";
 import { encryptSecret } from "./inference/crypto";
 import { mcpListTools, type McpHeader } from "./inference/mcp";
 import { diagnosticFromThrownError, isAuthFailure } from "./inference/mcpDiagnostics";
@@ -416,7 +416,7 @@ export const install = action({
 
     // Same gate as mcpServers.testConnection / mcpOAuthFlow.startOAuth: skip
     // only when Autumn isn't configured (local dev without billing).
-    if (!(await hasWorkspacePaidPlan(ctx, identity.subject))) {
+    if (!(await hasCapabilityAccess(ctx, identity.subject, "connectedApps"))) {
       throw new ConvexError("Integrations are a paid feature.");
     }
 

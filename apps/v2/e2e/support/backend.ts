@@ -5,6 +5,7 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 
+import { ACME_JOBS_CONFIG } from "./acme-jobs";
 import { ISSUER } from "./clerk";
 import { FES_DATA_ENV } from "./fes-data";
 import { PLATFORM_ADMIN_ID, WEBHOOK_SECRET } from "./people";
@@ -36,7 +37,10 @@ const FUNCTION_ENV = {
   CLERK_WEBHOOK_SECRET: WEBHOOK_SECRET,
   COMPOSIO_API_KEY: "e2e",
   FES_ACCESS_MODE: "invite_only",
-  FES_CONNECTED_APPS: JSON.stringify([{ mcpUrl: `${TRACKER_URL}/mcp`, aiOff: { codes: [AI_OFF_CODE] } }]),
+  FES_CONNECTED_APPS: JSON.stringify([
+    ...ACME_JOBS_CONFIG,
+    { mcpUrl: `${TRACKER_URL}/mcp`, aiOff: { codes: [AI_OFF_CODE] } },
+  ]),
   FES_PLATFORM_ADMIN_USER_IDS: PLATFORM_ADMIN_ID,
   FES_DIRECTORY_MCP_URL: "https://fes.directory/mcp/fes",
   MCP_ENCRYPTION_KEY: randomBytes(32).toString("base64"),
@@ -85,6 +89,15 @@ const GATE_ENV = {
   FES_GATE_LARGE_MODELS: "on",
   FES_GATE_LARGE_UPLOADS: "on",
   FES_GATE_COMPACTION: "on",
+};
+
+const REMAINING_GATE_ENV = {
+  FES_GATE_CONNECTED_APPS: "on",
+  FES_GATE_CUSTOM_SERVERS: "on",
+  FES_GATE_SKILLS: "on",
+  FES_GATE_ARTIFACTS: "on",
+  FES_GATE_MEMORY: "on",
+  FES_GATE_LOCKED_CHATS: "on",
 };
 
 /** Starts an empty backend and gives it the functions in this checkout. */
@@ -142,6 +155,7 @@ export async function startBackend({ folder, certificate }: { folder: string; ce
     ...(process.env.E2E_BILLING === "on" ? BILLING_ENV : {}),
     ...(process.env.E2E_CAPABILITY_GATES ? { EXA_API_KEY: "e2e" } : {}),
     ...(process.env.E2E_CAPABILITY_GATES === "on" ? GATE_ENV : {}),
+    ...(process.env.E2E_REMAINING_GATES === "on" ? REMAINING_GATE_ENV : {}),
     ...(process.env.E2E_AI_PLANS === "on" ? AI_PLANS_ENV : {}),
     ...(process.env.E2E_OWN_KEYS === "on" ? OWN_KEYS_ENV : {}),
     ...(process.env.E2E_COMPANY_KEY === "on" ? COMPANY_KEY_ENV : {}),

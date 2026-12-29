@@ -14,7 +14,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { useDeploymentFeatures } from "@/lib/deployment-features";
 import { errorText } from "@/lib/integrations-data";
+import { NOTICE_LINK, PAYING_FOR_AI_PATH } from "@/lib/paying-for-ai";
 import { showToast } from "@/lib/toasts";
 import { firstControl } from "./use-keep-focus";
 
@@ -24,11 +26,14 @@ export function ConnectForm({
   onConnect,
   onDone,
   onCancel,
+  hasPage = false,
 }: {
   provider: AiPlanProvider;
   onConnect: (provider: AiPlanProvider) => Promise<unknown>;
   onDone: () => void;
   onCancel: () => void;
+  /** The page about paying for AI is there to link to. */
+  hasPage?: boolean;
 }) {
   const [agreed, setAgreed] = useState(false);
   const [pending, setPending] = useState(false);
@@ -71,9 +76,22 @@ export function ConnectForm({
           ))}
         </DialogDescription>
       </DialogHeader>
+      {hasPage && (
+        <a
+          href={PAYING_FOR_AI_PATH}
+          target="_blank"
+          rel="noreferrer"
+          className="mt-2 inline-block text-xs font-medium underline underline-offset-2 coarse:py-1.5"
+        >
+          {NOTICE_LINK}
+          <span className="sr-only"> (opens in a new tab)</span>
+        </a>
+      )}
       <label className="mt-4 flex cursor-pointer items-start gap-2.5 text-sm coarse:py-1.5">
         <input
           type="checkbox"
+          /* First in line, ahead of the link above it. */
+          autoFocus
           checked={agreed}
           onChange={(event) => setAgreed(event.target.checked)}
           className="mt-0.5 size-4 shrink-0 accent-[var(--primary)] dark:scheme-dark coarse:size-5"
@@ -113,6 +131,8 @@ export function ConnectDialog({
   onCancel: (provider: AiPlanProvider) => void;
   onClose: () => void;
 }) {
+  /* Not for testers: the page is only there once a plan is on for everyone. */
+  const { aiPlans } = useDeploymentFeatures();
   if (!asking) return null;
   const { provider, open } = asking;
   const cancel = () => {
@@ -127,6 +147,7 @@ export function ConnectDialog({
         finalFocus={() => firstControl(document.querySelector(`[data-plan="${provider}"]`)) ?? true}
       >
         <ConnectForm
+          hasPage={Boolean(aiPlans?.length)}
           provider={provider}
           onConnect={onConnect}
           onDone={onClose}

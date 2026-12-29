@@ -9,7 +9,7 @@ import {
   type MutationCtx,
   type QueryCtx,
 } from "./_generated/server";
-import { hasWorkspacePaidPlan } from "./billing/entitlements";
+import { hasCapabilityAccess } from "./billing/entitlements";
 import { captureServerEvent } from "./posthog";
 import {
   addSupermemoryDocument,
@@ -462,7 +462,7 @@ export const start = action({
     if (!identity) throw new ConvexError("Not authenticated");
     const userId = identity.subject;
 
-    if (!(await hasWorkspacePaidPlan(ctx, userId))) return { started: false, reason: "paid" };
+    if (!(await hasCapabilityAccess(ctx, userId, "memory"))) return { started: false, reason: "paid" };
 
     const { runId, reason } = await ctx.runMutation(
       internal.memoryIndex.beginRun,
