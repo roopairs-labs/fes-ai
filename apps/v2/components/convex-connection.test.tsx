@@ -6,6 +6,9 @@ import type { ConvexReactClient } from "convex/react";
 import { makeFunctionReference } from "convex/server";
 import { act } from "react";
 
+import type { DocumentSync } from "@/lib/document-sync";
+import { documents } from "@/lib/unsaved-documents";
+
 import { mountInTest } from "./team/mount-in-test";
 
 /* The app's real connection to Convex, with Clerk and the server's end of the
@@ -213,6 +216,15 @@ describe("the connection to Convex", () => {
     expect(asksBeforeLeaving()).toBe(true);
     await become("sam");
     expect(asksBeforeLeaving()).toBe(false);
+  });
+
+  test("asks before the page closes on something typed in a document that isn't saved", async () => {
+    await open("dana");
+    documents.set("write-up", { isUnsent: true } as DocumentSync);
+    expect(asksBeforeLeaving()).toBe(true);
+    await become(undefined);
+    expect(asksBeforeLeaving()).toBe(false);
+    documents.clear();
   });
 
   test("doesn't ask while Clerk signs them out, because the log-out opens a new page", async () => {

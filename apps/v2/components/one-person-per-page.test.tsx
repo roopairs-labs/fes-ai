@@ -4,9 +4,11 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, jest, moc
 import { act, useContext, useEffect, type ReactNode } from "react";
 import { getFunctionName } from "convex/server";
 
+import type { DocumentSync } from "@/lib/document-sync";
 import { storageInTest } from "@/lib/storage-in-test";
 import type { AccessMe } from "@/lib/team-access";
 import { SignOutContext } from "@/lib/team-context";
+import { documents, hasUnsavedText } from "@/lib/unsaved-documents";
 import { mountInTest } from "./team/mount-in-test";
 
 /* One browser and two people. The access gate, the lock dialogs and the app's
@@ -213,10 +215,12 @@ for (const each of ["invite_only", "public"] as const) {
     test("someone else signing in gets a new page, and nothing of the app until then", async () => {
       await open("dana");
       await leaveThings();
+      documents.set("write-up", { isUnsent: true } as DocumentSync);
       await become(null);
       await become("omar");
       expect(page!.text()).toBe("");
       expect(asked).toEqual([["reload"]]);
+      expect(hasUnsavedText()).toBe(false);
       expect(sent.filter(({ by }) => by === "omar")).toEqual([]);
     });
 
