@@ -25,6 +25,7 @@ import {
   internalMutation,
   internalQuery,
 } from "./_generated/server";
+import { balanceHoldValidator, settleBalanceHold, type BalanceHold } from "./billing/balanceLocks";
 import {
   AI_COST_FEATURE_ID,
   EXTRA_USAGE_FEATURE_ID,
@@ -110,6 +111,7 @@ export const openCharge = internalMutation({
     source: v.string(),
     assistantId: v.optional(v.id("messages")),
     messageCost: v.optional(v.number()),
+    balanceHold: v.optional(balanceHoldValidator),
     scaleUsage: v.optional(v.boolean()),
   },
   handler: async (ctx, args): Promise<Id<"usageCharges"> | null> => {
@@ -147,7 +149,7 @@ export const openCharge = internalMutation({
       ? await ctx.runQuery(internal.admin.getActiveMultiplierInternal, {})
       : null;
     const amount = args.amount * (event?.multiplier ?? 1);
-    const nothingToSend = !(amount > 0);
+    const nothingToSend = !(amount > 0) && !args.balanceHold;
     const chargeId = await ctx.db.insert("usageCharges", {
       customerId: args.customerId,
       idempotencyKey: args.idempotencyKey,
@@ -160,6 +162,7 @@ export const openCharge = internalMutation({
       ...(args.assistantId ? { assistantId: args.assistantId } : {}),
       source: args.source,
       createdAt: now,
+      ...(args.balanceHold ? { balanceHold: args.balanceHold } : {}),
     });
     return chargeId;
   },
@@ -203,6 +206,20 @@ export const finishChargeAttempt = internalMutation({
       activeAttemptUntil: charge.status === "pending" && charge.extraPortion !== undefined ? 0 : undefined,
     });
   },
+});
+
+export const markHoldSettled = internalMutation({
+  args: { chargeId: v.id("usageCharges"), token: v.string(), heldCharge: v.number() },
+  handler: async (ctx, { chargeId, token, heldCharge }) => {
+    const charge = await ctx.db.get(chargeId);
+    if (!charge || !ownsChargeAttempt(charge, token)) throw new Error("Billing attempt expired.");
+    await ctx.db.patch(chargeId, { heldCharge });
+  },
+});
+
+export const chargeReceipt = internalQuery({
+  args: { chargeId: v.id("usageCharges") },
+  handler: async (ctx, { chargeId }) => await ctx.db.get(chargeId),
 });
 
 /**
@@ -397,8 +414,18 @@ async function settleCharge(
   };
   try {
     const settle = async (): Promise<number> => {
-      const { customerId, idempotencyKey, feature, amount } = claimed;
-      if (!(amount > 0)) return 0;
+      const { customerId, idempotencyKey, feature, amount, balanceHold } = claimed;
+      let heldCharge = claimed.heldCharge;
+      if (balanceHold && heldCharge === undefined) {
+        const key = process.env.AUTUMN_SECRET_KEY;
+        if (!key) throw new Error("Billing isn't configured.");
+        heldCharge = await settleBalanceHold(key, customerId, balanceHold, amount);
+        ensureCurrent();
+        await ctx.runMutation(internal.usageLedger.markHoldSettled, { chargeId: charge._id, token, heldCharge });
+      }
+      const remainder = amount - (heldCharge ?? 0);
+      const heldExtra = balanceHold?.pool === EXTRA_USAGE_FEATURE_ID ? heldCharge ?? 0 : 0;
+      if (!(remainder > 0)) return heldExtra;
       const track = async (featureId: string, value: number, key: string) => {
         ensureCurrent();
         const { data, error, statusCode } = await autumn.track({
@@ -413,14 +440,14 @@ async function settleCharge(
         }
       };
       if (feature === FREE_MESSAGES_FEATURE_ID) {
-        await track(feature, amount, idempotencyKey);
+        if (!balanceHold) await track(feature, remainder, idempotencyKey);
         return 0;
       }
       const savedExtra = claimed.extraPortion;
       let extraPortion: number;
       let includedPortion: number;
       if (savedExtra === undefined) {
-        const proposedSplit = await readAvailableSplit(autumn, customerId, amount);
+        const proposedSplit = await readAvailableSplit(autumn, customerId, remainder);
         ensureCurrent();
         ({ includedPortion, extraPortion } = await ctx.runMutation(internal.usageLedger.saveExtraPortion, {
           chargeId: charge._id,
@@ -429,11 +456,11 @@ async function settleCharge(
         }));
       } else {
         extraPortion = savedExtra;
-        includedPortion = claimed.includedPortion ?? amount - savedExtra;
+        includedPortion = claimed.includedPortion ?? remainder - savedExtra;
       }
       if (includedPortion > 0) await track(feature, includedPortion, `${idempotencyKey}:usage`);
       if (extraPortion > 0) await track(EXTRA_USAGE_FEATURE_ID, extraPortion, `${idempotencyKey}:extra`);
-      return extraPortion;
+      return heldExtra + extraPortion;
     };
 
     const extraPortion = await Promise.race([
@@ -494,6 +521,7 @@ type UsageCharge = {
   assistantId?: Id<"messages">;
   /** Raw provider cost to show on that message, before any multiplier. */
   messageCost?: number;
+  balanceHold?: BalanceHold;
   scaleUsage?: boolean;
 };
 
@@ -510,7 +538,8 @@ export async function recordCharge(
   // opens at zero: born settled, it still writes the turn's cost onto the
   // message and never leaves the sweeper a row it can't do anything with.
   const amount = process.env.AUTUMN_SECRET_KEY ? args.amount : 0;
-  if (!(amount > 0) && !(args.messageCost && args.messageCost > 0)) return null;
+  const balanceHold = process.env.AUTUMN_SECRET_KEY ? args.balanceHold : undefined;
+  if (!(amount > 0) && !(args.messageCost && args.messageCost > 0) && !balanceHold) return null;
 
   try {
     const chargeId = await retryTransient(() =>
@@ -522,12 +551,13 @@ export async function recordCharge(
         source: args.source,
         ...(args.assistantId ? { assistantId: args.assistantId } : {}),
         ...(args.messageCost ? { messageCost: args.messageCost } : {}),
+        ...(balanceHold ? { balanceHold } : {}),
         ...(args.scaleUsage ? { scaleUsage: true } : {}),
       }),
     );
     // Already settled, or nothing to report to Autumn (a $0 charge that only
     // existed to write the cost onto the message).
-    if (!chargeId || !(amount > 0)) return null;
+    if (!chargeId || (!(amount > 0) && !balanceHold)) return null;
 
     return {
       _id: chargeId,

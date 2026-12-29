@@ -16,6 +16,8 @@ import {
   IconRefresh,
 } from "@tabler/icons-react";
 import { api } from "@whirl/backend/convex/_generated/api";
+import { planProblemMessage, type PlanProblem } from "@whirl/backend/convex/aiPlans/problems";
+import { KEY_PROVIDERS } from "@whirl/backend/convex/modelKeys/providers";
 
 import { PaywallView } from "@/components/analytics/paywall-view";
 import {
@@ -83,7 +85,7 @@ const SECONDARY_PILL =
 
 const MODEL_KEY_COPY: Record<
   ModelKeyProblem,
-  { headline: string; subline: string }
+  { headline: string | ((provider: string) => string); subline: string }
 > = {
   no_key: {
     headline: "Add your OpenRouter key to start chatting.",
@@ -94,13 +96,23 @@ const MODEL_KEY_COPY: Record<
     subline: "Add it in Settings > Models, then try again.",
   },
   key_invalid: {
-    headline: "OpenRouter turned down your key.",
+    headline: (provider) => `${provider} turned down your key.`,
     subline: "Paste a fresh one in Settings > Models, then try again.",
   },
   key_unverified: {
-    headline: "We couldn't check your OpenRouter key yet.",
+    headline: (provider) => `We couldn't check your ${provider} key yet.`,
     subline: "Check it again in Settings > Models, then try again.",
   },
+};
+
+/* What to do about a plan that can't answer. Its headline says what's wrong. */
+const PLAN_ADVICE: Record<PlanProblem, string> = {
+  off: "Pick another model to keep going.",
+  not_connected: "Connect it in Settings > Models, or pick another model.",
+  needs_reconnect: "Then try again, or pick another model.",
+  limit_reached: "Try again later, or pick another model.",
+  not_included: "Pick another model to keep going.",
+  no_answer: "You can also pick another model.",
 };
 
 function errorCopy(
@@ -117,8 +129,19 @@ function errorCopy(
         headline: GATE_COPY[error.feature] ?? "That needs a paid plan.",
         subline: "Upgrade to keep going, or switch things up.",
       };
-    case "model_key":
-      return MODEL_KEY_COPY[error.problem];
+    case "model_key": {
+      const { headline, subline } = MODEL_KEY_COPY[error.problem];
+      return {
+        headline:
+          typeof headline === "string" ? headline : headline(KEY_PROVIDERS[error.provider].name),
+        subline,
+      };
+    }
+    case "ai_plan":
+      return {
+        headline: planProblemMessage(error.provider, error.problem),
+        subline: PLAN_ADVICE[error.problem],
+      };
     case "free_cap":
       return freeCapCopy(error.reason, freeCapResets, hasKey);
     case "overload":
@@ -450,9 +473,18 @@ function ErrorBanner({
   failedAt: number;
   onRetry?: () => void;
 }) {
-  const { openPricing, openModelKey } = useView();
+  const { openPricing, openModelKey, openSettings } = useView();
   const gate = error.kind === "gate";
   const modelKey = error.kind === "model_key";
+  const signInToPlan =
+    error.kind === "ai_plan" &&
+    (error.problem === "not_connected" || error.problem === "needs_reconnect");
+  /* Only OpenRouter's key has a link of its own. The other keys and the plans
+     are near the top of the page. */
+  const goToKey = () =>
+    signInToPlan || (modelKey && error.provider !== "openrouter")
+      ? openSettings("models")
+      : openModelKey();
   const freeCapResets = useClock((now) => {
     if (error.kind !== "free_cap") return null;
     const resetsAt = freeResetAt(failedAt);
@@ -482,16 +514,16 @@ function ErrorBanner({
         </div>
       </div>
       <div className="flex items-center gap-2 pl-[27.5px]">
-        {(modelKey || freeCapped) && (
+        {(modelKey || signInToPlan || freeCapped) && (
           <button
             type="button"
-            onClick={openModelKey}
+            onClick={goToKey}
             className={PRIMARY_PILL}
           >
             {!freeCapped ? "Open Settings" : hasKey ? "Check my key" : "Add my key"}
           </button>
         )}
-        {modelKey &&
+        {(modelKey || signInToPlan) &&
           onRetry &&
           (error.problem === "locked_no_key" ? (
             <RetryWithKey onRetry={onRetry} />
@@ -500,7 +532,7 @@ function ErrorBanner({
               Try again
             </button>
           ))}
-        {modelKey || freeCapped ? null : gate ? (
+        {modelKey || signInToPlan || freeCapped ? null : gate ? (
           <button
             type="button"
             onClick={openPricing}

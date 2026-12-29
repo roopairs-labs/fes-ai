@@ -3,8 +3,8 @@ import { ConvexError } from "convex/values";
 import { internal } from "../_generated/api";
 import type { ActionCtx } from "../_generated/server";
 import { decryptSecret } from "../inference/crypto";
-import { checkOpenRouterKey } from "./openrouter";
-import type { ModelKeyStatus } from "./tables";
+import { checkKey } from "./check";
+import type { ModelKeyProvider, ModelKeyStatus } from "./tables";
 
 /* Which OpenRouter key serves a request. One rule, used by every caller that
    runs a model on a user's behalf:
@@ -72,8 +72,13 @@ export function modelKeyError(problem: ModelKeyProblem) {
    and shows the add-a-key prompt with a button to Settings > Models. */
 export const MODEL_KEY_SENTINEL_PREFIX = "__MODEL_KEY__:";
 
-export function modelKeySentinel(problem: ModelKeyProblem): string {
-  return `${MODEL_KEY_SENTINEL_PREFIX}${problem}`;
+/** Names the provider after the problem, unless it's OpenRouter. */
+export function modelKeySentinel(
+  problem: ModelKeyProblem,
+  provider: ModelKeyProvider = "openrouter",
+): string {
+  const whose = provider === "openrouter" ? "" : `:${provider}`;
+  return `${MODEL_KEY_SENTINEL_PREFIX}${problem}${whose}`;
 }
 
 /** What is wrong with the key this person saved. Null when it works, or when
@@ -91,26 +96,23 @@ export async function savedKeyProblem(
 
 const RECHECK_INVALID_AFTER_MS = 60_000;
 
-/** Load, decrypt and pick. `userId` null means no user is behind the call,
- *  so only the deployment key can serve it. An unverified key gets checked
- *  here once, so a key saved while OpenRouter was down heals on first use.
- *  An invalid one is asked about again at most once a minute, so a good key
- *  turned down during an OpenRouter outage comes back on its own. */
-export async function resolveOpenRouterKey(
+/** Load and decrypt the key a person saved for a provider. An unverified one
+ *  gets checked here once, so a key saved while the provider was down heals on
+ *  first use. An invalid one is asked about again at most once a minute, so a
+ *  good key turned down during an outage comes back on its own. */
+export async function loadSavedKey(
   ctx: ActionCtx,
-  userId: string | null,
-): Promise<ResolvedModelKey> {
-  const deploymentKey = process.env.OPENROUTER_API_KEY || undefined;
-  if (!userId) return pickOpenRouterKey({ userKey: null, deploymentKey });
-
+  userId: string,
+  provider: ModelKeyProvider,
+): Promise<StoredUserKey | null> {
   const row = await ctx.runQuery(internal.modelKeys.manage.keyForResolver, {
     userId,
-    provider: "openrouter",
+    provider,
   });
-  if (!row) return pickOpenRouterKey({ userKey: null, deploymentKey });
+  if (!row) return null;
   const checkedAgo = Date.now() - (row.verifiedAt ?? 0);
   if (row.status === "invalid" && checkedAgo < RECHECK_INVALID_AFTER_MS) {
-    return pickOpenRouterKey({ userKey: { status: "invalid" }, deploymentKey });
+    return { status: "invalid" };
   }
 
   let apiKey: string;
@@ -119,23 +121,32 @@ export async function resolveOpenRouterKey(
   } catch {
     // Rotated or missing MODEL_KEY_ENCRYPTION_KEY: the saved key is gone for
     // good, and the user has to paste it again. Never log the cipher.
-    console.error("model_key_unreadable", { userId, provider: "openrouter" });
-    return pickOpenRouterKey({ userKey: { status: "invalid" }, deploymentKey });
+    console.error("model_key_unreadable", { userId, provider });
+    return { status: "invalid" };
   }
 
   let status: ModelKeyStatus = row.status;
   if (status !== "valid") {
-    const check = await checkOpenRouterKey(apiKey);
+    const check = await checkKey(provider, apiKey);
     const answered = check !== "unreachable";
-    if (answered) status = check;
+    if (answered) status = check === "valid" ? "valid" : "invalid";
     await ctx.runMutation(internal.modelKeys.manage.recordCheck, {
       id: row._id,
       keyCipher: row.keyCipher,
       ...(answered ? { status } : {}),
     });
   }
+  return status === "valid" ? { status, apiKey } : { status };
+}
+
+/** `userId` null means no user is behind the call, so only the deployment key
+ *  can serve it. */
+export async function resolveOpenRouterKey(
+  ctx: ActionCtx,
+  userId: string | null,
+): Promise<ResolvedModelKey> {
   return pickOpenRouterKey({
-    userKey: status === "valid" ? { status, apiKey } : { status },
-    deploymentKey,
+    userKey: userId ? await loadSavedKey(ctx, userId, "openrouter") : null,
+    deploymentKey: process.env.OPENROUTER_API_KEY || undefined,
   });
 }

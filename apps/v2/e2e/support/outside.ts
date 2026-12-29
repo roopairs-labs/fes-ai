@@ -10,13 +10,14 @@ import { pipeline } from "node:stream/promises";
 import type { ReadableStream as WebStream } from "node:stream/web";
 
 import { answerClerk, sessionToken } from "./clerk";
-import { answerAutumn, setBillingFixture } from "./autumn";
+import { answerAutumn, billingFixture, setBillingFixture } from "./autumn";
 import { answerClerkApi } from "./clerk-api";
 import { clerkScript } from "./clerk-browser";
 import { answerComposio, askedOfComposio, COMPOSIO_HOST } from "./composio";
 import { answerDirectory } from "./directory";
+import { ANTHROPIC_HOST, answerKeyProvider, OPENAI_HOST } from "./key-providers";
 import { answerLimble } from "./limble";
-import { answerModel, setReply } from "./model";
+import { answerModel, replyCalls, setReply } from "./model";
 import { createPerson, deleteAccount } from "./people";
 import { answerPlans, askedOfPlans, decidePlanSignIn, PLANS_HOST, slowPlanStart } from "./plans";
 import { answerResend, emailsTo } from "./resend";
@@ -36,6 +37,7 @@ type Answer = (request: Request) => Response | Promise<Response>;
 const people = new Map<string, Awaited<ReturnType<typeof createPerson>>>();
 
 const SITES: Record<string, Answer> = {
+  [ANTHROPIC_HOST]: answerKeyProvider,
   [CLERK_HOST]: answerClerk,
   [COMPOSIO_HOST]: answerComposio,
   "api.useautumn.com": answerAutumn,
@@ -44,6 +46,7 @@ const SITES: Record<string, Answer> = {
   "fes.directory": answerDirectory,
   "geocoding-api.open-meteo.com": answerWeather,
   "mcp.limblecmms.com": answerLimble,
+  [OPENAI_HOST]: answerKeyProvider,
   "openrouter.ai": answerModel,
   "mcp.zinc.com": answerStores,
   [PLANS_HOST]: answerPlans,
@@ -142,6 +145,10 @@ async function answerPageOrTest(request: Request): Promise<Response> {
     case "PUT /replies":
       setReply(await request.json());
       return new Response(null, { status: 204 });
+    case "GET /replies":
+      return Response.json({ streamed: replyCalls(url.searchParams.get("to") ?? "") });
+    case "GET /billing-fixture":
+      return Response.json(billingFixture(url.searchParams.get("id") ?? ""));
     case "PUT /billing-fixture":
       setBillingFixture(url.searchParams.get("id") ?? "", await request.json());
       return new Response(null, { status: 204 });
@@ -155,13 +162,13 @@ function listen(answer: Answer): http.RequestListener {
   return async (incoming, outgoing) => {
     const body = await buffer(incoming);
     const url = new URL(incoming.url!, `https://${incoming.headers.host}`);
-    const { authorization = "" } = incoming.headers;
+    const { authorization = "", "idempotency-key": idempotencyKey } = incoming.headers;
     const response = await Promise.resolve()
       .then(() =>
         answer(
           new Request(url, {
             method: incoming.method,
-            headers: { authorization },
+            headers: { authorization, ...(typeof idempotencyKey === "string" ? { "idempotency-key": idempotencyKey } : {}) },
             ...(body.length > 0 ? { body } : {}),
           }),
         ),

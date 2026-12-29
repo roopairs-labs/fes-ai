@@ -1,9 +1,14 @@
 import { defineTable } from "convex/server";
 import { v, type Infer } from "convex/values";
 
-/* Who a user's own model key talks to. OpenRouter alone for now; direct
-   Anthropic and OpenAI keys join this union as one more literal each. */
-export const modelKeyProvider = v.union(v.literal("openrouter"));
+/* Who a user's own model key talks to. OpenAI and Anthropic keys can be saved
+   and used where they're switched on (switches.ts), for the models that
+   provider makes (direct.ts). Everything else runs on OpenRouter's. */
+export const modelKeyProvider = v.union(
+  v.literal("openrouter"),
+  v.literal("openai"),
+  v.literal("anthropic"),
+);
 export type ModelKeyProvider = Infer<typeof modelKeyProvider>;
 
 /* unverified: saved, but the provider couldn't be reached to check it.

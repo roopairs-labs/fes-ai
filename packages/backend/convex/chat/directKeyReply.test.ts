@@ -1,0 +1,228 @@
+/// <reference types="vite/client" />
+import streaming from "@convex-dev/persistent-text-streaming/test";
+import { convexTest } from "convex-test";
+import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
+
+import { api } from "../_generated/api";
+import type { Id } from "../_generated/dataModel";
+import { DIRECT, KEYS, keysOf, stubKeyEnv, type Direct } from "../modelKeys/ownKeys.fixtures";
+import schema from "../schema";
+
+/* A reply on the OpenAI or Anthropic key someone saved. The model they pick
+   decides who is asked and who is billed, and a reply never moves from their
+   key to ours by itself. */
+
+const modules = import.meta.glob("/convex/**/*.ts");
+const BOB = { subject: "bob", issuer: "https://test.fes.ai", tokenIdentifier: "https://test.fes.ai|bob" };
+const SHARED_KEY = "sk-or-" + "test-shared";
+const ANSWER = "Check the condenser fan.";
+const FROM_US = "Answered through OpenRouter.";
+const MODELS: Record<Direct, string> = { openai: "openai/gpt-5.4", anthropic: "anthropic/claude-opus-4.6" };
+const HOSTS: Record<Direct, string> = { openai: "api.openai.com", anthropic: "api.anthropic.com" };
+
+function setup() {
+  const t = convexTest(schema, modules);
+  streaming.register(t);
+  return t;
+}
+type T = ReturnType<typeof setup>;
+
+const events = (all: Record<string, unknown>[]) =>
+  new Response(all.map((data) => `event: ${data.type}\ndata: ${JSON.stringify(data)}\n\n`).join(""), {
+    headers: { "content-type": "text/event-stream" },
+  });
+
+const CALC = { name: "calculate", input: JSON.stringify({ expression: "38 + 4" }) };
+
+const SAYS: Record<Direct, { text: () => Response; calculate: () => Response }> = {
+  openai: {
+    text: () => openAiStream({ type: "message", id: "item", role: "assistant", status: "completed", content: [] }, [
+      { type: "response.output_text.delta", item_id: "item", output_index: 0, content_index: 0, delta: ANSWER },
+    ]),
+    calculate: () => openAiStream({
+      type: "function_call", id: "item", call_id: "call_1", name: CALC.name, arguments: CALC.input, status: "completed",
+    }),
+  },
+  anthropic: {
+    text: () => anthropicStream({ type: "text", text: "" }, { type: "text_delta", text: ANSWER }, "end_turn"),
+    calculate: () => anthropicStream(
+      { type: "tool_use", id: "call_1", name: CALC.name, input: {} },
+      { type: "input_json_delta", partial_json: CALC.input },
+      "tool_use",
+    ),
+  },
+};
+
+function openAiStream(item: Record<string, unknown>, deltas: Record<string, unknown>[] = []) {
+  const response = { id: "resp_1", created_at: 1, model: "m", status: "completed" };
+  return events([
+    { type: "response.created", response },
+    { type: "response.output_item.added", output_index: 0, item: { ...item, status: "in_progress" } },
+    ...deltas,
+    { type: "response.output_item.done", output_index: 0, item },
+    { type: "response.completed", response: { ...response, usage: { input_tokens: 20, output_tokens: 10 } } },
+  ]);
+}
+
+function anthropicStream(block: Record<string, unknown>, delta: Record<string, unknown>, stopReason: string) {
+  return events([
+    {
+      type: "message_start",
+      message: {
+        id: "msg_1", type: "message", role: "assistant", model: "m", content: [],
+        stop_reason: null, stop_sequence: null, usage: { input_tokens: 20, output_tokens: 1 },
+      },
+    },
+    { type: "content_block_start", index: 0, content_block: block },
+    { type: "content_block_delta", index: 0, delta },
+    { type: "content_block_stop", index: 0 },
+    { type: "message_delta", delta: { stop_reason: stopReason, stop_sequence: null }, usage: { output_tokens: 10 } },
+    { type: "message_stop" },
+  ]);
+}
+
+function openRouterStream() {
+  const base = { id: "gen-1", object: "chat.completion.chunk", created: 1, model: "test/model" };
+  const chunks = [
+    { ...base, choices: [{ index: 0, delta: { role: "assistant", content: FROM_US }, finish_reason: null }] },
+    { ...base, choices: [{ index: 0, delta: {}, finish_reason: "stop" }], usage: { prompt_tokens: 2, completion_tokens: 1, total_tokens: 3, cost: 0.001 } },
+  ];
+  return new Response(`${chunks.map((chunk) => `data: ${JSON.stringify(chunk)}\n\n`).join("")}data: [DONE]\n\n`, {
+    headers: { "content-type": "text/event-stream" },
+  });
+}
+
+type Chat = { host: string; key: string; body: string };
+
+/** Both providers and OpenRouter. Listing models says whether a key works, and
+ *  `answer` serves the reply. Returns the replies asked for. */
+function providers(answer: (request: { provider: Direct; nth: number }) => Response) {
+  const chats: Chat[] = [];
+  const state = { listing: 200 };
+  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+    const { host, pathname } = new URL(String(input));
+    const headers = new Headers(init?.headers);
+    const key = headers.get("x-api-key") ?? (headers.get("authorization") ?? "").replace("Bearer ", "");
+    const body = String(init?.body ?? "");
+    const provider = DIRECT.find((name) => HOSTS[name] === host);
+    if (provider && pathname === "/v1/models") {
+      return Response.json(state.listing === 200 ? { data: [] } : { error: { message: "No." } }, { status: state.listing });
+    }
+    // Titles and other side jobs are not what these tests watch.
+    if (!provider && !body.includes('"stream":true')) return Response.json({ error: { message: "No." } }, { status: 400 });
+    chats.push({ host, key, body });
+    return provider ? answer({ provider, nth: chats.length }) : openRouterStream();
+  });
+  return { chats, state };
+}
+
+const addModel = (t: T, slug: string) =>
+  t.run((ctx) =>
+    ctx.db.insert("models", {
+      slug, displayName: slug, company: "Maker", modelName: slug, enabled: true, createdAt: 0, updatedAt: 0,
+      capabilities: { reasoning: true, tools: true, vision: true, files: true, audio: false, imageOutput: false, contextLength: 200_000 },
+    }),
+  );
+
+const settle = (t: T) => t.finishAllScheduledFunctions(() => vi.advanceTimersByTime(20));
+
+async function ask(t: T, model: string) {
+  const { assistantId } = await t.withIdentity(BOB).mutation(api.messages.sendUserMessage, {
+    content: "why is the walk-in warm",
+    options: { model, thinking: false, search: false },
+  });
+  await settle(t);
+  return await t.run((ctx) => ctx.db.get(assistantId as Id<"messages">));
+}
+
+async function withKey(provider: Direct, answer: Parameters<typeof providers>[0]) {
+  const t = setup();
+  const world = providers(answer);
+  await addModel(t, MODELS[provider]);
+  await keysOf(t, "bob", provider).save();
+  return { t, ...world };
+}
+
+// Load the turn's module graph once, outside any timer pump (see
+// membership/deferredAccess.test.ts: a cold load can outlast the pump cap).
+beforeAll(async () => {
+  const entries = ["/convex/messages.ts", "/convex/inference.ts", "/convex/membership/turnAccess.ts"];
+  await Promise.all(entries.map((path) => modules[path]!()));
+}, 120_000);
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  stubKeyEnv();
+  vi.stubEnv("OPENROUTER_API_KEY", SHARED_KEY);
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
+
+describe.each(DIRECT)("a model from %s, with a saved key", (provider) => {
+  test("is asked there, on that key, and costs nothing here", async () => {
+    const { t, chats } = await withKey(provider, () => SAYS[provider].text());
+    const reply = await ask(t, MODELS[provider]);
+
+    expect(reply).toMatchObject({ status: "complete", content: ANSWER });
+    expect(chats.map(({ host, key }) => ({ host, key }))).toEqual([{ host: HOSTS[provider], key: KEYS[provider] }]);
+    expect(reply?.usageCost ?? 0).toBe(0);
+    expect(await t.run((ctx) => ctx.db.query("usageCharges").collect())).toEqual([]);
+    expect(await t.run((ctx) => ctx.db.query("freeMessageClaims").collect())).toEqual([]);
+  });
+
+  test("runs our tools", async () => {
+    const { t, chats } = await withKey(provider, ({ nth }) =>
+      nth === 1 ? SAYS[provider].calculate() : SAYS[provider].text(),
+    );
+    const reply = await ask(t, MODELS[provider]);
+
+    expect(reply).toMatchObject({ status: "complete", content: ANSWER });
+    expect(reply?.phases).toEqual([expect.objectContaining({ kind: "calc", result: "42" })]);
+    expect(chats).toHaveLength(2);
+    expect(chats[1]!.body).toContain("42");
+  });
+
+  test("a key turned down partway asks for a new one, and nothing else answers", async () => {
+    const world = await withKey(provider, () => {
+      world.state.listing = 401;
+      return Response.json({ error: { type: "authentication_error", message: "No." } }, { status: 401 });
+    });
+    const prompt = { status: "error", content: `__MODEL_KEY__:key_invalid:${provider}` };
+    expect(await ask(world.t, MODELS[provider])).toMatchObject(prompt);
+    expect((await keysOf(world.t, "bob", provider).settings())?.key).toMatchObject({ status: "invalid" });
+
+    // The next message doesn't quietly move to our key either.
+    expect(await ask(world.t, MODELS[provider])).toMatchObject(prompt);
+    expect(world.chats).toHaveLength(1);
+  });
+
+  test("an account with no money left says so, and the key stays", async () => {
+    const { t, chats } = await withKey(provider, () =>
+      provider === "openai"
+        ? Response.json({ error: { type: "insufficient_quota", code: "credit_balance_exhausted", message: "No." } }, { status: 429 })
+        : Response.json({ type: "error", error: { type: "billing_error", message: "No." } }, { status: 402 }),
+    );
+    const reply = await ask(t, MODELS[provider]);
+
+    expect(reply?.status).toBe("error");
+    expect(reply?.content).toContain("out of credit");
+    expect((await keysOf(t, "bob", provider).settings())?.key).toMatchObject({ status: "valid" });
+    expect(chats.every(({ host }) => host === HOSTS[provider])).toBe(true);
+  });
+
+  test("anything else still goes through OpenRouter", async () => {
+    const { t, chats } = await withKey(provider, () => SAYS[provider].text());
+    expect(await ask(t, "Auto")).toMatchObject({ status: "complete", content: FROM_US });
+
+    vi.stubEnv("FES_OWN_KEYS", "");
+    expect(await ask(t, MODELS[provider])).toMatchObject({ status: "complete", content: FROM_US });
+
+    vi.stubEnv("FES_OWN_KEYS", "openai,anthropic");
+    await keysOf(t, "bob", provider).remove();
+    expect(await ask(t, MODELS[provider])).toMatchObject({ status: "complete", content: FROM_US });
+    expect(chats.map(({ key }) => key)).toEqual([SHARED_KEY, SHARED_KEY, SHARED_KEY]);
+  });
+});

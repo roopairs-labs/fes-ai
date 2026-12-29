@@ -27,6 +27,7 @@ for (const { key, sharedKey, needsPerson } of CASES) {
     expect(
       modelKeyNeedsPerson({
         key: key && { provider: "openrouter", last4: "7Q2x", status: key, createdAt: 0 },
+        providers: ["openrouter"],
         deploymentKey: sharedKey,
         canStore: true,
       }),

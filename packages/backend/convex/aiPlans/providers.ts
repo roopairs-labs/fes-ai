@@ -71,3 +71,5 @@ const PLAN_NAMES: Record<AiPlanProvider, string> = {
 };
 
 export const planName = (provider: AiPlanProvider) => PLAN_NAMES[provider];
+
+export const isPlanProvider = (name: string): name is AiPlanProvider => Object.hasOwn(PLAN_NAMES, name);

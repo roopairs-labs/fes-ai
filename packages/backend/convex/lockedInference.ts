@@ -3,24 +3,22 @@ import type { ModelMessage, UserContent } from "ai";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { httpAction as publicHttpAction } from "./_generated/server";
+import { createReplyBilling } from "./billing/replyHolds";
 import { untracedStreamText } from "./braintrust";
 import {
   AI_COST_FEATURE_ID,
   createBillingClient,
   createOpenRouterChatModel,
   customModelMarkupFor,
-  fetchBillingCustomer,
-  GATE_SENTINEL_PREFIX,
-  hasUsageBalance,
   isUnmeteredPlatinumTurn,
   MODEL_IDS,
   readPlanState,
+  readReplyBalanceCustomer,
   reasoningOffOptionsFor,
+  REPLY_BALANCE_UNAVAILABLE,
   resolveModelKey,
-  snapshotGateAllowed,
   snapshotPlanState,
   UNBILLED_PLAN_STATE,
-  USAGE_GATE,
 } from "./inference/billing";
 import { toContentParts } from "./inference/attachments";
 import { isFreeTierTurn } from "./freeTier/policy";
@@ -37,7 +35,7 @@ import {
 } from "./inference/turnErrors";
 import { createTurnUsageMeter } from "./inference/turnUsage";
 import { buildLockedSystemPrompt } from "./prompts";
-import { recordCharge, sendCharge } from "./usageLedger";
+import { sendCharge } from "./usageLedger";
 import { rejectedKeyProblem } from "./modelKeys/rejection";
 import {
   modelKeySentinel,
@@ -430,10 +428,12 @@ export const streamLockedTurn = httpAction(async (ctx, request) => {
   // counts as paid and nothing is deducted.
   const customerId = identity.subject;
   const autumn = createBillingClient();
+  const sharedBalance = openRouterKey.source === "deployment";
   const [promotion, customer] = await Promise.all([
-    autumn ? ctx.runQuery(internal.admin.getActiveMultiplierInternal, {}) : null,
-    autumn ? fetchBillingCustomer({ autumn, customerId }) : null,
+    autumn && sharedBalance ? ctx.runQuery(internal.admin.getActiveMultiplierInternal, {}) : null,
+    autumn && sharedBalance ? readReplyBalanceCustomer(autumn, customerId) : null,
   ]);
+  if (customer === undefined) return fail(REPLY_BALANCE_UNAVAILABLE, 503);
   const { isPaid, isPlatinum } = !autumn
     ? UNBILLED_PLAN_STATE
     : customer
@@ -526,16 +526,12 @@ export const streamLockedTurn = httpAction(async (ctx, request) => {
   });
   const markup = isCatalogModel ? customModelMarkupFor(isPlatinum) : 1;
 
-  // A metered turn needs plan or extra usage left to draw on, like any other
-  // reply (inference/stream.ts).
-  const hasUsageLeft =
-    !autumn ||
-    unmetered ||
-    (customer
-      ? snapshotGateAllowed(customer, USAGE_GATE)
-      : await hasUsageBalance({ autumn, customerId }));
-  if (!hasUsageLeft) {
-    return fail(`${GATE_SENTINEL_PREFIX}${USAGE_GATE.sentinel}`, 402);
+  const replyBilling = createReplyBilling(ctx, customerId, {
+    shared: sharedBalance, isPaid, unmetered, customer,
+  });
+  const balanceProblem = await replyBilling.reserve();
+  if (balanceProblem) {
+    return fail(balanceProblem.message, balanceProblem.status);
   }
 
   const meter = createTurnUsageMeter();
@@ -764,8 +760,7 @@ export const streamLockedTurn = httpAction(async (ctx, request) => {
       const cost = unmetered ? 0 : usage.costUsd * markup;
       const charge =
         cost > 0
-          ? await recordCharge(ctx, {
-              customerId,
+          ? await replyBilling.book({
               // One key per run: a retry, an edit or a repeated request is
               // another answer paid for. The ledger keeps the key and resends
               // the charge under it.
@@ -777,6 +772,7 @@ export const streamLockedTurn = httpAction(async (ctx, request) => {
               messageCost: cost,
             })
           : null;
+      await replyBilling.release();
       if (usage.steps > 0) {
         await ctx
           .runMutation(internal.lockedThreads.recordTurnCost, {

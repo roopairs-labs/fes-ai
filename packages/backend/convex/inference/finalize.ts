@@ -6,7 +6,7 @@ import type { ActionCtx } from "../_generated/server";
 import { captureBackendPerformance } from "../performance";
 import { flushBraintrust } from "../braintrust";
 import { addSupermemoryDocument } from "../supermemory";
-import { chargeUsage, FREE_MESSAGES_FEATURE_ID } from "../usageLedger";
+import { chargeUsage, FREE_MESSAGES_FEATURE_ID, sendCharge } from "../usageLedger";
 import { accessGateFor, type AccessGate } from "../membership/accessGate";
 import { bestEffort } from "./bestEffort";
 import { AI_COST_FEATURE_ID, MODEL_IDS, type ModelKey } from "./billing";
@@ -159,6 +159,9 @@ export const finalizeAssistantTurnArgs = {
   planProvider: v.optional(
     v.union(v.literal("chatgpt"), v.literal("grok"), v.literal("claude")),
   ),
+  keyProvider: v.optional(v.union(v.literal("openai"), v.literal("anthropic"))),
+  chargeReceipt: v.optional(v.object({ chargeId: v.union(v.id("usageCharges"), v.null()) })),
+  skipBalanceCharge: v.optional(v.boolean()),
   isPaid: v.boolean(),
   // Platinum's Fast tier is on the house: the turn reports its real cost to
   // analytics but never touches the usage pool or the message's usageCost.
@@ -243,8 +246,19 @@ export async function finalizeAssistantTurn(
   args: FinalizeAssistantTurnArgs,
 ): Promise<void> {
   const modelKey = args.model as ModelKey;
-  const modelAnalytics = replyModelAnalytics(args.planProvider);
-  const cost = args.planProvider ? 0 : args.cost;
+  const modelAnalytics = replyModelAnalytics(args.planProvider, args.keyProvider);
+  const usesPlanOrKeyModel = Boolean(args.planProvider || args.keyProvider);
+  const skipBalanceCharge = usesPlanOrKeyModel || args.skipBalanceCharge === true;
+  const cost = usesPlanOrKeyModel ? 0 : args.cost;
+  const chargeId = args.chargeReceipt?.chargeId;
+  if (chargeId) {
+    await bestEffort("reply charge submission", (async () => {
+      const charge = await ctx.runQuery(internal.usageLedger.chargeReceipt, {
+        chargeId,
+      });
+      if (charge) await sendCharge(ctx, charge);
+    })());
+  }
   const { captureAiGeneration, captureServerEvent, updateBraintrustSpan } =
     turnTelemetry(args.incognito);
 
@@ -331,13 +345,13 @@ export async function finalizeAssistantTurn(
   // usage cost — the usage tab should show the user what they were charged,
   // and they weren't charged anything. The analytics above already carry the
   // real number, so our books stay honest either way.
-  const billable = !args.planProvider && args.unmetered !== true;
+  const billable = !skipBalanceCharge && args.unmetered !== true;
   const turnCost = billable && typeof cost === "number" ? cost : 0;
 
   // Billing is NOT best-effort. Every charge is written to the usage ledger
   // first and retried by its sweeper until Autumn confirms it, so a slow API,
   // a 500, or this isolate going away can only delay a charge — never drop it.
-  if (!args.planProvider && args.isPaid) {
+  if (!args.chargeReceipt && !skipBalanceCharge && args.isPaid) {
     await chargeUsage(ctx, {
       customerId: args.customerId,
       idempotencyKey: `${args.assistantId}:${args.streamId}:ai`,
@@ -347,7 +361,7 @@ export async function finalizeAssistantTurn(
       assistantId: args.assistantId,
       messageCost: turnCost,
     });
-  } else if (!args.planProvider) {
+  } else if (!args.chargeReceipt && !skipBalanceCharge) {
     // Free customers are metered by message count, not dollars — but the
     // message still carries what it cost so the usage tab can show it.
     // An image pass unlocks the model, not extra allowance: every successful
@@ -412,6 +426,7 @@ export async function finalizeAssistantTurn(
       ctx.runMutation(internal.compaction.maybeScheduleCompaction, {
         threadId: args.threadId,
         customerId: args.customerId,
+        ...(skipBalanceCharge ? { skipBalanceCharge } : {}),
       }),
     );
   }
