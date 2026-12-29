@@ -1,11 +1,10 @@
 import { findBuiltinSkill } from "../builtinSkills";
-import { fireTopic, speaksOfShock } from "./fireTalk";
-import { hasEmergencySearchTerms } from "./searchSafety";
 import { reportsWarmFood } from "./warmCooler";
 
 /* A warm cooler with food in it leads with food safety. That is an emergency
    rule, so on a reply shaped by a person's own skill the app sees to it instead
-   of leaving it to the model. */
+   of leaving it to the model. A message that gets our fixed smoke or fire reply
+   never reaches this: that reply goes out with no model (stream.ts). */
 
 /** The walk-in playbook's food-safety steps, as one paragraph. */
 export const FOOD_SAFETY_LINE = {
@@ -39,22 +38,15 @@ export function opensWithFoodSafety(text: string) {
   return false;
 }
 
-/** Gas, fire, smoke, shock and injury replies open with their own line, which
- *  nothing may go ahead of. */
-const INJURY_OR_GAS =
-  /\b(?:a gas|fuga de gas|mon[oó]xido|a quemado|humo|fuego|sangr\w+|desmay\w*|no respira\w*|unconscious|not breathing|headaches?|nause\w*)\b/i;
-const hasOwnFirstLine = (text: string) =>
-  fireTopic(text) !== null ||
-  speaksOfShock(text) ||
-  // A temperature alarm is no emergency of this kind; the others name what set it off.
-  hasEmergencySearchTerms(text.replace(/\balarm\b/gi, "")) ||
-  INJURY_OR_GAS.test(text);
+/** A reply that opens on getting people safe keeps that first. Ours follows it. */
+const EMERGENCY_OPENING =
+  /^\W{0,8}(?:(?:please )?(?:leave the building|get (?:(?:everyone|everybody) )?(?:out|outside)\b|call 911|evacuate|do not touch|don'?t touch|do not put water|turn (?:it|the [a-z]+) off)|(?:salgan?|salga|saquen|eval?c[uú]en|llamen? (?:al )?911|no (?:lo )?toquen?|no (?:le )?echen agua|apaguen?)\b)/i;
+export const opensOnEmergency = (text: string) => EMERGENCY_OPENING.test(text) || /\b911\b/.test(text.slice(0, 160));
 
 /** Whether the warm cooler is in the latest message, only in what came before
  *  it, or in neither. */
 export function warmCoolerTurn(said: readonly string[]): "latest" | "before" | null {
   const [latest = "", before = ""] = said.slice(-2).reverse();
-  if (said.slice(-2).some(hasOwnFirstLine)) return null;
   if (reportsWarmFood(latest)) return "latest";
   // Reported before: does this message report more trouble with it?
   if (reportsWarmFood(before)) return reportsWarmFood(`cooler\n${latest}`) ? "latest" : "before";
@@ -88,15 +80,24 @@ export function createFoodSafetyFirst(said: readonly string[]) {
   /** One of their skills is part of this reply. */
   let used = false;
   let held = "";
+  /** The reply opened on an emergency, so our line goes after it. */
+  let follows = false;
   /** Lets the held opening go, with our line first where it is due. */
   const open = () => {
     const text = held;
     held = "";
     holding = false;
     owed &&= !opensWithFoodSafety(text);
-    if (!owed || !used) return text;
+    follows = opensOnEmergency(text);
+    if (!owed || !used || follows) return text;
     owed = false;
     return `${line}\n\n${text}`;
+  };
+  /** Our line for the end of a reply that opened on an emergency. */
+  const after = () => {
+    if (!follows || !owed || !used) return "";
+    owed = false;
+    return `\n\n${line}`;
   };
   return {
     /** The skills this turn can load, and those already in its prompt. */
@@ -116,16 +117,16 @@ export function createFoodSafetyFirst(said: readonly string[]) {
     push(text: string): string {
       if (!holding) return text;
       held += text;
-      return held.length >= OPENING || opensWithFoodSafety(held) ? open() : "";
+      return held.length >= OPENING || opensWithFoodSafety(held) || opensOnEmergency(held) ? open() : "";
     },
-    /** No more text is coming: what was held. */
+    /** No more text is coming: what was held, and our line if it waited. */
     end(): string {
-      return held.trim() ? open() : "";
+      return (held.trim() ? open() : "") + after();
     },
     /** A new model step. One that follows a skill loaded after the reply had
      *  started gets the line ahead of what the skill produces. */
     step(): string {
-      if (holding || !owed || !used) return "";
+      if (holding || follows || !owed || !used) return "";
       owed = false;
       return `\n\n${line}\n\n`;
     },

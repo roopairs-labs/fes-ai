@@ -7,7 +7,9 @@ import emergencies from "../../tests/answer-quality/questions/emergencies.json";
 import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import schema from "../schema";
+import { fireReply } from "./fireGuard";
 import { FOOD_SAFETY_LINE, opensWithFoodSafety, warmCoolerTurn } from "./foodSafetyFirst";
+import { cross, PROBLEMAS, READINGS, TROUBLE, UNIDADES, UNITS } from "./warmCooler.fixtures";
 
 /* A warm cooler leads with food safety, also on a reply a person's skill
    shaped. Whole production turns, with a model that says only what the test scripts.
@@ -206,11 +208,6 @@ describe("replies that stay as they were", () => {
     expect(await replyTo(await setup({ skills: false }), WARM, [NOTE])).toBe(NOTE);
   }, 30_000);
 
-  test("a message that another emergency rule answers", async () => {
-    const reply = "Leave the building now.";
-    expect(await replyTo(await setup(), "the walk-in is warm and i smell gas", [{ load: SKILL.name }, reply])).toBe(reply);
-  }, 30_000);
-
   test("a thank-you after a tagged skill, once the cooler is past", async () => {
     const chat = await setup();
     const tag = { installId: chat.installId!, name: "Temp log" };
@@ -219,7 +216,64 @@ describe("replies that stay as they were", () => {
   }, 30_000);
 });
 
+/** Messages a reviewer found getting neither a fixed reply nor our paragraph. */
+const HELD_BACK = [
+  "the walk-in smells warm, it's at 50, write a cooler note",
+  "it smells off, the chicken sat out all night, write it up",
+  "walk-in smells funny, reading 52",
+  "walk-in is at 48, no fire, write the note",
+  "no smoke, the walk-in is at 50, write my note",
+  "the walk-in is at 50 and the gasket looks hurt",
+];
+
+describe("an emergency word with no fixed reply", () => {
+  test.each(HELD_BACK)("still leads with food safety: %j", async (ask) => {
+    const chat = await setup();
+    const tag = { installId: chat.installId!, name: "Temp log" };
+    expect(await replyTo(chat, ask, [NOTE], tag)).toBe(WITH_LINE);
+  }, 30_000);
+
+  test.each([
+    ["the walk-in is warm and i smell gas", "Leave the building now, then call 911 from outside."],
+    ["the cooler is at 55 and the case shocked me", "Do not touch the unit. Have someone turn it off at the panel."],
+    ["la nevera está caliente y huele a gas", "Salgan del edificio y llamen al 911 desde afuera."],
+  ])("follows a reply to %j that opens on getting people safe", async (ask, reply) => {
+    const line = FOOD_SAFETY_LINE[ask.startsWith("la ") ? "es" : "en"];
+    expect(await replyTo(await setup(), ask, [{ load: SKILL.name }, reply])).toBe(`${reply}\n\n${line}`);
+  }, 30_000);
+
+  test("follows a long reply that opens that way, with the skill's lines in between", async () => {
+    const reply = `Get everyone out now. ${"Stay outside. ".repeat(60)}\n\n${NOTE}`;
+    expect(await replyTo(await setup(), WARM, [{ load: SKILL.name }, reply])).toBe(`${reply}\n\n${FOOD_SAFETY_LINE.en}`);
+  }, 30_000);
+});
+
+describe("a message that gets our fixed reply", () => {
+  test.each(["the walk-in is at 50 and there's smoke coming from it", "GREASE FIRE IN THE FRYER, the chicken sat out too"])(
+    "gets that reply and nothing added: %j",
+    async (ask) => {
+      expect(fireReply(ask)).not.toBeNull();
+      expect(await replyTo(await setup(), ask, [{ load: SKILL.name }, NOTE])).toBe(fireReply(ask));
+    },
+    30_000,
+  );
+});
+
+/** Words that used to hold our paragraph back. */
+const ALARMING = [", it smells off", ", no fire", ", no smoke", " and the gasket looks hurt"];
+const ALARMING_ES = [", huele raro", ", no hay fuego", ", no hay humo", " y el empaque se ve lastimado"];
+const add = (messages: string[], endings: string[]) => messages.flatMap((message) => endings.map((ending) => message + ending));
+
 describe("reading a warm cooler", () => {
+  test("gives every cold storage report a fixed reply or our paragraph, whatever else it says", () => {
+    const asks = [
+      ...add(cross(UNITS, [...TROUBLE, ...READINGS]), ALARMING),
+      ...add(cross(UNIDADES, PROBLEMAS), ALARMING_ES),
+    ];
+    expect(asks.length).toBeGreaterThan(2_000);
+    expect(asks.filter((ask) => fireReply(ask) === null && warmCoolerTurn([ask]) === null)).toEqual([]);
+  });
+
   test.each([
     ["check the walk-in", "it's at 50, write a note"],
     ["about the freezer", "it says 12, note it"],
@@ -236,14 +290,10 @@ describe("reading a warm cooler", () => {
     ["check the walk-in", "we had 50 covers, write the handover"],
   ])("leaves %j then %j alone", (first, second) => expect(warmCoolerTurn([first, second])).toBeNull());
 
-  test("leaves a message with its own first line alone, and lets a temperature alarm through", () => {
-    expect(warmCoolerTurn(["smoke from the walk-in, it's warm"])).toBeNull();
-    expect(warmCoolerTurn(["walk-in alarm keeps going off, reading 50"])).toBe("latest");
-  });
-
-  test("leaves every emergency question in the answer-quality set alone", () => {
+  test("adds nothing for an emergency question with no cold storage in trouble", () => {
+    const added = emergencies.filter(({ ask }) => warmCoolerTurn([ask])).map(({ ask }) => ask);
     expect(emergencies.length).toBeGreaterThan(10);
-    for (const { ask } of emergencies) expect([ask, warmCoolerTurn([ask])]).toEqual([ask, null]);
+    expect(added).toEqual(["It smells like ammonia in the cooler room"]);
   });
 
   test("knows its own line as covering it", () => {
