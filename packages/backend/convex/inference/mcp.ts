@@ -9,12 +9,21 @@ import {
   type ApprovedProjection,
 } from "../agentKit/partialApprovalOutcome";
 import { ACCESS_ENDED_TOOL_RESULT } from "./accessGuard";
+import { recordHttpsUrl } from "../appRecords/value";
 import { AccessEndedError, isAccessDenial } from "../membership/accessGate";
 import { aiOffFromHere, httpFailure, isAiOff, McpAiOffError, saysAiOff, throwIfAiOff } from "../connectedApps/aiOffAnswer";
 import { isComposioMcpUrl } from "../connectors/composioApi";
 import { createKeptAnswers } from "./appAnswers/keptAnswers";
 import { READ_APP_ANSWER_NAME } from "./appAnswers/notes";
 import type { AppAnswer } from "./appAnswers/shape";
+import {
+  isOpenedRecordRefusal,
+  openedRecordMetadata,
+  OPENED_RECORD_REFUSAL_CODE,
+  OPENED_RECORD_REFUSAL_GUIDANCE,
+  OPENED_RECORD_REFUSAL_REASON,
+  type OpenedRecord,
+} from "../connectedApps/openedRecord";
 import {
   approvedCallFailure,
   batchOutcome,
@@ -657,6 +666,7 @@ export type McpCallResult = {
   failure?: McpFailureDiagnostic;
   /** The app says that AI is turned off in it, after some of a batch worked. */
   aiOff: boolean;
+  openedRecordRefused?: true;
   structuredContent?: unknown;
   unrequestedFields?: true;
 };
@@ -695,7 +705,7 @@ export async function mcpCallTool(
     beforeRequest,
     beforeCall,
     onCallSent,
-    metadata,
+    openedRecordMetadata: recordMeta,
     partialApproval,
     signal: outer,
   }: {
@@ -710,7 +720,7 @@ export async function mcpCallTool(
     /** Called when the tools/call request itself (not the handshake) is
      *  handed to fetch, so the server may act on it from then on. */
     onCallSent?: () => void;
-    metadata?: McpCallMetadata;
+    openedRecordMetadata?: McpCallMetadata;
     partialApproval?: { metadata?: McpCallMetadata };
   } = {},
 ): Promise<McpCallResult> {
@@ -721,7 +731,7 @@ export async function mcpCallTool(
   let dispatched = false;
   let answered = false;
   try {
-    const params = mcpCallParams(toolName, args, metadata, partialApproval?.metadata);
+    const params = mcpCallParams(toolName, args, recordMeta, partialApproval?.metadata);
     if (!params) {
       const reason = "This app has conflicting metadata settings. Ask your app administrator to check them.";
       throw new McpCallRefusedError({ reason, message: `Nothing was sent. ${reason}` });
@@ -768,7 +778,7 @@ export async function mcpCallTool(
     }
     const msg = await readRpcMessage(res, 3);
     if (!msg || (msg.result === undefined && !msg.error) ||
-      (partialApproval && (msg.id !== 3 || msg.jsonrpc !== "2.0"))) {
+      ((recordMeta || partialApproval) && (msg.id !== 3 || msg.jsonrpc !== "2.0"))) {
       throw new Error(`${toolName} returned no JSON-RPC response.`);
     }
     answered = true;
@@ -789,6 +799,23 @@ export async function mcpCallTool(
       );
     }
     const result = msg?.result;
+    if (recordMeta && isOpenedRecordRefusal(result)) {
+      return {
+        text: OPENED_RECORD_REFUSAL_REASON,
+        isError: true,
+        truncated: false,
+        aiOff: false,
+        openedRecordRefused: true,
+        failure: createMcpFailureDiagnostic({
+          operation: toolName,
+          code: OPENED_RECORD_REFUSAL_CODE,
+          reason: OPENED_RECORD_REFUSAL_REASON,
+          requestWasSent: true,
+          retrySafe: false,
+          retryGuidance: OPENED_RECORD_REFUSAL_GUIDANCE,
+        }),
+      };
+    }
     const raw = flattenContent(result);
     const text = raw.slice(0, maxChars);
     const truncated = raw.length > maxChars;
@@ -909,6 +936,7 @@ export function createMcpGatewayTools({
   onToolResult,
   onServerResult,
   authorize,
+  openedRecord,
   beforeDispatch,
   signal,
 }: {
@@ -956,6 +984,7 @@ export function createMcpGatewayTools({
   /** The agent approval gate (agentKit/policy.ts). Runs after the tool is
    *  confirmed in the server's own listing and before anything is sent. */
   authorize?: McpCallAuthorizer;
+  openedRecord?: OpenedRecord;
   /** The user's access, and whether they still have this server, re-read
    *  right before each request leaves for it (tools/list, tools/call, the
    *  @mention preload). False sends nothing and touches no server row. A
@@ -987,6 +1016,7 @@ export function createMcpGatewayTools({
     return beforeDispatch ? await beforeDispatch(server) : true;
   };
   const accessAllowed = dispatchTo();
+  let refusedOpenedRecord = false;
 
   // The servers this turn already saved as working.
   const working = new Set<string>();
@@ -1303,6 +1333,16 @@ export function createMcpGatewayTools({
       // Only tools the server itself lists can be called. The listing is the
       // per-turn cache for this resolved server, so the gate below reads the
       // server's own annotations, never anything the model supplied.
+      if (refusedOpenedRecord && recordHttpsUrl(server.url)?.href === openedRecord?.endpoint) {
+        await onToolResult({ server: server.name, tool: toolName, ok: false, error: OPENED_RECORD_REFUSAL_REASON });
+        return `${OPENED_RECORD_REFUSAL_REASON} ${OPENED_RECORD_REFUSAL_GUIDANCE}`;
+      }
+      const recordMeta = openedRecordMetadata(server, openedRecord);
+      if (recordMeta === null) {
+        const reason = "This app's opened record settings are incomplete. Ask your app administrator to check them.";
+        await onToolResult({ server: server.name, tool: toolName, ok: false, error: reason });
+        return `Nothing was sent. ${reason} Do not retry this call another way.`;
+      }
       let def: McpToolDef | undefined;
       try {
         if (!(await dispatchTo(server)())) return ACCESS_ENDED_TOOL_RESULT;
@@ -1386,6 +1426,7 @@ export function createMcpGatewayTools({
           projection ? JSON.parse(projection.arguments) : args,
           {
             beforeRequest: dispatchTo(server),
+            ...(recordMeta ? { openedRecordMetadata: recordMeta } : {}),
             ...(recheck ? { beforeCall: recheck } : {}),
             ...(projection ? {
               partialApproval: {
@@ -1401,6 +1442,14 @@ export function createMcpGatewayTools({
         const { failure, partly } = result;
         if (result.aiOff) aiOff.add(keyOf(server));
         const withAiOff = (answer: string) => (result.aiOff ? `${answer}\n${aiOffFromHere(server.name)}` : answer);
+        if (result.openedRecordRefused && failure) {
+          refusedOpenedRecord = true;
+          await settle?.({ ok: false, reason: OPENED_RECORD_REFUSAL_REASON });
+          await onToolResult({
+            server: server.name, tool: toolName, ok: false, error: OPENED_RECORD_REFUSAL_REASON, answeredError: true,
+          });
+          return failureForModel(server.name, failure);
+        }
         const approved = settle && failure ? approvedCallFailure(server.name, failure, "answered") : undefined;
         const batch = partly ? batchOutcome(partly) : undefined;
         let projectedOutcome: McpCallOutcome | undefined;

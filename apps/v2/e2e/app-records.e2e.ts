@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import { lockChat, PASSWORD } from "./locked/helpers";
 import { expect, test } from "./support/fixtures";
 import { OUTSIDE_URL } from "./support/server";
-import { TRACKER_KEY, TRACKER_URL } from "./support/tracker";
+import { OPENED_RECORD_META, TRACKER_APPROVED_FIELDS_META, TRACKER_KEY, trackerRecordKey, TRACKER_URL } from "./support/tracker";
 
 test.use({ isMobile: true, hasTouch: true });
 
@@ -10,8 +10,8 @@ const label = "Job 1042";
 const recordUrl = `${TRACKER_URL}/jobs/1042`;
 const endpoint = `${TRACKER_URL}/mcp`;
 
-function recordLink(url = recordUrl, id = "1042") {
-  const params = new URLSearchParams({ endpoint, kind: "job", id, label: `Job ${id}`, url });
+function recordLink(url = recordUrl, id = "1042", name = `Job ${id}`) {
+  const params = new URLSearchParams({ endpoint, kind: "job", id, label: name, url });
   return `/open-record#${params}`;
 }
 
@@ -174,4 +174,117 @@ test("two windows send from their own record, and retry uses that same record", 
   await page.getByRole("button", { name: "Retry message" }).click();
   await expect(page.getByText("Reviewed the first job again.")).toBeVisible();
   await expect(other.getByText("Reviewed job 2098.")).toBeVisible();
+});
+
+test("a late approval only sends the record of the message that requested it", async ({
+  browserName, context, page, request, setReply, signIn,
+}) => {
+  const key = trackerRecordKey(browserName);
+  const calls = async () => {
+    const response = await request.get(`${OUTSIDE_URL}/asked?secret=${key}`);
+    expect(response.ok()).toBe(true);
+    const { tracker, trackerRecordCall } = await response.json();
+    return { count: tracker.filter((method: string) => method === "tools/call").length, last: trackerRecordCall };
+  };
+  await signIn();
+  await connectFixture(page, key);
+
+  const first = `Try updating job 2098 from the wrong record (${browserName})`;
+  const second = `Review job 2098 in this window (${browserName})`;
+  const correct = `Update job 2098 from its own record (${browserName})`;
+  const idOnly = `Update the job when the app doesn't send a name (${browserName})`;
+  const internalId = "internal-job-2098";
+  const change = {
+    tool: "mcp_call_tool",
+    input: { integration: "Acme Jobs", tool: "update_job", arguments: JSON.stringify({ jobId: internalId }) },
+  };
+  const withoutLabel = {
+    ...change,
+    input: { ...change.input, arguments: JSON.stringify({ jobId: internalId, showLabel: false }) },
+  };
+  const partial = {
+    ...change,
+    input: {
+      ...change.input,
+      arguments: JSON.stringify({ jobId: internalId, changes: { status: "Complete", note: "Reviewed" } }),
+    },
+  };
+  const recordName = { expectedRecordId: internalId, expectedRecordLabel: "Job 2098" };
+  await setReply({ to: first, expectedRecordId: "1042", steps: [partial, { text: "Review the proposed change." }] });
+  await setReply({ to: second, ...recordName, steps: [{ text: "Reviewed job 2098 here." }] });
+  await setReply({ to: correct, ...recordName, steps: [change, { text: "Review the change to this job." }] });
+  await setReply({ to: idOnly, ...recordName, steps: [withoutLabel, { text: "Review the proposed update." }] });
+  await setReply({
+    to: "The app only allows changes to the record you opened. Nothing changed.",
+    steps: [{ text: "The connected app answered." }],
+  });
+  await setReply({
+    to: JSON.stringify({ id: internalId, label: "Job 2098", status: "updated" }),
+    ...recordName,
+    steps: [{ text: "Job 2098 was updated." }],
+  });
+  await setReply({
+    to: JSON.stringify({ id: internalId, status: "updated" }),
+    ...recordName,
+    steps: [{ text: "The record was updated." }],
+  });
+
+  await page.goto(recordLink());
+  await page.getByRole("button", { name: "Start chat with record" }).click();
+  await page.getByPlaceholder("Ask anything").fill(first);
+  await page.getByRole("button", { name: "Send message" }).click();
+  const status = page.getByRole("checkbox", { name: "Status", exact: true });
+  await expect(status).toBeVisible();
+  expect(await calls()).toEqual({ count: 0, last: null });
+
+  const other = await context.newPage();
+  await other.goto(recordLink(`${TRACKER_URL}/jobs/2098`, internalId, "Job 2098"));
+  await other.getByRole("button", { name: "Start chat with record" }).click();
+  await other.getByPlaceholder("Ask anything").fill(second);
+  await other.getByRole("button", { name: "Send message" }).click();
+  await expect(other.getByText("Reviewed job 2098 here.")).toBeVisible();
+
+  await page.reload();
+  await status.check();
+  await page.getByRole("button", { name: "Approve 1 change", exact: true }).click();
+  const refusal = page.getByText("The app only allows changes to the record you opened. Nothing changed.", { exact: true });
+  await expect(refusal).toBeVisible();
+  const approved = page.getByText("You approved 1 of 2 changes", { exact: true });
+  await expect(approved).toBeVisible();
+  await expect(page.getByText("Approved, not run", { exact: true })).toBeVisible();
+  await expect(page.getByText("Not approved, left as is", { exact: true })).toBeVisible();
+  await expect(page.getByText("Changed", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("The connected app answered.", { exact: true })).toBeVisible();
+  await expect(page.getByText(/Fixture record refusal|different_record/)).toHaveCount(0);
+  const sent = (id: string, showLabel?: boolean) => ({
+    name: "update_job",
+    arguments: { jobId: internalId, ...(showLabel !== undefined ? { showLabel } : {}) },
+    _meta: { [OPENED_RECORD_META]: { kind: "job", id } },
+  });
+  const firstCall = {
+    name: "update_job",
+    arguments: { jobId: internalId, changes: { status: "Complete" } },
+    _meta: {
+      [OPENED_RECORD_META]: { kind: "job", id: "1042" },
+      [TRACKER_APPROVED_FIELDS_META]: ["status"],
+    },
+  };
+  expect(await calls()).toEqual({ count: 1, last: firstCall });
+  await page.reload();
+  await expect(refusal).toBeVisible();
+  await expect(approved).toBeVisible();
+  expect(await calls()).toEqual({ count: 1, last: firstCall });
+
+  await other.getByPlaceholder("Ask anything").fill(correct);
+  await other.getByRole("button", { name: "Send message" }).click();
+  await other.getByRole("button", { name: "Approve", exact: true }).click();
+  await expect(other.getByText("You approved this. It ran.", { exact: true })).toBeVisible();
+  await expect(other.getByText("Job 2098 was updated.", { exact: true })).toBeVisible();
+  expect(await calls()).toEqual({ count: 2, last: sent(internalId) });
+
+  await other.getByPlaceholder("Ask anything").fill(idOnly);
+  await other.getByRole("button", { name: "Send message" }).click();
+  await other.getByRole("button", { name: "Approve", exact: true }).click();
+  await expect(other.getByText("The record was updated.", { exact: true })).toBeVisible();
+  expect(await calls()).toEqual({ count: 3, last: sent(internalId, false) });
 });
