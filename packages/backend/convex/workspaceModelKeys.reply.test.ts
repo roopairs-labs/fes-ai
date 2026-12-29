@@ -472,18 +472,43 @@ describe("a reply keeps the company key it was sent on", () => {
     const acme = await workspace(t);
     await seat(t, acme);
     const keyId = await companyKey(t, acme, "valid");
-    const funding = { userId: "ann", workspaceId: acme, keyId };
+    const picked = await resolveReplyKey(actionCtx(t), "ann", { workspaceId: acme, keyId });
+    if (picked.outcome !== "use" || picked.route.source !== "workspace") {
+      throw new Error("expected the company route");
+    }
+    const funding = { userId: "ann", workspaceId: acme, keyId, keyCipher: picked.route.keyCipher };
 
-    expect(await resolveReplyKey(actionCtx(t), "ann", { workspaceId: acme, keyId })).toMatchObject({
-      outcome: "use",
-      route: { source: "workspace", keyId },
-    });
+    expect(picked.route).toMatchObject({ source: "workspace", keyId });
     await t.run(async (ctx) => {
       const seats = await ctx.db.query("memberships").collect();
       for (const row of seats) await ctx.db.patch(row._id, { status: "removed", updatedAt: 2 });
     });
 
     expect(await authorizeBoundSpend(actionCtx(t), funding)).toEqual({ ok: false, content: left });
+  });
+
+  test("a replace stops a request that still holds the old credential", async () => {
+    vi.stubEnv("OPENROUTER_API_KEY", DEPLOYMENT);
+    const t = convexTest(schema, modules);
+    const acme = await workspace(t);
+    await seat(t, acme);
+    const keyId = await companyKey(t, acme, "valid");
+    const picked = await resolveReplyKey(actionCtx(t), "ann", { workspaceId: acme, keyId });
+    if (picked.outcome !== "use" || picked.route.source !== "workspace") {
+      throw new Error("expected the company route");
+    }
+    const opened = picked.route.keyCipher;
+    const funding = { userId: "ann", workspaceId: acme, keyId, keyCipher: opened };
+
+    expect(await authorizeBoundSpend(actionCtx(t), funding)).toEqual({ ok: true });
+    await t.run(async (ctx) => {
+      await ctx.db.patch(keyId, { keyCipher: `${opened}-replaced` });
+    });
+
+    expect(await authorizeBoundSpend(actionCtx(t), funding)).toEqual({
+      ok: false,
+      content: "The workspace key was replaced, so this reply was not sent.",
+    });
   });
 });
 

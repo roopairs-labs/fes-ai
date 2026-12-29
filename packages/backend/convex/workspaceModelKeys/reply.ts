@@ -38,6 +38,7 @@ function deploymentKey(): string | undefined {
 
 const SWITCHED_OFF = "The workspace key is switched off, so this reply was not sent.";
 const REMOVED = "The workspace key was removed, so this reply was not sent.";
+const REPLACED = "The workspace key was replaced, so this reply was not sent.";
 const LEFT = "You are no longer in the workspace this reply was sent from, so it was not sent.";
 
 function deploymentRoute(): ReplyKeyDecision {
@@ -49,20 +50,29 @@ function deploymentRoute(): ReplyKeyDecision {
 function stopContent(reason: BoundStop): string {
   if (reason === "left") return LEFT;
   if (reason === "off") return SWITCHED_OFF;
+  if (reason === "rotated") return REPLACED;
   return REMOVED;
 }
 
-/** Whether a bound reply may still spend the captured key. The same query
- *  as route selection: the seat and the row, and the cipher is not opened.
- *  A paid dispatch asks this again. Route selection is not enough. */
+/** Whether a bound reply may still spend the credential it already opened.
+ *  The same query as route selection: the seat, the row, and that the row's
+ *  cipher is still the one this request holds. The cipher is not opened, and
+ *  a replace does not hand back the new one. A paid dispatch asks this again.
+ *  Route selection is not enough. */
 export async function authorizeBoundSpend(
   ctx: Pick<ActionCtx, "runQuery">,
-  binding: { userId: string; workspaceId: Id<"workspaces">; keyId: Id<"workspaceModelKeys"> },
+  binding: {
+    userId: string;
+    workspaceId: Id<"workspaces">;
+    keyId: Id<"workspaceModelKeys">;
+    keyCipher: string;
+  },
 ): Promise<{ ok: true } | { ok: false; content: string }> {
   const read = await ctx.runQuery(internal.workspaceModelKeys.manage.boundKeyForReply, {
     userId: binding.userId,
     id: binding.keyId,
     workspaceId: binding.workspaceId,
+    expectedCipher: binding.keyCipher,
   });
   if (read.outcome === "open") return { ok: true };
   return { ok: false, content: stopContent(read.reason) };

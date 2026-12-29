@@ -543,6 +543,7 @@ export async function runAssistantTurn(
           userId,
           workspaceId: companyRoute.workspaceId,
           keyId: companyRoute.keyId,
+          keyCipher: companyRoute.keyCipher,
         });
         if (spend.ok) return true;
         workspaceStop = spend.content;

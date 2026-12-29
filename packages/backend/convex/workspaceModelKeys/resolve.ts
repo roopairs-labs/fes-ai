@@ -117,7 +117,7 @@ export async function resolveWorkspaceModelKey(
   return decideRow(ctx, row);
 }
 
-export type BoundStop = "left" | "off" | "gone";
+export type BoundStop = "left" | "off" | "gone" | "rotated";
 
 /** The row a send already chose. The seat in that workspace and the row
  *  read are one query. unauthorized, and the cipher is not opened, when

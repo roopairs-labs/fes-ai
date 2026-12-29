@@ -296,29 +296,34 @@ const boundReplyRead = v.union(
   }),
   v.object({
     outcome: v.literal("stop"),
-    reason: v.union(v.literal("left"), v.literal("off"), v.literal("gone")),
+    reason: v.union(v.literal("left"), v.literal("off"), v.literal("gone"), v.literal("rotated")),
   }),
 );
 
 /** The row a reply was sent on, read only while this person still has an
  *  active seat in that workspace. The seat check and the row read are one
  *  query, so a seat that ends between them cannot open the cipher. The
- *  cipher is not returned when the seat is gone, the switch is off, or the
- *  row is missing. */
+ *  cipher is not returned when the seat is gone, the switch is off, the
+ *  row is missing, or a replace has written a different cipher than the
+ *  one this request already opened. */
 export const boundKeyForReply = internalQuery({
   args: {
     userId: v.string(),
     id: v.id("workspaceModelKeys"),
     workspaceId: v.id("workspaces"),
+    expectedCipher: v.optional(v.string()),
   },
   returns: boundReplyRead,
-  handler: async (ctx, { userId, id, workspaceId }) => {
+  handler: async (ctx, { userId, id, workspaceId, expectedCipher }) => {
     if (!companyKeyOn()) return { outcome: "stop" as const, reason: "off" as const };
     const seat = await activeMembershipFor(ctx, userId);
     if (seat?.workspaceId !== workspaceId) return { outcome: "stop" as const, reason: "left" as const };
     const row = await ctx.db.get(id);
     if (!row || row.workspaceId !== workspaceId || row.provider !== PROVIDER) {
       return { outcome: "stop" as const, reason: "gone" as const };
+    }
+    if (expectedCipher !== undefined && row.keyCipher !== expectedCipher) {
+      return { outcome: "stop" as const, reason: "rotated" as const };
     }
     return {
       outcome: "open" as const,
