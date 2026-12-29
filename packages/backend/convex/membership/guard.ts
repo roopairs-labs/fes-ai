@@ -3,9 +3,10 @@ import {
   makeFunctionReference,
   mutationGeneric as baseMutationGeneric,
   queryGeneric as baseQueryGeneric,
+  type RegisteredAction,
   type UserIdentity,
 } from "convex/server";
-import { ConvexError } from "convex/values";
+import { ConvexError, type ObjectType, type PropertyValidators } from "convex/values";
 
 import type { Doc, Id } from "../_generated/dataModel";
 import {
@@ -737,6 +738,27 @@ export const existingSeatMutation = ((definition: AnyDefinition) => {
 
 export const action = ((definition: AnyDefinition) =>
   markGuarded(baseAction(guardDefinition(definition) as never))) as typeof baseAction;
+/** An action that reads something before the caller is let in, and hands it to
+ * its handler. If their access ends after they're let in, even for a moment,
+ * whatever ending it changed no longer matches what was read. */
+export function actionAfterReading<Args extends PropertyValidators, Read, Result>({
+  args: validators,
+  read,
+  handler,
+}: {
+  args: Args;
+  read: (ctx: ActionCtx, args: ObjectType<Args>) => Promise<Read>;
+  handler: (ctx: ActionCtx, args: ObjectType<Args>, before: Read) => Promise<Result>;
+}) {
+  return markGuarded(baseAction({
+    args: validators,
+    handler: async (ctx: ActionCtx, args: unknown) => {
+      const before = await read(ctx, args as ObjectType<Args>);
+      await enforceAccess(ctx);
+      return await handler(ctx, args as ObjectType<Args>, before);
+    },
+  } as never)) as RegisteredAction<"public", ObjectType<Args>, Promise<Result>>;
+}
 export const queryGeneric = ((definition: AnyDefinition) =>
   markGuarded(
     baseQueryGeneric(guardDefinition(definition) as never),

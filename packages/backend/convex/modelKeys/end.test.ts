@@ -160,6 +160,38 @@ describe("when a seat ends", () => {
     expect(await saveInterrupted(t, { who: "bob", ...at, meanwhile })).toBe("refused");
     expect(await owners(t)).toEqual([]);
   });
+
+  /* From the check that lets them in onwards. */
+  test.each(
+    MODEL_KEY_PROVIDERS.flatMap((provider) =>
+      ["membership/guard:resolveForAction", ...STEPS.slice(1)].map((step) => ({ provider, step })),
+    ),
+  )("a $provider key from before isn't saved when they're let back in right before $step", async (at) => {
+    const t = setup();
+    const seats = await team(t, ["ann", "bob"]);
+    const meanwhile = async () => {
+      await removeSeat(t, "ann", seats.bob!);
+      await t.run((ctx) => ctx.db.patch(seats.bob!, { status: "active" }));
+    };
+    expect(await saveInterrupted(t, { who: "bob", ...at, meanwhile })).toBe("refused");
+    expect(await owners(t)).toEqual([]);
+    await keysOf(t, "bob", at.provider).save();
+    expect(await owners(t)).toEqual(["bob"]);
+  });
+
+  test.each(MODEL_KEY_PROVIDERS.flatMap((provider) => STEPS.slice(1).map((step) => ({ provider, step }))))(
+    "nor is a $provider key where everyone may use the app, when it ends right before $step",
+    async (at) => {
+      vi.stubEnv("FES_ACCESS_MODE", "public");
+      const t = setup();
+      const seats = await team(t, ["ann", "bob"]);
+      const meanwhile = () => removeSeat(t, "ann", seats.bob!);
+      expect(await saveInterrupted(t, { who: "bob", ...at, meanwhile })).toBe("refused");
+      expect(await owners(t)).toEqual([]);
+      await keysOf(t, "bob", at.provider).save();
+      expect(await owners(t)).toEqual(["bob"]);
+    },
+  );
 });
 
 describe("when an account is deleted", () => {

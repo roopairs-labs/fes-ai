@@ -24,7 +24,7 @@ import {
   type ModelKeyProvider,
   type ModelKeyStatus,
 } from "./tables";
-import { action, mutation, query } from "../membership/guard";
+import { action, actionAfterReading, mutation, query } from "../membership/guard";
 
 const MAX_KEY_LENGTH = 512;
 
@@ -143,19 +143,20 @@ export const settings = query({
 /** Check a pasted key with its provider, then save it encrypted. A key the
  *  provider turns down is never saved, so a typo can't replace a working key.
  *  If the provider can't be reached the key is saved as unverified, unless
- *  there's a working key to keep. A Remove during the check wins. */
-export const save = action({
+ *  there's a working key to keep. A Remove during the check wins,
+ *  and so does losing their seat, also when they've been let back in since. */
+export const save = actionAfterReading({
   args: { provider: modelKeyProvider, apiKey: v.string() },
-  handler: async (ctx, { provider, apiKey }): Promise<ModelKeyView> => {
+  read: async (ctx, { provider }): Promise<number> => {
+    const userId = (await ctx.auth.getUserIdentity())?.subject;
+    return userId ? await ctx.runQuery(internal.modelKeys.manage.removals, { userId, provider }) : 0;
+  },
+  handler: async (ctx, { provider, apiKey }, removals): Promise<ModelKeyView> => {
     const userId = await requireUserId(ctx);
     requireSwitchedOn(provider);
     requireKeyring();
     const key = parsePastedKey(provider, apiKey);
 
-    const removals: number = await ctx.runQuery(internal.modelKeys.manage.removals, {
-      userId,
-      provider,
-    });
     await takeOrRefuse(ctx, userId);
     const check = await checkKey(provider, key);
     if (check === "invalid" || check === "not_allowed") {
@@ -233,14 +234,12 @@ export const remove = mutation({
   },
 });
 
-/** How many times this person has removed a key for this provider. Refused once
- *  they've left, so a save can't start from the count their leaving made. */
+/** How many times this person has removed a key for this provider, or lost it
+ *  with their seat. */
 export const removals = internalQuery({
   args: { userId: v.string(), provider: modelKeyProvider },
-  handler: async (ctx, { userId, provider }): Promise<number> => {
-    await assertStillHere(ctx, userId);
-    return (await findRemovals(ctx, userId, provider))?.count ?? 0;
-  },
+  handler: async (ctx, { userId, provider }): Promise<number> =>
+    (await findRemovals(ctx, userId, provider))?.count ?? 0,
 });
 
 /** Server-only: the cipher the resolver decrypts right before a request. */
