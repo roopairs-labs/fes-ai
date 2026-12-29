@@ -1,9 +1,11 @@
 // AES-GCM encryption for stored secrets. Each keyring has its own Convex env
 // var holding 32 raw bytes, base64 encoded: `mcp` (MCP server headers and
 // OAuth tokens) uses MCP_ENCRYPTION_KEY, `modelKeys` (users' own model API
-// keys) uses MODEL_KEY_ENCRYPTION_KEY, `aiPlans` (tokens of the AI plans
-// people connect) uses AI_PLAN_ENCRYPTION_KEY. Separate keys mean rotating one
-// never locks out the others. Ciphertext is stored as "ivBase64:cipherBase64"; the
+// keys) uses MODEL_KEY_ENCRYPTION_KEY, `workspaceModelKeys` (a workspace's
+// model key) uses that same material with a bound blob, and `aiPlans` (tokens
+// of the AI plans people connect) uses AI_PLAN_ENCRYPTION_KEY. Rotating one
+// env var retires only the keyrings that name it. Ciphertext is stored as
+// "ivBase64:cipherBase64"; the
 // plaintext is only ever reconstructed server-side, right before a request
 // goes out. Runs on Web Crypto so it stays in Convex's default runtime (no
 // Node), same as convex/clerk.ts.
@@ -26,12 +28,13 @@ function bytesToBase64(bytes: Uint8Array): string {
 
 export type SecretKeyring = "mcp" | "modelKeys";
 /** Keyrings whose ciphers say what they belong to (encryptBoundSecret). */
-export type BoundKeyring = "aiPlans";
+export type BoundKeyring = "aiPlans" | "workspaceModelKeys";
 type Keyring = SecretKeyring | BoundKeyring;
 
 const KEYRING_ENV: Record<Keyring, string> = {
   mcp: "MCP_ENCRYPTION_KEY",
   modelKeys: "MODEL_KEY_ENCRYPTION_KEY",
+  workspaceModelKeys: "MODEL_KEY_ENCRYPTION_KEY",
   aiPlans: "AI_PLAN_ENCRYPTION_KEY",
 };
 

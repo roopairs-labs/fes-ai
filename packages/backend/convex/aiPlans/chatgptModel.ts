@@ -122,6 +122,7 @@ export function chatgptModel({
   reasoning,
   thinking,
   fetch,
+  baseURL = CHATGPT_API,
 }: {
   modelId: string;
   /** Whether this model can think. */
@@ -129,8 +130,9 @@ export function chatgptModel({
   thinking: boolean;
   /** planFetch (request.ts), which puts the person's token on each request. */
   fetch: typeof globalThis.fetch;
+  baseURL?: string;
 }) {
-  const openai = createOpenAI({ apiKey: "set-by-planFetch", baseURL: CHATGPT_API, fetch });
+  const openai = createOpenAI({ apiKey: "set-by-planFetch", baseURL, fetch });
   return wrapLanguageModel({
     model: openai.responses(modelId),
     middleware: planMiddleware({
