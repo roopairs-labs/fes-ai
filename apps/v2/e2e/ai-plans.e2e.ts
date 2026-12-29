@@ -268,6 +268,9 @@ test("a sign-in that fails says why, and can be tried again", async ({ page, sig
   await expect(plan(page, "ChatGPT")).toContainText("The code ran out before you signed in.");
 });
 
+/* All of it. A position between two pixels reads as 0.9999998. */
+const WHOLE = 0.999;
+
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true });
 
@@ -278,8 +281,8 @@ test.describe("on a phone", () => {
 
     await plan(page, "Claude").getByRole("button", { name: "Connect Claude" }).tap();
     const dialog = notice(page, "Claude");
-    await expect(dialog.getByRole("button", { name: "Continue" })).toBeInViewport({ ratio: 1 });
-    await expect(dialog.getByRole("checkbox")).toBeInViewport({ ratio: 1 });
+    await expect(dialog.getByRole("button", { name: "Continue" })).toBeInViewport({ ratio: WHOLE });
+    await expect(dialog.getByRole("checkbox")).toBeInViewport({ ratio: WHOLE });
     await dialog.getByRole("checkbox").check();
     await dialog.getByRole("button", { name: "Continue" }).tap();
 
@@ -289,7 +292,7 @@ test.describe("on a phone", () => {
       plan(page, "Claude").getByRole("button", { name: "Cancel" }),
       plan(page, "Claude").getByRole("link", { name: "Open sign-in page" }),
     ]) {
-      await expect(control).toBeInViewport({ ratio: 1 });
+      await expect(control).toBeInViewport({ ratio: WHOLE });
     }
     expect(await fits()).toBe(true);
   });

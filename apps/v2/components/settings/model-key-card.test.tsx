@@ -23,8 +23,8 @@ afterAll(() => {
 });
 
 const card = (canStore: boolean) => {
-  settings = { key: { last4: "0001", status: "valid", provider: "openrouter", createdAt: 1 }, deploymentKey: true, canStore };
-  return renderToStaticMarkup(<ModelKeyCard inputRef={createRef()} />);
+  settings = { key: { last4: "0001", status: "valid", provider: "openrouter", createdAt: 1 }, providers: ["openrouter"], deploymentKey: true, canStore };
+  return renderToStaticMarkup(<ModelKeyCard provider="openrouter" inputRef={createRef()} />);
 };
 
 test("a working key can be replaced only where a new one can be saved", () => {
