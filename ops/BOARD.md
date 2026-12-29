@@ -2,9 +2,9 @@
 
 Kept by the release owner (FESA-53) and updated with each release. Assignments come from the Captain's roster.
 
-Last change: 2026-12-28 03:17 PT.
+Last change: 2026-12-28 17:34 PT.
 
-67 threads: 44 working, 23 stopped. PRs into `fes/cloud-integration`: 3 open, 526 merged, 4 closed.
+67 threads: 44 working, 23 stopped. PRs into `fes/cloud-integration`: 3 open, 527 merged, 4 closed.
 
 ## Releases to production
 
@@ -91,6 +91,7 @@ Last change: 2026-12-28 03:17 PT.
 | 75 | Dec 27, 21:52 | fes-ai#608 chats say what went wrong when a connected app is down, gone or answers with an error; fes-ai#611 a screen reader gets a diagram's name and a flowchart's steps | `72a3ffd` | Live. All 42 smoke checks pass with nothing new against release 74, and the live styles match a clean build. What it changes for signed-in people was not checked in production. Going back: keep the optional answeredError on an app step in a chat. |
 | 76 | Dec 27, 22:09 | fes-ai#602 a bold heading in a document's table fits its column, and the table's buttons stay off the toolbar | `849e1ce` | Live. All 42 smoke checks pass with nothing new against release 75, and the live styles match a clean build. What it changes for signed-in people was not checked in production. No schema change. |
 | 77 | Dec 28, 03:00 | fes-ai#225 an owner or admin can close a bought order as cancelled, lost or refunded, and change that later; fes-ai#614 the backlog | `7cb83e5` | Live. All 42 smoke checks pass with nothing new against release 76, and the live styles match a clean build. What it changes for signed-in people was not checked in production. No schema change. Once an order is marked lost or refunded, don't go back past release 21. |
+| 78 | Dec 28, 17:14 | fes-ai#617 when an app's answer is too long and gets cut, the model is told it only saw part of it | `e3d4ea3` | Live. All 42 smoke checks pass with nothing new against release 77, and the live styles match a clean build. What it changes for signed-in people was not checked in production, and no real model has read the new line. No schema change. |
 
 ## Threads
 

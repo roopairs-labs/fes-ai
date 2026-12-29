@@ -153,6 +153,7 @@ Each branch is pushed and has no pull request. All of them are from Dec 27, so c
 - Documents: with the network fully off, a document shows no sign that it's offline or that a line isn't saved yet. The line itself is kept and saved later. Aside's idea on release 73: "You're offline. Changes save when you're back." No owner. (FESA-1)
 - Approval cards: when a sent action gets no answer, the step says "Couldn't reach <app>" while the card says the request was sent. No owner. (FESA-89)
 - Orders: History says "Waiting by". The fix is pushed on fes/cloud/walk-rest-c24 and builds on fes-ai#225. "@" offers apps the chosen agent can't use: fix on fes/cloud/walk-rest-e29. No pull requests. (FESA-89)
+- Connected apps: a long error from an app is clipped to 800 characters (inference/mcpDiagnostics.ts) with no sign of it, and a cut tool list says "[listing truncated]" inside the app's own text. From fes-ai#617. No owner. (FESA-98)
 
 ### Left over from the December 27 branches, on purpose
 
