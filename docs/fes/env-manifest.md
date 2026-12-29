@@ -62,6 +62,9 @@ Provided by the platform, do not set: `NODE_ENV`, `VERCEL_ENV`,
 | `MODEL_KEY_ENCRYPTION_KEY` | Required, secret | `~/.config/fes-ai/generated.env` | New: `openssl rand -base64 32`. Never reuse the dev key. Store in vault. Rotating it wipes every saved user key |
 | `SITE_URL` | Required | `https://fes-ai.roopairs.dev` today | `https://ai.fes.directory` |
 | `FES_DIRECTORY_MCP_URL` | Required for FES search | `http://127.0.0.1:5291/...` (local fes-app) | `https://fes.directory/mcp/fes` once fes-app ships the read-only endpoint |
+| `FES_DATA_ENABLED` | Leave unset | Unset | Unset until the FES Data service is live. Exactly `on` gives chat its machine, part, manual and offer tools; anything else gives none |
+| `FES_DATA_URL` | Only with `FES_DATA_ENABLED` | Unset | The service's base address, `https` only (`http` is allowed on this machine alone) |
+| `FES_DATA_KEY` | Only with `FES_DATA_ENABLED`, secret | Unset | The key the service issues. Server-only |
 | `FES_DIRECTORY_MCP_TOKEN` | Optional, secret | Unset | Only if the fes.directory endpoint requires a bearer token |
 | `OPENROUTER_API_KEY` | Optional, secret (needed so users without their own key can chat) | Key `fes-ai-local-dev` ($10 limit) | New key `fes-ai-prod` with a daily budget and model allowlist (LAUNCH.md step 6) |
 | `MCP_ENCRYPTION_KEY` | Required if integrations store credentials, secret | `~/.config/fes-ai/generated.env` | New: `openssl rand -base64 32`, store in vault. Rotating forces every user to reconnect |
