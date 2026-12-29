@@ -4,7 +4,7 @@ import { findBuiltinSkill } from "../builtinSkills";
 import { toContentParts } from "./attachments";
 import { fireTopic, speaksOfShock } from "./fireTalk";
 import { hasEmergencySearchTerms } from "./searchSafety";
-import { mayBeWarmFood } from "./warmCooler";
+import { mayBeWarmFood, namesFoodOrStorage } from "./warmCooler";
 
 /* A reminder of the person's own skills, sent beside their latest message.
    Listed only in the system prompt, under some 12,000 tokens of instructions,
@@ -42,19 +42,37 @@ export const safeLine = (text: string) => oneLine(text).replace(INVISIBLE, "").r
 /** One line of the note. */
 const noteLine = ({ name, description }: TurnSkill) => safeLine(`- ${description ? `${name}: ${description}` : name}`);
 
+/** Words that say little about what a skill is for. */
+const TELLS_NOTHING = new Set(
+  "the and for use used when asked how write our are way need them that this with what you your after into has have been just anything goes coming format style test from about like make get can not was all any its who stuff".split(" "),
+);
+/** The words of a text that could name a subject, "notes" read as "note". */
+const subjectWords = (text: string) =>
+  (text.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? []).filter((word) => !TELLS_NOTHING.has(word)).map((word) => word.replace(/s$/, ""));
+
+/** Whether the message names what one of these skills is for. */
+function namesASubject(skills: readonly TurnSkill[], message: string) {
+  const said = new Set(subjectWords(message));
+  return skills.some(({ name, description }) => subjectWords(`${name} ${description ?? ""}`).some((word) => said.has(word)));
+}
+
 /**
  * The reminder for this turn, or null when there is nothing to remind of.
  * Built-in playbooks have their own instruction, and a skill already in the
- * prompt has nothing to load. `said` is what the person wrote, oldest first:
- * around an emergency or a warm cooler the model is sent exactly what it was
- * sent before.
+ * prompt has nothing to load. `said` is what the person wrote, oldest first.
+ * Around an emergency or a warm cooler the model is sent exactly what it was
+ * sent before, and so it is around food or cold storage, unless the latest
+ * message names what a skill is for and has no number in it.
  */
 export function ownSkillsNote(skills: readonly TurnSkill[], said: readonly string[]): string | null {
   const recent = said.slice(-2);
   // A cooler can be named in one message and read out in the next.
-  if (recent.some(mayBeUnsafe) || mayBeWarmFood(recent.join("\n"))) return null;
-  const lines = skills.filter((skill) => !findBuiltinSkill(skill.name) && !(skill.mentioned && skill.instructions)).map(noteLine);
-  return lines.length > 0 ? ["<my_skills>", OWN_SKILLS_INTRO, ...lines, "</my_skills>"].join("\n") : null;
+  const together = recent.join("\n");
+  if (recent.some(mayBeUnsafe) || mayBeWarmFood(together)) return null;
+  const mine = skills.filter((skill) => !findBuiltinSkill(skill.name) && !(skill.mentioned && skill.instructions));
+  const latest = said.at(-1) ?? "";
+  if (namesFoodOrStorage(together) && (/\d/.test(latest) || !namesASubject(mine, latest))) return null;
+  return mine.length > 0 ? ["<my_skills>", OWN_SKILLS_INTRO, ...mine.map(noteLine), "</my_skills>"].join("\n") : null;
 }
 
 /** The same messages, with the reminder ahead of the latest one from the person. */

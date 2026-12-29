@@ -95,3 +95,6 @@ export function mayBeWarmFood(text: string) {
   const signs = [ABOUT_WHEN, ABOUT_WHERE, ABOUT_HOW_WARM, ABOUT_STILL_GOOD, ABOVE_41F, IN_WORDS, ABOVE_5C];
   return rest !== read || signs.some((sign) => sign.test(rest));
 }
+
+/** Any food or cold storage at all, in trouble or not. */
+export const namesFoodOrStorage = (text: string) => text.search(STORAGE) >= 0 || FOOD.test(text);
