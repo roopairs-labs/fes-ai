@@ -2,11 +2,12 @@ import { PersistentTextStreaming, type StreamId } from "@convex-dev/persistent-t
 import { ConvexError, v } from "convex/values";
 
 import { components, internal } from "./_generated/api";
-import type { Id } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import { internalMutation, internalQuery } from "./_generated/server";
 import { releaseThreadFiles, threadFilesOf } from "./uploads/ownership";
 import { deleteDocumentBody, deleteHtmlBody } from "./artifactContent";
 import { deleteApprovalsForThread } from "./agentApprovals";
+import { deleteOnceReplaced } from "./replacedStreams";
 import { clearCompactionSummary } from "./threadCompaction";
 import { isBeingDeleted } from "./sharing/threadAccess";
 import { threadLockValidator } from "./validators";
@@ -102,7 +103,7 @@ async function replyAfter(
 async function reopenReply(
   ctx: any,
   threadId: string,
-  reply: { _id: string; thinking?: boolean },
+  reply: Pick<Doc<"messages">, "_id" | "streamId" | "thinking">,
   attemptId: string | undefined,
   now: number,
 ) {
@@ -121,6 +122,7 @@ async function reopenReply(
     // The new answer starts over, so this reply lets go of the old one's stream.
     streamId: undefined,
   });
+  await deleteOnceReplaced(ctx, reply);
   await ctx.db.patch(threadId, { updatedAt: now });
 }
 

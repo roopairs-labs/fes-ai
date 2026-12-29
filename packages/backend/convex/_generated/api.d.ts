@@ -234,6 +234,7 @@ import type * as procurement_zincSandbox from "../procurement/zincSandbox.js";
 import type * as procurement_zincSnapshot from "../procurement/zincSnapshot.js";
 import type * as procurement_zincTypes from "../procurement/zincTypes.js";
 import type * as prompts from "../prompts.js";
+import type * as replacedStreams from "../replacedStreams.js";
 import type * as replyJobs from "../replyJobs.js";
 import type * as reviewQueue from "../reviewQueue.js";
 import type * as runtimeSkills from "../runtimeSkills.js";
@@ -543,6 +544,7 @@ declare const fullApi: ApiFromModules<{
   "procurement/zincSnapshot": typeof procurement_zincSnapshot;
   "procurement/zincTypes": typeof procurement_zincTypes;
   prompts: typeof prompts;
+  replacedStreams: typeof replacedStreams;
   replyJobs: typeof replyJobs;
   reviewQueue: typeof reviewQueue;
   runtimeSkills: typeof runtimeSkills;
