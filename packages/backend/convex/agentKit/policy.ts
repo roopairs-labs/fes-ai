@@ -1,6 +1,5 @@
 import type { Tool } from "ai";
 
-import { ConvexError } from "convex/values";
 
 import { ACCESS_ENDED_TOOL_RESULT } from "../inference/accessGuard";
 import { isFesToolName } from "../fes/kinds";
@@ -396,17 +395,13 @@ export function createApprovalGate(deps: ApprovalGateDeps): McpCallAuthorizer {
       await deps.onBlocked?.(named, reason);
       return { allow: false as const, message };
     };
+    const fieldRule = partialApprovalFor(server.url, tool.name);
     let inputSchema: string | undefined;
-    try {
-      if (partialApprovalFor(server.url, tool.name)) {
-        const listed = tool.inputSchema ? JSON.stringify(tool.inputSchema) : "";
-        inputSchema = listed.length <= MAX_APPROVAL_SCHEMA_CHARS ? canonicalArguments(listed) ?? "" : "";
-      }
-    } catch (error) {
-      if (!(error instanceof ConvexError) || typeof error.data !== "string") throw error;
-      return block(error.data, cannotAskRefusal(named, error.data));
+    if (fieldRule && fieldRule.kind !== "invalid") {
+      const listed = tool.inputSchema ? JSON.stringify(tool.inputSchema) : "";
+      inputSchema = listed.length <= MAX_APPROVAL_SCHEMA_CHARS ? canonicalArguments(listed) ?? "" : "";
     }
-    if (inputSchema === undefined && isAuditedCall(server.preset, tool.name, rawArguments, deps.allowlist)) {
+    if (!fieldRule && isAuditedCall(server.preset, tool.name, rawArguments, deps.allowlist)) {
       return { allow: true };
     }
     if (deps.mode !== "ask_before_actions") {

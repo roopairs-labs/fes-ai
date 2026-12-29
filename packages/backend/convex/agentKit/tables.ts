@@ -57,6 +57,7 @@ export const agentTables = {
       changes: v.string(),
       metaKey: v.optional(v.string()),
       listMode: v.optional(v.literal("positional-patch")),
+      scopeKey: v.optional(v.string()),
       fields: v.array(v.string()),
       inputSchema: v.string(),
       selection: v.optional(v.object({
