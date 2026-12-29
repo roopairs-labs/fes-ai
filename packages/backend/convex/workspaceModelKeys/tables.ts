@@ -62,8 +62,9 @@ export const companyKeySettings = v.union(
 );
 export type CompanyKeySettings = Infer<typeof companyKeySettings>;
 
-/** The company key a reply was sent to run on, or null when it was not.
- *  Chosen when the person sent it. Absent on rows from before this field. */
+/** The company key a reply was sent to run on. Null is an explicit no,
+ *  including Use FES AI, and a later resolve must not choose a company key.
+ *  Absent on rows from before this field, which still resolve now. */
 export const companyKeyFunding = v.union(
   v.null(),
   v.object({

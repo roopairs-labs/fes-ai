@@ -287,34 +287,44 @@ export const keyForReply = internalQuery({
   },
 });
 
-/** Whether this person still has an active seat in the workspace a reply
- *  was sent from. Does not read the key. A seat elsewhere does not count. */
-export const stillSeatedIn = internalQuery({
-  args: { userId: v.string(), workspaceId: v.id("workspaces") },
-  handler: async (ctx, { userId, workspaceId }) => {
-    const seat = await activeMembershipFor(ctx, userId);
-    return seat?.workspaceId === workspaceId;
-  },
-});
+const boundReplyRead = v.union(
+  v.object({
+    outcome: v.literal("open"),
+    keyCipher: v.string(),
+    status: modelKeyStatus,
+    verifiedAt: v.optional(v.number()),
+  }),
+  v.object({
+    outcome: v.literal("stop"),
+    reason: v.union(v.literal("left"), v.literal("off"), v.literal("gone")),
+  }),
+);
 
-/** The row a reply was sent on. Not the member's seat now. Null, and the
- *  cipher is not returned, while the switch is off or the row is another
- *  workspace's. */
+/** The row a reply was sent on, read only while this person still has an
+ *  active seat in that workspace. The seat check and the row read are one
+ *  query, so a seat that ends between them cannot open the cipher. The
+ *  cipher is not returned when the seat is gone, the switch is off, or the
+ *  row is missing. */
 export const boundKeyForReply = internalQuery({
   args: {
+    userId: v.string(),
     id: v.id("workspaceModelKeys"),
     workspaceId: v.id("workspaces"),
   },
-  handler: async (ctx, { id, workspaceId }) => {
-    if (!companyKeyOn()) return null;
+  returns: boundReplyRead,
+  handler: async (ctx, { userId, id, workspaceId }) => {
+    if (!companyKeyOn()) return { outcome: "stop" as const, reason: "off" as const };
+    const seat = await activeMembershipFor(ctx, userId);
+    if (seat?.workspaceId !== workspaceId) return { outcome: "stop" as const, reason: "left" as const };
     const row = await ctx.db.get(id);
-    if (!row || row.workspaceId !== workspaceId || row.provider !== PROVIDER) return null;
+    if (!row || row.workspaceId !== workspaceId || row.provider !== PROVIDER) {
+      return { outcome: "stop" as const, reason: "gone" as const };
+    }
     return {
-      _id: row._id,
-      workspaceId: row.workspaceId,
+      outcome: "open" as const,
       keyCipher: row.keyCipher,
       status: row.status,
-      verifiedAt: row.verifiedAt,
+      ...(row.verifiedAt !== undefined ? { verifiedAt: row.verifiedAt } : {}),
     };
   },
 });

@@ -7,6 +7,7 @@ import { bestEffort } from "./bestEffort";
 import {
   AccessEndedError,
   accessGateFor,
+  createAccessGate,
   gatedFetch,
   isAccessDenial,
 } from "../membership/accessGate";
@@ -79,7 +80,7 @@ import { resolveDirectRoute } from "../modelKeys/direct";
 import { plainRefusalMessage } from "../modelKeys/plainRefusals";
 import { rejectedKeyProblem } from "../modelKeys/rejection";
 import { modelKeySentinel } from "../modelKeys/resolve";
-import { resolveReplyKey, sharedReplyBalance, workspaceKeyRefused } from "../workspaceModelKeys/reply";
+import { authorizeBoundSpend, resolveReplyKey, sharedReplyBalance, workspaceKeyRefused } from "../workspaceModelKeys/reply";
 import {
   chatTurnModel,
   freeCapSentinel,
@@ -422,6 +423,10 @@ export async function runAssistantTurn(
   // first denial is final and ends the turn (onTurnAccessEnded, wired to
   // the abort controller once the stream writer starts).
   let onTurnAccessEnded: () => void = () => {};
+  // Set when a company-key dispatch is refused because the original workspace
+  // no longer authorizes this person. The per-step gate otherwise only checks
+  // FES AI entitlement, including the captured billing workspace.
+  let workspaceStop: string | null = null;
 
   // Retried on Convex's 1 s timeout: losing this read used to end the turn
   // before anything could mark the reply as failed (QA prompt 27).
@@ -432,7 +437,7 @@ export async function runAssistantTurn(
       userName,
     }),
   );
-  const access = accessGateFor(ctx, userId, {
+  let access = accessGateFor(ctx, userId, {
     onDenied: () => onTurnAccessEnded(),
     billingWorkspaceId: requestInfo.billingWorkspaceId,
   });
@@ -529,6 +534,23 @@ export async function runAssistantTurn(
     route = key.route;
   }
   const companyRoute = route.kind === "openrouter" && route.source === "workspace" ? route : null;
+  if (companyRoute) {
+    const entitlement = access;
+    access = createAccessGate(
+      async () => {
+        if (!(await entitlement.allowed())) return false;
+        const spend = await authorizeBoundSpend(ctx, {
+          userId,
+          workspaceId: companyRoute.workspaceId,
+          keyId: companyRoute.keyId,
+        });
+        if (spend.ok) return true;
+        workspaceStop = spend.content;
+        return false;
+      },
+      { onDenied: () => onTurnAccessEnded() },
+    );
+  }
   const planProvider = route.kind === "plan" ? route.provider : undefined;
   const keyProvider = route.kind === "key" ? route.model.provider : undefined;
   // The provider bills the user itself, so no plan of ours covers the model and
@@ -1004,7 +1026,7 @@ export async function runAssistantTurn(
           await runMutation(internal.inference.setAssistantStatus, {
             ...attempt,
             status: "complete",
-            content: [text.trimEnd(), ACCESS_ENDED_NOTICE].filter(Boolean).join("\n\n"),
+            content: [text.trimEnd(), workspaceStop ?? ACCESS_ENDED_NOTICE].filter(Boolean).join("\n\n"),
           });
         }
         terminalStatusWritten = true;

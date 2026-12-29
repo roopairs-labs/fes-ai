@@ -246,8 +246,9 @@ export default defineSchema({
     model: v.optional(v.string()),
     thinking: v.optional(v.boolean()),
     search: v.optional(v.boolean()),
-    /** The company key this reply was sent to run on, or null for none
-     *  (workspaceModelKeys/funding.ts). */
+    /** The company key this reply was sent to run on. Null is an explicit no,
+     *  including Use FES AI, and must not be chosen again. Absent means the
+     *  path did not store a choice (workspaceModelKeys/funding.ts). */
     companyKey: v.optional(companyKeyFunding),
     usageCost: v.optional(v.number()),
     billingWorkspaceId: v.optional(v.id("workspaces")),

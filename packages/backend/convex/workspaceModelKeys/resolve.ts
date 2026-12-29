@@ -117,17 +117,27 @@ export async function resolveWorkspaceModelKey(
   return decideRow(ctx, row);
 }
 
-/** The row a send already chose. Does not look up the member's current seat.
- *  skip when that row is gone or the switch is off. The caller stops. */
+export type BoundStop = "left" | "off" | "gone";
+
+/** The row a send already chose. The seat in that workspace and the row
+ *  read are one query. unauthorized, and the cipher is not opened, when
+ *  that seat is gone, the switch is off, or the row is missing. */
 export async function resolveBoundWorkspaceKey(
   ctx: ActionCtx,
-  binding: { workspaceId: Id<"workspaces">; keyId: Id<"workspaceModelKeys"> },
-): Promise<WorkspaceKeyDecision> {
-  if (!companyKeyOn()) return { outcome: "skip" };
-  const row: ReplyRow | null = await ctx.runQuery(internal.workspaceModelKeys.manage.boundKeyForReply, {
+  binding: { userId: string; workspaceId: Id<"workspaces">; keyId: Id<"workspaceModelKeys"> },
+): Promise<WorkspaceKeyDecision | { outcome: "unauthorized"; reason: BoundStop }> {
+  const read = await ctx.runQuery(internal.workspaceModelKeys.manage.boundKeyForReply, {
+    userId: binding.userId,
     id: binding.keyId,
     workspaceId: binding.workspaceId,
   });
-  if (!companyKeyOn() || !row) return { outcome: "skip" };
-  return decideRow(ctx, row);
+  if (read.outcome === "stop") return { outcome: "unauthorized", reason: read.reason };
+  if (!companyKeyOn()) return { outcome: "unauthorized", reason: "off" };
+  return decideRow(ctx, {
+    _id: binding.keyId,
+    workspaceId: binding.workspaceId,
+    keyCipher: read.keyCipher,
+    status: read.status,
+    verifiedAt: read.verifiedAt,
+  });
 }

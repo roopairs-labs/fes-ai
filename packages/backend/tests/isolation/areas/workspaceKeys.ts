@@ -42,9 +42,7 @@ export const workspaceKeys = defineArea({
     "workspaceModelKeys/manage:keyForReply":
       "Internal. A reply passes the id of whoever asked for it, and the row comes from their own seat.",
     "workspaceModelKeys/manage:boundKeyForReply":
-      "Internal. A reply passes the workspace and row it was sent on, and reads only that row.",
-    "workspaceModelKeys/manage:stillSeatedIn":
-      "Internal. A bound reply checks the caller still has an active seat in the workspace it was sent from, and does not read the key.",
+      "Internal. A bound reply checks the caller still has an active seat in the workspace it was sent from, and reads that row in the same query. The cipher is not returned when the seat is gone.",
     "workspaceModelKeys/manage:basisForSave":
       "Internal. A save passes the workspace it started in, and reads only that workspace's row.",
     "workspaceModelKeys/manage:storeKey":

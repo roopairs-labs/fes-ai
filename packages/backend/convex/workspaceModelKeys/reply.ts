@@ -11,6 +11,7 @@ import {
   resolveBoundWorkspaceKey,
   resolveWorkspaceModelKey,
   workspaceKeyFailureMessage,
+  type BoundStop,
   type WorkspaceKeyProblem,
 } from "./resolve";
 import { companyKeyOn } from "./switch";
@@ -45,6 +46,28 @@ function deploymentRoute(): ReplyKeyDecision {
   return { outcome: "use", route: { kind: "openrouter", apiKey: picked.apiKey, source: picked.source } };
 }
 
+function stopContent(reason: BoundStop): string {
+  if (reason === "left") return LEFT;
+  if (reason === "off") return SWITCHED_OFF;
+  return REMOVED;
+}
+
+/** Whether a bound reply may still spend the captured key. The same query
+ *  as route selection: the seat and the row, and the cipher is not opened.
+ *  A paid dispatch asks this again. Route selection is not enough. */
+export async function authorizeBoundSpend(
+  ctx: Pick<ActionCtx, "runQuery">,
+  binding: { userId: string; workspaceId: Id<"workspaces">; keyId: Id<"workspaceModelKeys"> },
+): Promise<{ ok: true } | { ok: false; content: string }> {
+  const read = await ctx.runQuery(internal.workspaceModelKeys.manage.boundKeyForReply, {
+    userId: binding.userId,
+    id: binding.keyId,
+    workspaceId: binding.workspaceId,
+  });
+  if (read.outcome === "open") return { ok: true };
+  return { ok: false, content: stopContent(read.reason) };
+}
+
 /** The row a send already chose. The row stays the payer, but it is opened
  *  only while the person still has a seat in that workspace. A seat that
  *  ended, or a seat in another workspace, stops the reply. It does not move
@@ -54,26 +77,20 @@ async function resolveChosenCompanyKey(
   userId: string,
   funding: { workspaceId: Id<"workspaces">; keyId: Id<"workspaceModelKeys"> },
 ): Promise<ReplyKeyDecision> {
-  const seated = await ctx.runQuery(internal.workspaceModelKeys.manage.stillSeatedIn, {
-    userId,
-    workspaceId: funding.workspaceId,
-  });
-  if (!seated) return { outcome: "stop", content: LEFT };
-  if (!companyKeyOn()) return { outcome: "stop", content: SWITCHED_OFF };
-  const company = await resolveBoundWorkspaceKey(ctx, funding);
+  const company = await resolveBoundWorkspaceKey(ctx, { userId, ...funding });
+  if (company.outcome === "unauthorized") return { outcome: "stop", content: stopContent(company.reason) };
   if (company.outcome === "use") return { outcome: "use", route: company.route };
   if (company.outcome === "fail") {
     return { outcome: "stop", content: workspaceKeyFailureMessage(company.problem) };
   }
-  if (!companyKeyOn()) return { outcome: "stop", content: SWITCHED_OFF };
   return { outcome: "stop", content: REMOVED };
 }
 
 /** Load and decide. funding is the choice stored with the message: a row,
- *  null (not the company key), or absent (a path that did not store one,
- *  which still resolves now). Does not open the company cipher when the
- *  person has their own OpenRouter key saved, unless the send already chose
- *  the company row. */
+ *  null (an explicit no, including Use FES AI, which does not choose again),
+ *  or absent (a path that did not store one, which still resolves now).
+ *  Does not open the company cipher when the person has their own OpenRouter
+ *  key saved, unless the send already chose the company row. */
 export async function resolveReplyKey(
   ctx: ActionCtx,
   userId: string,

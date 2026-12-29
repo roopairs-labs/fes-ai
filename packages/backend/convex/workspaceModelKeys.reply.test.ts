@@ -10,7 +10,7 @@ import type { ActionCtx } from "./_generated/server";
 import { encryptSecret } from "./inference/crypto";
 import schema from "./schema";
 import { companyKeyChoiceForSend } from "./workspaceModelKeys/funding";
-import { resolveReplyKey, sharedReplyBalance, workspaceKeyRefused } from "./workspaceModelKeys/reply";
+import { authorizeBoundSpend, resolveReplyKey, sharedReplyBalance, workspaceKeyRefused } from "./workspaceModelKeys/reply";
 import { sealWorkspaceKey } from "./workspaceModelKeys/vault";
 
 const modules = import.meta.glob("./**/*.ts");
@@ -458,9 +458,32 @@ describe("a reply keeps the company key it was sent on", () => {
     await as.mutation(api.messages.resetAssistantMessage, { threadId, messageId: failed, onDefaultModel: "Auto" });
 
     const moved = await t.run((ctx) => ctx.db.get(failed));
-    expect(moved?.companyKey).toBeUndefined();
+    expect(moved?.companyKey).toBeNull();
     expect(moved?.model).toBe("Auto");
-    expect(moved?.status).toBe("streaming");
+    vi.stubEnv("OPENROUTER_API_KEY", DEPLOYMENT);
+    const picked = await resolveReplyKey(actionCtx(t), "ann", moved?.companyKey);
+    expect(picked).toMatchObject({ outcome: "use", route: { source: "deployment" } });
+    expect(await t.run((ctx) => ctx.db.get(keyId))).not.toBeNull();
+  });
+
+  test("a seat that ends after the route was chosen cannot spend that key", async () => {
+    vi.stubEnv("OPENROUTER_API_KEY", DEPLOYMENT);
+    const t = convexTest(schema, modules);
+    const acme = await workspace(t);
+    await seat(t, acme);
+    const keyId = await companyKey(t, acme, "valid");
+    const funding = { userId: "ann", workspaceId: acme, keyId };
+
+    expect(await resolveReplyKey(actionCtx(t), "ann", { workspaceId: acme, keyId })).toMatchObject({
+      outcome: "use",
+      route: { source: "workspace", keyId },
+    });
+    await t.run(async (ctx) => {
+      const seats = await ctx.db.query("memberships").collect();
+      for (const row of seats) await ctx.db.patch(row._id, { status: "removed", updatedAt: 2 });
+    });
+
+    expect(await authorizeBoundSpend(actionCtx(t), funding)).toEqual({ ok: false, content: left });
   });
 });
 

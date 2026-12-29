@@ -1129,7 +1129,7 @@ export const resetAssistantMessage = mutationGeneric({
       // The free plan's model never thinks.
       thinking: onDefaultModel === "Fast" ? false : (message.thinking ?? false),
       search: message.search ?? false,
-      ...(onDefaultModel ? { ownKey: undefined, companyKey: undefined } : {}),
+      ...(onDefaultModel ? { ownKey: undefined, companyKey: null } : {}),
       usageCost: 0,
       ...resetUsageFunding,
       addedMemoryIds: [],
