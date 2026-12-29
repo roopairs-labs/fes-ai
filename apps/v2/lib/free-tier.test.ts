@@ -209,10 +209,24 @@ describe("parseMessageError free cap", () => {
     expect(parseMessageError("__MODEL_KEY__:no_key")).toEqual({
       kind: "model_key",
       problem: "no_key",
+      provider: "openrouter",
     });
     expect(parseMessageError("__MODEL_KEY__:locked_no_key")).toEqual({
       kind: "model_key",
       problem: "locked_no_key",
+      provider: "openrouter",
+    });
+  });
+
+  test("a key problem names whose key it is", () => {
+    expect(parseMessageError("__MODEL_KEY__:key_invalid:openai")).toEqual({
+      kind: "model_key",
+      problem: "key_invalid",
+      provider: "openai",
+    });
+    expect(parseMessageError("__MODEL_KEY__:key_unverified:what")).toMatchObject({
+      problem: "key_unverified",
+      provider: "openrouter",
     });
   });
 });

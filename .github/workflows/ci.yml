@@ -155,7 +155,8 @@ jobs:
         env:
           E2E_SKIP_BUILD: 1
           E2E_AI_PLANS: "on"
-        run: bun run test:e2e ai-plans --project=${{ matrix.engine }}
+          E2E_OWN_KEYS: "on"
+        run: bun run test:e2e ai-plans own-keys --project=${{ matrix.engine }}
 
   secrets-scan:
     runs-on: ubuntu-latest

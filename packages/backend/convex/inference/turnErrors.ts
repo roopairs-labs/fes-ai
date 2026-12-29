@@ -1,3 +1,5 @@
+import { APICallError, RetryError } from "ai";
+
 import { isTransientConvexError } from "./transient";
 
 /* What the user reads when a turn fails. A busy deployment is not the
@@ -24,6 +26,8 @@ export class ProviderStreamError extends Error {
   constructor(
     message: string,
     readonly statusCode?: number,
+    /** The provider's own name for what went wrong. */
+    readonly code?: string,
   ) {
     super(message);
     this.name = "ProviderStreamError";
@@ -49,14 +53,69 @@ export function endedCutShort(step: { finishReason: string; rawFinishReason?: st
  *  name below), the provider's own data as a ProviderStreamError. */
 export function providerStreamError(raw: unknown): Error {
   if (raw instanceof Error) return raw;
-  const { message, code } = (typeof raw === "string" ? { message: raw } : (raw ?? {})) as {
-    message?: unknown;
-    code?: unknown;
-  };
+  const { message, code, type } = streamedErrorData(raw);
+  const name = code ?? type;
   return new ProviderStreamError(
     clipProviderText(typeof message === "string" ? message : "") || PROVIDER_ERROR_FALLBACK,
     typeof code === "number" ? code : undefined,
+    typeof name === "string" ? name : undefined,
   );
+}
+
+type StreamedErrorData = {
+  message?: unknown;
+  code?: unknown;
+  type?: unknown;
+  details?: { error_code?: unknown } | null;
+};
+
+/** OpenAI wraps its own as `{ error }` or, for a reply that failed partway,
+ *  `{ response: { error } }`. */
+function streamedErrorData(raw: unknown): StreamedErrorData {
+  if (typeof raw === "string") return { message: raw };
+  const data = (raw ?? {}) as StreamedErrorData & {
+    error?: StreamedErrorData | null;
+    response?: { error?: StreamedErrorData | null } | null;
+  };
+  return data.error ?? data.response?.error ?? data;
+}
+
+/** What a provider called the problem, however it came: a refused request, a
+ *  stream that opened with an error, or one that failed partway. Null when it
+ *  isn't the provider's. Its words are only for telling problems apart. */
+export function readProviderRefusal(
+  error: unknown,
+): { status?: number; codes: string[]; message: string } | null {
+  const last = RetryError.isInstance(error) ? error.lastError : error;
+  if (last instanceof ProviderStreamError) {
+    return { status: last.statusCode, codes: last.code ? [last.code] : [], message: last.message };
+  }
+  if (!APICallError.isInstance(last)) return null;
+  const { code, type, details } = streamedErrorData(parsedOrNull(last.responseBody));
+  return {
+    status: last.statusCode,
+    codes: [code, type, details?.error_code].filter((name) => typeof name === "string"),
+    message: last.message,
+  };
+}
+
+function parsedOrNull(body: string | undefined): unknown {
+  try {
+    return JSON.parse(body ?? "");
+  } catch {
+    return null;
+  }
+}
+
+/** How long a provider said to wait, from a failed response's headers. Only
+ *  numbers: anything else there is the provider's own words. */
+export function retryTiming(header: (name: string) => string | null | undefined): Record<string, string> {
+  const timing: Record<string, string> = {};
+  for (const name of ["retry-after", "retry-after-ms"]) {
+    const value = header(name);
+    if (value && /^\d{1,9}(\.\d{1,3})?$/.test(value)) timing[name] = value;
+  }
+  return timing;
 }
 
 const PROVIDER_ERROR_FALLBACK = "The model provider returned an error.";
