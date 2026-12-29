@@ -18,6 +18,8 @@ import type { ChartSpec } from "./chart-spec";
 import type { AppSays, Wording } from "@whirl/backend/convex/agentKit/plainWords";
 import type { LocatorResult } from "@whirl/backend/convex/fes/locatorTypes";
 import type { FesResult } from "@whirl/backend/convex/fes/schemas";
+import { MODEL_KEY_PROVIDERS } from "@whirl/backend/convex/modelKeys/providers";
+import type { ModelKeyProvider } from "@whirl/backend/convex/modelKeys/tables";
 import type { StoreSearchResult } from "@whirl/backend/convex/storeSearch/types";
 import type { MessagePhaseKind } from "./phase-kinds";
 import {
@@ -265,7 +267,8 @@ export function isTerminal(status: MessageStatus | undefined): boolean {
    "error" (convex/inference/billing.ts). */
 const GATE_SENTINEL_PREFIX = "__AUTUMN_GATE__:";
 const OVERLOAD_SENTINEL = "__SERVER_OVERLOAD__";
-/* No usable OpenRouter key for this user (convex/modelKeys/resolve.ts). */
+/* No usable key for this user (convex/modelKeys/resolve.ts). It names the
+   provider last, as in "key_invalid:openai", unless that's OpenRouter. */
 const MODEL_KEY_SENTINEL_PREFIX = "__MODEL_KEY__:";
 /* The free tier's daily cap was hit (convex/freeTier/policy.ts): "user" for
    this person's own count, "workspace" for the one they share with their
@@ -282,7 +285,7 @@ export type FreeCapReason = "user" | "workspace" | "global";
 export type MessageError =
   | { kind: "gate"; feature: string }
   | { kind: "overload" }
-  | { kind: "model_key"; problem: ModelKeyProblem }
+  | { kind: "model_key"; problem: ModelKeyProblem; provider: ModelKeyProvider }
   | { kind: "free_cap"; reason: FreeCapReason }
   | { kind: "generic"; detail?: string };
 
@@ -308,9 +311,10 @@ export function parseMessageError(content: string): MessageError {
   }
   if (content === OVERLOAD_SENTINEL) return { kind: "overload" };
   if (content.startsWith(MODEL_KEY_SENTINEL_PREFIX)) {
-    const problem = content.slice(MODEL_KEY_SENTINEL_PREFIX.length);
+    const [problem, named] = content.slice(MODEL_KEY_SENTINEL_PREFIX.length).split(":");
     return {
       kind: "model_key",
+      provider: MODEL_KEY_PROVIDERS.find((provider) => provider === named) ?? "openrouter",
       problem:
         problem === "locked_no_key" ||
         problem === "key_invalid" ||

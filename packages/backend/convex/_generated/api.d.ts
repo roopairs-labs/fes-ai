@@ -10,6 +10,7 @@
 
 import type * as admin from "../admin.js";
 import type * as adminIdentity from "../adminIdentity.js";
+import type * as adminRead_coverage from "../adminRead/coverage.js";
 import type * as adminRead_tables from "../adminRead/tables.js";
 import type * as agentApprovals from "../agentApprovals.js";
 import type * as agentKit_binding from "../agentKit/binding.js";
@@ -142,6 +143,7 @@ import type * as inference_checkedSchema from "../inference/checkedSchema.js";
 import type * as inference_crypto from "../inference/crypto.js";
 import type * as inference_dataFrame from "../inference/dataFrame.js";
 import type * as inference_designTasteSkill from "../inference/designTasteSkill.js";
+import type * as inference_directModel from "../inference/directModel.js";
 import type * as inference_documents from "../inference/documents.js";
 import type * as inference_finalize from "../inference/finalize.js";
 import type * as inference_fireAllowed from "../inference/fireAllowed.js";
@@ -237,11 +239,14 @@ import type * as messageQueue from "../messageQueue.js";
 import type * as messages from "../messages.js";
 import type * as modelFavorites from "../modelFavorites.js";
 import type * as modelKeys_check from "../modelKeys/check.js";
+import type * as modelKeys_direct from "../modelKeys/direct.js";
 import type * as modelKeys_listModels from "../modelKeys/listModels.js";
 import type * as modelKeys_manage from "../modelKeys/manage.js";
 import type * as modelKeys_openrouter from "../modelKeys/openrouter.js";
+import type * as modelKeys_plainRefusals from "../modelKeys/plainRefusals.js";
 import type * as modelKeys_providers from "../modelKeys/providers.js";
 import type * as modelKeys_quota from "../modelKeys/quota.js";
+import type * as modelKeys_refusals from "../modelKeys/refusals.js";
 import type * as modelKeys_rejection from "../modelKeys/rejection.js";
 import type * as modelKeys_resolve from "../modelKeys/resolve.js";
 import type * as modelKeys_switches from "../modelKeys/switches.js";
@@ -273,6 +278,7 @@ import type * as serviceRequests_requests from "../serviceRequests/requests.js";
 import type * as serviceRequests_tables from "../serviceRequests/tables.js";
 import type * as serviceRequests_validators from "../serviceRequests/validators.js";
 import type * as shareLinks from "../shareLinks.js";
+import type * as sharing_chatCompany from "../sharing/chatCompany.js";
 import type * as sharing_hiddenFiles from "../sharing/hiddenFiles.js";
 import type * as sharing_leftOutCards from "../sharing/leftOutCards.js";
 import type * as sharing_ownFiles from "../sharing/ownFiles.js";
@@ -351,6 +357,7 @@ import type {
 declare const fullApi: ApiFromModules<{
   admin: typeof admin;
   adminIdentity: typeof adminIdentity;
+  "adminRead/coverage": typeof adminRead_coverage;
   "adminRead/tables": typeof adminRead_tables;
   agentApprovals: typeof agentApprovals;
   "agentKit/binding": typeof agentKit_binding;
@@ -483,6 +490,7 @@ declare const fullApi: ApiFromModules<{
   "inference/crypto": typeof inference_crypto;
   "inference/dataFrame": typeof inference_dataFrame;
   "inference/designTasteSkill": typeof inference_designTasteSkill;
+  "inference/directModel": typeof inference_directModel;
   "inference/documents": typeof inference_documents;
   "inference/finalize": typeof inference_finalize;
   "inference/fireAllowed": typeof inference_fireAllowed;
@@ -578,11 +586,14 @@ declare const fullApi: ApiFromModules<{
   messages: typeof messages;
   modelFavorites: typeof modelFavorites;
   "modelKeys/check": typeof modelKeys_check;
+  "modelKeys/direct": typeof modelKeys_direct;
   "modelKeys/listModels": typeof modelKeys_listModels;
   "modelKeys/manage": typeof modelKeys_manage;
   "modelKeys/openrouter": typeof modelKeys_openrouter;
+  "modelKeys/plainRefusals": typeof modelKeys_plainRefusals;
   "modelKeys/providers": typeof modelKeys_providers;
   "modelKeys/quota": typeof modelKeys_quota;
+  "modelKeys/refusals": typeof modelKeys_refusals;
   "modelKeys/rejection": typeof modelKeys_rejection;
   "modelKeys/resolve": typeof modelKeys_resolve;
   "modelKeys/switches": typeof modelKeys_switches;
@@ -614,6 +625,7 @@ declare const fullApi: ApiFromModules<{
   "serviceRequests/tables": typeof serviceRequests_tables;
   "serviceRequests/validators": typeof serviceRequests_validators;
   shareLinks: typeof shareLinks;
+  "sharing/chatCompany": typeof sharing_chatCompany;
   "sharing/hiddenFiles": typeof sharing_hiddenFiles;
   "sharing/leftOutCards": typeof sharing_leftOutCards;
   "sharing/ownFiles": typeof sharing_ownFiles;

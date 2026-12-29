@@ -49,6 +49,9 @@ const KNOWN: Readonly<Record<string, Counts & { tag: "ACCESS" | "MIGRATE" | "OWN
   // (the artifact is the caller's), chartBinding (the message is the
   // caller's).
   "artifactData.ts": { tag: "OWNER", compare: 2 },
+  // liveParentThread: the artifact's chat is the named person's. Share links
+  // and late writes use it, so what an owner opens also asks chatCompany.ts.
+  "artifactParent.ts": { tag: "OWNER", compare: 1, threadUserId: 1 },
   "turns.ts": { tag: "RESOURCE", compare: 2 }, // the poster's own MCP servers and skill installs
   "agents.ts": { tag: "RESOURCE", compare: 3 }, // the caller's own agents
 

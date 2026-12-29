@@ -70,6 +70,8 @@ import {
 import { flushBraintrust } from "../braintrust";
 import { turnTelemetry } from "./turnTelemetry";
 import { captureBackendPerformance } from "../performance";
+import { resolveDirectRoute } from "../modelKeys/direct";
+import { plainRefusalMessage } from "../modelKeys/plainRefusals";
 import { rejectedKeyProblem } from "../modelKeys/rejection";
 import { modelKeySentinel, resolveOpenRouterKey } from "../modelKeys/resolve";
 import {
@@ -464,12 +466,27 @@ export async function runAssistantTurn(
 
   const requestedModelKey = resolveModelKey(requestInfo.model);
   const exaApiKey = process.env.EXA_API_KEY || undefined;
-  // The user's own OpenRouter key, else the deployment's (modelKeys/resolve.ts).
-  // With neither, the message becomes the add-a-key prompt instead of being
-  // left to the watchdog.
+  // A model picked from a provider the user has their own key with runs on that
+  // key (modelKeys/direct.ts). Everything else goes to OpenRouter on the user's
+  // own key, else the deployment's (modelKeys/resolve.ts). With neither, the
+  // message becomes the add-a-key prompt instead of being left to the watchdog.
   let route: ModelRoute;
+  const direct = plan
+    ? null
+    : await resolveDirectRoute(ctx, { userId, slug: requestInfo.model });
   if (plan) {
     route = plan.route;
+  } else if (direct?.ok) {
+    route = direct.route;
+  } else if (direct) {
+    const { problem, provider } = direct;
+    console.warn("assistant_turn_needs_model_key", { streamId, problem, provider });
+    await ctx.runMutation(internal.inference.setAssistantStatus, {
+      ...attempt,
+      status: "error",
+      content: modelKeySentinel(problem, provider),
+    });
+    return;
   } else {
     const key = await resolveOpenRouterKey(ctx, userId);
     if (!key.ok) {
@@ -484,17 +501,23 @@ export async function runAssistantTurn(
     route = { kind: "openrouter", apiKey: key.apiKey, source: key.source };
   }
   const planProvider = route.kind === "plan" ? route.provider : undefined;
+  const keyProvider = route.kind === "key" ? route.model.provider : undefined;
+  // The provider bills the user itself, so no plan of ours covers the model and
+  // no price comes back.
+  const billedElsewhere = route.kind !== "openrouter";
   const sharedBalance = usesSharedReplyBalance(route);
   const personalUsageSource = route.kind === "plan" ? "plan" : sharedBalance ? undefined : "key";
-  // What a failed reply says: the add-a-key prompt when OpenRouter refused the
+  // What a failed reply says: the add-a-key prompt when the provider refused the
   // user's own key partway (modelKeys/rejection.ts), else what went wrong.
   const failureReply = async (error: unknown) => {
-    const problem = route.kind === "openrouter"
-      ? await rejectedKeyProblem(ctx, { error, userId, key: { ok: true, ...route } })
-      : null;
-    return problem
-      ? modelKeySentinel(problem)
-      : turnErrorMessage(error, privacy);
+    if (route.kind === "plan") return turnErrorMessage(error, privacy);
+    const key = route.kind === "key"
+      ? { apiKey: route.apiKey, source: "user" as const, provider: route.model.provider }
+      : route;
+    const problem = await rejectedKeyProblem(ctx, { error, userId, key });
+    if (problem) return modelKeySentinel(problem, keyProvider);
+    const said = turnErrorMessage(error, privacy);
+    return (keyProvider && plainRefusalMessage(error)) ?? said;
   };
   // Web search is optional: without an Exa key a search turn runs without
   // the web instead of failing over a toggle this deployment can't honor.
@@ -691,8 +714,8 @@ export async function runAssistantTurn(
       ? await ctx.runQuery(internal.slots.imageAccessInternal, { customerId })
       : false;
   const requiredGates: Gate[] = [
-    ...(planProvider || imagePass ? [] : modelGates),
-    ...(!planProvider && requestInfo.thinking && !isImageTurn ? [REASONING_GATE] : []),
+    ...(billedElsewhere || imagePass ? [] : modelGates),
+    ...(!billedElsewhere && requestInfo.thinking && !isImageTurn ? [REASONING_GATE] : []),
     ...(searchEnabled && !isImageTurn ? [SEARCH_GATE] : []),
   ];
 
@@ -2612,7 +2635,7 @@ export async function runAssistantTurn(
       // so it settles the same way a completed one does.
       const scheduleFinalize = async (latencyMs: number) => {
         const { cost, ...usage } = turnUsage();
-        const chargeId = planProvider ? null : await replyBilling.bookModel({
+        const chargeId = billedElsewhere ? null : await replyBilling.bookModel({
           ...attempt,
           cost,
           usageFactor,
@@ -2620,7 +2643,7 @@ export async function runAssistantTurn(
         });
         // A step that finished without a price is a step we ate. Rare, and
         // invisible until now — worth a line in the logs when it happens.
-        if (!planProvider && usage.unpricedSteps > 0) {
+        if (!billedElsewhere && usage.unpricedSteps > 0) {
           console.warn("turn_steps_missing_cost", {
             assistantId: requestInfo.assistantId,
             model: modelSlug,
@@ -2641,6 +2664,7 @@ export async function runAssistantTurn(
               model: modelKey,
               modelSlug,
               ...(planProvider ? { planProvider } : {}),
+              ...(keyProvider ? { keyProvider } : {}),
               isPaid,
               chargeReceipt: { chargeId },
               skipBalanceCharge: !sharedBalance,
@@ -2655,7 +2679,7 @@ export async function runAssistantTurn(
               latencyMs,
               inputTokens: usage.inputTokens || undefined,
               outputTokens: usage.outputTokens || undefined,
-              cost: planProvider ? 0 : cost > 0 ? cost : undefined,
+              cost: billedElsewhere ? 0 : cost > 0 ? cost : undefined,
               // Capped: a single scheduled argument has to stay under Convex's
               // 1MB limit, and a long reply on top of a pasted document could
               // blow past it — taking the whole finalize, billing included,
@@ -2687,7 +2711,7 @@ export async function runAssistantTurn(
 
       // Emits a `$ai_generation` event to PostHog's LLM analytics. Best-effort
       // and awaited so the in-flight HTTP action isn't torn down mid-send.
-      const modelAnalytics = replyModelAnalytics(planProvider);
+      const modelAnalytics = replyModelAnalytics(planProvider, keyProvider);
       const captureGeneration = async (opts: {
         isError: boolean;
         inputTokens?: number;
@@ -2713,7 +2737,7 @@ export async function runAssistantTurn(
             outputChoices: [{ role: "assistant", content: text }],
             inputTokens: opts.inputTokens,
             outputTokens: opts.outputTokens,
-            totalCostUsd: planProvider ? 0 : opts.cost,
+            totalCostUsd: billedElsewhere ? 0 : opts.cost,
             latencySeconds: latencyMs / 1000,
             isError: opts.isError,
             properties: {
@@ -3223,7 +3247,7 @@ export async function runAssistantTurn(
               break;
             case "finish-step": {
               // Each step adds its own tokens and any provider-reported cost.
-              meter.recordStep(planProvider ? { usage: part.usage } : part);
+              meter.recordStep(billedElsewhere ? { usage: part.usage } : part);
               cutShort = endedCutShort(part);
               if (protectStepText) {
                 await appendVisibleText(stepOutput.finish(part.finishReason));
@@ -4051,7 +4075,7 @@ export async function runAssistantTurn(
         }
         await captureGeneration({
           isError: true,
-          ...(planProvider ? { inputTokens, outputTokens } : {}),
+          ...(billedElsewhere ? { inputTokens, outputTokens } : {}),
         });
         timings.log("error", true);
         throw turnFailure(error, privacy);

@@ -65,7 +65,7 @@ Provided by the platform, do not set: `NODE_ENV`, `VERCEL_ENV`,
 | `FES_DIRECTORY_MCP_TOKEN` | Optional, secret | Unset | Only if the fes.directory endpoint requires a bearer token |
 | `OPENROUTER_API_KEY` | Optional, secret (needed so users without their own key can chat) | Key `fes-ai-local-dev` ($10 limit) | New key `fes-ai-prod` with a daily budget and model allowlist (LAUNCH.md step 6) |
 | `MCP_ENCRYPTION_KEY` | Required if integrations store credentials, secret | `~/.config/fes-ai/generated.env` | New: `openssl rand -base64 32`, store in vault. Rotating forces every user to reconnect |
-| `FES_OWN_KEYS` | Leave unset | Unset | Unset, until chat can run on these keys. A comma list of `openai`, `anthropic` lets people save their own key for each ([Model keys](../configuration.md#model-keys)) |
+| `FES_OWN_KEYS` | Leave unset | Unset | Unset, until the model menu offers the models these keys are for. A comma list of `openai`, `anthropic` lets people save their own key for each ([Model keys](../configuration.md#model-keys)) |
 | `FES_AI_PLANS` | Leave unset | Unset | Unset (nobody can connect an AI plan). A comma list of `chatgpt`, `grok`, `claude` turns each one on, and taking it off the list turns it off without a deploy |
 | `AI_PLAN_ENCRYPTION_KEY` | Only with `FES_AI_PLANS`, secret | Unset | New when the first plan is turned on: `openssl rand -base64 32`, store in vault. To change it, put the new key in front of the old one with a comma ([AI plans](../configuration.md#ai-plans)) |
 | `FES_AI_PLANS_TESTERS` | Optional | Unset | While set, a comma list of Clerk user ids: only they can see, connect or use an AI plan |
@@ -88,6 +88,7 @@ Provided by the platform, do not set: `NODE_ENV`, `VERCEL_ENV`,
 | `FES_INVITE_EMAIL` | Optional | Unset | `on` emails workspace invites. Needs the Resend key and sender first: [Invite emails](cloud/invite-email-settings.md) |
 | `CLERK_WEBHOOK_SECRET` | Required for enrollment, secret | Separate development endpoint | Production Clerk signing secret for `/api/clerk-webhook`; independent of Resend. Never put the Clerk backend API key on Convex. |
 | `FES_ACCESS_MODE` | Required operationally | `invite_only` for access tests | `invite_only`; do not use public as a rollback |
+| `FES_CHAT_OWNER_NEEDS_SEAT` | Leave unset | Unset | Unset (people who leave a company, or move, keep opening the chats they made there). `on` closes those chats to them; not decided yet ([sharing design](workspaces-sharing-onboarding.md), section 10, item 1) |
 | `FES_UPLOAD_REFERENCE_DELETES` | Leave unset | Unset | Unset. `off` only while files people still need are being deleted: [Upload fallback](convex-standard.md#upload-fallback-turn-file-deletes-off) |
 | `FES_PLATFORM_ADMIN_USER_IDS` | Required for approval | Dedicated test subjects | Verified operator Clerk subject IDs, comma separated. Not emails. |
 | `VERCEL_WEBHOOK_SECRET` | Optional, secret | Unset | Vercel deploy webhook to `https://<prod-name>.convex.site/api/deploy-hook` (tells open tabs a new version shipped) |
