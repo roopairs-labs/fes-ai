@@ -229,6 +229,7 @@ export const recheck = action({
     const view: AdminKeyView | null = await ctx.runMutation(internal.workspaceModelKeys.manage.recordCheck, {
       id: row._id,
       keyCipher: row.keyCipher,
+      workspaceId: member.workspaceId,
       status: check,
     });
     if (!view) throw new ConvexError("That key changed while it was being checked.");
@@ -279,6 +280,28 @@ export const keyForReply = internalQuery({
     return {
       _id: row._id,
       workspaceId: seat.workspaceId,
+      keyCipher: row.keyCipher,
+      status: row.status,
+      verifiedAt: row.verifiedAt,
+    };
+  },
+});
+
+/** The row a reply was sent on. Not the member's seat now. Null, and the
+ *  cipher is not returned, while the switch is off or the row is another
+ *  workspace's. */
+export const boundKeyForReply = internalQuery({
+  args: {
+    id: v.id("workspaceModelKeys"),
+    workspaceId: v.id("workspaces"),
+  },
+  handler: async (ctx, { id, workspaceId }) => {
+    if (!companyKeyOn()) return null;
+    const row = await ctx.db.get(id);
+    if (!row || row.workspaceId !== workspaceId || row.provider !== PROVIDER) return null;
+    return {
+      _id: row._id,
+      workspaceId: row.workspaceId,
       keyCipher: row.keyCipher,
       status: row.status,
       verifiedAt: row.verifiedAt,
@@ -378,13 +401,15 @@ export const recordCheck = internalMutation({
   args: {
     id: v.id("workspaceModelKeys"),
     keyCipher: v.string(),
+    workspaceId: v.optional(v.id("workspaces")),
     status: v.optional(modelKeyStatus),
     refusedAt: v.optional(v.number()),
   },
-  handler: async (ctx, { id, keyCipher, refusedAt, ...check }): Promise<AdminKeyView | null> => {
+  handler: async (ctx, { id, keyCipher, workspaceId, refusedAt, ...check }): Promise<AdminKeyView | null> => {
     if (!companyKeyOn()) return null;
     const row = await ctx.db.get(id);
     if (!row || row.keyCipher !== keyCipher) return null;
+    if (workspaceId && row.workspaceId !== workspaceId) return null;
     const doubted =
       row.status === "valid" && refusedAt !== undefined && (row.verifiedAt ?? 0) <= refusedAt;
     const status = check.status ?? (doubted ? "unverified" : row.status);

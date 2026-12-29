@@ -11,6 +11,7 @@ import {
 import { drainApprovalContinuation } from "./agentApprovals";
 import { ownKeyFor } from "./modelKeys/sentOn";
 import { resolveSendModel } from "./models";
+import { companyKeyChoiceForSend } from "./workspaceModelKeys/funding";
 import {
   appendUserTurn,
   assertClientSendId,
@@ -201,6 +202,7 @@ export const enqueue = mutation({
       ...(mentions ? { integrations: mentions } : {}),
       ...(skillMentions ? { skills: skillMentions } : {}),
       options,
+      companyKey: await companyKeyChoiceForSend(ctx, userId),
       // Captured now, while there's an identity to read it from: the drain
       // runs from a settle with no caller behind it.
       userName: await displayNameFromIdentity(ctx),
@@ -314,6 +316,7 @@ export async function drainQueuedMessages(
     now,
     appRecordThreadId: next.appRecordThreadId,
     sentAs,
+    ...(next.companyKey === undefined ? {} : { companyKey: next.companyKey }),
   });
   if (!copiedRowFits(row)) {
     await failQueuedTurn(ctx, next, tooLargeFiles(next), model, now);
@@ -339,6 +342,7 @@ export async function drainQueuedMessages(
     sentAs,
     queuedBillingWorkspace: { workspaceId: next.billingWorkspaceId },
     ownKey: next.ownKey,
+    ...(next.companyKey === undefined ? {} : { companyKey: next.companyKey }),
   });
   // After the message records this chat on the files, so it never frees them.
   await releaseQueueHold(ctx, next.userId, fileIds);

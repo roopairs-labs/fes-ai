@@ -10,8 +10,8 @@ import { openWorkspaceKey } from "./vault";
    Not used for titles, compaction, voice or locked chats.
    skip: switch off, no active seat, or no company key. The caller continues
    to credits, then free.
-   use: run the reply on this OpenRouter key. The route is
-   { kind: "openrouter", apiKey, source: "workspace" }.
+   use: run the reply on this OpenRouter key. The route carries the workspace
+   and the key row it was opened from, so a later refusal marks that row.
    fail: a key was there and did not work. Tell the person and stop. Do not
    move to credits or free. */
 
@@ -23,6 +23,9 @@ export type WorkspaceKeyRoute = {
   kind: "openrouter";
   apiKey: string;
   source: "workspace";
+  workspaceId: Id<"workspaces">;
+  keyId: Id<"workspaceModelKeys">;
+  keyCipher: string;
 };
 
 export type WorkspaceKeyDecision =
@@ -54,22 +57,24 @@ type ReplyRow = {
   verifiedAt?: number;
 };
 
-function use(apiKey: string): WorkspaceKeyDecision {
-  return { outcome: "use", route: { kind: "openrouter", apiKey, source: "workspace" } };
+function use(apiKey: string, row: ReplyRow): WorkspaceKeyDecision {
+  return {
+    outcome: "use",
+    route: {
+      kind: "openrouter",
+      apiKey,
+      source: "workspace",
+      workspaceId: row.workspaceId,
+      keyId: row._id,
+      keyCipher: row.keyCipher,
+    },
+  };
 }
 
-/** Load and decide. The switch is checked before the table is read, and
- *  again immediately before the cipher is opened. */
-export async function resolveWorkspaceModelKey(
-  ctx: ActionCtx,
-  userId: string,
-): Promise<WorkspaceKeyDecision> {
-  if (!companyKeyOn()) return { outcome: "skip" };
-  const row: ReplyRow | null = await ctx.runQuery(internal.workspaceModelKeys.manage.keyForReply, {
-    userId,
-  });
-  if (!companyKeyOn() || !row) return { outcome: "skip" };
-
+/** Open this row and decide. skip only when the switch turns off before the
+ *  cipher is read. The caller that already chose this row must not treat
+ *  skip as credits. */
+async function decideRow(ctx: ActionCtx, row: ReplyRow): Promise<WorkspaceKeyDecision> {
   const checkedAgo = Date.now() - (row.verifiedAt ?? 0);
   if (row.status === "invalid" && checkedAgo < RECHECK_INVALID_AFTER_MS) {
     return { outcome: "fail", problem: "invalid" };
@@ -84,15 +89,45 @@ export async function resolveWorkspaceModelKey(
     return { outcome: "fail", problem: "unreadable" };
   }
 
-  if (row.status === "valid") return use(apiKey);
+  if (row.status === "valid") return use(apiKey, row);
 
   const check = await confirmOpenRouterKey(apiKey);
   const answered = check !== "unreachable";
   await ctx.runMutation(internal.workspaceModelKeys.manage.recordCheck, {
     id: row._id,
     keyCipher: row.keyCipher,
+    workspaceId: row.workspaceId,
     ...(answered ? { status: check } : {}),
   });
-  if (check === "valid") return use(apiKey);
+  if (check === "valid") return use(apiKey, row);
   return { outcome: "fail", problem: check === "invalid" ? "invalid" : "unverified" };
+}
+
+/** Load and decide. The switch is checked before the table is read, and
+ *  again immediately before the cipher is opened. */
+export async function resolveWorkspaceModelKey(
+  ctx: ActionCtx,
+  userId: string,
+): Promise<WorkspaceKeyDecision> {
+  if (!companyKeyOn()) return { outcome: "skip" };
+  const row: ReplyRow | null = await ctx.runQuery(internal.workspaceModelKeys.manage.keyForReply, {
+    userId,
+  });
+  if (!companyKeyOn() || !row) return { outcome: "skip" };
+  return decideRow(ctx, row);
+}
+
+/** The row a send already chose. Does not look up the member's current seat.
+ *  skip when that row is gone or the switch is off. The caller stops. */
+export async function resolveBoundWorkspaceKey(
+  ctx: ActionCtx,
+  binding: { workspaceId: Id<"workspaces">; keyId: Id<"workspaceModelKeys"> },
+): Promise<WorkspaceKeyDecision> {
+  if (!companyKeyOn()) return { outcome: "skip" };
+  const row: ReplyRow | null = await ctx.runQuery(internal.workspaceModelKeys.manage.boundKeyForReply, {
+    id: binding.keyId,
+    workspaceId: binding.workspaceId,
+  });
+  if (!companyKeyOn() || !row) return { outcome: "skip" };
+  return decideRow(ctx, row);
 }

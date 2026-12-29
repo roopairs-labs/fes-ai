@@ -26,6 +26,7 @@ import {
 } from "./messageLimits";
 import { ownKeyFor } from "./modelKeys/sentOn";
 import { resolveSendModel } from "./models";
+import { companyKeyChoiceForSend } from "./workspaceModelKeys/funding";
 import {
   appendUserTurn,
   assertClientSendId,
@@ -844,6 +845,7 @@ export const sendUserMessage = mutationGeneric({
         appRecordThreadId,
         sentAs: { clientSendId, typed },
         ownKey: await ownKeyFor(ctx, userId, model),
+        companyKey: await companyKeyChoiceForSend(ctx, userId),
       },
     );
 
@@ -1064,6 +1066,7 @@ export const prepareAssistantRetryFromUser = mutationGeneric({
       model: "Auto",
       thinking: false,
       search: false,
+      ...(userMessage.companyKey === undefined ? {} : { companyKey: userMessage.companyKey }),
     });
 
     await ctx.db.patch(threadId, {
@@ -1126,7 +1129,7 @@ export const resetAssistantMessage = mutationGeneric({
       // The free plan's model never thinks.
       thinking: onDefaultModel === "Fast" ? false : (message.thinking ?? false),
       search: message.search ?? false,
-      ...(onDefaultModel ? { ownKey: undefined } : {}),
+      ...(onDefaultModel ? { ownKey: undefined, companyKey: undefined } : {}),
       usageCost: 0,
       ...resetUsageFunding,
       addedMemoryIds: [],

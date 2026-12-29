@@ -61,3 +61,14 @@ export const companyKeySettings = v.union(
   }),
 );
 export type CompanyKeySettings = Infer<typeof companyKeySettings>;
+
+/** The company key a reply was sent to run on, or null when it was not.
+ *  Chosen when the person sent it. Absent on rows from before this field. */
+export const companyKeyFunding = v.union(
+  v.null(),
+  v.object({
+    workspaceId: v.id("workspaces"),
+    keyId: v.id("workspaceModelKeys"),
+  }),
+);
+export type CompanyKeyFunding = Infer<typeof companyKeyFunding>;

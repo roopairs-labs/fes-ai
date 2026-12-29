@@ -1,17 +1,20 @@
 import { APICallError, RetryError } from "ai";
 
 import { internal } from "../_generated/api";
+import type { Id } from "../_generated/dataModel";
 import type { ActionCtx } from "../_generated/server";
 import { usesSharedReplyBalance } from "../billing/replyHolds";
 import type { ModelRoute } from "../inference/modelRoute";
 import { loadSavedKey, modelKeySentinel, pickOpenRouterKey } from "../modelKeys/resolve";
 import { confirmOpenRouterKey } from "./check";
 import {
+  resolveBoundWorkspaceKey,
   resolveWorkspaceModelKey,
   workspaceKeyFailureMessage,
   type WorkspaceKeyProblem,
 } from "./resolve";
 import { companyKeyOn } from "./switch";
+import type { CompanyKeyFunding } from "./tables";
 import { openWorkspaceKey } from "./vault";
 
 /* Which OpenRouter key a reply a member asked for runs on.
@@ -32,9 +35,43 @@ function deploymentKey(): string | undefined {
   return process.env.OPENROUTER_API_KEY || undefined;
 }
 
-/** Load and decide. Does not open the company cipher when the person has
- *  their own OpenRouter key saved. */
-export async function resolveReplyKey(ctx: ActionCtx, userId: string): Promise<ReplyKeyDecision> {
+const SWITCHED_OFF = "The workspace key is switched off, so this reply was not sent.";
+const REMOVED = "The workspace key was removed, so this reply was not sent.";
+
+function deploymentRoute(): ReplyKeyDecision {
+  const picked = pickOpenRouterKey({ userKey: null, deploymentKey: deploymentKey() });
+  if (!picked.ok) return { outcome: "stop", content: modelKeySentinel(picked.problem) };
+  return { outcome: "use", route: { kind: "openrouter", apiKey: picked.apiKey, source: picked.source } };
+}
+
+/** The row a send already chose. Does not look at the member's current seat,
+ *  and does not fall through to credits if that row is gone. */
+async function resolveChosenCompanyKey(
+  ctx: ActionCtx,
+  funding: { workspaceId: Id<"workspaces">; keyId: Id<"workspaceModelKeys"> },
+): Promise<ReplyKeyDecision> {
+  if (!companyKeyOn()) return { outcome: "stop", content: SWITCHED_OFF };
+  const company = await resolveBoundWorkspaceKey(ctx, funding);
+  if (company.outcome === "use") return { outcome: "use", route: company.route };
+  if (company.outcome === "fail") {
+    return { outcome: "stop", content: workspaceKeyFailureMessage(company.problem) };
+  }
+  if (!companyKeyOn()) return { outcome: "stop", content: SWITCHED_OFF };
+  return { outcome: "stop", content: REMOVED };
+}
+
+/** Load and decide. funding is the choice stored with the message: a row,
+ *  null (not the company key), or absent (a path that did not store one,
+ *  which still resolves now). Does not open the company cipher when the
+ *  person has their own OpenRouter key saved, unless the send already chose
+ *  the company row. */
+export async function resolveReplyKey(
+  ctx: ActionCtx,
+  userId: string,
+  funding?: CompanyKeyFunding,
+): Promise<ReplyKeyDecision> {
+  if (funding) return resolveChosenCompanyKey(ctx, funding);
+
   const saved = await loadSavedKey(ctx, userId, "openrouter");
   if (saved) {
     const picked = pickOpenRouterKey({ userKey: saved, deploymentKey: deploymentKey() });
@@ -42,15 +79,14 @@ export async function resolveReplyKey(ctx: ActionCtx, userId: string): Promise<R
     return { outcome: "use", route: { kind: "openrouter", apiKey: picked.apiKey, source: picked.source } };
   }
 
+  if (funding === null) return deploymentRoute();
+
   const company = await resolveWorkspaceModelKey(ctx, userId);
   if (company.outcome === "fail") {
     return { outcome: "stop", content: workspaceKeyFailureMessage(company.problem) };
   }
   if (company.outcome === "use") return { outcome: "use", route: company.route };
-
-  const picked = pickOpenRouterKey({ userKey: null, deploymentKey: deploymentKey() });
-  if (!picked.ok) return { outcome: "stop", content: modelKeySentinel(picked.problem) };
-  return { outcome: "use", route: { kind: "openrouter", apiKey: picked.apiKey, source: picked.source } };
+  return deploymentRoute();
 }
 
 /** A company key is not the shared balance. False skips the hold and the
@@ -67,31 +103,39 @@ function isUnauthorized(error: unknown): boolean {
   return APICallError.isInstance(last) && last.statusCode === 401;
 }
 
+export type CompanyKeyBinding = {
+  workspaceId: Id<"workspaces">;
+  keyId: Id<"workspaceModelKeys">;
+  keyCipher: string;
+  apiKey: string;
+};
+
 /** A company key the provider turned down partway through the reply. Marks
- *  that company row, never the member's own key. Null when the failure was
- *  something else, or the saved key still checks out. */
+ *  the row the reply was sent on, never the member's current seat and never
+ *  another workspace that happens to hold the same secret. Null when the
+ *  failure was something else, or that row's cipher is no longer the key
+ *  that was sent. */
 export async function workspaceKeyRefused(
   ctx: ActionCtx,
-  { error, userId, apiKey }: { error: unknown; userId: string; apiKey: string },
+  { error, binding }: { error: unknown; binding: CompanyKeyBinding },
 ): Promise<string | null> {
   if (!isUnauthorized(error)) return null;
   const say = (kind: WorkspaceKeyProblem) => workspaceKeyFailureMessage(kind);
   if (!companyKeyOn()) return say("unreadable");
-  const row = await ctx.runQuery(internal.workspaceModelKeys.manage.keyForReply, { userId });
-  if (!row) return say("unreadable");
   let opened: string;
   try {
-    opened = await openWorkspaceKey(row.workspaceId, "openrouter", row.keyCipher);
+    opened = await openWorkspaceKey(binding.workspaceId, "openrouter", binding.keyCipher);
   } catch {
     return say("unreadable");
   }
-  if (opened !== apiKey) return null;
-  const check = await confirmOpenRouterKey(apiKey);
+  if (opened !== binding.apiKey) return null;
+  const check = await confirmOpenRouterKey(binding.apiKey);
   if (check === "valid") return null;
   const answered = check !== "unreachable";
   await ctx.runMutation(internal.workspaceModelKeys.manage.recordCheck, {
-    id: row._id,
-    keyCipher: row.keyCipher,
+    id: binding.keyId,
+    keyCipher: binding.keyCipher,
+    workspaceId: binding.workspaceId,
     refusedAt: Date.now(),
     ...(answered ? { status: "invalid" as const } : {}),
   });

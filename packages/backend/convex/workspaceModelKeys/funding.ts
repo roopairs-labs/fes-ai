@@ -1,0 +1,33 @@
+import type { MutationCtx, QueryCtx } from "../_generated/server";
+import { activeMembershipFor } from "../membership/guard";
+import type { CompanyKeyFunding } from "./tables";
+import { companyKeyOn } from "./switch";
+
+/* Which company key a reply is sent on. Chosen once, when the person sends,
+   and kept with the message. A later save, removal or seat move does not
+   move a reply that is waiting. Null means this reply is not on a company
+   key, even if one is saved before it runs. Does not open a cipher. */
+
+const PROVIDER = "openrouter";
+
+export async function companyKeyChoiceForSend(
+  ctx: QueryCtx | MutationCtx,
+  userId: string,
+): Promise<CompanyKeyFunding> {
+  const own = await ctx.db
+    .query("userModelKeys")
+    .withIndex("by_userId_and_provider", (q) => q.eq("userId", userId).eq("provider", PROVIDER))
+    .unique();
+  if (own) return null;
+  if (!companyKeyOn()) return null;
+  const seat = await activeMembershipFor(ctx, userId);
+  if (!seat) return null;
+  const [row] = await ctx.db
+    .query("workspaceModelKeys")
+    .withIndex("by_workspaceId_and_provider", (q) =>
+      q.eq("workspaceId", seat.workspaceId).eq("provider", PROVIDER),
+    )
+    .take(1);
+  if (!row) return null;
+  return { workspaceId: seat.workspaceId, keyId: row._id };
+}

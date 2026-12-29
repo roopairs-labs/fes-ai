@@ -3,11 +3,12 @@ import { APICallError } from "ai";
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-import { api } from "./_generated/api";
+import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import type { ActionCtx } from "./_generated/server";
 import { encryptSecret } from "./inference/crypto";
 import schema from "./schema";
+import { companyKeyChoiceForSend } from "./workspaceModelKeys/funding";
 import { resolveReplyKey, sharedReplyBalance, workspaceKeyRefused } from "./workspaceModelKeys/reply";
 import { sealWorkspaceKey } from "./workspaceModelKeys/vault";
 
@@ -16,6 +17,7 @@ type T = ReturnType<typeof convexTest>;
 
 const OWN = "sk-or-" + "v1-person-0001";
 const COMPANY = "sk-or-" + "v1-company-0002";
+const OTHER = "sk-or-" + "v1-other-0009";
 const DEPLOYMENT = "sk-or-" + "v1-shared-0003";
 const ISSUER = "https://test.fes.ai";
 
@@ -66,7 +68,7 @@ async function ownKey(t: T, status: "valid" | "invalid") {
 
 async function companyKey(t: T, workspaceId: Id<"workspaces">, status: "valid" | "invalid", plain = COMPANY) {
   const keyCipher = await sealWorkspaceKey(workspaceId, "openrouter", plain);
-  await t.run((ctx) =>
+  return t.run((ctx) =>
     ctx.db.insert("workspaceModelKeys", {
       workspaceId,
       provider: "openrouter",
@@ -78,6 +80,14 @@ async function companyKey(t: T, workspaceId: Id<"workspaces">, status: "valid" |
       addedAt: 1,
     }),
   );
+}
+
+async function bindingOf(t: T, workspaceId: Id<"workspaces">, apiKey = COMPANY) {
+  const row = (await t.run((ctx) => ctx.db.query("workspaceModelKeys").collect())).find(
+    (item) => item.workspaceId === workspaceId,
+  );
+  if (!row) throw new Error("missing company key");
+  return { workspaceId: row.workspaceId, keyId: row._id, keyCipher: row.keyCipher, apiKey };
 }
 
 const refused = new APICallError({
@@ -150,10 +160,14 @@ describe("which key a reply uses", () => {
 
     const picked = await resolveReplyKey(actionCtx(t), "ann");
 
-    expect(picked).toEqual({
+    expect(picked).toMatchObject({
       outcome: "use",
-      route: { kind: "openrouter", apiKey: COMPANY, source: "workspace" },
+      route: { kind: "openrouter", apiKey: COMPANY, source: "workspace", workspaceId: acme },
     });
+    if (picked.outcome === "use" && picked.route.source === "workspace") {
+      expect(picked.route.keyId).toBeTruthy();
+      expect(picked.route.keyCipher.length).toBeGreaterThan(0);
+    }
   });
 
   test("a company key that already failed does not fall through to credits", async () => {
@@ -190,7 +204,16 @@ describe("which key a reply uses", () => {
 
 describe("a company key is not the shared balance", () => {
   test("it skips the hold, and a deployment key does not", () => {
-    expect(sharedReplyBalance({ kind: "openrouter", apiKey: COMPANY, source: "workspace" })).toBe(false);
+    expect(
+      sharedReplyBalance({
+        kind: "openrouter",
+        apiKey: COMPANY,
+        source: "workspace",
+        workspaceId: "workspaces" as Id<"workspaces">,
+        keyId: "workspaceModelKeys" as Id<"workspaceModelKeys">,
+        keyCipher: "cipher",
+      }),
+    ).toBe(false);
     expect(sharedReplyBalance({ kind: "openrouter", apiKey: OWN, source: "user" })).toBe(false);
     expect(sharedReplyBalance({ kind: "openrouter", apiKey: DEPLOYMENT, source: "deployment" })).toBe(true);
     expect(sharedReplyBalance({ kind: "plan", provider: "claude" })).toBe(false);
@@ -206,7 +229,7 @@ describe("a company key refused partway", () => {
     await ownKey(t, "valid");
     await companyKey(t, acme, "valid");
 
-    const said = await workspaceKeyRefused(actionCtx(t), { error: refused, userId: "ann", apiKey: COMPANY });
+    const said = await workspaceKeyRefused(actionCtx(t), { error: refused, binding: await bindingOf(t, acme) });
 
     expect(said).toMatch(/turned down/);
     const [company, personal] = await t.run(async (ctx) => [
@@ -225,9 +248,140 @@ describe("a company key refused partway", () => {
     await companyKey(t, acme, "valid");
     const ctx = actionCtx(t);
 
-    expect(await workspaceKeyRefused(ctx, { error: refused, userId: "ann", apiKey: COMPANY })).toBeNull();
-    expect(await workspaceKeyRefused(ctx, { error: new Error("overloaded"), userId: "ann", apiKey: COMPANY })).toBeNull();
+    const binding = await bindingOf(t, acme);
+    expect(await workspaceKeyRefused(ctx, { error: refused, binding })).toBeNull();
+    expect(await workspaceKeyRefused(ctx, { error: new Error("overloaded"), binding })).toBeNull();
     expect((await t.run((ctx) => ctx.db.query("workspaceModelKeys").collect()))[0]).toMatchObject({ status: "valid" });
+  });
+});
+
+describe("a late refusal stays on the row the reply started with", () => {
+  test("a seat move onto a reused secret does not mark the new workspace", async () => {
+    vi.stubGlobal("fetch", async () => new Response("unauthorized", { status: 401 }));
+    const t = convexTest(schema, modules);
+    const acme = await workspace(t);
+    const beta = await t.run((ctx) =>
+      ctx.db.insert("workspaces", { name: "Beta", ownerUserId: "bea", createdAt: 1, kind: "company" }),
+    );
+    await seat(t, acme);
+    await companyKey(t, acme, "valid");
+    const started = await bindingOf(t, acme);
+    await t.run(async (ctx) => {
+      const seats = await ctx.db.query("memberships").collect();
+      for (const row of seats) {
+        if (row.workspaceId === acme) await ctx.db.patch(row._id, { status: "removed", updatedAt: 2 });
+      }
+    });
+    await seat(t, beta);
+    await companyKey(t, beta, "valid");
+
+    const current = await t.query(internal.workspaceModelKeys.manage.keyForReply, { userId: "ann" });
+    const said = await workspaceKeyRefused(actionCtx(t), { error: refused, binding: started });
+
+    expect(current?.workspaceId).toBe(beta);
+    expect(said).toMatch(/turned down/);
+    const rows = await t.run((ctx) => ctx.db.query("workspaceModelKeys").collect());
+    expect(rows.find((row) => row.workspaceId === acme)).toMatchObject({ status: "invalid" });
+    expect(rows.find((row) => row.workspaceId === beta)).toMatchObject({ status: "valid" });
+  });
+
+  test("the same secret in another workspace is not the row that was sent", async () => {
+    vi.stubGlobal("fetch", async () => new Response("unauthorized", { status: 401 }));
+    const t = convexTest(schema, modules);
+    const acme = await workspace(t);
+    const beta = await t.run((ctx) =>
+      ctx.db.insert("workspaces", { name: "Beta", ownerUserId: "bea", createdAt: 1, kind: "company" }),
+    );
+    await companyKey(t, acme, "valid");
+    await companyKey(t, beta, "valid");
+
+    await workspaceKeyRefused(actionCtx(t), { error: refused, binding: await bindingOf(t, acme) });
+
+    const rows = await t.run((ctx) => ctx.db.query("workspaceModelKeys").collect());
+    expect(rows.find((row) => row.workspaceId === acme)).toMatchObject({ status: "invalid" });
+    expect(rows.find((row) => row.workspaceId === beta)).toMatchObject({ status: "valid" });
+  });
+});
+
+describe("a reply keeps the company key it was sent on", () => {
+  test("a seat move does not move a reply that already chose its row", async () => {
+    const t = convexTest(schema, modules);
+    const acme = await workspace(t);
+    const beta = await t.run((ctx) =>
+      ctx.db.insert("workspaces", { name: "Beta", ownerUserId: "bea", createdAt: 1, kind: "company" }),
+    );
+    await seat(t, acme);
+    const keyId = await companyKey(t, acme, "valid");
+    await t.run(async (ctx) => {
+      const seats = await ctx.db.query("memberships").collect();
+      for (const row of seats) {
+        if (row.workspaceId === acme) await ctx.db.patch(row._id, { status: "removed", updatedAt: 2 });
+      }
+    });
+    await seat(t, beta);
+    await companyKey(t, beta, "valid", OTHER);
+
+    const picked = await resolveReplyKey(actionCtx(t), "ann", { workspaceId: acme, keyId });
+
+    expect(picked).toMatchObject({
+      outcome: "use",
+      route: { apiKey: COMPANY, source: "workspace", workspaceId: acme, keyId },
+    });
+  });
+
+  test("a removed company key stops, and does not fall through to credits", async () => {
+    vi.stubEnv("OPENROUTER_API_KEY", DEPLOYMENT);
+    const t = convexTest(schema, modules);
+    const acme = await workspace(t);
+    const keyId = await companyKey(t, acme, "valid");
+    await t.run(async (ctx) => {
+      const rows = await ctx.db.query("workspaceModelKeys").collect();
+      for (const row of rows) await ctx.db.delete(row._id);
+    });
+
+    const picked = await resolveReplyKey(actionCtx(t), "ann", { workspaceId: acme, keyId });
+
+    expect(picked).toEqual({
+      outcome: "stop",
+      content: "The workspace key was removed, so this reply was not sent.",
+    });
+  });
+
+  test("a reply sent without a company key does not pick one up later", async () => {
+    vi.stubEnv("OPENROUTER_API_KEY", DEPLOYMENT);
+    const t = convexTest(schema, modules);
+    const acme = await workspace(t);
+    await seat(t, acme);
+    await companyKey(t, acme, "valid");
+
+    const picked = await resolveReplyKey(actionCtx(t), "ann", null);
+
+    expect(picked).toEqual({
+      outcome: "use",
+      route: { kind: "openrouter", apiKey: DEPLOYMENT, source: "deployment" },
+    });
+  });
+
+  test("the send chooses the company row only when there is no own key", async () => {
+    const t = convexTest(schema, modules);
+    const acme = await workspace(t);
+    await seat(t, acme);
+    const keyId = await companyKey(t, acme, "valid");
+
+    expect(await t.run((ctx) => companyKeyChoiceForSend(ctx, "ann"))).toEqual({
+      workspaceId: acme,
+      keyId,
+    });
+
+    await ownKey(t, "invalid");
+    expect(await t.run((ctx) => companyKeyChoiceForSend(ctx, "ann"))).toBeNull();
+
+    vi.stubEnv("FES_COMPANY_KEY", "");
+    const other = convexTest(schema, modules);
+    const elsewhere = await workspace(other);
+    await seat(other, elsewhere);
+    await companyKey(other, elsewhere, "valid");
+    expect(await other.run((ctx) => companyKeyChoiceForSend(ctx, "ann"))).toBeNull();
   });
 });
 

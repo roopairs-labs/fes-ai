@@ -516,7 +516,7 @@ export async function runAssistantTurn(
     });
     return;
   } else {
-    const key = await resolveReplyKey(ctx, userId);
+    const key = await resolveReplyKey(ctx, userId, requestInfo.companyKey);
     if (key.outcome === "stop") {
       console.warn("assistant_turn_needs_model_key", { streamId });
       await ctx.runMutation(internal.inference.setAssistantStatus, {
@@ -528,6 +528,7 @@ export async function runAssistantTurn(
     }
     route = key.route;
   }
+  const companyRoute = route.kind === "openrouter" && route.source === "workspace" ? route : null;
   const planProvider = route.kind === "plan" ? route.provider : undefined;
   const keyProvider = route.kind === "key" ? route.model.provider : undefined;
   // The provider bills the user itself, so no plan of ours covers the model and
@@ -544,7 +545,9 @@ export async function runAssistantTurn(
     }
     if (route.kind === "openrouter") {
       if (route.source === "workspace") {
-        const refused = await workspaceKeyRefused(ctx, { error, userId, apiKey: route.apiKey });
+        const refused = companyRoute
+          ? await workspaceKeyRefused(ctx, { error, binding: companyRoute })
+          : null;
         return refused ?? turnErrorMessage(error, privacy);
       }
       const problem = await rejectedKeyProblem(ctx, {
@@ -571,7 +574,8 @@ export async function runAssistantTurn(
   // this only catches a stale tab.
   const searchEnabled = requestInfo.search && exaApiKey !== undefined;
   // Billing is optional (see createBillingClient): without it every gate
-  // below stays open and nothing is deducted.
+  // below stays open and nothing is deducted. A company key is not the shared
+  // balance, so readsCompanyPlan stays false and Autumn is not opened.
   const billing = createBillingClient();
   const billingTarget = workspaceBillingEnabled() && requestInfo.billingWorkspaceId
     ? workspaceBillingTarget(requestInfo.billingWorkspaceId)

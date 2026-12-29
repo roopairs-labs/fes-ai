@@ -1,6 +1,7 @@
 import { createOpenRouter } from "@openrouter/ai-sdk-provider";
 import { wrapLanguageModel, type LanguageModel, type ModelMessage } from "ai";
 
+import type { Id } from "../_generated/dataModel";
 import { buildDirectModel } from "./directModel";
 import type { DirectModel, DirectProvider } from "./directNames";
 import { MODEL_IDS, type ModelKey } from "./modelTiers";
@@ -11,7 +12,17 @@ import { wholeText } from "./wholeText";
 export type PlanProvider = "chatgpt" | "grok" | "claude";
 
 export type ModelRoute =
-  | { kind: "openrouter"; apiKey: string; source: "user" | "deployment" | "workspace" }
+  | { kind: "openrouter"; apiKey: string; source: "user" | "deployment" }
+  | {
+      kind: "openrouter";
+      apiKey: string;
+      source: "workspace";
+      /** The workspace and row this reply was chosen to run on. A later seat
+       *  move does not change them. */
+      workspaceId: Id<"workspaces">;
+      keyId: Id<"workspaceModelKeys">;
+      keyCipher: string;
+    }
   | { kind: "key"; model: DirectModel; apiKey: string }
   | { kind: "plan"; provider: PlanProvider };
 

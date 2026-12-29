@@ -670,6 +670,7 @@ export const getRequestForStream = internalQuery({
       ownKey: assistant.ownKey,
       thinking: assistant.thinking ?? false,
       search: assistant.search ?? false,
+      companyKey: assistant.companyKey,
       // Incognito turns still cost money (the user is billed normally), but the
       // conversation is never written to memory and never auto-compacts.
       incognito: thread.incognito ?? false,

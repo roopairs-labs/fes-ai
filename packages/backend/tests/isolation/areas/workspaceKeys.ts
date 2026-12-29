@@ -41,6 +41,8 @@ export const workspaceKeys = defineArea({
       "Internal. A recheck passes the id of whoever called it, and the row comes from their own seat.",
     "workspaceModelKeys/manage:keyForReply":
       "Internal. A reply passes the id of whoever asked for it, and the row comes from their own seat.",
+    "workspaceModelKeys/manage:boundKeyForReply":
+      "Internal. A reply passes the workspace and row it was sent on, and reads only that row.",
     "workspaceModelKeys/manage:basisForSave":
       "Internal. A save passes the workspace it started in, and reads only that workspace's row.",
     "workspaceModelKeys/manage:storeKey":
