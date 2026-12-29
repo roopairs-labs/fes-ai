@@ -807,3 +807,9 @@ One line each: when, who, what, why.
 - 2026-12-28 FESA-32 (fes-ai#225): An ending can be changed later. Lost packages turn up, and people close the wrong order. Each change adds a step to the history, so nothing is overwritten.
 - 2026-12-28 FESA-32 (fes-ai#225): It records a status, not money. The total paid stays as recorded, and a refund amount has nowhere to go yet.
 - 2026-12-28 FESA-32 (fes-ai#225): Owners and admins only, like corrections. The member who asked can read the result in the history.
+- 2026-12-29 FESA-28 (fes-ai#620): The repair reuses the resolved model and its fetch rather than resolving again. The OpenRouter retry still changes only the upstream routing preference.
+- 2026-12-29 FESA-28 (fes-ai#620): No live provider, production data, or paid service was used. The browser runs used a production web build and a local backend; neither plan selection nor live search billing was exercised in the browser.
+- 2026-12-29 FESA-28 (fes-ai#619): Refreshed tokens are saved as long as the row still has the ones they came from, even if the lease ran out meanwhile. The old refresh token may no longer work by then, so dropping the new ones could sign the person out. A refusal only counts from whoever holds the lease.
+- 2026-12-29 FESA-28 (fes-ai#619): Deleting an account ends a seat only if the person has one, so their plans are cleared on their own.
+- 2026-12-29 FESA-28 (fes-ai#619): The made-up provider only counts at `localhost`, `127.0.0.1` or a `.invalid` address, so setting it by mistake can't send anything anywhere.
+- 2026-12-29 FESA-28 (fes-ai#619): When a key is taken out of `AI_PLAN_ENCRYPTION_KEY`, anyone whose plan hasn't been refreshed since the new one came in has to sign in again. There's no job that encrypts old rows again.
