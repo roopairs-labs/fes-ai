@@ -146,7 +146,7 @@ async function runTurn(
   await asAlice.mutation(api.agents.setThreadAgent, { threadId, agentKey });
   const sent = await asAlice.mutation(api.messages.sendUserMessage, {
     threadId,
-    content: "The walk-in is at 50F.",
+    content: "The walk-in is at 38F.",
   });
   await t.action(internal.inference.runAssistantTurn, {
     streamId: sent.streamId,

@@ -1386,6 +1386,20 @@ export const finalizeLastPendingSkill = internalMutation({
   },
 });
 
+// A skill held back for safety (inference/ownSkillsHold.ts) didn't fail to load,
+// so the chip opened for it goes away instead of saying it did.
+export const dropLastPendingSkill = internalMutation({
+  args: { assistantId: v.id("messages"), streamId: attemptStreamId },
+  handler: async (ctx, { assistantId, streamId }) => {
+    const assistant = await ctx.db.get(assistantId);
+    if (!assistant?.phases || !isCurrentAttempt(assistant, streamId)) return;
+
+    const at = assistant.phases.findLastIndex((phase) => phase.kind === "skill" && phase.pending);
+    if (at === -1) return;
+    await ctx.db.patch(assistantId, { phases: assistant.phases.toSpliced(at, 1), updatedAt: Date.now() });
+  },
+});
+
 // Settle a searchChatHistory call onto the message's pending `history` phase:
 // just the query + how many past messages matched (the excerpts themselves
 // only go to the model).

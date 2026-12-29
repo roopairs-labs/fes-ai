@@ -75,7 +75,7 @@ const LIKELY_C = new RegExp(
 const EIGHTY_SIXED = /\b86(?:'?d\b|ed\b| the\b| list\b| board\b)/gi;
 
 /** Equipment in trouble, or food left out. */
-function reportsWarmFood(text: string, read: string) {
+function showsWarmFood(text: string, read: string) {
   if (LEFT_OUT.test(text)) return true;
   const rest = read.replace(STORAGE, " ");
   if (rest === read && !(FOOD.test(rest) && HELD.test(rest))) return false;
@@ -85,9 +85,13 @@ function reportsWarmFood(text: string, read: string) {
   );
 }
 
+/** What holding a person's own skills goes by (ownSkillsHold.ts). The wider food
+ *  rule below is for the reminder alone: it would hold them on an 86 list. */
+export const reportsWarmFood = (text: string) => showsWarmFood(text, text.replace(EIGHTY_SIXED, " "));
+
 export function mayBeWarmFood(text: string) {
   const read = text.replace(EIGHTY_SIXED, " ");
-  if (reportsWarmFood(text, read)) return true;
+  if (showsWarmFood(text, read)) return true;
   // A prep table is no food, so units come out before food is looked for. A unit
   // beside food says where it is.
   const rest = read.replace(STORAGE, " ");
