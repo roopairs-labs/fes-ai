@@ -1539,6 +1539,7 @@ export const beginImageGeneration = internalMutation({
     // Idempotency key for the worker's usage deduction, minted from the stream
     // so a retried turn bills its own paint instead of colliding with the old one.
     billingKey: v.string(),
+    skipBalanceCharge: v.optional(v.boolean()),
   },
   handler: async (
     ctx,
@@ -1551,6 +1552,7 @@ export const beginImageGeneration = internalMutation({
       contentOffset,
       streamId,
       billingKey,
+      skipBalanceCharge,
     },
   ) => {
     const assistant = await ctx.db.get(assistantId);
@@ -1577,6 +1579,7 @@ export const beginImageGeneration = internalMutation({
       callIdx,
       streamId,
       billingKey,
+      skipBalanceCharge,
     });
     await ctx.scheduler.runAfter(PAINT_CHECK_MS, internal.imageWorker.checkPaint, { job });
   },

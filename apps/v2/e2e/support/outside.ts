@@ -10,13 +10,15 @@ import { pipeline } from "node:stream/promises";
 import type { ReadableStream as WebStream } from "node:stream/web";
 
 import { answerClerk, sessionToken } from "./clerk";
+import { answerAutumn, billingFixture, setBillingFixture } from "./autumn";
 import { answerClerkApi } from "./clerk-api";
 import { clerkScript } from "./clerk-browser";
 import { answerComposio, askedOfComposio, COMPOSIO_HOST } from "./composio";
 import { answerDirectory } from "./directory";
 import { answerLimble } from "./limble";
-import { answerModel, setReply } from "./model";
+import { answerModel, replyCalls, setReply } from "./model";
 import { createPerson, deleteAccount } from "./people";
+import { answerPlans, askedOfPlans, decidePlanSignIn, PLANS_HOST } from "./plans";
 import { answerResend, emailsTo } from "./resend";
 import { CLERK_HOST, OUTSIDE_URL } from "./server";
 import { answerStores } from "./stores";
@@ -36,6 +38,7 @@ const people = new Map<string, Awaited<ReturnType<typeof createPerson>>>();
 const SITES: Record<string, Answer> = {
   [CLERK_HOST]: answerClerk,
   [COMPOSIO_HOST]: answerComposio,
+  "api.useautumn.com": answerAutumn,
   "api.open-meteo.com": answerWeather,
   "api.resend.com": answerResend,
   "fes.directory": answerDirectory,
@@ -43,6 +46,7 @@ const SITES: Record<string, Answer> = {
   "mcp.limblecmms.com": answerLimble,
   "openrouter.ai": answerModel,
   "mcp.zinc.com": answerStores,
+  [PLANS_HOST]: answerPlans,
   [TRACKER_HOST]: answerTracker,
 };
 
@@ -121,6 +125,7 @@ async function answerPageOrTest(request: Request): Promise<Response> {
     case "GET /asked":
       return Response.json({
         composio: askedOfComposio(url.searchParams.get("person")),
+        plans: askedOfPlans(url.searchParams.get("code")),
         tracker: askedOfTracker(url.searchParams.get("secret")),
       });
     case "GET /emails":
@@ -128,8 +133,18 @@ async function answerPageOrTest(request: Request): Promise<Response> {
     case "DELETE /tracker":
       takeTrackerDown(url.searchParams.get("secret") ?? "");
       return new Response(null, { status: 204 });
+    case "PUT /plans":
+      decidePlanSignIn(await request.json());
+      return new Response(null, { status: 204 });
     case "PUT /replies":
       setReply(await request.json());
+      return new Response(null, { status: 204 });
+    case "GET /replies":
+      return Response.json({ streamed: replyCalls(url.searchParams.get("to") ?? "") });
+    case "GET /billing-fixture":
+      return Response.json(billingFixture(url.searchParams.get("id") ?? ""));
+    case "PUT /billing-fixture":
+      setBillingFixture(url.searchParams.get("id") ?? "", await request.json());
       return new Response(null, { status: 204 });
     default:
       console.warn(`Refused ${request.method} ${request.url}: it has no stand-in.`);
@@ -141,13 +156,13 @@ function listen(answer: Answer): http.RequestListener {
   return async (incoming, outgoing) => {
     const body = await buffer(incoming);
     const url = new URL(incoming.url!, `https://${incoming.headers.host}`);
-    const { authorization = "" } = incoming.headers;
+    const { authorization = "", "idempotency-key": idempotencyKey } = incoming.headers;
     const response = await Promise.resolve()
       .then(() =>
         answer(
           new Request(url, {
             method: incoming.method,
-            headers: { authorization },
+            headers: { authorization, ...(typeof idempotencyKey === "string" ? { "idempotency-key": idempotencyKey } : {}) },
             ...(body.length > 0 ? { body } : {}),
           }),
         ),

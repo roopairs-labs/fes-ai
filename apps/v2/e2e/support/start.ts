@@ -2,8 +2,9 @@
    service, a local Convex backend with the repo's functions, and a production
    build of the web app. Playwright starts it for `bun run test:e2e`. Start it
    by hand to click through the app: `bun e2e/support/start.ts` in apps/v2.
-   Set E2E_SKIP_BUILD to serve the build that is already there, and
-   E2E_INVITE_EMAIL=on to have invites emailed, to a stand-in for Resend. */
+   Set E2E_SKIP_BUILD to serve the build that is already there,
+   E2E_INVITE_EMAIL=on to have invites emailed, to a stand-in for Resend, and
+   E2E_AI_PLANS=on to let people connect an AI plan, from a made-up provider. */
 
 import { spawn } from "node:child_process";
 import { mkdtempSync } from "node:fs";

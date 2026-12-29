@@ -30,7 +30,8 @@ function buttons(state: { person?: typeof person; prices?: Partial<typeof prices
   prices = { products: [], isLoading: false, error: null, ...state.prices };
   customer = state.customer ?? null;
   const html = renderToStaticMarkup(<PlanPicker />);
-  return [...html.matchAll(/<button([^>]*)>([^<]*)</g)].map(([, attributes, words]) =>
+  const cards = [...html.matchAll(/<article\b[\s\S]*?<\/article>/g)].map(([card]) => card).join("");
+  return [...cards.matchAll(/<button([^>]*)>([^<]*)</g)].map(([, attributes, words]) =>
     / disabled=""/.test(attributes) ? `(${words})` : words,
   );
 }
@@ -69,4 +70,11 @@ test("a failed answer leaves the buttons on, and says nothing about their plan",
   expect(buttons({ prices: failed })).toEqual(open);
   // Also while it is asked again.
   expect(buttons({ prices: { ...failed, isLoading: true } })).toEqual(open);
+});
+
+test("pricing explains a failed read and offers to retry it", () => {
+  buttons({ prices: { error: FAILED } });
+  const html = renderToStaticMarkup(<PlanPicker />);
+  expect(html).toContain("Pricing is temporarily unavailable.");
+  expect(html).toContain("Try again");
 });

@@ -59,7 +59,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.stubEnv("AUTUMN_SECRET_KEY", "test-only-placeholder");
   billing.get.mockResolvedValue({ data: free, error: null });
-  billing.track.mockResolvedValue({ data: {}, error: null });
+  billing.track.mockResolvedValue({ data: { code: "event_received" }, error: null, statusCode: 200 });
   billing.create.mockResolvedValue({ data: {}, error: null });
 });
 afterEach(() => {
@@ -146,6 +146,24 @@ describe("reward fulfillment", () => {
       billing.track.mock.calls[1][0].idempotency_key,
     );
     expect((await prize(t, prizeId))?.status).toBe("active");
+  });
+
+  test("a provider-confirmed receipt completes the prize", async () => {
+    const { t, prizeId } = await prepare("messages");
+    billing.track.mockResolvedValueOnce({
+      data: null,
+      error: { code: "duplicate_idempotency_key" },
+      statusCode: 409,
+    });
+    await t.action(internal.slotActions.fulfill, { prizeId });
+    expect((await prize(t, prizeId))?.status).toBe("active");
+  });
+
+  test("an unconfirmed receipt does not activate the prize", async () => {
+    const { t, prizeId } = await prepare("messages");
+    billing.track.mockResolvedValueOnce({ data: { code: "event_received" }, error: null, statusCode: 202 });
+    await t.action(internal.slotActions.fulfill, { prizeId });
+    expect((await prize(t, prizeId))?.status).toBe("ready");
   });
 
   test("creates an extra-usage bucket for paid users who never bought credits", async () => {

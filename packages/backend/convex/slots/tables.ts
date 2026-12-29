@@ -61,6 +61,7 @@ export const slotTables = {
     redemptionCode: v.optional(v.string()),
     redeemedBy: v.optional(v.string()),
     balanceCreation: v.optional(v.boolean()),
+    trackStartedAt: v.optional(v.number()),
   })
     .index("by_owner", ["owner"])
     .index("by_owner_and_status", ["owner", "status"])

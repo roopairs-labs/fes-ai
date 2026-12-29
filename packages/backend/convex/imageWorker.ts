@@ -10,7 +10,7 @@ import { errorForLog } from "./inference/turnErrors";
 import { turnTelemetry } from "./inference/turnTelemetry";
 import { accessGateFor } from "./membership/accessGate";
 import { ACCESS_ENDED_NOTICE } from "./membership/guard";
-import { chargeUsage } from "./usageLedger";
+import { recordCharge, sendCharge } from "./usageLedger";
 import { storeServerFileFromAction } from "./uploads/ownership";
 import {
   modelKeyProblemMessage,
@@ -34,6 +34,7 @@ const paintArgs = {
   callIdx: v.number(),
   streamId: v.string(),
   billingKey: v.string(),
+  skipBalanceCharge: v.optional(v.boolean()),
   // Only on a paint queued before cards had numbers.
   prompt: v.optional(v.string()),
 };
@@ -71,6 +72,7 @@ export const paintImage = internalAction({
     const request = await ctx.runQuery(internal.imageWorker.paintRequest, args);
     if (!request) return;
     const { captureServerEvent } = turnTelemetry(request.incognito);
+    const openRouterKey = await resolveOpenRouterKey(ctx, args.userId);
     const settle = async (result: {
       count?: number;
       images?: string[];
@@ -96,6 +98,19 @@ export const paintImage = internalAction({
         // Random, so pictures that finish together don't try again together.
         delayMs: 150 + Math.random() * 350,
       });
+      const cost = (result.costDollars ?? 0) * IMAGE_COST_MARKUP;
+      const charge = !args.skipBalanceCharge && result.ok && openRouterKey.ok && openRouterKey.source === "deployment" && cost > 0
+        ? await recordCharge(ctx, {
+            customerId: args.userId,
+            idempotencyKey: args.billingKey,
+            feature: AI_COST_FEATURE_ID,
+            amount: cost,
+            scaleUsage: true,
+            source: "image_tool",
+            assistantId: args.assistantId,
+            messageCost: cost,
+          })
+        : null;
       await captureServerEvent({
         event: "image_generated",
         distinctId: args.userId,
@@ -114,9 +129,9 @@ export const paintImage = internalAction({
           ...(result.error ? { error: result.error } : {}),
         },
       });
+      if (charge) await sendCharge(ctx, charge);
     };
 
-    const openRouterKey = await resolveOpenRouterKey(ctx, args.userId);
     if (!openRouterKey.ok) {
       await settle({
         ok: false,
@@ -172,27 +187,6 @@ export const paintImage = internalAction({
           ? { costDollars: result.cost }
           : {}),
       });
-
-      // Bill the marked-up provider cost against the usage pool, plan-first
-      // then overflow — the same shape the in-stream tools use. Through the
-      // ledger, so a billing hiccup postpones the charge instead of losing it
-      // while the picture stays on screen either way.
-      if (typeof result.cost === "number" && result.cost > 0) {
-        const billedCost = result.cost * IMAGE_COST_MARKUP;
-        const multiplierEvent = await ctx.runQuery(
-          internal.admin.getActiveMultiplierInternal,
-          {},
-        );
-        await chargeUsage(ctx, {
-          customerId: args.userId,
-          idempotencyKey: args.billingKey,
-          feature: AI_COST_FEATURE_ID,
-          amount: billedCost * (multiplierEvent?.multiplier ?? 1),
-          source: "image_tool",
-          assistantId: args.assistantId,
-          messageCost: billedCost,
-        });
-      }
     } catch (error) {
       console.error(
         `paintImage failed (assistant ${args.assistantId}, call ${args.callIdx}, ${

@@ -18,19 +18,19 @@ import { Autumn } from "autumn-js";
 import { v } from "convex/values";
 
 import { internal } from "./_generated/api";
-import type { Id } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import type { ActionCtx } from "./_generated/server";
 import {
   internalAction,
   internalMutation,
   internalQuery,
 } from "./_generated/server";
+import { balanceHoldValidator, settleBalanceHold, type BalanceHold } from "./billing/balanceLocks";
 import {
   AI_COST_FEATURE_ID,
-  deductUsageWithOverflow,
-  readExtraPortion,
+  EXTRA_USAGE_FEATURE_ID,
   SEARCH_FEATURE_ID,
-  trackOrThrow,
+  USAGE_FEATURE_ID,
 } from "./inference/billing";
 import { retryTransient } from "./inference/transient";
 import { captureServerEvent } from "./posthog";
@@ -72,6 +72,7 @@ const RECEIPT_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 // sequential Autumn round trips, and the whole point is to let them finish.
 // Blowing this only postpones the charge — the row stays pending.
 const SETTLE_TIMEOUT_MS = 20_000;
+const CLAIM_DELAYS_MS = [20, 40, 80, 160];
 
 function autumnClient(): Autumn | null {
   const secretKey = process.env.AUTUMN_SECRET_KEY;
@@ -110,8 +111,10 @@ export const openCharge = internalMutation({
     source: v.string(),
     assistantId: v.optional(v.id("messages")),
     messageCost: v.optional(v.number()),
+    balanceHold: v.optional(balanceHoldValidator),
+    scaleUsage: v.optional(v.boolean()),
   },
-  handler: async (ctx, args) => {
+  handler: async (ctx, args): Promise<Id<"usageCharges"> | null> => {
     const existing = await ctx.db
       .query("usageCharges")
       .withIndex("by_idempotency_key", (q) =>
@@ -142,12 +145,16 @@ export const openCharge = internalMutation({
     // row falls due once its caller's own send has had its full time, so the
     // sweeper leaves a charge that is still on its way alone.
     const now = Date.now();
-    const nothingToSend = !(args.amount > 0);
-    return await ctx.db.insert("usageCharges", {
+    const event = args.scaleUsage && args.amount > 0
+      ? await ctx.runQuery(internal.admin.getActiveMultiplierInternal, {})
+      : null;
+    const amount = args.amount * (event?.multiplier ?? 1);
+    const nothingToSend = !(amount > 0) && !args.balanceHold;
+    const chargeId = await ctx.db.insert("usageCharges", {
       customerId: args.customerId,
       idempotencyKey: args.idempotencyKey,
       feature: args.feature,
-      amount: args.amount,
+      amount,
       status: nothingToSend ? "settled" : "pending",
       ...(nothingToSend ? { settledAt: now } : {}),
       attempts: 0,
@@ -155,8 +162,64 @@ export const openCharge = internalMutation({
       ...(args.assistantId ? { assistantId: args.assistantId } : {}),
       source: args.source,
       createdAt: now,
+      ...(args.balanceHold ? { balanceHold: args.balanceHold } : {}),
+    });
+    return chargeId;
+  },
+});
+
+function ownsChargeAttempt(charge: Doc<"usageCharges">, token: string, allowExpired = false) {
+  return charge.activeAttemptToken === token &&
+    (allowExpired || (charge.activeAttemptUntil ?? 0) > Date.now());
+}
+
+export const claimCharge = internalMutation({
+  args: { chargeId: v.id("usageCharges"), token: v.string(), expiresAt: v.number() },
+  handler: async (ctx, { chargeId, token, expiresAt }) => {
+    const charge = await ctx.db.get(chargeId);
+    if (!charge || charge.status !== "pending") return { kind: "finished" } as const;
+    const active = await ctx.db.query("usageCharges")
+      .withIndex("by_customer_and_active_attempt", (q) => q
+        .eq("customerId", charge.customerId)
+        .eq("status", "pending")
+        .gt("activeAttemptUntil", undefined))
+      .unique();
+    if (active) {
+      if ((active.activeAttemptUntil ?? 0) > Date.now()) return { kind: "busy" } as const;
+      if (active._id !== chargeId) {
+        if (active.extraPortion !== undefined) return { kind: "busy" } as const;
+        await ctx.db.patch(active._id, { activeAttemptToken: undefined, activeAttemptUntil: undefined });
+      }
+    }
+    await ctx.db.patch(chargeId, { activeAttemptToken: token, activeAttemptUntil: expiresAt });
+    return { kind: "claimed", charge, expiresAt } as const;
+  },
+});
+
+export const finishChargeAttempt = internalMutation({
+  args: { chargeId: v.id("usageCharges"), token: v.string() },
+  handler: async (ctx, { chargeId, token }) => {
+    const charge = await ctx.db.get(chargeId);
+    if (!charge || !ownsChargeAttempt(charge, token, true)) return;
+    await ctx.db.patch(chargeId, {
+      activeAttemptToken: undefined,
+      activeAttemptUntil: charge.status === "pending" && charge.extraPortion !== undefined ? 0 : undefined,
     });
   },
+});
+
+export const markHoldSettled = internalMutation({
+  args: { chargeId: v.id("usageCharges"), token: v.string(), heldCharge: v.number() },
+  handler: async (ctx, { chargeId, token, heldCharge }) => {
+    const charge = await ctx.db.get(chargeId);
+    if (!charge || !ownsChargeAttempt(charge, token)) throw new Error("Billing attempt expired.");
+    await ctx.db.patch(chargeId, { heldCharge });
+  },
+});
+
+export const chargeReceipt = internalQuery({
+  args: { chargeId: v.id("usageCharges") },
+  handler: async (ctx, { chargeId }) => await ctx.db.get(chargeId),
 });
 
 /**
@@ -166,13 +229,24 @@ export const openCharge = internalMutation({
  * overlap, so the first save wins: each asks for the split this returns.
  */
 export const saveExtraPortion = internalMutation({
-  args: { chargeId: v.id("usageCharges"), extraPortion: v.number() },
-  handler: async (ctx, { chargeId, extraPortion }): Promise<number> => {
+  args: {
+    chargeId: v.id("usageCharges"),
+    includedPortion: v.number(),
+    extraPortion: v.number(),
+    token: v.string(),
+  },
+  handler: async (ctx, { chargeId, token, ...split }) => {
     const charge = await ctx.db.get(chargeId);
     if (!charge) throw new Error("This charge is not on the books.");
-    if (charge.extraPortion !== undefined) return charge.extraPortion;
-    await ctx.db.patch(chargeId, { extraPortion });
-    return extraPortion;
+    if (!ownsChargeAttempt(charge, token)) {
+      throw new Error("Billing attempt expired.");
+    }
+    if (charge.extraPortion !== undefined) return {
+      extraPortion: charge.extraPortion,
+      includedPortion: charge.includedPortion ?? charge.amount - charge.extraPortion,
+    };
+    await ctx.db.patch(chargeId, split);
+    return split;
   },
 });
 
@@ -181,15 +255,18 @@ export const markChargeSettled = internalMutation({
   args: {
     chargeId: v.id("usageCharges"),
     extraPortion: v.optional(v.number()),
+    token: v.string(),
   },
-  handler: async (ctx, { chargeId, extraPortion }) => {
+  handler: async (ctx, { chargeId, extraPortion, token }) => {
     const charge = await ctx.db.get(chargeId);
-    if (!charge || charge.status === "settled") return;
+    if (!charge || charge.status !== "pending" || !ownsChargeAttempt(charge, token)) return;
 
     await ctx.db.patch(chargeId, {
       status: "settled",
       settledAt: Date.now(),
       attempts: charge.attempts + 1,
+      activeAttemptToken: undefined,
+      activeAttemptUntil: undefined,
     });
 
     if (charge.assistantId && extraPortion && extraPortion > 0) {
@@ -210,10 +287,13 @@ export const markChargeSettled = internalMutation({
  * to collect by accident.
  */
 export const markChargeAttemptFailed = internalMutation({
-  args: { chargeId: v.id("usageCharges"), error: v.string() },
-  handler: async (ctx, { chargeId, error }) => {
+  args: { chargeId: v.id("usageCharges"), error: v.string(), token: v.optional(v.string()) },
+  handler: async (ctx, { chargeId, error, token }) => {
     const charge = await ctx.db.get(chargeId);
-    if (!charge || charge.status === "settled") return;
+    if (!charge || charge.status !== "pending") return;
+    if (token
+      ? !ownsChargeAttempt(charge, token, true)
+      : !outlivedItsKey(charge)) return;
 
     const attempts = charge.attempts + 1;
     const exhausted = attempts >= MAX_ATTEMPTS || outlivedItsKey(charge);
@@ -225,6 +305,7 @@ export const markChargeAttemptFailed = internalMutation({
       lastError: error.slice(0, 500),
       status: exhausted ? "failed" : "pending",
       nextAttemptAt: Date.now() + backoff,
+      ...(exhausted ? { activeAttemptToken: undefined, activeAttemptUntil: undefined } : {}),
     });
 
     if (exhausted) {
@@ -285,10 +366,19 @@ type PendingCharge = {
   idempotencyKey: string;
   feature: UsageChargeFeature;
   amount: number;
-  /** Missing until the charge is first sent. */
-  extraPortion?: number;
   source: string;
 };
+
+async function readAvailableSplit(autumn: Autumn, customerId: string, amount: number) {
+  const { data, error, statusCode } = await autumn.customers.get(customerId);
+  if (error || !data || statusCode !== 200) throw new Error("Autumn could not confirm the remaining balances.");
+  const forFeature = (id: string, limit: number) => {
+    const feature = data.features?.[id];
+    return feature?.unlimited ? limit : Math.min(limit, Math.max(0, feature?.balance ?? 0));
+  };
+  const includedPortion = forFeature(USAGE_FEATURE_ID, amount);
+  return { includedPortion, extraPortion: forFeature(EXTRA_USAGE_FEATURE_ID, amount - includedPortion) };
+}
 
 /**
  * Report one charge to Autumn and mark the row. Returns what came out of extra
@@ -298,52 +388,103 @@ async function settleCharge(
   ctx: ActionCtx,
   autumn: Autumn,
   charge: PendingCharge,
+  waitForLease = false,
 ): Promise<number | null> {
+  const token = crypto.randomUUID();
+  const claim = () => ctx.runMutation(internal.usageLedger.claimCharge, {
+    chargeId: charge._id,
+    token,
+    expiresAt: Date.now() + SETTLE_TIMEOUT_MS,
+  });
+  let result = await claim();
+  if (waitForLease) {
+    for (const delay of CLAIM_DELAYS_MS) {
+      if (result.kind !== "busy") break;
+      await new Promise<void>((resolve) => setTimeout(resolve, delay));
+      result = await claim();
+    }
+  }
+  if (result.kind !== "claimed") return null;
+  const claimed = result.charge;
+  const expiresAt = result.expiresAt;
+  let expired = false;
+  let deadline: ReturnType<typeof setTimeout> | undefined;
+  const ensureCurrent = () => {
+    if (expired || Date.now() >= expiresAt) throw new Error("Billing attempt expired.");
+  };
   try {
     const settle = async (): Promise<number> => {
-      const { customerId, idempotencyKey, feature, amount } = charge;
-      if (feature === FREE_MESSAGES_FEATURE_ID) {
-        await trackOrThrow(autumn, {
+      const { customerId, idempotencyKey, feature, amount, balanceHold } = claimed;
+      let heldCharge = claimed.heldCharge;
+      if (balanceHold && heldCharge === undefined) {
+        const key = process.env.AUTUMN_SECRET_KEY;
+        if (!key) throw new Error("Billing isn't configured.");
+        heldCharge = await settleBalanceHold(key, customerId, balanceHold, amount);
+        ensureCurrent();
+        await ctx.runMutation(internal.usageLedger.markHoldSettled, { chargeId: charge._id, token, heldCharge });
+      }
+      const remainder = amount - (heldCharge ?? 0);
+      const heldExtra = balanceHold?.pool === EXTRA_USAGE_FEATURE_ID ? heldCharge ?? 0 : 0;
+      if (!(remainder > 0)) return heldExtra;
+      const track = async (featureId: string, value: number, key: string) => {
+        ensureCurrent();
+        const { data, error, statusCode } = await autumn.track({
           customer_id: customerId,
-          feature_id: feature,
-          value: amount,
-          idempotency_key: idempotencyKey,
+          feature_id: featureId,
+          value,
+          idempotency_key: key,
         });
+        if (statusCode === 409 && error?.code === "duplicate_idempotency_key") return;
+        if (statusCode !== 200 || error || data?.code !== "event_received") {
+          throw new Error(`Autumn did not confirm the ${featureId} charge (${statusCode ?? "no status"}).`);
+        }
+      };
+      if (feature === FREE_MESSAGES_FEATURE_ID) {
+        if (!balanceHold) await track(feature, remainder, idempotencyKey);
         return 0;
       }
-      const extraPortion =
-        charge.extraPortion ??
-        (await ctx.runMutation(internal.usageLedger.saveExtraPortion, {
+      const savedExtra = claimed.extraPortion;
+      let extraPortion: number;
+      let includedPortion: number;
+      if (savedExtra === undefined) {
+        const proposedSplit = await readAvailableSplit(autumn, customerId, remainder);
+        ensureCurrent();
+        ({ includedPortion, extraPortion } = await ctx.runMutation(internal.usageLedger.saveExtraPortion, {
           chargeId: charge._id,
-          extraPortion: await readExtraPortion({ autumn, customerId, amount }),
+          ...proposedSplit,
+          token,
         }));
-      await deductUsageWithOverflow({
-        autumn,
-        customerId,
-        amount,
-        extraPortion,
-        primaryFeatureId: feature,
-        idempotencyKey,
-      });
-      return extraPortion;
+      } else {
+        extraPortion = savedExtra;
+        includedPortion = claimed.includedPortion ?? remainder - savedExtra;
+      }
+      if (includedPortion > 0) await track(feature, includedPortion, `${idempotencyKey}:usage`);
+      if (extraPortion > 0) await track(EXTRA_USAGE_FEATURE_ID, extraPortion, `${idempotencyKey}:extra`);
+      return heldExtra + extraPortion;
     };
 
     const extraPortion = await Promise.race([
       settle(),
-      new Promise<never>((_, reject) =>
-        setTimeout(
-          () => reject(new Error(`Autumn did not answer in ${SETTLE_TIMEOUT_MS}ms`)),
+      new Promise<never>((_, reject) => {
+        deadline = setTimeout(
+          () => {
+            expired = true;
+            reject(new Error(`Autumn did not answer in ${SETTLE_TIMEOUT_MS}ms`));
+          },
           SETTLE_TIMEOUT_MS,
-        ),
-      ),
+        );
+      }),
     ]);
 
+    ensureCurrent();
     await ctx.runMutation(internal.usageLedger.markChargeSettled, {
       chargeId: charge._id,
       extraPortion,
+      token,
     });
     return extraPortion;
   } catch (error) {
+    if (!expired && Date.now() >= expiresAt) return null;
     const message = error instanceof Error ? error.message : String(error);
     console.warn("usage_charge_deferred", {
       chargeId: charge._id,
@@ -356,8 +497,15 @@ async function settleCharge(
     await ctx.runMutation(internal.usageLedger.markChargeAttemptFailed, {
       chargeId: charge._id,
       error: message,
+      token,
     });
     return null;
+  } finally {
+    clearTimeout(deadline);
+    await ctx.runMutation(internal.usageLedger.finishChargeAttempt, {
+      chargeId: charge._id,
+      token,
+    }).catch(() => console.warn("billing_charge_lease_release_deferred"));
   }
 }
 
@@ -373,6 +521,8 @@ type UsageCharge = {
   assistantId?: Id<"messages">;
   /** Raw provider cost to show on that message, before any multiplier. */
   messageCost?: number;
+  balanceHold?: BalanceHold;
+  scaleUsage?: boolean;
 };
 
 /**
@@ -388,7 +538,8 @@ export async function recordCharge(
   // opens at zero: born settled, it still writes the turn's cost onto the
   // message and never leaves the sweeper a row it can't do anything with.
   const amount = process.env.AUTUMN_SECRET_KEY ? args.amount : 0;
-  if (!(amount > 0) && !(args.messageCost && args.messageCost > 0)) return null;
+  const balanceHold = process.env.AUTUMN_SECRET_KEY ? args.balanceHold : undefined;
+  if (!(amount > 0) && !(args.messageCost && args.messageCost > 0) && !balanceHold) return null;
 
   try {
     const chargeId = await retryTransient(() =>
@@ -400,11 +551,13 @@ export async function recordCharge(
         source: args.source,
         ...(args.assistantId ? { assistantId: args.assistantId } : {}),
         ...(args.messageCost ? { messageCost: args.messageCost } : {}),
+        ...(balanceHold ? { balanceHold } : {}),
+        ...(args.scaleUsage ? { scaleUsage: true } : {}),
       }),
     );
     // Already settled, or nothing to report to Autumn (a $0 charge that only
     // existed to write the cost onto the message).
-    if (!chargeId || !(amount > 0)) return null;
+    if (!chargeId || (!(amount > 0) && !balanceHold)) return null;
 
     return {
       _id: chargeId,
@@ -441,7 +594,7 @@ export async function sendCharge(
   if (!autumn) return 0;
 
   try {
-    return (await settleCharge(ctx, autumn, charge)) ?? 0;
+    return (await settleCharge(ctx, autumn, charge, true)) ?? 0;
   } catch (error) {
     // Autumn was asked, but the row couldn't be marked. It is still pending.
     console.error("usage_charge_not_marked", {
