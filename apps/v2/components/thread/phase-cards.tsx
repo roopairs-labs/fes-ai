@@ -16,6 +16,7 @@ import { QuestionCard } from "./question-card";
 import { ApprovalCard } from "./approval-card";
 import { WeatherWidget } from "./weather/weather-widget";
 import { FES_RENDERERS } from "./fes/renderers";
+import { FES_DATA_RENDERERS } from "./fes-data/renderers";
 import type { PhaseRendererRegistry } from "./phase-renderer";
 
 /* The rich phase blocks — weather widgets, charts, document cards, HTML
@@ -92,6 +93,7 @@ const PHASE_RENDERERS: PhaseRendererRegistry = {
   },
   leftOut: ({ phase, key }) => <LeftOutCard key={key} name={phase.name ?? "Card"} />,
   ...FES_RENDERERS,
+  ...FES_DATA_RENDERERS,
 };
 
 /** What a card is called when it can't load. */

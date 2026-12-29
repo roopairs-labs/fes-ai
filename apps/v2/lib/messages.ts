@@ -18,6 +18,7 @@ import type { ChartSpec } from "./chart-spec";
 import type { AppSays, Wording } from "@whirl/backend/convex/agentKit/plainWords";
 import type { LocatorResult } from "@whirl/backend/convex/fes/locatorTypes";
 import type { FesResult } from "@whirl/backend/convex/fes/schemas";
+import type { FesDataSheet } from "@whirl/backend/convex/fesData/sheet/types";
 import { readPlanSentinel, type PlanProblem } from "@whirl/backend/convex/aiPlans/problems";
 import type { AiPlanProvider } from "@whirl/backend/convex/aiPlans/tables";
 import { MODEL_KEY_PROVIDERS } from "@whirl/backend/convex/modelKeys/providers";
@@ -194,6 +195,8 @@ export type MessagePhase = {
      manufacturer_locator result instead (convex/fes/locatorTypes.ts), and
      fes_products a store search (convex/storeSearch/types.ts). */
   fes?: FesResult | LocatorResult | StoreSearchResult;
+  /* A FES Data card (fes_data). */
+  sheet?: FesDataSheet;
 };
 
 export type ChatMessage = {

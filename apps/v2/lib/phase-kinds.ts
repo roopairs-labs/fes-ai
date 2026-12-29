@@ -1,4 +1,5 @@
 import { FES_PHASE_KINDS } from "@whirl/backend/convex/fes/kinds";
+import { FES_DATA_PHASE_KIND } from "@whirl/backend/convex/fesData/names";
 
 /* Every phase kind the backend can store (convex/validators.ts
    phaseValidator). The client keeps its own list because it renders from a
@@ -23,6 +24,7 @@ export const MESSAGE_PHASE_KINDS = [
   "ui",
   "approval",
   ...FES_PHASE_KINDS,
+  FES_DATA_PHASE_KIND,
 ] as const;
 
 /** `leftOut` is never stored: a shared chat puts it where a card isn't shown. */
