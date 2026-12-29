@@ -1009,7 +1009,7 @@ async function branchArtifactPhases(
       // An approval belongs to the chat it was raised in. The copy keeps the
       // record but loses the id, so it can't be answered or run from here. A
       // card still open reads as cancelled, unless its call may have gone out.
-      const { approvalId, expiresAt: _lapsed, ...rest } = phase;
+      const { approvalId, expiresAt: _lapsed, currentValues: _originalRead, ...rest } = phase;
       if (rest.outcome || rest.decision === "denied") {
         out.push(rest);
         continue;
