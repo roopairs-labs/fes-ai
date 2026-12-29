@@ -5,10 +5,11 @@ import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vi
 
 import { api } from "../_generated/api";
 import schema from "../schema";
+import { resolvePlanTurn } from "./chat";
 import { accessToken, ADDRESS, modelEntry, refusal } from "./chatgpt.fixtures";
 import { parsePlanModel, planModelName } from "./modelNames";
 import { planSentinel, readPlanSentinel, type PlanProblem } from "./problems";
-import { stubPlanEnv } from "./standIn.fixtures";
+import { actionCtx, stubPlanEnv } from "./standIn.fixtures";
 import type { AiPlanProvider } from "./tables";
 import { sealTokens } from "./vault";
 
@@ -179,6 +180,22 @@ describe("a reply on someone's own plan", () => {
     expect(asked).toHaveLength(1);
     expect(await ask(t)).toMatchObject(problem("not_connected"));
   });
+});
+
+test("a plan connected after the reply was set up isn't used for it", async () => {
+  const t = setup();
+  const asked = startWorld();
+  await connect(t, "ann");
+  const turn = await resolvePlanTurn(actionCtx(t), { userId: "ann", model: MODEL, thinking: false });
+  if (!turn?.ok) throw new Error("The plan should be usable.");
+  await as(t, "ann").mutation(api.aiPlans.connections.disconnect, { provider: "chatgpt" });
+  await connect(t, "ann");
+
+  const model = turn.buildPlanModel({ provider: "chatgpt", fetch });
+  const prompt = [{ role: "user" as const, content: [{ type: "text" as const, text: "hi" }] }];
+  await expect(model.doStream({ prompt })).rejects.toMatchObject({ problem: "reconnected" });
+  expect(asked).toEqual([]);
+  expect(await ask(t)).toMatchObject({ status: "complete", content: ANSWER });
 });
 
 describe("a plan that can't answer says why, and nothing else answers", () => {
