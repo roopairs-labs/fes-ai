@@ -3,6 +3,7 @@ import Link from "next/link";
 import { planNotice } from "@whirl/backend/convex/aiPlans/notice";
 import { planName } from "@whirl/backend/convex/aiPlans/providers";
 import type { AiPlanProvider } from "@whirl/backend/convex/aiPlans/tables";
+import type { ModelKeyProvider } from "@whirl/backend/convex/modelKeys/tables";
 
 import { Lede, PageTitle } from "@/components/marketing/page-blocks";
 import {
@@ -10,7 +11,7 @@ import {
   CREDITS,
   HOW_TO_DISCONNECT,
   OUR_MODELS,
-  OWN_KEY,
+  ownKey,
   ownPlan,
   PAYING_FOR_AI_LEDE,
   PAYING_FOR_AI_TITLE,
@@ -46,14 +47,18 @@ function PageLink({ href, children }: { href: string; children: ReactNode }) {
 
 export function PayingForAi({
   providers,
+  keyProviders,
   paidPlans,
 }: {
   /** The providers that are on for everyone, never none. */
   providers: AiPlanProvider[];
+  /** Whose API keys can be saved. */
+  keyProviders: ModelKeyProvider[];
   /** Billing is on, so there are credits to buy. */
   paidPlans: boolean;
 }) {
   const plan = ownPlan(providers);
+  const key = ownKey(keyProviders);
   return (
     <article className="max-w-xl">
       <PageTitle>{PAYING_FOR_AI_TITLE}</PageTitle>
@@ -66,8 +71,8 @@ export function PayingForAi({
       <Section title={plan.title}>
         <Paragraphs of={plan.paragraphs} />
       </Section>
-      <Section title={OWN_KEY.title}>
-        <Paragraphs of={OWN_KEY.paragraphs} />
+      <Section title={key.title}>
+        <Paragraphs of={key.paragraphs} />
       </Section>
       {paidPlans && (
         <Section title={CREDITS.title}>

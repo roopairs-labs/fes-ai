@@ -3,6 +3,7 @@ import { PHASE_PRODUCTION_BUILD } from "next/constants";
 
 import { api } from "@whirl/backend/convex/_generated/api";
 import type { AiPlanProvider } from "@whirl/backend/convex/aiPlans/tables";
+import type { ModelKeyProvider } from "@whirl/backend/convex/modelKeys/tables";
 
 /* What the public pricing pages may offer. They are static, so the page asks
    the backend as it is built (and rebuilt, see `revalidate` there) instead
@@ -18,6 +19,8 @@ export type PublicOffer = {
   /** The AI plan providers that are on for everyone. Undefined when the
    *  backend couldn't be asked. */
   aiPlans?: AiPlanProvider[];
+  /** Whose API keys can be saved. */
+  keyProviders?: ModelKeyProvider[];
 };
 
 const TIMEOUT_MS = 5_000;
@@ -38,6 +41,7 @@ export async function readPublicOffer(): Promise<PublicOffer> {
       paidPlans: features.billing,
       freeMessagesPerDay: features.freeMessagesPerDay,
       aiPlans: features.aiPlans,
+      keyProviders: features.keyProviders,
     };
   } catch (error) {
     /* On a live site an error here keeps the last good page up. A build has

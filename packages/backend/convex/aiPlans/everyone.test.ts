@@ -6,19 +6,30 @@ import { api } from "../_generated/api";
 import schema from "../schema";
 import { STAND_IN_URL, stubPlanEnv } from "./standIn.fixtures";
 
-/* What features:get tells anyone, signed in or not, about AI plans: the
-   providers that are on for everyone, and nothing else. */
+/* What features:get tells anyone, signed in or not, about AI plans and keys:
+   which providers are on for everyone, and nothing else. */
 
 const modules = import.meta.glob("/convex/**/*.ts");
 const setup = () => convexTest(schema, modules);
 
-const offered = async (t = setup()) => (await t.query(api.features.get, {})).aiPlans;
+type Caller = Pick<ReturnType<typeof setup>, "query">;
+const offered = async (t: Caller = setup()) => (await t.query(api.features.get, {})).aiPlans;
 
 beforeEach(() => {
   stubPlanEnv();
   vi.stubEnv("FES_AI_PLANS_TESTERS", "");
 });
 afterEach(() => vi.unstubAllEnvs());
+
+test.each([
+  [undefined, ["openrouter"]],
+  ["openai", ["openrouter", "openai"]],
+  ["anthropic", ["openrouter", "anthropic"]],
+  ["openai,anthropic", ["openrouter", "openai", "anthropic"]],
+])("with FES_OWN_KEYS %j, anyone is told keys of %j can be saved", async (setting, expected) => {
+  vi.stubEnv("FES_OWN_KEYS", setting);
+  expect((await setup().query(api.features.get, {})).keyProviders).toEqual(expected);
+});
 
 describe("the plans anyone is told about", () => {
   test.each([undefined, "", " ", "gemini"])("none while FES_AI_PLANS is %j", async (setting) => {

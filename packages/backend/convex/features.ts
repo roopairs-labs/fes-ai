@@ -2,6 +2,7 @@ import { query as publicQuery } from "./_generated/server";
 import { plansOnForEveryone } from "./aiPlans/switches";
 import { readFreeTierConfig } from "./freeTier/policy";
 import { inviteEmailReady } from "./membership/invites";
+import { providersOn } from "./modelKeys/switches";
 import { isSupermemoryConfigured } from "./supermemory";
 
 /* The optional services this deployment has configured, so the web app can
@@ -22,6 +23,9 @@ export const get = publicQuery({
     /* The AI plan providers that are on for everyone: names only, and nothing
        about who connected one. */
     aiPlans: plansOnForEveryone(),
+    /* Whose API keys can be saved here: OpenRouter's, and those FES_OWN_KEYS
+       names. */
+    keyProviders: providersOn(),
     /* What the pricing pages may promise: free messages per person per day,
        or null when there are none (no shared model key, or a limit of 0). */
     freeMessagesPerDay:

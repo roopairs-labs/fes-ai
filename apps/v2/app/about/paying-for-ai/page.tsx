@@ -27,7 +27,7 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function PayingForAiPage() {
-  const { aiPlans, paidPlans } = await readPublicOffer();
+  const { aiPlans, keyProviders = [], paidPlans } = await readPublicOffer();
   if (!aiPlans?.length) notFound();
-  return <PayingForAi providers={aiPlans} paidPlans={paidPlans} />;
+  return <PayingForAi providers={aiPlans} keyProviders={keyProviders} paidPlans={paidPlans} />;
 }

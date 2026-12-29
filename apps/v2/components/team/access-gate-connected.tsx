@@ -22,8 +22,6 @@ import { SeatEnded } from "./seat-ended";
 
 function LandingWithAuth() {
   const [authMode, setAuthMode] = useState<"sign-in" | "sign-up" | null>(null);
-  /* Asked for before the dialog opens, so the sign-up form comes up with it. */
-  useDeploymentFeatures();
   return (
     <>
       <BetaLanding onRequestAccess={() => setAuthMode("sign-up")} onSignIn={() => setAuthMode("sign-in")} />
@@ -161,6 +159,9 @@ export function AccessGate({
   /* It hands a failure back instead of throwing it into the render, so the gate
      can display a retry screen rather than mounting the app. */
   const result = useQueries(asking.requests).me as AccessMe | Error | undefined;
+  /* Asked for along with `me`, so that the landing page's sign-up form comes up
+     with it. */
+  useDeploymentFeatures();
   const failed = result instanceof Error;
   const answer = failed ? undefined : result;
   /* Signing out counts at once. Our server may not have heard of it yet, and

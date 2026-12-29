@@ -31,7 +31,7 @@ afterEach(() => {
   else process.env.NEXT_PUBLIC_CONVEX_URL = realUrl;
 });
 
-function backendSays(features: { billing?: boolean; aiPlans?: string[] } | Error) {
+function backendSays(features: { billing?: boolean; aiPlans?: string[]; keyProviders?: string[] } | Error) {
   process.env.NEXT_PUBLIC_CONVEX_URL = "http://127.0.0.1:3210";
   globalThis.fetch = (async () => {
     if (features instanceof Error) throw features;
@@ -84,12 +84,24 @@ describe("while a plan is on for everyone", () => {
     expect(page).not.toMatch(others);
   });
 
-  test("keys of other providers aren't mentioned, and credits only where there is billing", async () => {
+  test.each<[string[], string | null]>([
+    [["openrouter"], null],
+    [["openrouter", "openai"], "OpenAI"],
+    [["openrouter", "anthropic"], "Anthropic"],
+    [["openrouter", "openai", "anthropic"], "OpenAI or Anthropic"],
+  ])("with keys for %j, it mentions only those", async (keyProviders: string[], names: string | null) => {
+    backendSays({ aiPlans: ["grok"], keyProviders });
+    const page = await pageWords();
+    expect(page).toContain("Add your OpenRouter key");
+    if (names) expect(page).toContain(`You can add your own ${names} key too.`);
+    else expect(page).not.toMatch(/OpenAI|Anthropic/);
+  });
+
+  test("credits are only there where there is billing", async () => {
     backendSays({ aiPlans: ["chatgpt", "grok", "claude"] });
     const page = await pageWords();
     expect(page).toContain("ChatGPT, Grok or Claude");
-    expect(page).toContain("Add your OpenRouter key");
-    expect(page).not.toMatch(/OpenAI key|Anthropic key|credits/i);
+    expect(page).not.toMatch(/credits/i);
 
     backendSays({ aiPlans: ["chatgpt"], billing: true });
     expect(await pageWords()).toContain("buy Roopairs credits");

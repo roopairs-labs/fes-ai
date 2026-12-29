@@ -1,5 +1,7 @@
 import { planName } from "@whirl/backend/convex/aiPlans/providers";
 import type { AiPlanProvider } from "@whirl/backend/convex/aiPlans/tables";
+import { KEY_PROVIDERS } from "@whirl/backend/convex/modelKeys/providers";
+import type { ModelKeyProvider } from "@whirl/backend/convex/modelKeys/tables";
 
 import { CREDITS_NAME } from "@/lib/credits-name";
 
@@ -12,14 +14,14 @@ export const PAYING_FOR_AI_DESCRIPTION =
   "The ways to pay for AI in FES AI, what we store and how to disconnect.";
 
 /** "ChatGPT", "ChatGPT or Grok", "ChatGPT, Grok or Claude". */
-function eitherName(providers: AiPlanProvider[]): string {
-  const names = providers.map(planName);
-  const last = names.pop();
-  return names.length ? `${names.join(", ")} or ${last}` : (last ?? "");
+function either(names: string[]): string {
+  const last = names.at(-1) ?? "";
+  return names.length > 1 ? `${names.slice(0, -1).join(", ")} or ${last}` : last;
 }
+const eitherPlan = (providers: AiPlanProvider[]) => either(providers.map(planName));
 
 export function signUpPlanLine(providers: AiPlanProvider[]): string {
-  const offer = `You can use your own ${eitherName(providers)} plan`;
+  const offer = `You can use your own ${eitherPlan(providers)} plan`;
   if (!providers.includes("claude")) return `${offer}. It's a gray area.`;
   if (providers.length === 1) return `${offer}, but Anthropic's terms don't allow it.`;
   return `${offer}. It's a gray area, and Anthropic's terms don't allow it for Claude.`;
@@ -39,18 +41,25 @@ export const OUR_MODELS = {
 export const ownPlan = (providers: AiPlanProvider[]) => ({
   title: "Your own AI plan",
   paragraphs: [
-    `If you already pay for ${eitherName(providers)}, you can connect that plan in Settings > Models. You sign in on the provider's own page with a short code.`,
-    "Then pick one of your plan's models, and those replies come out of your plan.",
+    `If you already pay for ${eitherPlan(providers)}, you can connect that plan in Settings > Models. You sign in on the provider's own page with a short code.`,
+    "A reply from one of your plan's models comes out of your plan.",
     "Chat titles, summaries, voice typing, pictures and locked chats don't use it. Nobody else can use your plan, your team included.",
   ],
 });
 
-export const OWN_KEY = {
-  title: "Your own API key",
-  paragraphs: [
+export function ownKey(providers: ModelKeyProvider[]) {
+  const others = providers.filter((provider) => provider !== "openrouter");
+  const paragraphs = [
     "Add your OpenRouter key in Settings > Models. While OpenRouter accepts it, FES AI uses it instead of its own, and OpenRouter bills you for what you use.",
-  ],
-};
+  ];
+  if (others.length) {
+    const names = either(others.map((provider) => KEY_PROVIDERS[provider].name));
+    paragraphs.push(
+      `You can add your own ${names} key too. When you pick one of that provider's models, the reply runs on your key, and the provider bills you for what you use.`,
+    );
+  }
+  return { title: "Your own API key", paragraphs };
+}
 
 export const CREDITS = {
   title: CREDITS_NAME,
@@ -65,7 +74,7 @@ export const WHAT_WE_STORE = {
   paragraphs: [
     "For a connected plan: its sign-in tokens, encrypted, your plan's name, the models it can use and, when you reach a limit, when it ends. Your browser never gets the tokens.",
     "We also keep which version of the notice you agreed to, and when.",
-    "For an API key: the key, encrypted, its last four characters and whether OpenRouter accepted it. Once it's saved, the key is never sent back to your browser.",
+    "For an API key: the key, encrypted, its last four characters and whether its provider accepted it. Once it's saved, the key is never sent back to your browser.",
   ],
 };
 
