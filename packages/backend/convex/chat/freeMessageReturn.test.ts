@@ -291,6 +291,7 @@ describe("a reply that fails", () => {
       amount: 0,
       source: "web_search",
       assistantId,
+      assistantAttempt: { kind: "standard", id: "stream-1" },
       messageCost: 0.005,
     });
     await t.mutation(internal.inference.setAssistantStats, { assistantId, streamId: "stream-1", usageCost: 0.002 });

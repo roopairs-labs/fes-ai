@@ -151,7 +151,7 @@ test.each([false, true])("a reply and its repairs record tokens but use no allow
     claims: await ctx.db.query("freeMessageClaims").collect(),
     charges: await ctx.db.query("usageCharges").collect(),
   }));
-  expect(message).toMatchObject({ content: reply, status: "complete" });
+  expect(message).toMatchObject({ content: reply, status: "complete", personalUsageSource: "plan" });
   expect(message?.usageCost ?? 0).toBe(0);
   expect(claims).toEqual([]);
   expect(charges).toEqual([]);
