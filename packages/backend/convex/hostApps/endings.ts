@@ -10,7 +10,7 @@ import { LIVE_ASSISTANT_STATUSES } from "../turns";
 import { settledPhases } from "../validators";
 import { hostApps } from "./config";
 import { companyState, lastsUntil } from "./sessionState";
-import { endedSessionOf, hostSessionBehind } from "./work";
+import { endedSessionOf, hostSessionsBehind } from "./work";
 
 /* Ending the sessions a host app's passes opened. The access checks refuse an
    ended session by themselves. This also stops what it had going. Chats stay as
@@ -85,11 +85,12 @@ export const appSaidOff = internalMutation({
   args: { streamId: v.string(), serverId: v.id("mcpServers") },
   returns: v.null(),
   handler: async (ctx, { streamId, serverId }) => {
-    const session = await hostSessionBehind(ctx, streamId);
     const server = await ctx.db.get(serverId);
-    if (!session || !server) return null;
-    const app = hostApps().find(({ issuer }) => issuer === session.issuer);
-    if (app?.mcpUrl === server.url) await endPerson(ctx, session, "the app refused a call");
+    if (!server) return null;
+    for (const session of await hostSessionsBehind(ctx, streamId)) {
+      const app = hostApps().find(({ issuer }) => issuer === session.issuer);
+      if (app?.mcpUrl === server.url) await endPerson(ctx, session, "the app refused a call");
+    }
     return null;
   },
 });

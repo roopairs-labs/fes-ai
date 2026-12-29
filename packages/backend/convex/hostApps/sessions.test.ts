@@ -1,6 +1,6 @@
 import { beforeAll, beforeEach, afterEach, describe, expect, test, vi } from "vitest";
 
-import { alwaysSends, type Chat, DRAFT, email, gmailChat } from "../agentKit/approvalChat.fixtures";
+import { alwaysSends, type Card, type Chat, DRAFT, email, gmailChat, onTheWay } from "../agentKit/approvalChat.fixtures";
 import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { acmeJobs, COMPANY, goodClaims, ISSUER, makeKeys, noticeClaims, signPass } from "./hostApp.fixtures";
@@ -88,6 +88,47 @@ const post = async (chat: Chat, body: string) =>
 async function tell(chat: Chat, ai: "on" | "off", options?: { at?: number; company?: string }) {
   expect(await post(chat, await signNotice(ai, options))).toBe(200);
   await chat.settled();
+}
+
+const approve = (chat: Chat, sid: string, card: Card) =>
+  as(chat, sid).mutation(api.agentApprovals.decideApproval, {
+    approvalId: card.approvalId as Id<"agentApprovals">,
+    decision: "approved",
+  });
+const pickSubject = (chat: Chat, sid: string, card: Card) =>
+  as(chat, sid).mutation(api.agentFieldApprovals.approveFields, {
+    approvalId: card.approvalId as Id<"agentApprovals">,
+    decision: "approved",
+    approvedFields: ["subject"],
+  });
+
+/** A card for a draft whose changes can be approved one by one. */
+async function askForADraft(chat: Chat) {
+  const partialApprovals = { [DRAFT]: { changes: "changes", metaKey: "example.com/approved-fields" } };
+  vi.stubEnv("FES_CONNECTED_APPS", JSON.stringify([
+    { mcpUrl: "https://backend.composio.dev/tool_router/trs_1/mcp", partialApprovals },
+  ]));
+  const changes = {
+    type: "object",
+    minProperties: 1,
+    additionalProperties: false,
+    properties: { subject: { type: "string" }, body: { type: "string" } },
+  };
+  const inputSchema = { type: "object", required: ["changes"], additionalProperties: false, properties: { changes } };
+  const gmail = globalThis.fetch;
+  const drafts: unknown[] = [];
+  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+    const { method, id, params } = JSON.parse(String(init?.body ?? "{}"));
+    const reply = (result: object) => Response.json({ jsonrpc: "2.0", id, result });
+    if (method === "initialize") return reply({ protocolVersion: "2025-06-18" });
+    if (method === "tools/list") return reply({ tools: [{ name: DRAFT, inputSchema }] });
+    if (method === "tools/call") drafts.push(params);
+    return await gmail(input, init);
+  });
+  const args = JSON.stringify({ changes: { subject: "Walk-in", body: "It is at 50F." } });
+  chat.model = alwaysSends({ tool: DRAFT, args });
+  await chat.say("Draft a note about the walk-in.");
+  return { card: (await chat.openCards())[0]!, drafts };
 }
 
 const read = (chat: Chat, sid: string) => as(chat, sid).query(api.messages.listForThread, { threadId: chat.threadId });
@@ -208,39 +249,59 @@ describe("after AI is turned off, the old session", () => {
     ["off, that part can't run", "off", 0],
   ] as const)("with AI %s", async (_, ai, runs) => {
     const { chat } = await hostChat();
-    const url = "https://backend.composio.dev/tool_router/trs_1/mcp";
-    vi.stubEnv("FES_CONNECTED_APPS", JSON.stringify([
-      { mcpUrl: url, partialApprovals: { [DRAFT]: { changes: "changes", metaKey: "example.com/approved-fields" } } },
-    ]));
-    const gmail = globalThis.fetch;
-    const drafts: unknown[] = [];
-    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
-      const { method, id, params } = JSON.parse(String(init?.body ?? "{}"));
-      if (method === "tools/call") drafts.push(params);
-      if (method === "initialize") return Response.json({ jsonrpc: "2.0", id, result: { protocolVersion: "2025-06-18" } });
-      if (method !== "tools/list") return await gmail(input, init);
-      const changes = {
-        type: "object",
-        minProperties: 1,
-        additionalProperties: false,
-        properties: { subject: { type: "string" }, body: { type: "string" } },
-      };
-      const inputSchema = { type: "object", required: ["changes"], additionalProperties: false, properties: { changes } };
-      return Response.json({ jsonrpc: "2.0", id, result: { tools: [{ name: DRAFT, inputSchema }] } });
-    });
-    const args = JSON.stringify({ changes: { subject: "Walk-in", body: "It is at 50F." } });
-    chat.model = alwaysSends({ tool: DRAFT, args });
-    await chat.say("Draft a note about the walk-in.");
-    const [card] = await chat.openCards();
-    const answer = await chat.as.mutation(api.agentFieldApprovals.approveFields, {
-      approvalId: card!.approvalId as Id<"agentApprovals">,
-      decision: "approved",
-      approvedFields: ["subject"],
-    });
-    expect(answer).toEqual({ status: "approved" });
+    const { card, drafts } = await askForADraft(chat);
+    expect(await pickSubject(chat, "sess_acme", card)).toEqual({ status: "approved" });
     await post(chat, await signNotice(ai));
     await chat.settled();
     expect(drafts).toHaveLength(runs);
+  });
+
+  /* From here on nothing has been cleaned up yet when it is checked, and the
+     person answers from a session of their own. */
+  test("can't have its request approved from another session either, whole or in part", async () => {
+    const { chat } = await hostChat();
+    chat.model = alwaysSends(WARM);
+    await chat.say("Tell ops the walk-in is warm.");
+    const [whole] = await chat.openCards();
+    expect(await post(chat, await signNotice("off"))).toBe(200);
+    expect(await approve(chat, "sess_own", whole!)).toEqual({ status: "cancelled" });
+    await chat.settled();
+    expect(chat.sent).toEqual([]);
+
+    const again = await hostChat();
+    const { card, drafts } = await askForADraft(again.chat);
+    expect(await post(again.chat, await signNotice("off"))).toBe(200);
+    expect(await pickSubject(again.chat, "sess_own", card)).toEqual({ status: "cancelled" });
+    await again.chat.settled();
+    expect(drafts).toEqual([]);
+  });
+
+  test.each([
+    ["another session had approved", "sess_acme", "sess_own"],
+    ["was asked for in another session", "sess_own", "sess_acme"],
+  ])("can't have a request run that %s, at any point before the call leaves", async (_, asks, answers) => {
+    for (const when of [undefined, "before the approval is used", "before the call leaves"] as const) {
+      const { chat } = await hostChat();
+      chat.model = alwaysSends(WARM);
+      await as(chat, asks).mutation(api.messages.sendUserMessage, { threadId: chat.threadId, content: "Tell ops." });
+      await chat.settled();
+      const [card] = await as(chat, "sess_own")
+        .query(api.messages.listForThread, { threadId: chat.threadId })
+        .then((messages) => (messages as { phases?: Card[] }[]).flatMap(({ phases }) => phases ?? []))
+        .then((phases) => phases.filter(({ kind }) => kind === "approval"));
+      /* Only says that AI is off. The cleanup it would start isn't. */
+      const turnOff = () =>
+        chat.t.run(async (ctx) => {
+          const company = await ctx.db.query("hostCompanies").first();
+          if (company) await ctx.db.patch(company._id, { offAt: Date.now() });
+          else await ctx.db.insert("hostCompanies", { issuer: ISSUER, company: COMPANY, offAt: Date.now() });
+        });
+      if (when) onTheWay(when, turnOff);
+      expect(await approve(chat, answers, card!)).toEqual({ status: "approved" });
+      if (!when) await turnOff();
+      await chat.settled();
+      expect(chat.sent, when ?? "right after the answer").toEqual([]);
+    }
   });
 
   test("doesn't get its queued message answered", async () => {
