@@ -97,10 +97,6 @@ members' own plans and keys off in Settings > Workspace. A message that was
 sent on a plan or key that is off by the time it's answered says so. Without
 either switch, none of this shows or has any effect.
 
-**Don't set it on a deployment people use yet.** On the shared key the model
-menu still offers only the free model, so someone there can't pick the models
-their key is for.
-
 A key is checked by listing the provider's models, which costs nothing and
 can't tell whether the account has money left. A key the provider turns down
 isn't saved, and neither is a key that may not list models: an OpenAI key
