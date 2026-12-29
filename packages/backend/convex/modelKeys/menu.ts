@@ -1,6 +1,6 @@
 import { query } from "../membership/guard";
 import { MAX_MODELS } from "../models";
-import { keyAnswers, modelOnSavedKey } from "./direct";
+import { keyAnswers, modelOnSavedKey } from "./answers";
 import { MODEL_KEY_PROVIDERS } from "./providers";
 
 /** The catalog models whose replies run on the caller's own saved key, by slug. */

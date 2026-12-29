@@ -1,6 +1,6 @@
 import { APICallError, type LanguageModelMiddleware } from "ai";
 
-import type { DirectProvider } from "../inference/directModel";
+import type { DirectProvider } from "../inference/directNames";
 import { isProviderError, ProviderStreamError, providerStreamError, retryTiming } from "../inference/turnErrors";
 import { directRefusalMessage } from "./refusals";
 import { keyRefusalWords } from "./refusalWords";

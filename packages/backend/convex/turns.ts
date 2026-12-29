@@ -4,7 +4,7 @@ import { PersistentTextStreaming } from "@convex-dev/persistent-text-streaming";
 import { components, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
-import type { DirectProvider } from "./inference/directModel";
+import type { DirectProvider } from "./inference/directNames";
 import { isApproved } from "./integrationListing";
 import { profileFor } from "./membership/guard";
 import {

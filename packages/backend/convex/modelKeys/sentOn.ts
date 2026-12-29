@@ -1,7 +1,7 @@
 import type { QueryCtx } from "../_generated/server";
-import type { DirectProvider } from "../inference/directModel";
+import type { DirectProvider } from "../inference/directNames";
 import { readCustomModel } from "../models";
-import { keyAnswers, modelOnSavedKey } from "./direct";
+import { keyAnswers, modelOnSavedKey } from "./answers";
 import { findKey } from "./manage";
 
 /** Whose saved key would answer a message sent now. Null when one could but none
