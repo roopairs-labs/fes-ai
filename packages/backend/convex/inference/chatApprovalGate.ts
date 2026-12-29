@@ -80,6 +80,7 @@ export function createChatApprovalGate(options: {
         tool: action.tool,
         arguments: action.arguments,
         currentValues: action.currentValues,
+        inputSchema: action.inputSchema,
       });
     },
     requestApproval: async (action) => {
@@ -100,6 +101,7 @@ export function createChatApprovalGate(options: {
           tool: action.tool,
           arguments: action.arguments,
           currentValues: action.currentValues,
+          inputSchema: action.inputSchema,
           actions: action.actions,
           wording: action.wording,
           appSays: action.appSays,

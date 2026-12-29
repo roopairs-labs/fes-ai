@@ -1,6 +1,13 @@
 import { jsonSchema, tool, type Tool } from "ai";
 
 import { approvalToolMeta, type ApprovalToolMeta } from "../agentKit/approvalCurrentValues";
+import { asObject, MAX_APPROVAL_FIELDS, UNEXPECTED_CHANGES } from "../agentKit/partialApproval";
+import {
+  confirmedChanges,
+  partialApprovalSummary,
+  UNCONFIRMED_CHANGES,
+  type ApprovedProjection,
+} from "../agentKit/partialApprovalOutcome";
 import { ACCESS_ENDED_TOOL_RESULT } from "./accessGuard";
 import { AccessEndedError, isAccessDenial } from "../membership/accessGate";
 import { aiOffFromHere, httpFailure, isAiOff, McpAiOffError, saysAiOff, throwIfAiOff } from "../connectedApps/aiOffAnswer";
@@ -21,6 +28,7 @@ import {
 } from "./callOutcome";
 import { checkedSchema } from "./checkedSchema";
 import { frameIntegrationData, frameIntegrationTools } from "./dataFrame";
+import { mcpCallParams, type McpCallMetadata } from "./mcpCallParams";
 import {
   createMcpFailureDiagnostic,
   diagnosticFromMcpPayload,
@@ -117,6 +125,7 @@ export type McpCallRequest = {
 export type McpCallDecision =
   | {
       allow: true;
+      projection?: ApprovedProjection;
       /** Told how the call went, once it has. */
       settle?: (result: McpCallOutcome) => Promise<void>;
       /** Re-checked after the handshake, right before the tools/call request
@@ -139,7 +148,12 @@ export type McpDelivery = "not_sent" | "unknown";
 
 /** How an approved call went. `reason` says why it didn't work, in words for
  *  the person (callOutcome.ts). */
-export type McpCallOutcome = { ok: boolean; delivery?: McpDelivery; reason?: string };
+export type McpCallOutcome = {
+  ok: boolean;
+  delivery?: McpDelivery;
+  reason?: string;
+  confirmedFields?: string[];
+};
 
 /** Decides whether a resolved call may be sent. A refusal settles its own
  *  chat chip; the gateway just hands the message back to the model. */
@@ -305,6 +319,7 @@ async function handshake(
   headers: McpHeader[],
   signal: AbortSignal,
   beforeRequest?: McpBeforeRequest,
+  requirePartialApprovalProtocol?: true,
 ): Promise<string | undefined> {
   // Both list + call routes start here, so this one guard covers every JSON-RPC
   // fetch against a server URL (https + non-internal host).
@@ -347,6 +362,13 @@ async function handshake(
         msg.error.message ?? "The integration rejected initialization.",
       ),
     );
+  }
+  if (requirePartialApprovalProtocol && (
+    msg?.id !== 1 || msg.jsonrpc !== "2.0" ||
+    (msg.result as { protocolVersion?: string } | undefined)?.protocolVersion !== PROTOCOL_VERSION
+  )) {
+    const reason = `This app did not agree to MCP ${PROTOCOL_VERSION}, which is required for field approvals.`;
+    throw new McpCallRefusedError({ reason, message: `Nothing was sent. ${reason}` });
   }
 
   // Best-effort ack; some servers require it, none should fail the turn on it.
@@ -638,7 +660,25 @@ export type McpCallResult = {
   failure?: McpFailureDiagnostic;
   /** The app says that AI is turned off in it, after some of a batch worked. */
   aiOff: boolean;
+  structuredContent?: unknown;
+  unrequestedFields?: true;
 };
+
+function refusedUnrequestedFields(result: unknown): boolean {
+  const body = asObject(result);
+  const first = Array.isArray(body?.content) ? asObject(body.content[0]) : undefined;
+  if (body?.isError !== true || first?.type !== "text" || typeof first.text !== "string" || first.text.length > 65_536) {
+    return false;
+  }
+  try {
+    const fault = asObject(JSON.parse(first.text));
+    return fault?.ok === false && fault.kind === "fields_not_requested" && typeof fault.message === "string" &&
+      Array.isArray(fault.fields) && fault.fields.length > 0 && fault.fields.length <= MAX_APPROVAL_FIELDS &&
+      fault.fields.every((field) => typeof field === "string" && field.length > 0 && field.length <= 200);
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Connect to a server and invoke one tool by its real (un-namespaced) name.
@@ -658,6 +698,8 @@ export async function mcpCallTool(
     beforeRequest,
     beforeCall,
     onCallSent,
+    metadata,
+    partialApproval,
     signal: outer,
   }: {
     maxChars?: number;
@@ -671,6 +713,8 @@ export async function mcpCallTool(
     /** Called when the tools/call request itself (not the handshake) is
      *  handed to fetch, so the server may act on it from then on. */
     onCallSent?: () => void;
+    metadata?: McpCallMetadata;
+    partialApproval?: { metadata?: McpCallMetadata };
   } = {},
 ): Promise<McpCallResult> {
   const fromComposio = isComposioMcpUrl(url);
@@ -680,7 +724,12 @@ export async function mcpCallTool(
   let dispatched = false;
   let answered = false;
   try {
-    const sessionId = await handshake(url, headers, signal, beforeRequest);
+    const params = mcpCallParams(toolName, args, metadata, partialApproval?.metadata);
+    if (!params) {
+      const reason = "This app has conflicting metadata settings. Ask your app administrator to check them.";
+      throw new McpCallRefusedError({ reason, message: `Nothing was sent. ${reason}` });
+    }
+    const sessionId = await handshake(url, headers, signal, beforeRequest, partialApproval ? true : undefined);
     const res = await mcpFetch(url, {
       method: "POST",
       headers: baseHeaders(headers, sessionId),
@@ -689,7 +738,7 @@ export async function mcpCallTool(
         jsonrpc: "2.0",
         id: 3,
         method: "tools/call",
-        params: { name: toolName, arguments: args ?? {} },
+        params,
       }),
     }, beforeRequest, () => {
       dispatched = true;
@@ -721,7 +770,8 @@ export async function mcpCallTool(
       throw new Failure(explainRefusal(diagnostic, { fromComposio }));
     }
     const msg = await readRpcMessage(res, 3);
-    if (!msg || (msg.result === undefined && !msg.error)) {
+    if (!msg || (msg.result === undefined && !msg.error) ||
+      (partialApproval && (msg.id !== 3 || msg.jsonrpc !== "2.0"))) {
       throw new Error(`${toolName} returned no JSON-RPC response.`);
     }
     answered = true;
@@ -766,12 +816,14 @@ export async function mcpCallTool(
         truncated: false,
         failure,
         aiOff,
+        ...(partialApproval && refusedUnrequestedFields(result) ? { unrequestedFields: true } : {}),
       };
     }
     return {
       text: text || NO_CONTENT,
       isError: false,
       ...(partly ? { partly } : {}),
+      ...(partialApproval ? { structuredContent: (result as { structuredContent?: unknown } | null)?.structuredContent } : {}),
       truncated,
       answer: wholeAnswer(url, result),
       aiOff,
@@ -1326,6 +1378,7 @@ export function createMcpGatewayTools({
         | ((result: McpCallOutcome) => Promise<void>)
         | undefined;
       let recheck: (() => Promise<RecheckResult>) | undefined;
+      let projection: ApprovedProjection | undefined;
       if (authorize) {
         const decision = await authorize({
           server,
@@ -1340,6 +1393,7 @@ export function createMcpGatewayTools({
         }
         settle = decision.settle;
         recheck = decision.recheck;
+        projection = decision.projection;
       }
       // Access is checked here, after any approval was consumed, and again
       // at every transport hop. A denial before the tools/call request left
@@ -1364,10 +1418,15 @@ export function createMcpGatewayTools({
           server.url,
           server.headers,
           toolName,
-          args,
+          projection ? JSON.parse(projection.arguments) : args,
           {
             beforeRequest: dispatchTo(server),
             ...(recheck ? { beforeCall: recheck } : {}),
+            ...(projection ? {
+              partialApproval: {
+                ...(projection.metaKey ? { metadata: { [projection.metaKey]: projection.approved } } : {}),
+              },
+            } : {}),
             onCallSent: () => {
               callSent = true;
             },
@@ -1380,7 +1439,23 @@ export function createMcpGatewayTools({
         const withAiOff = (answer: string) => (result.aiOff ? `${answer}\n${aiOffFromHere(server.name)}` : answer);
         const approved = settle && failure ? approvedCallFailure(server.name, failure, "answered") : undefined;
         const batch = partly ? batchOutcome(partly) : undefined;
-        await settle?.(approved?.outcome ?? batch ?? { ok: true });
+        let projectedOutcome: McpCallOutcome | undefined;
+        if (projection) {
+          const receipt = confirmedChanges(projection, failure || partly ? undefined : result.structuredContent);
+          const confirmed = receipt.fields.length === projection.approved.length;
+          projectedOutcome = result.unrequestedFields ? {
+            ok: false,
+            reason: "The app turned the request down because the approved fields didn’t match its request.",
+          } : approved?.outcome ?? {
+            ok: confirmed,
+            confirmedFields: receipt.fields,
+            ...(!confirmed ? {
+              delivery: "unknown" as const,
+              reason: receipt.unexpected ? UNEXPECTED_CHANGES : UNCONFIRMED_CHANGES,
+            } : {}),
+          };
+        }
+        await settle?.(projectedOutcome ?? approved?.outcome ?? batch ?? { ok: true });
         // A tool that only turned this call down says nothing about the server.
         if (!failure || isAuthFailure(failure)) {
           await saveServerResult(server, { failure, toolRan: !failure });
@@ -1391,11 +1466,22 @@ export function createMcpGatewayTools({
         await onToolResult({
           server: server.name,
           tool: toolName,
-          ok: !failure && partly?.worked !== 0,
-          ...(failure ? { error: result.text } : partly?.worked === 0 ? { error: batch?.reason } : {}),
+          ok: projectedOutcome?.ok ?? (!failure && partly?.worked !== 0),
+          ...(failure ? { error: result.text } : projectedOutcome?.reason ? { error: projectedOutcome.reason }
+            : partly?.worked === 0 ? { error: batch?.reason } : {}),
           ...(answeredError ? { answeredError } : {}),
           ...(failure ? reconnecting(failure, server.id) : {}),
         });
+        if (projection && projectedOutcome) {
+          const outcome = projectedOutcome.delivery === "unknown" ? "unknown"
+            : projectedOutcome.delivery === "not_sent" ? "cancelled"
+              : projectedOutcome.ok ? "executed" : "failed";
+          const summary = partialApprovalSummary(projection.arguments, {
+            ...projection,
+            confirmed: projectedOutcome.confirmedFields,
+          }, outcome, projectedOutcome.reason);
+          return withAiOff([summary, projectedOutcome.reason].filter(Boolean).join("\n"));
+        }
         if (failure) return withAiOff(failureForModel(server.name, approved?.forModel ?? failure));
         const { text, note } = keptAnswers.view(
           {
@@ -1441,7 +1527,7 @@ export function createMcpGatewayTools({
           }
           // Stopped at the last check before anything left, so the approval
           // closes as not sent and the chip says why.
-          await settle?.({ ok: false, delivery: "not_sent" });
+          await settle?.({ ok: false, delivery: "not_sent", ...(projection ? { reason: error.refusal.reason } : {}) });
           await onToolResult({
             server: server.name,
             tool: toolName,
