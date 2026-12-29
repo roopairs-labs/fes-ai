@@ -16,6 +16,7 @@ import {
   IconRefresh,
 } from "@tabler/icons-react";
 import { api } from "@whirl/backend/convex/_generated/api";
+import { KEY_PROVIDERS } from "@whirl/backend/convex/modelKeys/providers";
 
 import { PaywallView } from "@/components/analytics/paywall-view";
 import {
@@ -83,7 +84,7 @@ const SECONDARY_PILL =
 
 const MODEL_KEY_COPY: Record<
   ModelKeyProblem,
-  { headline: string; subline: string }
+  { headline: string | ((provider: string) => string); subline: string }
 > = {
   no_key: {
     headline: "Add your OpenRouter key to start chatting.",
@@ -94,11 +95,11 @@ const MODEL_KEY_COPY: Record<
     subline: "Add it in Settings > Models, then try again.",
   },
   key_invalid: {
-    headline: "OpenRouter turned down your key.",
+    headline: (provider) => `${provider} turned down your key.`,
     subline: "Paste a fresh one in Settings > Models, then try again.",
   },
   key_unverified: {
-    headline: "We couldn't check your OpenRouter key yet.",
+    headline: (provider) => `We couldn't check your ${provider} key yet.`,
     subline: "Check it again in Settings > Models, then try again.",
   },
 };
@@ -117,8 +118,14 @@ function errorCopy(
         headline: GATE_COPY[error.feature] ?? "That needs a paid plan.",
         subline: "Upgrade to keep going, or switch things up.",
       };
-    case "model_key":
-      return MODEL_KEY_COPY[error.problem];
+    case "model_key": {
+      const { headline, subline } = MODEL_KEY_COPY[error.problem];
+      return {
+        headline:
+          typeof headline === "string" ? headline : headline(KEY_PROVIDERS[error.provider].name),
+        subline,
+      };
+    }
     case "free_cap":
       return freeCapCopy(error.reason, freeCapResets, hasKey);
     case "overload":
@@ -450,9 +457,13 @@ function ErrorBanner({
   failedAt: number;
   onRetry?: () => void;
 }) {
-  const { openPricing, openModelKey } = useView();
+  const { openPricing, openModelKey, openSettings } = useView();
   const gate = error.kind === "gate";
   const modelKey = error.kind === "model_key";
+  /* Only OpenRouter's key has a link of its own. The others are in the same
+     list of keys, near the top of the page. */
+  const goToKey = () =>
+    modelKey && error.provider !== "openrouter" ? openSettings("models") : openModelKey();
   const freeCapResets = useClock((now) => {
     if (error.kind !== "free_cap") return null;
     const resetsAt = freeResetAt(failedAt);
@@ -485,7 +496,7 @@ function ErrorBanner({
         {(modelKey || freeCapped) && (
           <button
             type="button"
-            onClick={openModelKey}
+            onClick={goToKey}
             className={PRIMARY_PILL}
           >
             {!freeCapped ? "Open Settings" : hasKey ? "Check my key" : "Add my key"}

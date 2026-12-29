@@ -246,7 +246,7 @@ export async function finalizeAssistantTurn(
   args: FinalizeAssistantTurnArgs,
 ): Promise<void> {
   const modelKey = args.model as ModelKey;
-  const modelAnalytics = replyModelAnalytics(args.planProvider);
+  const modelAnalytics = replyModelAnalytics(args.planProvider, args.keyProvider);
   const usesPlanOrKeyModel = Boolean(args.planProvider || args.keyProvider);
   const skipBalanceCharge = usesPlanOrKeyModel || args.skipBalanceCharge === true;
   const cost = usesPlanOrKeyModel ? 0 : args.cost;
