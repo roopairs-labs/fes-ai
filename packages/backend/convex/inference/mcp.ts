@@ -4,6 +4,9 @@ import { approvalToolMeta, type ApprovalToolMeta } from "../agentKit/approvalCur
 import { ACCESS_ENDED_TOOL_RESULT } from "./accessGuard";
 import { AccessEndedError, isAccessDenial } from "../membership/accessGate";
 import { isComposioMcpUrl } from "../connectors/composioApi";
+import { createKeptAnswers } from "./appAnswers/keptAnswers";
+import { READ_APP_ANSWER_NAME } from "./appAnswers/notes";
+import type { AppAnswer } from "./appAnswers/shape";
 import {
   approvedCallFailure,
   batchOutcome,
@@ -64,15 +67,9 @@ const REQUEST_TIMEOUT_MS = 8_000;
 const TOOL_NAME = /^[\w./:-]{1,128}$/;
 /** Most tools/list pages read for one listing (MCP pagination). */
 const MAX_LIST_PAGES = 5;
-/** Per-call cap on how much tool output we hand back to the model. */
+/** The most of one answer the model reads at a time. The rest stays within
+ *  its reach for the reply (appAnswers/keptAnswers.ts). */
 const MAX_TOOL_RESULT_CHARS = 16_000;
-/** Our line under an answer the cap cut. A call may change something, so only
- *  one that just looked something up is worth asking for less. */
-const CUT_ANSWER = `FES AI cut this answer at ${MAX_TOOL_RESULT_CHARS.toLocaleString("en-US")} characters, so it isn't all the app sent.`;
-const ASK_FOR_LESS = "fewer items, a narrower search or one page";
-const CUT_ANSWER_NOTE = `${CUT_ANSWER} If the call only looked something up, ask the app for less (${ASK_FOR_LESS}). Never repeat a call that sends or changes something.`;
-/** An approved call runs once, so another lookup is the user's to ask for. */
-const CUT_APPROVED_ANSWER_NOTE = `${CUT_ANSWER} Tell the user you only saw part of it, and don't make another call for the rest in this reply. If this one only looked something up, you may offer a narrower lookup (${ASK_FOR_LESS}).`;
 /** The most of one MCP answer (JSON or SSE) we will buffer: initialize,
  *  tools/list and tools/call alike. A bigger answer is refused unread. */
 export const MAX_MCP_BODY_BYTES = 4 * 1024 * 1024;
@@ -603,6 +600,16 @@ function flattenContent(result: unknown): string {
   return "";
 }
 
+/** Everything in a result that can be read, uncut. Some apps write a sentence in
+ *  the text and put the list itself in `structuredContent`. */
+function wholeAnswer(result: unknown): AppAnswer {
+  const { content, structuredContent } = (result ?? {}) as { content?: unknown; structuredContent?: unknown };
+  const blocks = (Array.isArray(content) ? content : []) as ({ type?: string; text?: unknown } | null)[];
+  const texts = blocks.flatMap((block) => (block?.type === "text" && typeof block.text === "string" ? [block.text] : []));
+  if (structuredContent && !texts.some((text) => /^\s*[[{]/.test(text))) texts.push(JSON.stringify(structuredContent));
+  return { texts, unreadable: blocks.filter((block) => block?.type && block.type !== "text").length };
+}
+
 /** Composio's answer to a call the app refused: `successful: false` at the top.
  *  Further in it is about one item of an answer that worked. */
 function saysUnsuccessful(text: string): boolean {
@@ -621,6 +628,8 @@ export type McpCallResult = {
   partly?: BatchResults;
   /** The answer was longer than the caller's cap and has been clipped. */
   truncated: boolean;
+  /** All of it, unless the call failed. */
+  answer?: AppAnswer;
   failure?: McpFailureDiagnostic;
 };
 
@@ -752,6 +761,7 @@ export async function mcpCallTool(
       isError: false,
       ...(partly ? { partly } : {}),
       truncated,
+      answer: wholeAnswer(result),
     };
   } catch (error) {
     if (error instanceof AccessEndedError) throw error;
@@ -898,6 +908,9 @@ export function createMcpGatewayTools({
   preloadTools: (
     integration: string,
   ) => Promise<{ server: string; toolLines: string[] } | null>;
+  /** What to add to a finished reply when an app's list was only part of it, or
+   *  nothing. */
+  partialListLine: (reply: string) => string;
 } {
   const dispatchTo = (server?: McpServerConfig) => async () =>
     beforeDispatch ? await beforeDispatch(server) : true;
@@ -994,6 +1007,19 @@ export function createMcpGatewayTools({
       ),
       skipped: findServer(skippedServers, integration),
     });
+
+  const keptAnswers = createKeptAnswers<McpServerConfig>({
+    maxChars: MAX_TOOL_RESULT_CHARS,
+    whyNot: async (server) => {
+      try {
+        return (await dispatchTo(server)()) ? null : ACCESS_ENDED_TOOL_RESULT;
+      } catch (error) {
+        if (isAccessDenial(error)) return ACCESS_ENDED_TOOL_RESULT;
+        if (error instanceof McpCallRefusedError) return error.refusal.message;
+        throw error;
+      }
+    },
+  });
 
   const listTool = tool({
     description:
@@ -1307,9 +1333,18 @@ export function createMcpGatewayTools({
           ...(failure ? reconnecting(failure, server.id) : {}),
         });
         if (failure) return failureForModel(server.name, approved?.forModel ?? failure);
-        const framed = frameIntegrationData(server.name, result.text);
-        const note = settle ? CUT_APPROVED_ANSWER_NOTE : CUT_ANSWER_NOTE;
-        const answer = result.truncated ? `${framed}\n${note}` : framed;
+        const { text, note } = keptAnswers.view(
+          {
+            server,
+            request: rawArgs,
+            answer: result.answer ?? { texts: [result.text], unreadable: 0 },
+            partly: Boolean(partly),
+            approved: Boolean(settle),
+          },
+          result,
+        );
+        const framed = frameIntegrationData(server.name, text);
+        const answer = note ? `${framed}\n${note}` : framed;
         return partly && settle ? `${answer}\n${PARTLY_RAN_GUIDANCE}` : answer;
       } catch (error) {
         if (isAccessDenial(error)) return endedForAccess();
@@ -1416,7 +1451,9 @@ export function createMcpGatewayTools({
     tools: {
       [MCP_LIST_TOOLS_NAME]: listTool,
       [MCP_CALL_TOOL_NAME]: callTool,
+      [READ_APP_ANSWER_NAME]: keptAnswers.readTool,
     },
     preloadTools,
+    partialListLine: keptAnswers.missingFrom,
   };
 }

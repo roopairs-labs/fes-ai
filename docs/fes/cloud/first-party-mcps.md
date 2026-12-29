@@ -59,7 +59,8 @@ The UpKeep and Toast servers in the official MCP Registry belong to other compan
 - **Vendor accounts linked on its own pages.** FES AI can't open a link or ask for a password in the middle of a tool call.
 - **One shared set of tools, not a set per vendor.** Nineteen sets would bury the model.
 - **Reads and changes in separate tools.** A tool that does both can never skip the approval card.
-- **Answers within 8 seconds, opening the connection included, and within 16,000 characters.** FES AI stops waiting after 8 seconds and cuts longer answers.
+- **Answers within 8 seconds, opening the connection included, and within 4 MB.** FES AI stops waiting after 8 seconds and refuses a larger answer. The model reads 16,000 characters at a time. It counts, adds up and filters the rest on our server, when the answer is JSON.
+- **Says when a list isn't all there.** `has_more`, `next_cursor` or `total_count` beside the list is enough. Without one, FES AI can only guess from a round number of rows.
 
 ## Roopairs gateway
 

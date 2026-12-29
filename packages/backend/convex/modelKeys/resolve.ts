@@ -21,7 +21,10 @@ export type ModelKeyProblem =
   /** No key of their own, and the shared one doesn't serve locked chats. */
   | "locked_no_key"
   | "key_invalid"
-  | "key_unverified";
+  | "key_unverified"
+  /** Sent to run on their OpenAI or Anthropic key, which can't answer it any
+   *  more: removed, switched off, or the model has left the catalog. */
+  | "key_gone";
 
 export type ResolvedModelKey =
   | { ok: true; apiKey: string; source: "user" | "deployment" }
@@ -55,6 +58,7 @@ const PROBLEM_MESSAGES: Record<ModelKeyProblem, string> = {
     "OpenRouter turned down your saved key. Update it in Settings > Models to keep chatting.",
   key_unverified:
     "We couldn't check your OpenRouter key yet. Open Settings > Models and check it again.",
+  key_gone: "The key this message was for can't answer it any more. Add it again in Settings > Models.",
 };
 
 export function modelKeyProblemMessage(problem: ModelKeyProblem): string {

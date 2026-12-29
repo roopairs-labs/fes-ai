@@ -41,6 +41,9 @@ export function planProblemOf(error: unknown): PlanProblem | null {
   return code ? STREAMED_PROBLEMS[code]! : null;
 }
 
+/** Whether a connected plan from this provider can answer a chat. */
+export const canAnswerChats = (provider: AiPlanProvider) => chatModelFor(provider) !== undefined;
+
 const LIST_LASTS_MS = 60 * 60_000;
 
 export type PlanTurn =

@@ -1,27 +1,15 @@
 "use client";
 
-import {
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   IconArchive,
   IconArrowLeft,
   IconBrain,
-  IconCheck,
   IconChevronDown,
   IconChevronRight,
-  IconEyeFilled,
-  IconFileFilled,
   IconLockFilled,
-  IconPhotoFilled,
   IconSearch,
   IconSparklesFilled,
-  IconStar,
-  IconStarFilled,
 } from "@tabler/icons-react";
 import { AnimatePresence, motion } from "motion/react";
 
@@ -30,33 +18,33 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { clampThinking } from "@/lib/composer-gates";
-import { useModelAccess } from "@/lib/model-access";
 import { useKeyTrouble } from "@/lib/key-trouble";
-import { useFreeTier } from "@/lib/use-free-tier";
 import type { LockedModelPolicy } from "@whirl/backend/convex/lockedPolicy";
 import { filterLockedModels } from "@/lib/locked/locked-models";
-import { useComposerModels } from "@/lib/model-catalog";
 import { useModelFavorites } from "@/lib/model-favorites";
+import { setModelNotice, useModelNotice } from "@/lib/model-notice";
 import type { SetModelPref } from "@/lib/model-pref";
 import { searchModels } from "@/lib/model-search";
 import {
-  DEFAULT_MODEL_KEY,
-  FREE_MODEL_KEY,
   THINKING_LABELS,
   isCustomModelKey,
-  type ComposerModel,
   type ThinkingLevel,
 } from "@/lib/models";
 import { pinRasterPath } from "@/lib/motion";
+import { answeringModel, ownSourceLabel } from "@/lib/own-models";
+import { useComposerLineup } from "@/lib/use-composer-lineup";
+import { useUsablePick } from "@/lib/use-usable-pick";
 import { useView } from "@/lib/view";
+import { CatalogRow } from "./model-menu/catalog-row";
+import { ModelRow, ROW } from "./model-menu/model-row";
+import { PlanTag } from "./model-menu/own-marks";
+import { PlanGroups } from "./model-menu/plan-groups";
 import { filterModels, ModelFilterMenu } from "./model-filter-menu";
 import { ModelGlyph } from "./model-glyph";
 import { ScrollFade, useScrollFades } from "./scroll-fade";
 import { SteppedSlider } from "./stepped-slider";
 import { ToggleSwitch } from "./toggle-switch";
-import { FesLogo } from "./fes-logo";
 import { FreeTierNote } from "./free-tier-note";
 
 const SMALL_WIDTH = 232;
@@ -108,84 +96,6 @@ const GATE = {
   transformTemplate: pinRasterPath,
 } as const;
 
-const ROW =
-  "flex w-full cursor-pointer items-center gap-2 rounded-lg px-2 py-1 text-left text-[13.5px]/5 transition-colors duration-100 hover:bg-accent hover:text-accent-foreground";
-
-function CapabilityIcon({
-  label,
-  children,
-}: {
-  label: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <Tooltip>
-      <TooltipTrigger render={<span className="flex cursor-default items-center" />}>
-        {children}
-      </TooltipTrigger>
-      <TooltipContent>{label}</TooltipContent>
-    </Tooltip>
-  );
-}
-
-/* The whirl-mark badge on white-labeled tiers: no words, just the rings —
-   hover for the point. */
-function MoreUsageBadge() {
-  return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <span className="flex size-5 shrink-0 cursor-default items-center justify-center rounded-full bg-black/[0.06] text-[#595959] dark:bg-white/[0.09] dark:text-[#d4d4d4]" />
-        }
-      >
-        <span className="relative block size-3">
-          <FesLogo size={12} />
-        </span>
-      </TooltipTrigger>
-      <TooltipContent>You get extra usage on this model.</TooltipContent>
-    </Tooltip>
-  );
-}
-
-/* The capability strip under a model's name: one pill of tiny marks
-   (vision, files, thinking, image output), plus the whirl badge on our
-   white-labeled tiers. A model old enough to earn no marks gets no pill —
-   an empty one reads as a rendering glitch. */
-function ModelTags({ model }: { model: ComposerModel }) {
-  const thinks = model.thinkingLevels.some((level) => level !== "none");
-  const hasMarks = model.vision || model.files || thinks || model.imageOutput;
-  if (!hasMarks && !model.whiteLabel) return null;
-  return (
-    <div className="flex flex-wrap items-center gap-1.5">
-      {hasMarks && (
-        <span className="flex h-5 items-center gap-1.5 rounded-full bg-black/[0.05] px-2 text-muted-foreground dark:bg-white/[0.06]">
-          {model.vision && (
-            <CapabilityIcon label="Sees images">
-              <IconEyeFilled size={12} />
-            </CapabilityIcon>
-          )}
-          {model.files && (
-            <CapabilityIcon label="Reads files">
-              <IconFileFilled size={12} />
-            </CapabilityIcon>
-          )}
-          {thinks && (
-            <CapabilityIcon label="Can think">
-              <IconBrain size={12} stroke={2.5} />
-            </CapabilityIcon>
-          )}
-          {model.imageOutput && (
-            <CapabilityIcon label="Makes images">
-              <IconPhotoFilled size={12} />
-            </CapabilityIcon>
-          )}
-        </span>
-      )}
-      {model.whiteLabel && <MoreUsageBadge />}
-    </div>
-  );
-}
-
 /* The composer's model chip. Opens the compact picker — favorited models
    plus the search/thinking gates — which morphs into the full catalog
    (search, capability tags, favorite stars) and back, one surface
@@ -229,20 +139,20 @@ export function ModelSelect({
   /* The catalog scroller's dissolving edges — same treatment as the
      sidebar's thread list, fading from the popover surface. */
   const { scrollRef, onScroll, fades } = useScrollFades();
-  /* Plan + admin restriction list: which models this user may actually
-     pick. Free users get locks and upgrade prompts everywhere else. */
-  const { isPaid, locked, locks } = useModelAccess();
+  /* Static tiers + admin overrides + admin catalog models, cached for
+     instant paint, then what the person's own plans and keys add
+     (lib/use-composer-lineup.ts). Also which of them this user may actually
+     pick: free users get locks and upgrade prompts everywhere else. */
+  const isLockedChat = lockedPolicy !== undefined;
+  const lineup = useComposerLineup(value, isLockedChat);
+  const { allModels, isPaid, locked, locks, freeTier } = lineup;
+  useUsablePick({ value, onValueChange, lineup, isLockedChat });
+  const notice = useModelNotice();
   const { openPricing, openModelKey } = useView();
-  /* On the shared key every reply runs on one fast model (convex/freeTier),
-     whatever is picked, so the picker shows that model and nothing else.
-     The pick itself stays put for when the user adds their own key. */
-  const freeTier = useFreeTier(isPaid);
   const keyTrouble = useKeyTrouble(freeTier !== null);
 
-  /* Static tiers + admin overrides + admin catalog models, cached for
-     instant paint (lib/model-catalog.ts). models[0] is Auto — the fallback
-     when a selected catalog model gets deleted out from under us. */
-  const allModels = useComposerModels();
+  /* models[0] is Auto — the fallback when a selected catalog model gets deleted
+     out from under us. */
   const models = useMemo(
     () =>
       lockedPolicy ? filterLockedModels(allModels, lockedPolicy) : allModels,
@@ -252,32 +162,16 @@ export function ModelSelect({
      one pick across every chat, and walking into a locked one shouldn't
      silently rewrite it. The picker shows the model that will actually
      serve the turn (see effectiveLockedModel), which is models[0] here. */
+  /* On the shared key every reply runs on one fast model (convex/freeTier),
+     whatever is picked, unless the person's own plan or key pays for the pick.
+     The pick itself stays put for when the user adds their own key. */
   const freeModel = freeTier
     ? allModels.find((model) => model.key === freeTier.modelKey)
     : undefined;
-  const current =
-    freeModel ??
-    models.find((model) => model.key === value) ??
-    models[0] ??
-    allModels[0];
-
-  /* Keep the selection legal as the plan resolves: a free user parked on a
-     locked tier (the paid default, or one the admin just restricted) drops
-     to Free; a paid user with Free persisted rides Auto instead, since Free
-     is the one tier they've outgrown. Neither is a pick — they're the app
-     tidying up, so they never count as the user choosing (lib/model-pref). */
-  useEffect(() => {
-    /* A locked chat's restriction is per-thread, not per-preference: the
-       pick stays where the user left it and the send path clamps instead,
-       so leaving the locked chat doesn't leave them on a model they never
-       chose. */
-    if (lockedPolicy) return;
-    const arranged = { explicit: false };
-    if (isPaid === false && locked(value))
-      onValueChange(FREE_MODEL_KEY, arranged);
-    else if (isPaid === true && value === FREE_MODEL_KEY)
-      onValueChange(DEFAULT_MODEL_KEY, arranged);
-  }, [isPaid, locked, value, onValueChange, lockedPolicy]);
+  const picked =
+    models.find((model) => model.key === value) ?? models[0] ?? allModels[0];
+  const current = answeringModel(picked, freeModel);
+  const ownId = useId();
 
   const goUpgrade = () => {
     setOpen(false);
@@ -301,8 +195,10 @@ export function ModelSelect({
      out (attachments stay open; the attach button lives outside this
      picker). */
   const gatesLocked = current.autoGates;
-  /* The free tier never thinks (the server forces it off too). */
-  const thinkingLocked = locks.thinking || freeModel !== undefined;
+  /* The free tier never thinks (the server forces it off too). A reply the
+     person's own plan or key pays for can. */
+  const thinkingLocked =
+    !current.own && (locks.thinking || freeModel !== undefined);
   const searchShown = searchOn && !gatesLocked && !locks.search;
   const thinkingOn = level !== "none" && !gatesLocked && !thinkingLocked;
   const thinkingLabel = thinkingLocked
@@ -320,7 +216,7 @@ export function ModelSelect({
   const [chipWidth, setChipWidth] = useState<number | "auto">("auto");
   useLayoutEffect(() => {
     if (twinRef.current) setChipWidth(twinRef.current.offsetWidth);
-  }, [value, current.name, searchShown, thinkingOn]);
+  }, [value, current.name, current.own?.kind, searchShown, thinkingOn]);
 
   /* The popover's height morph: measure whichever view is live (popLayout
      pops the exiting one out of flow) and let the spring chase it. */
@@ -336,11 +232,19 @@ export function ModelSelect({
   const direction = view === "big" ? 1 : -1;
   const targetWidth = view === "big" ? BIG_WIDTH : SMALL_WIDTH;
 
-  /* Free (key Fast) is the free plan's model — paid users ride Fast/Heavy
-     instead, so it only surfaces once the plan is known to be free. */
-  const visibleModels = models.filter(
-    (model) => model.key !== "Fast" || isPaid === false,
-  );
+  /* Plan models sit in groups of their own. Free (key Fast) is the free plan's
+     model — paid users ride Fast/Heavy instead, so it only surfaces once the
+     plan is known to be free. The free tier reaches its own model and whatever
+     runs on the person's key. */
+  const planModels = models.filter((model) => model.own?.kind === "plan");
+  const keyModels = models.filter((model) => model.own?.kind === "key");
+  const visibleModels = freeModel
+    ? [freeModel, ...keyModels]
+    : models.filter(
+        (model) =>
+          model.own?.kind !== "plan" &&
+          (model.key !== "Fast" || isPaid === false),
+      );
 
   /* The compact picker holds only what's actually usable — free users get
      their Free model plus the upgrade row below. */
@@ -349,13 +253,25 @@ export function ModelSelect({
   );
   /* An empty favorites list would leave a pointless picker — fall back to
      the preset lineup (catalog models stay search-only until starred). */
-  const compactModels = freeModel
+  const usualModels = freeModel
     ? [freeModel]
     : favoriteModels.length > 0
       ? favoriteModels
       : visibleModels.filter(
           (model) => !isCustomModelKey(model.key) && !locked(model.key),
         );
+  /* Without a paid plan, what runs on their key is most of what they have. */
+  const compactModels =
+    freeModel || isPaid === false
+      ? [
+          ...usualModels,
+          ...keyModels.filter(
+            (model) => !model.legacy && !usualModels.includes(model),
+          ),
+        ]
+      : usualModels;
+  /* Only a list that outgrows the small view scrolls. */
+  const longList = planModels.length > 0 || compactModels.length > 8;
 
   /* Browsing folds legacy models behind a count row at the foot of the
      list; a typed query searches everything, legacy included (sorted
@@ -368,6 +284,14 @@ export function ModelSelect({
   const legacyModels = trimmed
     ? []
     : filtered.filter((model) => model.legacy);
+  const filteredPlans = filterModels(planModels, providerFilter, capabilityFilters);
+  const planMatches = trimmed
+    ? searchModels(filteredPlans, trimmed)
+    : filteredPlans;
+
+  /* On the free tier the pick may not be what answers, so the check mark goes
+     by the model that does. */
+  const selectedKey = freeModel ? current.key : value;
 
   /* Deliberately keeps the popover open — picking a model is often step
      one of also setting the gates or stars; dismissal is a click-away. */
@@ -378,6 +302,8 @@ export function ModelSelect({
       open={open}
       onOpenChange={(next) => {
         setOpen(next);
+        /* Seen once is enough. */
+        if (!next && open) setModelNotice(null);
         if (next) {
           setView("small");
           setQuery("");
@@ -390,6 +316,7 @@ export function ModelSelect({
     >
       <PopoverTrigger
         aria-label="Choose model"
+        aria-describedby={current.own ? ownId : undefined}
         className="relative flex h-9 shrink-0 cursor-pointer items-center rounded-full px-3 text-[13.5px]/4 font-medium text-muted-foreground transition-colors duration-150 hover:bg-black/[0.05] hover:text-foreground data-popup-open:bg-black/[0.05] data-popup-open:text-foreground dark:hover:bg-white/[0.06] dark:data-popup-open:bg-white/[0.06]"
       >
         {/* The width twin: identical content at rest pose, never visible. */}
@@ -401,6 +328,7 @@ export function ModelSelect({
           <span className="flex items-center gap-1.5">
             <ModelGlyph model={current} size={15} className="shrink-0" />
             {current.name}
+            <PlanTag model={current} />
           </span>
           {searchShown && <IconSearch size={12} className="ml-1.5" />}
           {thinkingOn && <IconBrain size={12} className="ml-1.5" />}
@@ -419,6 +347,7 @@ export function ModelSelect({
             >
               <ModelGlyph model={current} size={15} className="shrink-0" />
               {current.name}
+              <PlanTag model={current} />
             </motion.span>
           </AnimatePresence>
           <AnimatePresence initial={false}>
@@ -444,6 +373,11 @@ export function ModelSelect({
             )}
           </AnimatePresence>
         </motion.span>
+        {current.own && (
+          <span id={ownId} className="sr-only">
+            {current.name} on {ownSourceLabel(current.own)}
+          </span>
+        )}
       </PopoverTrigger>
       {/* Solid like the user menu — the capability pills and tags get
           muddy over any see-through at all. */}
@@ -472,8 +406,17 @@ export function ModelSelect({
               >
                 {view === "small" ? (
                   <div className="p-1">
-                    {/* Nothing to search on the free tier: one model serves it. */}
-                    {!freeModel && (
+                    {notice && (
+                      <p
+                        role="status"
+                        className="px-2 py-1.5 text-xs/4 text-muted-foreground"
+                      >
+                        {notice}
+                      </p>
+                    )}
+                    {/* Nothing to search on the free tier until there's more
+                        than its one model. */}
+                    {(!freeModel || keyModels.length > 0) && (
                       <>
                         <button
                           type="button"
@@ -490,33 +433,33 @@ export function ModelSelect({
                         <div className="my-1 h-px bg-border" />
                       </>
                     )}
-                    {compactModels.map((model) => (
-                      <button
-                        key={model.key}
-                        type="button"
-                        className={ROW}
-                        onClick={() => selectModel(model.key)}
-                      >
-                        <ModelGlyph
+                    <div className={longList ? "max-h-64 overflow-y-auto" : undefined}>
+                      {compactModels.map((model) => (
+                        <ModelRow
+                          key={model.key}
                           model={model}
-                          size={15}
-                          className="shrink-0 text-muted-foreground"
+                          selected={current.key === model.key}
+                          onSelect={() => selectModel(model.key)}
                         />
-                        {model.name}
-                        {current.key === model.key && (
-                          <IconCheck
-                            size={14}
-                            className="ml-auto shrink-0 text-muted-foreground"
-                          />
-                        )}
-                      </button>
-                    ))}
+                      ))}
+                      <PlanGroups
+                        models={planModels}
+                        selectedKey={current.key}
+                        onSelect={selectModel}
+                      />
+                    </div>
                     {/* Free plans get their model and a way up — the rest
                         of the lineup waits behind this row. */}
                     {freeTier && (
                       <FreeTierNote
                         freeTier={freeTier}
                         modelName={freeModel?.fullName}
+                        own={
+                          current.own && {
+                            modelName: current.name,
+                            source: ownSourceLabel(current.own),
+                          }
+                        }
                         keyTrouble={keyTrouble}
                         rowClassName={ROW}
                         onGoToKey={goToKey}
@@ -643,20 +586,27 @@ export function ModelSelect({
                       className="h-56 overflow-y-auto [scrollbar-gutter:stable]"
                     >
                     <div className="flex min-h-full flex-col">
-                    {catalog.length === 0 && legacyModels.length === 0 && (
-                      <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">
-                        {trimmed ? (
-                          <>No models match &quot;{query.trim()}&quot;</>
-                        ) : (
-                          "No models match those filters"
-                        )}
-                      </div>
-                    )}
+                    <PlanGroups
+                      models={planMatches}
+                      selectedKey={selectedKey}
+                      onSelect={selectModel}
+                    />
+                    {catalog.length === 0 &&
+                      legacyModels.length === 0 &&
+                      planMatches.length === 0 && (
+                        <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">
+                          {trimmed ? (
+                            <>No models match &quot;{query.trim()}&quot;</>
+                          ) : (
+                            "No models match those filters"
+                          )}
+                        </div>
+                      )}
                     {catalog.map((model) => (
                       <CatalogRow
                         key={model.key}
                         model={model}
-                        selected={value === model.key}
+                        selected={selectedKey === model.key}
                         isLocked={locked(model.key)}
                         favorite={favorites.has(model.key)}
                         onSelect={() => selectModel(model.key)}
@@ -690,7 +640,7 @@ export function ModelSelect({
                             <CatalogRow
                               key={model.key}
                               model={model}
-                              selected={value === model.key}
+                              selected={selectedKey === model.key}
                               isLocked={locked(model.key)}
                               favorite={favorites.has(model.key)}
                               onSelect={() => selectModel(model.key)}
@@ -717,84 +667,5 @@ export function ModelSelect({
         </motion.div>
       </PopoverContent>
     </Popover>
-  );
-}
-
-/* One catalog list row: the model button (a locked row still shows off the
-   model — the click just leads to billing instead of selecting) plus the
-   favorite star. Shared by the main list and the legacy shelf. */
-function CatalogRow({
-  model,
-  selected,
-  isLocked,
-  favorite,
-  onSelect,
-  onUpgrade,
-  onToggleFavorite,
-}: {
-  model: ComposerModel;
-  selected: boolean;
-  isLocked: boolean;
-  favorite: boolean;
-  onSelect: () => void;
-  onUpgrade: () => void;
-  onToggleFavorite: () => void;
-}) {
-  return (
-    <div className="group/model relative">
-      <button
-        type="button"
-        onClick={() => (isLocked ? onUpgrade() : onSelect())}
-        className={`flex w-full cursor-pointer flex-col gap-1 rounded-lg px-2 py-1.5 text-left transition-colors duration-100 hover:bg-accent ${
-          isLocked ? "pr-20" : "pr-10"
-        }`}
-      >
-        <span
-          className={`flex items-center gap-2 text-[13.5px]/5 font-medium ${
-            isLocked ? "text-muted-foreground" : ""
-          }`}
-        >
-          <ModelGlyph
-            model={model}
-            size={15}
-            className="shrink-0 text-muted-foreground"
-          />
-          <span className="truncate">{model.fullName ?? model.name}</span>
-          {isLocked && (
-            <IconLockFilled
-              size={13}
-              className="shrink-0 text-muted-foreground"
-            />
-          )}
-          {selected && (
-            <IconCheck size={14} className="shrink-0 text-muted-foreground" />
-          )}
-        </span>
-        <ModelTags model={model} />
-      </button>
-      {isLocked ? (
-        <button
-          type="button"
-          onClick={onUpgrade}
-          className="absolute top-2 right-1.5 flex h-5 cursor-pointer items-center rounded-full bg-black/[0.05] px-2 text-[11px] font-medium text-foreground transition-[background-color,scale] duration-150 hover:bg-black/[0.09] active:scale-95 dark:bg-white/[0.06] dark:hover:bg-white/[0.1]"
-        >
-          Upgrade
-        </button>
-      ) : (
-        <button
-          type="button"
-          aria-label={
-            favorite
-              ? `Unpin ${model.name} from the model menu`
-              : `Pin ${model.name} to the model menu`
-          }
-          aria-pressed={favorite}
-          onClick={onToggleFavorite}
-          className="absolute top-1.5 right-1.5 flex size-6 cursor-pointer items-center justify-center rounded-lg text-muted-foreground transition-[background-color,color,scale] duration-150 hover:bg-black/[0.05] hover:text-foreground active:scale-90 dark:hover:bg-white/[0.06]"
-        >
-          {favorite ? <IconStarFilled size={14} /> : <IconStar size={14} />}
-        </button>
-      )}
-    </div>
   );
 }

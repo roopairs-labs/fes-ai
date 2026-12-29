@@ -666,6 +666,7 @@ export const getRequestForStream = internalQuery({
       status: assistant.status,
       threadId: assistant.threadId,
       model: assistant.model ?? "Auto",
+      ownKey: assistant.ownKey,
       thinking: assistant.thinking ?? false,
       search: assistant.search ?? false,
       // Incognito turns still cost money (the user is billed normally), but the

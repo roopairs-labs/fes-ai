@@ -5,6 +5,7 @@ import { components, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { billingWorkspaceAtSend } from "./billing/workspace";
+import type { DirectProvider } from "./inference/directNames";
 import { isApproved } from "./integrationListing";
 import { profileFor } from "./membership/guard";
 import {
@@ -334,6 +335,7 @@ export async function appendUserTurn(
     copied = false,
     sentAs,
     queuedBillingWorkspace,
+    ownKey,
   }: {
     threadId: Id<"threads">;
     userId: string;
@@ -353,6 +355,8 @@ export async function appendUserTurn(
     /** What the sending tab said about this send. */
     sentAs?: SentAs;
     queuedBillingWorkspace?: { workspaceId: Id<"workspaces"> | undefined };
+    /** Whose saved key the reply is for (modelKeys/sentOn.ts). */
+    ownKey?: DirectProvider | null;
   },
 ) {
   const row = userMessageRow({ threadId, userId, content, attachments, mentions, skillMentions, now, approvalId, sentAs });
@@ -393,6 +397,7 @@ export async function appendUserTurn(
     model,
     thinking: options?.thinking ?? false,
     search: options?.search ?? false,
+    ...(ownKey === undefined ? {} : { ownKey }),
     // The reply carries its send's id too: findSentTurn matches on it,
     // since two sends in the same ms interleave their rows (user rows at
     // `now`, replies at `now + 1`).
