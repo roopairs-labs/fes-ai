@@ -19,11 +19,15 @@ export async function checkOpenRouterKey(apiKey: string): Promise<KeyCheck> {
   } catch {
     return "unreachable";
   }
-  if (response.status === 401 || response.status === 403) return "invalid";
-  if (!response.ok) return "unreachable";
+  if (response.status === 401) return "invalid";
   const body = (await readJsonCapped(response).catch(() => null)) as {
     data?: { is_management_key?: boolean };
+    error?: unknown;
   } | null;
+  if (response.status === 403 && body?.error) return "invalid";
+  // Anything without the key's details isn't OpenRouter's answer about it, as
+  // when a page comes back from something in between.
+  if (!response.ok || !body?.data || typeof body.data !== "object") return "unreachable";
   // A management key can create keys but can't run a model.
-  return body?.data?.is_management_key === true ? "invalid" : "valid";
+  return body.data.is_management_key === true ? "invalid" : "valid";
 }
