@@ -3,7 +3,7 @@ import { APICallError, type LanguageModelMiddleware } from "ai";
 import type { DirectProvider } from "../inference/directModel";
 import { isProviderError, ProviderStreamError, providerStreamError, retryTiming } from "../inference/turnErrors";
 import { directRefusalMessage } from "./refusals";
-import { KEY_PROVIDERS } from "./providers";
+import { keyRefusalWords } from "./refusalWords";
 
 type Middleware = Required<LanguageModelMiddleware>;
 type Streamed = Awaited<ReturnType<Middleware["wrapStream"]>>;
@@ -17,8 +17,7 @@ type Part = Streamed["stream"] extends ReadableStream<infer P> ? P : never;
 function plain(provider: DirectProvider, error: unknown): unknown {
   if (!isProviderError(error)) return error;
   const message =
-    directRefusalMessage(provider, error) ??
-    `${KEY_PROVIDERS[provider].name} couldn't answer this request. Try again, or pick another model.`;
+    directRefusalMessage(provider, error) ?? keyRefusalWords(provider, "no_answer");
   if (!APICallError.isInstance(error)) {
     return new ProviderStreamError(
       message,

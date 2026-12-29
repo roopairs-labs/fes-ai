@@ -17,6 +17,8 @@ const WORDS = {
     `${KEY_PROVIDERS[provider].name} is limiting how much your key can do right now. Wait a minute and try again, or pick another model.`,
   not_allowed: (provider: DirectProvider) =>
     `${KEY_PROVIDERS[provider].name} won't let your key use this model. Check what the key is allowed to do at ${KEY_PROVIDERS[provider].keysPage}, or pick another model.`,
+  no_answer: (provider: DirectProvider) =>
+    `${KEY_PROVIDERS[provider].name} couldn't answer this request. Try again, or pick another model.`,
 };
 
 export const keyRefusalWords = (provider: DirectProvider, why: keyof typeof WORDS) => WORDS[why](provider);
