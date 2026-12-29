@@ -1,6 +1,9 @@
 import { defineTable } from "convex/server";
 import { v, type Infer } from "convex/values";
 
+import { modelKeyProvider } from "../modelKeys/tables";
+import { companyKeyFunding } from "../workspaceModelKeys/tables";
+
 /* The AI plans people connect to their own account. Tokens are encrypted for
    one person and provider (vault.ts), are only read on the server, and are
    never part of what the browser gets (connections.ts). */
@@ -55,6 +58,33 @@ export const connectionProvider = v.union(
   v.literal("anthropic"),
 );
 export type ConnectionProvider = Infer<typeof connectionProvider>;
+
+/** What to do when a plan or key runs out (runOut.ts). Until someone says, "ask". */
+export const runOutChoice = v.union(v.literal("ask"), v.literal("next"), v.literal("credits"));
+export type RunOutChoice = Infer<typeof runOutChoice>;
+
+/** A plan or a key, by whose it is. */
+export const connectionRef = v.object({
+  kind: v.union(v.literal("plan"), v.literal("key")),
+  provider: connectionProvider,
+});
+export type ConnectionRef = Infer<typeof connectionRef>;
+
+/** Kept on a reply that moved on because its plan or key ran out. */
+export const switchedReply = v.object({
+  /** Everything that ran out, first to last. */
+  ranOut: v.array(connectionRef),
+  to: v.union(connectionRef, v.object({ kind: v.literal("credits") })),
+  /** What it was sent with, which Try again goes back to. */
+  sent: v.object({
+    model: v.optional(v.string()),
+    ownKey: v.optional(v.union(modelKeyProvider, v.null())),
+    companyKey: v.optional(companyKeyFunding),
+  }),
+  /** The runs it moved off. A Stop pressed on one still counts. */
+  replaced: v.array(v.string()),
+});
+export type SwitchedReply = Infer<typeof switchedReply>;
 
 export const planModel = v.object({
   id: v.string(),
@@ -116,10 +146,12 @@ export const aiPlanTables = {
     agreedAt: v.number(),
   }).index("by_userId_and_provider_and_wording", ["userId", "provider", "wording"]),
 
-  /* The order someone arranged their plans and keys in (order.ts). */
+  /* The order someone arranged their plans and keys in (order.ts), and what
+     to do when one of them runs out (runOut.ts). */
   aiPlanOrders: defineTable({
     userId: v.string(),
     order: v.array(connectionProvider),
+    whenRunOut: v.optional(runOutChoice),
   }).index("by_userId", ["userId"]),
 
   /* Tokens whose connection is gone, until the provider has revoked them

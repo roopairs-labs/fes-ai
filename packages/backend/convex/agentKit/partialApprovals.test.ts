@@ -46,13 +46,15 @@ afterEach(() => {
 async function setup(options: {
   config?: object | null;
   input?: Record<string, unknown>;
+  toolName?: string;
   toolSchema?: object;
   response?: (params: { arguments: Record<string, unknown> }) => unknown;
   protocol?: string;
 } = {}) {
+  const name = options.toolName ?? tool;
   vi.useFakeTimers();
   vi.stubEnv("FES_CONNECTED_APPS", options.config === null ? "" :
-    JSON.stringify([{ mcpUrl, partialApprovals: { [tool]: options.config ?? standard } }]));
+    JSON.stringify([{ mcpUrl, partialApprovals: { [name]: options.config ?? standard } }]));
   const t = convexTest(schema, modules);
   streaming.register(t);
   const person = t.withIdentity(user);
@@ -77,7 +79,7 @@ async function setup(options: {
       case "notifications/initialized": return new Response(null, { status: 202 });
       case "tools/list": return reply({
         tools: [{
-          name: tool,
+          name,
           inputSchema: schemaOnWire,
           description: "Update a job",
           _meta: { "example.com/partialApproval": { changes: "spoofed", metaKey: "spoofed/key" } },
@@ -129,24 +131,158 @@ async function setup(options: {
       ? person.mutation(api.agentFieldApprovals.approveFields, { approvalId, decision, approvedFields })
       : person.mutation(api.agentApprovals.decideApproval, { approvalId, decision });
   };
-  const dispatch = async () => {
+  const prepareDispatch = async () => {
     const approvalId = await id();
     const row = await t.run((ctx) => ctx.db.get(approvalId));
     if (!row?.continuationStreamId) throw new Error("Expected the approval to start a continuation.");
     const { turn, call } = await toolsFor(row.continuationStreamId);
-    const result = await runApprovedCall(turn.approvedCall!, call);
-    return { result, messages: withApprovedResult(turn.messages as ModelMessage[], turn.approvedCall!, result) };
+    return async () => {
+      const result = await runApprovedCall(turn.approvedCall!, call);
+      return { result, messages: withApprovedResult(turn.messages as ModelMessage[], turn.approvedCall!, result) };
+    };
   };
+  const dispatch = async () => (await prepareDispatch())();
   const ask = async ({ list = false } = {}) => {
     const { call, list: listTools } = await toolsFor(first.streamId);
     const toolOptions = { toolCallId: "job-1042", messages: [], context: undefined };
     if (list) await listTools({ integration }, toolOptions);
-    const result = await call({ integration, tool, arguments: JSON.stringify(options.input ?? proposed) }, toolOptions);
+    const result = await call({ integration, tool: name, arguments: JSON.stringify(options.input ?? proposed) }, toolOptions);
     await t.mutation(internal.inference.setAssistantStatus, { assistantId: first.assistantId, status: "complete" });
     return result;
   };
-  return { t, sent, decide, dispatch, ask, card, id, replaceSchema: (next: object) => { schemaOnWire = next; } };
+  return { t, sent, decide, dispatch, prepareDispatch, ask, card, id, replaceSchema: (next: object) => { schemaOnWire = next; } };
 }
+
+const oneJob = {
+  action: "update", params: { id: "fixture_job_1042" },
+  body: { title: "Cooling inspection", note: "Ask Lee", crew_message: "Bring spare filters" },
+};
+const oneItem = {
+  action: "update", params: { id: 26 },
+  body: { description: "Air filter", unit_price: "38.500", unit_cost: "7.000" },
+};
+const scopedSetting = (fields: string[] | "scalars") => ({
+  singleRecord: {
+    changes: "body", metaKey, fixed: { action: "update" },
+    recordId: ["params", "id"], fields,
+  },
+});
+const changeToolSchema = {
+  type: "object",
+  required: ["action", "body"],
+  properties: {
+    action: { type: "string" },
+    params: { type: "object" },
+    body: { type: "object", minProperties: 1 },
+  },
+};
+
+test.each([
+  ["jobs_change", oneJob, ["title", "note", "crew_message"], { note: "Ask Lee" }],
+  ["catalog_change", oneItem, ["description", "unit_price", "unit_cost"], { description: "Air filter", unit_price: "38.500" }],
+] as const)("a single %s update sends only selected scalars and the exact record ID", async (toolName, input, fields, body) => {
+  const session = await setup({
+    toolName, input, toolSchema: changeToolSchema, config: scopedSetting([...fields]),
+    response: ({ arguments: args }) => ({
+      content: [{ type: "text", text: "The fixture accepted the change." }],
+      structuredContent: { appliedChanges: args.body },
+    }),
+  });
+  await session.ask();
+  expect(await session.card()).toMatchObject({
+    partialApproval: { changes: "body", fields: [...fields].sort() },
+  });
+  expect(session.sent).toEqual([]);
+  const selected = Object.keys(body).sort();
+  expect(await session.decide(selected)).toEqual({ status: "approved" });
+  await session.dispatch();
+  expect(session.sent).toEqual([{
+    name: toolName, arguments: { ...input, body },
+    _meta: { [metaKey]: selected },
+  }]);
+  expect(await session.card()).toMatchObject({ partialApproval: { approved: selected, confirmed: selected } });
+});
+
+test.each([
+  ["create", { ...oneJob, action: "create", params: {} }],
+  ["schedule", { action: "schedule", params: { job_id: oneJob.params.id }, body: {
+    begins_at: "2027-01-06T09:00:00-08:00", hours: "01:30", crew: [11, 12],
+  } }],
+  ["complete", { action: "complete", params: { job_id: oneJob.params.id },
+    body: { no_signoff: true, reason: "Nobody on site" } }],
+  ["save_summary", { action: "save_summary", params: { job_id: oneJob.params.id },
+    body: { materials: [{ id: 11, price: "140.00" }], dispatch_message: "Bring a ladder" } }],
+  ["missing action", { params: oneJob.params, body: oneJob.body }],
+  ["a list change", { ...oneJob, body: { ...oneJob.body, note: [{ id: "fixture_line", quantity: 1 }] } }],
+  ["a scalar array", { ...oneJob, body: { ...oneJob.body, note: ["first", "second"] } }],
+  ["a nested object", { ...oneJob, body: { ...oneJob.body, note: { summary: "fixture" } } }],
+  ["bulk action", { ...oneJob, params: { ids: ["fixture_one", "fixture_two"] } }],
+  ["an array in the ID field", { ...oneJob, params: { id: ["fixture_one"] } }],
+  ["a comma-separated ID", { ...oneJob, params: { id: "fixture_one,fixture_two" } }],
+  ["a wildcard ID", { ...oneJob, params: { id: "*" } }],
+  ["bulk field beside a single ID", { ...oneJob, params: { ...oneJob.params, all: true } }],
+  ["a second mutable argument", { ...oneJob, query: { select: "all" } }],
+  ["a scalar outside the field list", { ...oneJob, body: { ...oneJob.body, unlisted: 4 } }],
+])("%s keeps exact whole-call approval with no requested-fields metadata", async (_name, input) => {
+  const session = await setup({
+    toolName: "jobs_change", input, toolSchema: changeToolSchema, config: scopedSetting(["title", "note", "crew_message"]),
+  });
+  await session.ask();
+  expect(await session.card()).toMatchObject({ arguments: canonicalArguments(JSON.stringify(input)) });
+  expect((await session.card())?.partialApproval).toBeUndefined();
+  expect(session.sent).toEqual([]);
+  await expect(session.decide(["title"])).rejects.toThrow("does not accept a selection of fields");
+  expect(await session.decide()).toEqual({ status: "approved" });
+  await session.dispatch();
+  expect(session.sent).toEqual([{ name: "jobs_change", arguments: input }]);
+});
+
+test.each([
+  { ...scopedSetting("scalars"), changes: "body" },
+  { singleRecord: { ...scopedSetting("scalars").singleRecord, fields: [] } },
+  { singleRecord: { ...scopedSetting("scalars").singleRecord, recordId: ["action"] } },
+  { singleRecord: { ...scopedSetting("scalars").singleRecord, listMode: "positional-patch" } },
+  { singleRecord: { ...scopedSetting("scalars").singleRecord, fixed: {} } },
+  { singleRecord: { ...scopedSetting("scalars").singleRecord, fixed: { action: ["update"] } } },
+  { changes: "body", scope: { fixed: { action: "update" } } },
+  { changes: "body", metaKey: "invalid" },
+])("an unreadable rule never becomes a looser field approval", async (config) => {
+  const session = await setup({ input: oneJob, toolSchema: changeToolSchema, config });
+  await session.ask();
+  expect(await session.card()).toMatchObject({ arguments: canonicalArguments(JSON.stringify(oneJob)) });
+  expect((await session.card())?.partialApproval).toBeUndefined();
+  expect(session.sent).toEqual([]);
+});
+
+test("scalar mode compares fixed arguments by value and preserves falsy changes", async () => {
+  const input = {
+    action: "update", merge: false, params: { id: "fixture_1" },
+    body: { active: false, quantity: 0, assignee: null },
+  };
+  const session = await setup({
+    input, toolSchema: changeToolSchema,
+    config: { singleRecord: { ...scopedSetting("scalars").singleRecord, fixed: { action: "update", merge: false } } },
+  });
+  await session.ask();
+  expect((await session.card())?.partialApproval?.fields).toEqual(["active", "assignee", "quantity"]);
+  expect(await session.decide(["active", "assignee", "quantity"])).toEqual({ status: "approved" });
+  await session.dispatch();
+  expect(session.sent).toEqual([{ name: tool, arguments: input, _meta: { [metaKey]: ["active", "assignee", "quantity"] } }]);
+});
+
+test("changing a rule after selection cancels it rather than dispatching the full call", async () => {
+  const session = await setup({
+    input: oneJob, toolSchema: changeToolSchema, config: scopedSetting("scalars"),
+  });
+  await session.ask();
+  expect((await session.card())?.partialApproval?.fields).toEqual(["crew_message", "note", "title"]);
+  expect(await session.decide(["title"])).toEqual({ status: "approved" });
+  const dispatch = await session.prepareDispatch();
+  vi.stubEnv("FES_CONNECTED_APPS", JSON.stringify([{ mcpUrl, partialApprovals: { [tool]: scopedSetting(["note"]) } }]));
+  await dispatch();
+  expect(await session.card()).toMatchObject({ outcome: "cancelled", reason: expect.stringContaining("settings changed") });
+  expect(session.sent).toEqual([]);
+});
 
 test("only the winner of two tabs can send its exact selection, and the saved outcome is immutable", async () => {
   const session = await setup({

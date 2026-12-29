@@ -4,6 +4,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, jest, test } from "
 import { act, useEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import type { SaveDocument } from "./document-sync";
+import { forgetDocuments, hasUnsavedText } from "./unsaved-documents";
 import { useDocumentText } from "./use-document-text";
 
 /* FES AI and the person write in the same document, and what both write
@@ -97,7 +98,10 @@ beforeEach(() => {
   documentId = `document ${Number(documentId.split(" ")[1]) + 1}`;
   root = createRoot(container);
 });
-afterEach(close);
+afterEach(() => {
+  close();
+  forgetDocuments();
+});
 afterAll(() => {
   jest.useRealTimers();
   Object.assign(page, realPage);
@@ -266,6 +270,56 @@ test("a failed save shows until it goes through", async () => {
   await saved(1);
   expect(sent()).toEqual(["a", "a"]);
   expect(seen.failed).toBe(false);
+});
+
+test("after Try again it says so until the server has it", async () => {
+  open("");
+  type("a");
+  pause();
+  await refused(0);
+  act(() => seen.retry());
+  expect(seen).toMatchObject({ failed: true, retrying: true });
+  await refused(1);
+  expect(seen).toMatchObject({ failed: true, retrying: false });
+  act(() => seen.retry());
+  await saved(2);
+  expect(seen).toMatchObject({ failed: false, retrying: false });
+});
+
+test("Try again has nothing to send once what was typed is taken back", async () => {
+  open("");
+  type("a");
+  pause();
+  await refused(0);
+  type("");
+  act(() => seen.retry());
+  expect(sent()).toEqual(["a"]);
+  expect(seen).toMatchObject({ failed: false, retrying: false });
+});
+
+test("the page holds unsaved text from the first key until the server has it", async () => {
+  open("Freezer");
+  expect(hasUnsavedText()).toBe(false);
+  type("Freezer, belt ordered");
+  expect(hasUnsavedText()).toBe(true);
+  pause();
+  expect(hasUnsavedText()).toBe(true);
+  await refused(0);
+  expect(hasUnsavedText()).toBe(true);
+  close();
+  await refused(1);
+  expect(hasUnsavedText()).toBe(true);
+  openAgain("Freezer");
+  pause();
+  await saved(2);
+  expect(hasUnsavedText()).toBe(false);
+});
+
+test("the next person on the page has nothing unsaved of the last one", () => {
+  open("");
+  type("a");
+  forgetDocuments();
+  expect(hasUnsavedText()).toBe(false);
 });
 
 test("a failed edit and a newer version are put together", async () => {

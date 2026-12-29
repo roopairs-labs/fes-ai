@@ -4,7 +4,12 @@
    a request. */
 
 /** Two whole lines, compared letter for letter. */
-export type AnswerBlock = { start: string; end: string };
+export type AnswerBlock = {
+  start: string;
+  end: string;
+  /** The app's tools that can answer without a block, by their exact names. */
+  toolsWithout?: string[];
+};
 
 export type BlockAnswer =
   | {
@@ -22,10 +27,15 @@ const MAX_MARKER_CHARS = 200;
 /** The app's `answerBlock` setting, or null when it isn't two different lines. */
 export function parseAnswerBlock(raw: unknown): AnswerBlock | null {
   if (typeof raw !== "object" || raw === null) return null;
-  const { start, end } = raw as Record<string, unknown>;
+  const { start, end, toolsWithout } = raw as Record<string, unknown>;
   const isMarker = (value: unknown): value is string =>
     typeof value === "string" && value.trim() === value && value.length > 0 && value.length <= MAX_MARKER_CHARS && !/[\r\n]/.test(value);
-  return isMarker(start) && isMarker(end) && start !== end ? { start, end } : null;
+  if (!isMarker(start) || !isMarker(end) || start === end) return null;
+  const isName = (value: unknown): value is string => typeof value === "string" && value.length > 0;
+  if (Array.isArray(toolsWithout) && toolsWithout.every(isName)) return { start, end, toolsWithout };
+  // Without the list, a missing block is still never taken for an answer.
+  if (toolsWithout !== undefined) console.warn("[connected apps] an answerBlock's toolsWithout can't be read, so it is ignored");
+  return { start, end };
 }
 
 /** What the block holds. Some apps put a Markdown code fence around the JSON,

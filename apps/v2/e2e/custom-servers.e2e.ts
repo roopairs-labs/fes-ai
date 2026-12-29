@@ -18,7 +18,7 @@ async function openServers(page: Page) {
 
 async function fillIn(page: Page, url: string) {
   await press(page, "Add server");
-  await card(page).getByLabel("Name").fill("Tracker");
+  await card(page).getByLabel("Name").fill("Boiler Log");
   await card(page).getByLabel("Server URL").fill(url);
 }
 
@@ -42,21 +42,21 @@ test("someone adds their own server with a key, and a chat uses it", async ({ pa
   await expect(row(page)).toHaveText(/Connected just now$/);
 
   const question = `Which boiler is due, ${project.name}?`;
-  const list = { tool: "mcp_list_tools", input: { integration: "Tracker" } };
-  const call = { tool: "mcp_call_tool", input: { integration: "Tracker", tool: "find_assets", arguments: "{}" } };
+  const list = { tool: "mcp_list_tools", input: { integration: "Boiler Log" } };
+  const call = { tool: "mcp_call_tool", input: { integration: "Boiler Log", tool: "find_assets", arguments: "{}" } };
   await setReply({ to: question, steps: [list, call, { text: "Approve the search and I'll look." }] });
   /* What the model reads once the person approves. The search has run by then. */
   await setReply({
-    to: 'Approved. FES AI runs "find_assets" on Tracker itself.',
+    to: 'Approved. FES AI runs "find_assets" on Boiler Log itself.',
     steps: [{ text: "Boiler 4, on Friday." }],
   });
   await page.goto("/");
   await page.getByPlaceholder("Ask anything").fill(question);
   await page.getByPlaceholder("Ask anything").press("Enter");
-  await expect(page.getByText("Use “Find assets” in Tracker (tracker.e2e.invalid)")).toBeVisible();
+  await expect(page.getByText("Use “Find assets” in Boiler Log (tracker.e2e.invalid)")).toBeVisible();
   await page.getByRole("button", { name: "Approve", exact: true }).click();
   await expect(page.getByText("Boiler 4, on Friday.")).toBeVisible();
-  await expect(page.getByText("Approved: Use “Find assets” in Tracker.")).toBeVisible();
+  await expect(page.getByText("Approved: Use “Find assets” in Boiler Log.")).toBeVisible();
   await expect(page.getByText("You approved this. It ran.")).toBeVisible();
 
   await openServers(page);
@@ -72,7 +72,7 @@ test("a server saved without a test says so, and a new address that was tested s
   /* Only an answer from the server says it's connected. */
   await expect(added).toHaveText(/Not tested yet$/);
 
-  await press(page, "Edit Tracker");
+  await press(page, "Edit Boiler Log");
   await card(page).getByLabel("Server URL").fill("https://fes.directory/mcp");
   await press(page, "Test connection");
   await expect(card(page).getByRole("status")).toHaveText(/^Connected · \d+ tools/);
@@ -92,14 +92,14 @@ test("someone signs in to their own server", async ({ page, context, signIn }) =
   await expect(row(page)).toHaveText(/Not connected yet$/);
 
   const popups = page.waitForEvent("popup");
-  await press(page, "Connect Tracker");
+  await press(page, "Connect Boiler Log");
   const popup = await popups;
   const closed = popup.waitForEvent("close");
   await popup.getByRole("link", { name: "Allow FES AI" }).click();
   await closed;
   await expect(row(page)).toHaveText(/Connected just now$/);
 
-  await press(page, "Edit Tracker");
+  await press(page, "Edit Boiler Log");
   await press(page, "Test connection");
   await expect(card(page).getByRole("status")).toHaveText("Connected · 1 tool (find_assets)");
 });

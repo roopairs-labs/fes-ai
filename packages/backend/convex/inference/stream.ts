@@ -77,12 +77,13 @@ import { turnTelemetry } from "./turnTelemetry";
 import { captureBackendPerformance } from "../performance";
 import { planProblemOf, resolvePlanTurn } from "../aiPlans/chat";
 import { planSentinel } from "../aiPlans/problems";
+import { moveIfRanOut, replyKeyFor, startsReply } from "../aiPlans/runOutTurn";
 import { resolveDirectRoute } from "../modelKeys/direct";
 import { plainRefusalMessage } from "../modelKeys/plainRefusals";
 import { rejectedKeyProblem } from "../modelKeys/rejection";
 import { heldKeyOf, keyFetch } from "../modelKeys/running";
 import { modelKeySentinel } from "../modelKeys/resolve";
-import { authorizeBoundSpend, resolveReplyKey, sharedReplyBalance, workspaceKeyRefused } from "../workspaceModelKeys/reply";
+import { authorizeBoundSpend, sharedReplyBalance, workspaceKeyRefused } from "../workspaceModelKeys/reply";
 import {
   chatTurnModel,
   freeCapSentinel,
@@ -113,7 +114,7 @@ import {
   type HtmlPhasePayload,
 } from "./html";
 import { createReactArtifactTool } from "./reactArtifact";
-import type { ArtifactBinding, MessagePhase } from "../validators";
+import type { ArtifactBinding, MessagePhase, StepEnd } from "../validators";
 import { createGenerateImageTool } from "./generateImage";
 import {
   ASK_QUESTION_TOOL_NAME,
@@ -529,7 +530,7 @@ export async function runAssistantTurn(
     });
     return;
   } else {
-    const key = await resolveReplyKey(ctx, userId, requestInfo.companyKey);
+    const key = await replyKeyFor(ctx, userId, requestInfo);
     if (key.outcome === "stop") {
       console.warn("assistant_turn_needs_model_key", { streamId });
       await ctx.runMutation(internal.inference.setAssistantStatus, {
@@ -1008,6 +1009,8 @@ export async function runAssistantTurn(
 
       let text = "";
       let firstTextDeltaSeen = false;
+      // Once true, the reply stays on whatever it runs on.
+      let replyStarted = false;
       const stepOutput = new StepOutputBuffer();
       const protectStepText =
         requestInfo.thinking || requestInfo.latestMessageHasRuntimeMentions;
@@ -1361,6 +1364,7 @@ export async function runAssistantTurn(
         ok: boolean;
         error?: string;
         answeredError?: boolean;
+        ended?: StepEnd;
         reconnectServerId?: string;
       }) => {
         const lifecycle = resolveMcpLifecycleMetadata(
@@ -1377,6 +1381,7 @@ export async function runAssistantTurn(
           ok: info.ok,
           ...(info.error ? { error: info.error } : {}),
           ...(info.answeredError ? { answeredError: true } : {}),
+          ...(info.ended ? { ended: info.ended } : {}),
           ...(info.reconnectServerId
             ? { reconnectServerId: info.reconnectServerId as Id<"mcpServers"> }
             : {}),
@@ -3431,6 +3436,7 @@ export async function runAssistantTurn(
         let cutShort = false;
         for await (const part of result.fullStream) {
           if (stopped) break;
+          replyStarted ||= startsReply(part, requestInfo.thinking);
 
           switch (part.type) {
             case "start-step":
@@ -4255,6 +4261,8 @@ export async function runAssistantTurn(
           timings.log("postStreamError", true);
           return;
         }
+        // Both writes below find nothing to change once the reply has moved.
+        if (!replyStarted) await moveIfRanOut(ctx, { ...attempt, userName, route, error });
         await runMutation(internal.inference.clearPendingPhases, attempt);
         await runMutation(internal.streamWatchdog.failTurnForStream, {
           streamId,

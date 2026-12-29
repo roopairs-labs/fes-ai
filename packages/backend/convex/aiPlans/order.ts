@@ -2,6 +2,7 @@ import { ConvexError, v } from "convex/values";
 
 import type { QueryCtx } from "../_generated/server";
 import { mutation, query, requireUserId } from "../membership/guard";
+import { findKey } from "../modelKeys/manage";
 import { MODEL_KEY_PROVIDERS } from "../modelKeys/providers";
 import { providersOn } from "../modelKeys/switches";
 import { hasControls, workspaceAllows } from "./controls";
@@ -21,7 +22,7 @@ export type Connection = {
 /** Where each comes until someone says otherwise. */
 const DEFAULT_ORDER: readonly ConnectionProvider[] = [...AI_PLAN_PROVIDERS, ...MODEL_KEY_PROVIDERS];
 
-function findOrder(ctx: QueryCtx, userId: string) {
+export function findOrder(ctx: QueryCtx, userId: string) {
   return ctx.db
     .query("aiPlanOrders")
     .withIndex("by_userId", (q) => q.eq("userId", userId))
@@ -39,37 +40,38 @@ export async function arranged<Item extends { provider: ConnectionProvider }>(
   return items.toSorted((a, b) => order.indexOf(a.provider) - order.indexOf(b.provider));
 }
 
+/** Someone's connected plans and saved keys, in their order. None while their
+ *  workspace doesn't allow them. */
+export async function connectionsOf(ctx: QueryCtx, userId: string): Promise<Connection[]> {
+  if (!hasControls(userId) || !(await workspaceAllows(ctx, userId))) return [];
+
+  const plans = await Promise.all(
+    AI_PLAN_PROVIDERS.filter((provider) => canConnect({ userId, provider })).map(
+      async (provider): Promise<Connection | null> => {
+        const row = await findConnection(ctx, { userId, provider });
+        return row && { provider, kind: "plan", paused: row.pausedAt !== undefined };
+      },
+    ),
+  );
+  const keys = await Promise.all(
+    providersOn().map(async (provider): Promise<Connection | null> => {
+      const row = await findKey(ctx, userId, provider);
+      return row && { provider, kind: "key", paused: row.pausedAt !== undefined };
+    }),
+  );
+  return await arranged(
+    ctx,
+    userId,
+    [...plans, ...keys].filter((entry) => entry !== null),
+  );
+}
+
 /** The caller's connected plans and saved keys, in their order. */
 export const list = query({
   args: {},
   handler: async (ctx): Promise<Connection[]> => {
     const identity = await ctx.auth.getUserIdentity();
-    if (!identity) return [];
-    const { subject: userId } = identity;
-    if (!hasControls(userId) || !(await workspaceAllows(ctx, userId))) return [];
-
-    const plans = await Promise.all(
-      AI_PLAN_PROVIDERS.filter((provider) => canConnect({ userId, provider })).map(
-        async (provider): Promise<Connection | null> => {
-          const row = await findConnection(ctx, { userId, provider });
-          return row && { provider, kind: "plan", paused: row.pausedAt !== undefined };
-        },
-      ),
-    );
-    const keys = await Promise.all(
-      providersOn().map(async (provider): Promise<Connection | null> => {
-        const row = await ctx.db
-          .query("userModelKeys")
-          .withIndex("by_userId_and_provider", (q) => q.eq("userId", userId).eq("provider", provider))
-          .unique();
-        return row && { provider, kind: "key", paused: row.pausedAt !== undefined };
-      }),
-    );
-    return await arranged(
-      ctx,
-      userId,
-      [...plans, ...keys].filter((entry) => entry !== null),
-    );
+    return identity ? await connectionsOf(ctx, identity.subject) : [];
   },
 });
 

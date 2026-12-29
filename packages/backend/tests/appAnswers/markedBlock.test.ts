@@ -92,6 +92,78 @@ describe("one record in the block", () => {
   });
 });
 
+describe("a list that ends with how many more there are", () => {
+  const visits = rows.slice(0, 10);
+  const partial = "This is only part of the list: Work Orders sent 10 rows, and that isn't all it has.";
+
+  test("is never complete, and that text isn't a row", async () => {
+    for (const json of [{ id: "12", visits: [...visits, "\u202612 more"] }, [...visits, "\u20261,200 more"]]) {
+      const app = sent(answer({ ok: true }, json));
+      expect((await app.call()).notes).toContain("PARTIAL LIST.");
+      expect((await app.read({ work: "count" })).data).toMatchObject({ count: 10, complete: false });
+      expect((await app.read({ work: "rows" })).data.rows).toHaveLength(10);
+      for (const reply of ["There were 10 visits.", "Here they are."]) expect(app.lineUnder(reply)).toBe(`\n\n${partial}`);
+    }
+  });
+
+  test("leaves the whole number out, also when another record says its own", async () => {
+    const jobs = [
+      { id: "1", visits: [...visits, "\u2026400 total"] },
+      { id: "2", visits: [...visits.slice(0, 3), "\u202612 more"] },
+    ];
+    const app = sent(answer({ ok: true }, { jobs }));
+    await app.call();
+    expect((await app.read({ work: "count", list: "data.jobs[].visits" })).data).toMatchObject({ count: 13, complete: false });
+    expect(app.lineUnder("There were 13 visits.")).toBe("\n\nThis is only part of the list: Work Orders has more than it sent.");
+  });
+
+  test("a real row that reads like it stays, and is never taken for the whole list", async () => {
+    const app = sent(answer({ ok: true }, { id: "12", notes: ["Filter changed", "\u202612 more"] }));
+    await app.call();
+    expect((await app.read({ work: "count" })).data).toMatchObject({ count: 2, complete: false });
+    const inside = [{ id: "1", name: "\u202612 more" }, "\u202612 more", { id: "2", name: "Fan" }];
+    const other = sent(answer({ ok: true }, [...inside, { id: "3", name: "\u202612 more" }]));
+    await other.call();
+    expect(other.lineUnder("There are 4.")).toBe("");
+  });
+
+  test("without a marked block it is a row like any other", async () => {
+    process.env.FES_CONNECTED_APPS = settings({});
+    const app = sent(JSON.stringify({ visits: [...visits, "\u202612 more"] }));
+    await app.call();
+    expect((await app.read({ work: "count" })).data).toMatchObject({ count: 11 });
+  });
+});
+
+describe("an answer that the app says it shortened", () => {
+  const line = "\n\nWork Orders shortened this answer, so parts of it may be missing.";
+  const record = { id: "12", details: "Compressor\u2026 (3000 chars)" };
+
+  test("gets one sentence under the reply", async () => {
+    const app = sent(answer({ ok: true, shortened: true }, record));
+    await app.call();
+    await app.call();
+    for (const reply of ["Job 12 is the compressor.", "There are 3 parts."]) expect(app.lineUnder(reply)).toBe(line);
+  });
+
+  test.each([undefined, false, "true", 1, null])("only by the exact flag, and not %j", async (shortened) => {
+    const app = sent(answer({ ok: true, note: "This record was large, so it is shortened.", shortened }, { ...record, shortened: true }));
+    await app.call();
+    expect(app.lineUnder("Job 12 is the compressor.")).toBe("");
+  });
+
+  test("gets no second one when the line about its list shows", async () => {
+    const cut = sent(answer({ ok: true, shortened: true }, { id: "12", visits: [...rows.slice(0, 10), "\u202612 more"] }));
+    await cut.call();
+    expect(cut.lineUnder("Here they are.")).toBe("\n\nThis is only part of the list: Work Orders sent 10 rows, and that isn't all it has.");
+    // The line about a list that may go on shows only under a reply that counts.
+    const maybe = sent(answer({ ok: true, shortened: true }, rows.slice(0, 100)));
+    await maybe.call();
+    expect(maybe.lineUnder("There are 100.")).toBe("\n\nThere may be more than this: Work Orders sent exactly 100 rows and doesn't say whether that's all.");
+    expect(maybe.lineUnder("Here is the list, as it came.")).toBe(line);
+  });
+});
+
 describe("a block that isn't whole", () => {
   const list = JSON.stringify(rows);
   test.each<[string, string[]]>([
@@ -125,6 +197,46 @@ test("an app that says no has no block, and its reason is read", async () => {
   const app = sent(no);
   expect((await app.call()).block).toBe(no);
   expect(app.lineUnder("They said no.")).toBe("");
+});
+
+describe("a tool whose answers come without a block", () => {
+  const without = (toolsWithout: unknown) => {
+    process.env.FES_CONNECTED_APPS = settings({ answerBlock: { start: START, end: END, toolsWithout } });
+  };
+
+  test("is read as it is, and its list is counted", async () => {
+    without(["whoami", "list_orders"]);
+    const text = JSON.stringify({ jobs: rows, has_more: false });
+    const app = sent(text);
+    expect((await app.call()).notes).not.toContain(UNREAD_NOTE);
+    expect((await app.read({ work: "count" })).data).toMatchObject({ list: "jobs", complete: true, count: 130 });
+    expect(app.lineUnder("There are 130 jobs.")).toBe("");
+    const words = sent("You are signed in as Sam.");
+    expect((await words.call()).block).toBe("You are signed in as Sam.");
+    expect(words.lineUnder("You are Sam.")).toBe("");
+    expect(warned).not.toHaveBeenCalled();
+  });
+
+  test("still has its block read when it sends one", async () => {
+    without(["list_orders"]);
+    const app = sent(answer({ ok: true, total: 320, has_more: true }, rows));
+    await app.call();
+    expect((await app.read({ work: "count" })).data).toMatchObject({ list: "data", complete: false, count: 130 });
+    const cut = sent(`{"ok":true}\n${START}\n${JSON.stringify(rows)}`);
+    expect((await cut.call()).notes).toBe(UNREAD_NOTE);
+  });
+
+  test.each<[string, unknown]>([
+    ["another tool is named", ["list_order", "List_Orders", "whoami"]],
+    ["the list is empty", []],
+    ["the list can't be read", "list_orders"],
+    ["a name in the list can't be read", ["list_orders", 7]],
+  ])("is only the one that is named: %s", async (_name, toolsWithout) => {
+    without(toolsWithout);
+    const app = sent(JSON.stringify({ jobs: rows }));
+    expect((await app.call()).notes).toBe(UNREAD_NOTE);
+    expect(app.lineUnder("There are 130 jobs.")).toContain("couldn't read Work Orders's answer");
+  });
 });
 
 describe("as before", () => {

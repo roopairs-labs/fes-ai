@@ -8,6 +8,7 @@ import {
 } from "./_generated/server";
 import { cardOf, patchCard } from "./agentKit/approvalCardState";
 import { approvedReadFields, approvedReadSnapshot } from "./agentKit/approvedReadLedger";
+import { asSent } from "./aiPlans/moved";
 import { mcpServerRevision, sha256Hex } from "./agentKit/binding";
 import {
   partialSettingsChanged,
@@ -678,18 +679,20 @@ export async function voidOpenApprovalsForThread(
  *  `delivery`: "not_sent" means the approval was consumed but no tools/call
  *  request left, so the card reads cancelled; "unknown" means the request left
  *  and nothing shows whether the app did it, so the card says so and the row
- *  stays used (never retried on its own). `reason` is why it didn't work, for
+ *  stays used (never retried on its own). `answeredError`: the app itself
+ *  answered with an error, and the card says that. `reason` is why it didn't work, for
  *  the card. */
 export const recordApprovalOutcome = internalMutation({
   args: {
     approvalId: v.id("agentApprovals"),
     ok: v.boolean(),
     delivery: v.optional(v.union(v.literal("not_sent"), v.literal("unknown"))),
+    answeredError: v.optional(v.boolean()),
     reason: v.optional(v.string()),
     confirmedFields: v.optional(v.array(v.string())),
     approvedRead: v.optional(v.object({ key: v.string(), values: v.string() })),
   },
-  handler: async (ctx, { approvalId, ok, delivery, reason, confirmedFields, approvedRead }) => {
+  handler: async (ctx, { approvalId, ok, delivery, answeredError, reason, confirmedFields, approvedRead }) => {
     const row = await ctx.db.get(approvalId);
     // The first answer stays. A second one comes from the reply failing
     // afterwards, and says nothing about the action.
@@ -712,6 +715,7 @@ export const recordApprovalOutcome = internalMutation({
     await ctx.db.patch(approvalId, { outcome, ...readFields });
     await patchCard(ctx, row, {
       outcome,
+      ...(answeredError ? { answeredError } : {}),
       ...(settledReason ? { reason: settledReason } : {}),
       ...(partial && approved ? {
         partialApproval: { changes: partial.changes, fields: partial.fields, approved, confirmed },
@@ -907,7 +911,8 @@ export async function drainApprovalContinuation(
     // The model that asked can make the call. The chat's own may not: it could
     // be on the Image model by now, which only paints.
     const asked = await ctx.db.get(row.assistantId);
-    const model = asked?.model ?? thread.model ?? "Auto";
+    const sent = asked && asSent(asked);
+    const model = sent?.model ?? thread.model ?? "Auto";
     const actions =
       cardOf(asked, row._id)?.actions ??
       describeGatedCall({ name: row.integration }, row.tool, row.arguments).actions;
@@ -927,9 +932,9 @@ export async function drainApprovalContinuation(
       userName: row.userName,
       now,
       approvalId: row._id,
-      ownKey: asked?.ownKey,
+      ownKey: sent?.ownKey,
       appRecordThreadId: asked?.appRecordThreadId,
-      ...(asked?.companyKey === undefined ? {} : { companyKey: asked.companyKey }),
+      ...(sent?.companyKey === undefined ? {} : { companyKey: sent.companyKey }),
     });
     // Bound to this exact stream: a retried or edited reply gets a new one.
     await ctx.db.patch(row._id, { continuationStreamId: turn.streamId });

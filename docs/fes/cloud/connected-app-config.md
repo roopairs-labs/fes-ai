@@ -56,10 +56,21 @@ The JSON can also stand in a Markdown code fence between the markers.
 - Counts, totals and filters use the record in the block. What the first line
   says about a list (`total`, `has_more`, the way to the next page, rows left
   out) decides whether it is all there.
+- A list that ends with a text such as `"…400 total"` or `"…12 more"` was cut
+  short by the app. That text isn't counted as a row, and the list is never
+  called complete. In a list of plain texts, one that reads like `"…12 more"`
+  may be real, so it stays a row.
+- `"shortened": true` on the first line says that the app left something out.
+  The reply then gets a sentence about it, unless it already has the one about
+  a list that isn't all there. Only the value `true` counts.
 - The answer needs exactly one whole block of JSON. When the block is missing,
   isn't closed, isn't JSON or is there twice, FES AI says that the answer
   couldn't be read. The model gets none of it, so nothing is counted from it.
 - An answer whose first line has `"ok": false` needs no block.
+- `"toolsWithout": ["whoami"]` next to `start` and `end` names the tools that
+  can answer without a block, by their exact names. Such an answer is read as if
+  the app had no `answerBlock`. If one of them does send a block, the block is
+  read, and it has to be whole. Any other tool still needs one.
 
 ## AI turned off in the app
 
@@ -73,6 +84,12 @@ error. Any of these works, for `initialize`, `tools/list` and `tools/call`:
 - a JSON-RPC error, in `code` or inside `data`
 - a tool result with `isError: true`, in `structuredContent` or as JSON in its text
 
+It also works when FES AI renews a sign-in that has run out: the token endpoint
+answers with an error whose JSON body has the code, next to the OAuth `error` if
+there is one. An answer with `invalid_grant` is the exception: the code never
+counts there. With HTTP 400 the sign-in has ended, and with a status like 503
+FES AI says that it couldn't be renewed just now.
+
 The code has to be the whole value of `code`, `error_code`, `errorCode` or
 `error`, or of `aiOff.field` when that is set. The same word inside a sentence,
 inside a list, or in an answer that isn't an error doesn't count. The app may
@@ -80,8 +97,10 @@ only use the code for a request it did nothing for, because FES AI then tells
 the person that nothing ran. There are two exceptions. A batch whose answer shows
 that some of its actions worked keeps that result, on the card and in the reply.
 And an app that cuts a call off without knowing whether it ran can say so with
-`"outcome": "unknown"` in the JSON-RPC error's `data`: the card then says that
-the outcome is unknown, and the call isn't sent again.
+`"outcome": "unknown"` in the JSON-RPC error's `data`, or at the top of a
+result with `isError`: the card then says that the result couldn't be confirmed,
+and the call isn't sent again. For any other error the card says that the app
+answered with an error.
 
 **What FES AI does.**
 
@@ -89,7 +108,8 @@ the outcome is unknown, and the call isn't sent again.
   turn it on." There is no Retry on that reply and no Reconnect.
 - It sends that app nothing more during the reply. Other apps, and the rest of
   the reply, go on.
-- It saves nothing about it. The connection stays as it was, and the next
+- It saves nothing about it. The connection and its sign-in stay as they were,
+  also when the sign-in couldn't be renewed because of it, and the next
   message asks the app again, so it works as soon as an admin turns AI back on.
 - An approval card whose call was refused says that it didn't run, and why.
 
@@ -147,8 +167,10 @@ reply that couldn't use the app, and Reconnect only under it. With
   message is answered by itself. If they signed in somewhere else, the chat
   offers "Answer now". "Answer without it" starts the reply without the app.
 - Only a clear refusal counts: HTTP 401, or an OAuth server that turns the
-  renewal down, like with `invalid_grant`. An app that is slow, down, too busy
-  or answers 403 is not marked as signed out, and the reply goes on.
+  renewal down, like with `invalid_grant`. A refusal with one of the
+  `aiOff.codes` doesn't, unless it is `invalid_grant`. An app that is slow,
+  down, too busy or answers 403 is not marked as signed out, and the reply goes
+  on.
 - A reply waits at most 1.5 seconds for this (`SIGN_IN_CHECK_MS`). The check
   runs beside the other preparation, so often less of it is noticed.
 - A reply is held once. Later in the same chat, only a message that tags or

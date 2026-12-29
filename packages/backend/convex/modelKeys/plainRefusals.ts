@@ -2,7 +2,7 @@ import { APICallError, type LanguageModelMiddleware } from "ai";
 
 import type { DirectProvider } from "../inference/directNames";
 import { isProviderError, ProviderStreamError, providerStreamError, retryTiming } from "../inference/turnErrors";
-import { directRefusalMessage } from "./refusals";
+import { directRefusal } from "./refusals";
 import { keyRefusalWords } from "./refusalWords";
 
 type Middleware = Required<LanguageModelMiddleware>;
@@ -14,10 +14,7 @@ type Part = Streamed["stream"] extends ReadableStream<infer P> ? P : never;
    can reach a chat, a log or a job. What goes on is our own words for it, the
    status, and what a retry goes by. */
 
-function plain(provider: DirectProvider, error: unknown): unknown {
-  if (!isProviderError(error)) return error;
-  const message =
-    directRefusalMessage(provider, error) ?? keyRefusalWords(provider, "no_answer");
+function inOurWords(message: string, error: unknown): Error {
   if (!APICallError.isInstance(error)) {
     return new ProviderStreamError(
       message,
@@ -33,6 +30,13 @@ function plain(provider: DirectProvider, error: unknown): unknown {
     responseHeaders: retryTiming((name) => responseHeaders[name]),
     isRetryable,
   });
+}
+
+function plain(provider: DirectProvider, error: unknown): unknown {
+  if (!isProviderError(error)) return error;
+  const why = directRefusal(error);
+  const said = inOurWords(keyRefusalWords(provider, why ?? "no_answer"), error);
+  return why === "out_of_money" ? Object.assign(said, { outOfMoney: true }) : said;
 }
 
 /** Keeps the provider's own words out of every way a request can fail. */
@@ -61,6 +65,13 @@ export function plainRefusals(provider: DirectProvider): LanguageModelMiddleware
       return { ...answer, stream: stream.pipeThrough(plainErrors) };
     },
   };
+}
+
+/** Whether a reply on someone's own key failed for want of money. The words
+ *  above replace the provider's, so it is noted on the error itself. */
+export function isOutOfMoney(error: unknown): boolean {
+  const { lastError = error } = (error ?? {}) as { lastError?: unknown };
+  return (lastError as { outOfMoney?: boolean } | null)?.outOfMoney === true;
 }
 
 /** What a failed reply on someone's own key says. Null when the failure isn't

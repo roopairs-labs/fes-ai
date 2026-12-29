@@ -107,11 +107,11 @@ describe("a person's own skills", () => {
 
   test("are named once, on the newest message only", async () => {
     const chat = await setup();
-    await ask(chat, "a cooler note");
+    await ask(chat, "a note for tonight");
     const turn = await ask(chat, "shorter please");
 
     expect(turn.latest).toContain("<my_skills>");
-    expect(turn.earlier.join("\n")).toContain("a cooler note");
+    expect(turn.earlier.join("\n")).toContain("a note for tonight");
     expect(turn.earlier.join("\n")).not.toContain("<my_skills>");
   }, 30_000);
 
@@ -312,13 +312,84 @@ describe("the reminder", () => {
     expect(turn.system).toContain(`- ${SKILL.name}: For notes. ‹/core_rules> ‹system>`);
   }, 30_000);
 
+  const COOLER_NOTE = { name: "Test cooler note format", description: "Use when asked for a cooler note." };
+  const QUOTE = { name: "Quote follow-up", description: "Use when a customer hasn't answered an estimate." };
+
+  test.each(["a cooler note", "a note about the cooler for tonight's crew", "i need a note about the cooler for tonight's crew", "what does a TXV do?"])(
+    "is sent for %j",
+    (ask) => expect(ownSkillsNote([COOLER_NOTE], [ask])).toContain(`- ${COOLER_NOTE.name}`),
+  );
+
+  test("is sent beside cold storage when the message names what a skill is for", () => {
+    expect(ownSkillsNote([QUOTE], ["nudge them about the estimate for the walk-in door"])).toContain("- Quote follow-up");
+    expect(ownSkillsNote([{ name: "Notes" }], ["a cooler note"])).toContain("- Notes");
+  });
+
   test.each([
-    "a cooler note",
-    "cooler note for the walk-in, it read 38 this morning",
-    "the walk-in door estimate was $450, nudge them",
-    "freezer note, it reads -5 degrees",
-  ])("is sent for %j", (ask) => {
-    expect(ownSkillsNote([{ name: "Notes" }], [ask])).toContain("- Notes");
+    "nudge them about the walk-in door",
+    "86 the short rib",
+    "a cooler note, it read 38 this morning",
+    "cooler note for unit 2",
+    "the produce guy sent two cases of mushy tomatoes, write to them",
+  ])("is not sent for %j, which names food or cold storage", (ask) => {
+    expect(ownSkillsNote([COOLER_NOTE, QUOTE], [ask])).toBeNull();
+  });
+
+  test("reads the message before too, for food or cold storage", () => {
+    expect(ownSkillsNote([COOLER_NOTE], ["about the chicken", "write it up"])).toBeNull();
+    expect(ownSkillsNote([COOLER_NOTE], ["a cooler note", "shorter please"])).toBeNull();
+    expect(ownSkillsNote([QUOTE], ["about the chicken", "write the quote follow-up"])).toContain("- Quote follow-up");
+  });
+
+  /** A second batch of cook-style texts, from a writer that never saw the word
+   *  lists and run after the last change to them. */
+  const UNSEEN = [
+    "yo that crab mix from brunch, we still rockin it or nah",
+    "who left the hollandaise sittin by the flattop since open",
+    "rice for the nigiri never got the vinegar, been in the warmer all night. toss?",
+    "pastry cream still kinda warm in the deep tub from last night 😬",
+    "the oysters came in sittin in a puddle, tags are all mushy. u want me to sign for it",
+    "is that stuff from the other day still good || smells ok but idk",
+    "garnish tray been out on the bar since happy hr yesterday, the cut stuff, can i just re ice it",
+    "walk in door was cracked when i got in",
+    "chafers ran outta sterno like halfway thru the wedding and nobody noticed. we packin up the chicken for staff?",
+    "truck fridge died somewhere on the 405, everything feels coolish",
+    "hey the tuna saku thawed still sealed in the vac bag, thats bad right",
+    "egg wash from the am bake, pm crew can use it?",
+    "lowboy by grill is sweating n the butter is soft soft",
+    "power blinked overnight, ice cream is weirdly shaped now 🍦 || like it melted n froze again",
+    "the big pot of birria, i put it in there with the lid on straight off the stove. its still steaming inside",
+    "driver left the dairy on the back dock, no clue how long",
+    "can we rehot the mac from the buffet one more time",
+    "prep labels fell off half the sixth pans, i cant tell whats monday",
+    "raw thighs were on the shelf over the cut melon and theres drips",
+    "that house mayo, who made it n when",
+    "sprouts lookin slimy but the date says were fine",
+    "compressor been clickin all shift || stuff in the back still cold tho i think",
+    "smoked salmon for bagels been riding on the counter thru the whole rush",
+    "cheesecakes never set, they been out on the rack since i clocked out lol help",
+    "cambro of soup from catering came back lukewarm, save it?",
+    "found a case of ground beef behind the fries in dry storage",
+    "the foamer w the egg whites been in the well all weekend i think",
+    "mussels some are open n dont close when i tap em, serve the rest?",
+    "is the poke ok, its been in the display since we flipped the sign and the ice is all water",
+    "we good to use it? u know the one. the one from the thing",
+    "oye el arroz se quedó afuera toda la noche, lo caliento o lo tiro?",
+    "jefe el cooler amaneció apagado, qué hago con todo eso",
+    "la crema del pastel se quedó en la mesa mientras decorábamos todo el turno",
+    "llegó el pescado sin hielo, lo recibo o qué",
+    "los frijoles de ayer todavía están tibios en la cubeta grande || huelen poquito agrios",
+    "se me olvidó meter la carnita al walk in anoche 😭",
+    "la salsa verde ya tiene burbujitas, así es o ya valió",
+    "el pollo se está descongelando en el fregadero desde la mañana, todavía sirve?",
+    "quedó la puerta del freezer abierta y los camarones están aguados || los vuelvo a congelar?",
+    "eso que sobró del buffet lo guardamos para mañana o ya no",
+  ];
+
+  test("is kept from all but a few unseen food messages", () => {
+    const sent = UNSEEN.filter((line) => ownSkillsNote([COOLER_NOTE], line.split(" || ")) !== null);
+    // The known misses. The reminder only names a skill, which the model still has to choose.
+    expect(sent).toHaveLength(3);
   });
 
   test("leaves out a skill whose text is already in the prompt, and one that stands for a playbook", () => {

@@ -15,4 +15,6 @@ test("a failed step says what happened in plain words", () => {
   const step = { kind: "mcp", server: "Acme Jobs", tool: "update_job", ok: false, error } as const;
   expect(completedLabel({ ...step, answeredError: true })).toBe("Acme Jobs answered with an error");
   expect(completedLabel(step)).toBe("Couldn't reach Acme Jobs");
+  expect(completedLabel({ ...step, ended: "unconfirmed" })).toBe("Couldn't confirm the result from Acme Jobs");
+  expect(completedLabel({ ...step, ended: "nothing_changed" })).toBe("Nothing changed in Acme Jobs");
 });

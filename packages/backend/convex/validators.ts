@@ -212,6 +212,11 @@ function fesPhaseValidator<K extends FesPhaseKind>(kind: K) {
   });
 }
 
+/** How a call to an app ended, when "couldn't reach it" and "it answered with an
+ *  error" would both be wrong. */
+export const stepEndValidator = v.union(v.literal("unconfirmed"), v.literal("nothing_changed"));
+export type StepEnd = Infer<typeof stepEndValidator>;
+
 export const phaseValidator = v.union(
   v.object({
     kind: v.literal("thought"),
@@ -302,6 +307,8 @@ export const phaseValidator = v.union(
     error: v.optional(v.string()),
     // The app got the call and answered with an error, so it was reached.
     answeredError: v.optional(v.boolean()),
+    // What its approval card says too, when that is neither of the two.
+    ended: v.optional(stepEndValidator),
     // Its sign-in had expired: the reply shows a Reconnect button for it.
     reconnectServerId: v.optional(v.id("mcpServers")),
     contentOffset: v.optional(v.number()),

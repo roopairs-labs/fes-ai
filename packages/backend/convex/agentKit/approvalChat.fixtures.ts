@@ -73,6 +73,7 @@ export type Card = {
   arguments?: string;
   decision?: string;
   outcome?: string;
+  answeredError?: boolean;
   reason?: string;
   repeat?: boolean;
 };

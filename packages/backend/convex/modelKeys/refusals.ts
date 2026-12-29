@@ -11,9 +11,11 @@ const OUT_OF_MONEY_CODES = /^(insufficient_quota|billing_error|credit_balance_ex
 /* Anthropic says these two with a plain 400. */
 const OUT_OF_MONEY_WORDS = /credit balance|spend limit|usage limits/i;
 
-/** What to tell someone whose key was fine but whose account, or the key's
- *  permissions, stopped the reply. Null when it failed for another reason. */
-export function directRefusalMessage(provider: DirectProvider, error: unknown): string | null {
+export type DirectRefusal = "out_of_money" | "busy" | "not_allowed";
+
+/** What stopped a reply on a key that was fine: the account, or what the key is
+ *  allowed to do. Null when it failed for another reason. */
+export function directRefusal(error: unknown): DirectRefusal | null {
   const refusal = readProviderRefusal(error);
   if (!refusal) return null;
   const { status, codes, message } = refusal;
@@ -24,13 +26,19 @@ export function directRefusalMessage(provider: DirectProvider, error: unknown): 
     has(OUT_OF_MONEY_CODES) ||
     (status === 400 && OUT_OF_MONEY_WORDS.test(message))
   ) {
-    return keyRefusalWords(provider, "out_of_money");
+    return "out_of_money";
   }
   if (status === 429 || has(/^(rate_limit_exceeded|rate_limit_error|slow_down)$/)) {
-    return keyRefusalWords(provider, "busy");
+    return "busy";
   }
   if (status === 401 || status === 403 || status === 404 || has(/^(model_not_found|permission_error|not_found_error)$/)) {
-    return keyRefusalWords(provider, "not_allowed");
+    return "not_allowed";
   }
   return null;
+}
+
+/** What to tell them about it. */
+export function directRefusalMessage(provider: DirectProvider, error: unknown): string | null {
+  const why = directRefusal(error);
+  return why && keyRefusalWords(provider, why);
 }

@@ -28,14 +28,16 @@ function statusOf(text: string): { status: Record<string, unknown>; said: string
   return { status: {}, said: text };
 }
 
-/** What the block of this app's answer holds, or undefined when the app has no
- *  such setting. An app that says no has no record to put in one. */
-export function blockIn(url: string, texts: readonly string[]): BlockAnswer | undefined {
+/** What the block of this app's answer holds, or undefined when there is none to
+ *  expect: the app has no such setting, or the setting names this tool as one
+ *  that answers without. An app that says no has no record to put in one. */
+export function blockIn(url: string, tool: string, texts: readonly string[]): BlockAnswer | undefined {
   const setting = blockSettingFor(url);
   if (!setting) return undefined;
   const block = readAnswerBlock(texts, setting);
   if (block.ok) return block;
-  if (block.why === "missing" && texts.some((text) => statusOf(text).status.ok === false)) return undefined;
+  const isExpected = !setting.toolsWithout?.includes(tool) && !texts.some((text) => statusOf(text).status.ok === false);
+  if (block.why === "missing" && !isExpected) return undefined;
   console.warn(`[connected apps] an answer couldn't be read: its block is ${block.why}`);
   return block;
 }
@@ -62,10 +64,23 @@ export function aroundBlock({ json, before, after }: BlockAnswer & { ok: true })
   return { json: { ...status, ...signs, [name]: json }, said: [said, after].filter(Boolean) };
 }
 
-/** How an app ends a list it cut short: "…400 total" after the last row. */
-const REST = /^(?:\u2026|\.\.\.)\s*([\d,]+) total$/;
-export function restOf(list: readonly unknown[]): number | null {
+/** Whether the app says that it shortened this answer. Only its own flag counts:
+ *  the words around it are different each time. */
+export const saysShortened = ({ before }: BlockAnswer & { ok: true }): boolean => statusOf(before).status.shortened === true;
+
+/** How an app ends a list it cut short: "…400 total" or "…12 more" after the
+ *  last row. */
+const END = /^(?:\u2026|\.\.\.)\s*([\d,]+) (total|more)$/;
+
+/** What the end of a list says about it, or null when it says nothing. `missing`
+ *  is null when the app doesn't say how long the whole list is: its "more" can
+ *  leave out rows that were cut before. `isRow` is for a list of plain texts,
+ *  where the last one may be a real one that only reads like this. */
+export function endOf(list: readonly unknown[]): { missing: number | null; isRow: boolean } | null {
   const last = list.at(-1);
-  const total = typeof last === "string" ? REST.exec(last)?.[1] : undefined;
-  return total ? Number(total.replaceAll(",", "")) : null;
+  const [, amount, word] = (typeof last === "string" && END.exec(last)) || [];
+  if (!amount) return null;
+  const rows = list.slice(0, -1);
+  if (word === "more") return { missing: null, isRow: rows.length === 0 || !rows.every(isRecord) };
+  return { missing: Math.max(0, Number(amount.replaceAll(",", "")) - rows.length), isRow: false };
 }

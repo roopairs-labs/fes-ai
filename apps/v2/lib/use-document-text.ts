@@ -3,14 +3,11 @@
 import { useCallback, useEffect, useLayoutEffect, useState } from "react";
 
 import { DocumentSync, type SaveDocument, type ServerCopy, type Surface } from "./document-sync";
+import { documents } from "./unsaved-documents";
 
 /* The earliest sign of leaving that each browser gives. By `pagehide` a
    WebSocket message can be dropped, and iPhones have no `beforeunload`. */
 const LEAVING_PAGE = ["beforeunload", "pagehide"];
-
-/* The documents that are open, and closed ones with something typed that
-   couldn't be saved. Opened again, one of those goes on where it was. */
-const documents = new Map<string, DocumentSync>();
 
 /**
  * The text a document's editor opens with, and the saving of what is typed
@@ -42,6 +39,7 @@ export function useDocumentText({
    *  again (the window narrowed) opens with what the last one had. */
   const [text, setText] = useState<string | null>(() => sync.current);
   const [failed, setFailed] = useState(false);
+  const [retrying, setRetrying] = useState(false);
   const [bothKept, setBothKept] = useState(false);
 
   useEffect(() => {
@@ -52,6 +50,7 @@ export function useDocumentText({
     sync.open({
       onFailed: (failed) => {
         setFailed(failed);
+        setRetrying(false);
         forgetIfDone();
       },
       onBothKept: (isClosed) => (isClosed ? onBothKept() : setBothKept(true)),
@@ -87,10 +86,13 @@ export function useDocumentText({
     [sync],
   );
   const edit = useCallback((next: string) => sync.typed(next), [sync]);
+  /** It counts as failed until the server has it: someone who sees that gone
+   *  may leave the page. */
   const retry = () => {
-    setFailed(false);
     sync.flush();
+    setFailed(sync.isUnsent);
+    setRetrying(sync.isUnsent);
   };
 
-  return { text, setText, connect, edit, failed, retry, bothKept, dismissBothKept: () => setBothKept(false) };
+  return { text, setText, connect, edit, failed, retry, retrying, bothKept, dismissBothKept: () => setBothKept(false) };
 }

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api } from "../_generated/api";
 import { alwaysSends, type Chat, email, gmailChat, LIST } from "../agentKit/approvalChat.fixtures";
 import { encryptSecret } from "../inference/crypto";
+import { aiOffSentence, appsWithAiOff } from "./aiOff";
 import { readHeldReply } from "./heldReply";
 import { SIGN_IN_CHECK_MS } from "./signInCheck";
 
@@ -41,16 +42,19 @@ async function acmeChat() {
   const chat = await gmailChat();
   const token = async (value: string) => ({
     authMode: "oauth" as const,
-    oauth: { clientId: "fes-ai", authorizationEndpoint: "https://acme-jobs.example/authorize", tokenEndpoint: TOKENS, accessTokenCipher: await encryptSecret(value) },
+    oauth: { clientId: "fes-ai", authorizationEndpoint: "https://acme-jobs.example/authorize", tokenEndpoint: TOKENS, accessTokenCipher: await encryptSecret(value), connected: true },
   });
   const signedIn = await token("first");
   await chat.t.run((ctx) =>
     ctx.db.patch(chat.serverId, { url: ACME, composio: undefined, ...signedIn }),
   );
-  const app = { answer: "works" as Answer, renewal: { status: 200, body: {} }, requests: [] as string[], asked: 0 };
+  const app = { answer: "works" as Answer, renewal: { status: 200, body: {} as object }, requests: [] as string[], asked: 0, renewed: 0 };
   const rest = globalThis.fetch;
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
-    if (String(input) === TOKENS) return Response.json(app.renewal.body, { status: app.renewal.status });
+    if (String(input) === TOKENS) {
+      app.renewed += 1;
+      return Response.json(app.renewal.body, { status: app.renewal.status });
+    }
     if (String(input) !== ACME) return await rest(input, init);
     app.requests.push(JSON.parse(String(init?.body)).method);
     const { answer } = app;
@@ -125,6 +129,43 @@ describe("a sign-in that ended for good", () => {
     await chat.say(QUESTION);
     expect(waitsFor((await reply()).content)).toEqual(["Gmail"]);
     expect(app).toMatchObject({ asked: 0, requests: [] });
+  });
+
+  /* Turning access off and on again closes the connection FES AI has, and so
+     can a second sign-in by the same person somewhere else. */
+  describe.each([
+    ["the app closed the connection and opened again", { status: 503, body: { error: { code: OFF } } }],
+    ["the same person signed in a second time, which ended this one", "works"],
+  ] as [string, Answer][])("after replies that could use the app, %s", (_, before) => {
+    test.each([
+      ["it answers 401 while the sign-in still looks good", false, 0],
+      ["it answers the renewal with invalid_grant", true, 1],
+    ])("and %s", async (_how, renews, renewals) => {
+      const { chat, app, reply, row, runOut, signInAgain, answerNow } = await acmeChat();
+      await runOut();
+      app.renewal = { status: 200, body: { access_token: "renewed", refresh_token: "renew again", expires_in: 3600 } };
+      await chat.say(QUESTION);
+      expect(await reply()).toMatchObject({ status: "complete", content: "Three jobs are open." });
+      app.answer = before;
+      await chat.say("And tomorrow?");
+      expect((await reply()).status).toBe("complete");
+      expect((await row())?.authExpiredAt).toBeUndefined();
+
+      app.answer = "ended";
+      app.renewal = { status: 400, body: { error: "invalid_grant" } };
+      if (renews) await runOut();
+      const asked = app.asked;
+      const renewed = app.renewed;
+      await chat.say("And on Friday?");
+      expect(waitsFor((await reply()).content)).toEqual(["Gmail"]);
+      expect(app.asked).toBe(asked);
+      expect(app.renewed - renewed).toBe(renewals);
+
+      await signInAgain();
+      await answerNow();
+      expect(await reply()).toMatchObject({ status: "complete", content: "Three jobs are open." });
+      expect((await chat.messages()).filter(({ content }) => content === "And on Friday?")).toHaveLength(1);
+    });
   });
 
   test("their message is answered once they are back, without sending it again", async () => {
@@ -204,12 +245,16 @@ describe("anything short of a refused sign-in", () => {
     expect((await row())?.authExpiredAt).toBeUndefined();
   });
 
-  test("a renewal that fails on the app's side doesn't stop the reply, and stays signed in", async () => {
+  test.each([
+    ["with no reason", {}],
+    ["with an OAuth error, as an app with AI turned off can", { error: "access_denied" }],
+  ])("a renewal that gets a 503 %s doesn't stop the reply, and stays signed in", async (_, body) => {
     const { chat, app, reply, row, runOut } = await acmeChat();
     await runOut();
-    app.renewal = { status: 503, body: {} };
+    app.renewal = { status: 503, body };
     await chat.say(QUESTION);
     expect((await reply()).status).toBe("complete");
+    expect(app.renewed).toBe(1);
     expect((await row())?.authExpiredAt).toBeUndefined();
   });
 
@@ -241,6 +286,101 @@ test.each([[{}], [{ checkSignIn: false }], [{ checkSignIn: "yes" }]])(
     expect((await reply()).content).toBe("Three jobs are open.");
   },
 );
+
+describe("a sign-in that has run out while AI is turned off in the app", () => {
+  const OFF_REPLY = { status: 503, body: { error: "access_denied", kind: OFF } };
+  const inKind = { aiOff: { codes: [OFF], field: "kind" } };
+
+  /** Asks a question the model needs the app for. The renewal gets this answer. */
+  async function askWithRenewal(renewal: { status: number; body: object }) {
+    const acme = await acmeChat();
+    await acme.runOut();
+    acme.app.renewal = renewal;
+    const heard: string[] = [];
+    acme.chat.model = ({ results }) => {
+      heard.push(...results);
+      return results.length < 2 ? [READ] : "Done.";
+    };
+    await acme.chat.say(QUESTION);
+    return { ...acme, heard: () => heard.join("\n") };
+  }
+
+  describe.each([true, false])("with checkSignIn: %s", (checkSignIn) => {
+    beforeEach(() => configure({ ...inKind, checkSignIn }));
+
+    test.each([503, 403, 400])("a renewal refused with HTTP %i and its code: the reply says so, and asks once", async (status) => {
+      const { app, reply, row, heard } = await askWithRenewal({ ...OFF_REPLY, status });
+      const { phases, ...message } = await reply();
+      expect(message).toMatchObject({ status: "complete", content: "Done." });
+      expect(appsWithAiOff(phases)).toEqual(["Gmail"]);
+      expect(JSON.stringify(phases)).not.toContain("reconnectServerId");
+      expect(heard()).toContain("Don't suggest trying again, reconnecting or signing in.");
+      expect(heard()).not.toMatch(/couldn't be renewed|asking again/);
+      expect(app).toMatchObject({ renewed: 1, requests: [] });
+      const { authExpiredAt, lastError, oauth } = (await row())!;
+      expect({ authExpiredAt, lastError }).toEqual({});
+      expect(oauth?.refreshTokenCipher).toBeDefined();
+    });
+
+    test("the next message works once it is on again", async () => {
+      const { chat, app, reply } = await askWithRenewal(OFF_REPLY);
+      app.renewal = { status: 200, body: { access_token: "renewed", expires_in: 3600 } };
+      chat.model = alwaysSends(READ);
+      await chat.say("It's on now.");
+      expect(appsWithAiOff((await reply()).phases)).toEqual([]);
+      expect(app.renewed).toBe(2);
+      expect(app.requests).toContain("tools/list");
+    });
+
+    test.each([
+      ["a 503 with the code in another field", { status: 503, body: { error: OFF } }],
+      ["a 503 with another code", { status: 503, body: { error: "access_denied", kind: "BUSY" } }],
+      ["a 503 with temporarily_unavailable", { status: 503, body: { error: "temporarily_unavailable" } }],
+      ["a 503 with no reason", { status: 503, body: {} }],
+      ["a 503 with the code and invalid_grant", { status: 503, body: { error: "invalid_grant", kind: OFF } }],
+      ["a 408 with the code and invalid_grant", { status: 408, body: { error: "invalid_grant", kind: OFF } }],
+      ["a 429 with the code and invalid_grant", { status: 429, body: { error: "invalid_grant", kind: OFF } }],
+    ])("%s still says that the sign-in couldn't be renewed", async (_, renewal) => {
+      const { reply, row, heard } = await askWithRenewal(renewal);
+      expect(appsWithAiOff((await reply()).phases)).toEqual([]);
+      expect(heard()).toContain("its sign-in couldn't be renewed just now");
+      expect((await row())?.authExpiredAt).toBeUndefined();
+    });
+
+    test("a 400 with invalid_grant still ends the sign-in, whatever else the answer says", async () => {
+      const { reply, row } = await askWithRenewal({ status: 400, body: { error: "invalid_grant", kind: OFF } });
+      expect((await row())?.authExpiredAt).toBeDefined();
+      const { content, phases } = await reply();
+      expect(appsWithAiOff(phases)).toEqual([]);
+      if (checkSignIn) expect(waitsFor(content)).toEqual(["Gmail"]);
+      else expect(JSON.stringify(phases)).toContain("reconnectServerId");
+    });
+  });
+
+  test.each([
+    ["no entry", undefined],
+    ["an entry for another address", [{ mcpUrl: "https://mcp.other.example/mcp", ...inKind }]],
+    ["an entry that doesn't say which answer means it", [{ mcpUrl: ACME }]],
+  ])("the same answer with %s says that the sign-in couldn't be renewed", async (_, apps) => {
+    vi.stubEnv("FES_CONNECTED_APPS", apps && JSON.stringify(apps));
+    const { reply, heard } = await askWithRenewal(OFF_REPLY);
+    expect(appsWithAiOff((await reply()).phases)).toEqual([]);
+    expect(heard()).toContain("its sign-in couldn't be renewed just now");
+  });
+
+  test("an approved call isn't sent, and its card says why", async () => {
+    configure(inKind);
+    const { chat, app, row, runOut } = await acmeChat();
+    chat.model = alwaysSends(email("Walk-in at 50F"));
+    await chat.say("Tell ops the walk-in is warm.");
+    await runOut();
+    app.renewal = OFF_REPLY;
+    await chat.approve((await chat.openCards())[0]!);
+    expect((await chat.cards())[0]).toMatchObject({ outcome: "cancelled", reason: aiOffSentence("Gmail") });
+    expect(chat.sent).toEqual([]);
+    expect((await row())?.authExpiredAt).toBeUndefined();
+  });
+});
 
 test("an approval that is already given still ends on its own card", async () => {
   const { chat, app } = await acmeChat();

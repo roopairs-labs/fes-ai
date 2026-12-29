@@ -13,19 +13,22 @@ export async function openSection(page: Page, name: string) {
 /** Clicks the page's title, which takes the cursor out of any box it's in. */
 export const clickAway = (page: Page) => page.getByRole("heading", { level: 1 }).click();
 
-/** Presses the button that sends a key. Opening its form scrolls the page until
- *  all of it shows, and a click on the way there can land beside the button. So
- *  this waits until the button has kept its place for a while: the scroll starts
- *  a moment after the form opens. */
-export async function sendKey(page: Page, name = "Save key") {
-  const button = page.getByRole("button", { name, exact: true });
+/** Waits until something has kept its place for a while. */
+export async function holdStill(target: Locator) {
   const seen: (number | undefined)[] = [];
   const isStill = async () => {
-    seen.push((await button.boundingBox())?.y);
+    seen.push((await target.boundingBox())?.y);
     const [last, ...before] = seen.slice(-4).reverse();
     return last !== undefined && before.length === 3 && before.every((y) => y === last);
   };
   await expect.poll(isStill, { intervals: [120] }).toBe(true);
+}
+
+/** Presses the button that sends a key, once the scroll that opening its form
+ *  starts, a moment later, is over. */
+export async function sendKey(page: Page, name = "Save key") {
+  const button = page.getByRole("button", { name, exact: true });
+  await holdStill(button);
   await button.click();
 }
 

@@ -45,7 +45,7 @@ export function hasAiOffCode(rule: AiOffRule, refusal: unknown, depth = 0): bool
   );
 }
 
-function parseObject(text: string): unknown {
+export function parseObject(text: string): unknown {
   if (!text.trimStart().startsWith("{")) return undefined;
   try {
     return JSON.parse(text);

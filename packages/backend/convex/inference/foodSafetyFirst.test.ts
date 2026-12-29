@@ -96,6 +96,10 @@ let lastPhases: { kind: string; contentOffset?: number }[] = [];
 const WITH_LINE = `${FOOD_SAFETY_LINE.en}\n\n${NOTE}`;
 
 describe("a warm cooler with one of their skills", () => {
+  test("leads with food safety for food left out, with no unit named", async () => {
+    expect(await replyTo(await setup(), "the chicken sat out all night, write it up", [{ load: SKILL.name }, NOTE])).toBe(WITH_LINE);
+  }, 30_000);
+
   test("leads with food safety when the skill is loaded and the reply is only its three lines", async () => {
     expect(await replyTo(await setup(), WARM, [{ load: SKILL.name }, NOTE])).toBe(WITH_LINE);
   }, 30_000);
@@ -182,6 +186,14 @@ describe("a warm cooler with one of their skills", () => {
 });
 
 describe("replies that stay as they were", () => {
+  test.each([
+    "we're out of halibut and the lemon tart, tell the servers",
+    "ran out of oat milk, what do I tell front of house",
+    "explain to a first day employee how to store raw chicken",
+  ])("food named with no sign it went warm: %j", async (ask) => {
+    expect(await replyTo(await setup(), ask, [{ load: SKILL.name }, NOTE])).toBe(NOTE);
+  }, 30_000);
+
   test("a normal reading", async () => {
     expect(await replyTo(await setup(), "cooler note, the walk-in read 38", [{ load: SKILL.name }, NOTE])).toBe(NOTE);
   }, 30_000);
