@@ -51,13 +51,14 @@ function NoPlans() {
 export function BillingSection() {
   const billing = useBillingState();
   const { user, isLoaded } = useUser();
-  const { customer, openBillingPortal, cancel, refetch, isLoading, error } =
+  const { buyer, workspace, customer, openBillingPortal, cancel, refetch, isLoading, error } =
     useCustomer();
-  const confirmation = useCheckoutConfirmation(billing === "on" && !!user, customer, refetch);
+  const canManage = workspace?.canManage === true;
+  const confirmation = useCheckoutConfirmation(canManage ? buyer : null, customer, refetch);
   const [busy, setBusy] = useState<"portal" | "cancel" | null>(null);
-  const [confirmingCancel, setConfirmingCancel] = useState(false);
+  const [cancelFor, setCancelFor] = useState<string | null>(null);
   const [authOpen, setAuthOpen] = useState(false);
-  const [upgradeOpen, setUpgradeOpen] = useState(false);
+  const [upgradeFor, setUpgradeFor] = useState<string | null>(null);
 
   const activeProduct = findActivePlanProduct(customer);
   const isPaid = !!activeProduct;
@@ -88,9 +89,10 @@ export function BillingSection() {
             : null;
 
   const openPortal = async () => {
+    if (!canManage) return;
     setBusy("portal");
     try {
-      const res = await openBillingPortal({ returnUrl: window.location.href });
+      const res = await openBillingPortal();
       const url = (res as { data?: { url?: string | null } })?.data?.url;
       if (url) window.location.href = url;
       else showToast("Couldn't open the billing portal. Try again.");
@@ -102,7 +104,7 @@ export function BillingSection() {
   };
 
   const cancelPlan = async () => {
-    if (!activeProduct) return;
+    if (!canManage || !activeProduct || cancelFor !== buyer) return;
     setBusy("cancel");
     try {
       await billingAnswer(cancel({ productId: activeProduct.id }));
@@ -129,7 +131,7 @@ export function BillingSection() {
     <>
       <SettingsHeader
         title="Billing"
-        description="Your plan and what you pay."
+        description={workspace ? `Plan and usage for ${workspace.name}.` : "Your workspace plan and usage."}
       />
       {loading ? (
         <SettingsCard>
@@ -164,8 +166,8 @@ export function BillingSection() {
         />
       ) : !customer ? (
         <BillingReadNotice
-          message="We couldn't load your plan."
-          onRetry={() => void refetch().catch(() => null)}
+          message={error?.code === "billing_workspace_unavailable" ? error.message : "We couldn't load your workspace plan."}
+          onRetry={buyer ? () => void refetch().catch(() => null) : undefined}
         />
       ) : (
         <div className="flex flex-col gap-4">
@@ -197,7 +199,7 @@ export function BillingSection() {
 
           <UsageCard />
 
-          <SettingsCard>
+          {canManage ? <SettingsCard>
             <SettingsRow
               icon={IconArrowUpRight}
               title={isPaid ? "Change plan" : "Upgrade your plan"}
@@ -207,7 +209,7 @@ export function BillingSection() {
                   : "Get every model, larger uploads and more usage."
               }
               control={
-                <Button onClick={() => setUpgradeOpen(true)}>
+                <Button onClick={() => setUpgradeFor(buyer)}>
                   {isPaid ? "Compare plans" : "View plans"}
                 </Button>
               }
@@ -237,19 +239,23 @@ export function BillingSection() {
                   <Button
                     variant="destructive"
                     disabled={busy !== null}
-                    onClick={() => setConfirmingCancel(true)}
+                    onClick={() => setCancelFor(buyer)}
                   >
                     {busy === "cancel" ? "Canceling…" : "Cancel"}
                   </Button>
                 }
               />
             )}
-          </SettingsCard>
+          </SettingsCard> : (
+            <SettingsCard>
+              <SettingsRow title="Workspace billing" description="Only workspace owners and admins can change the plan or manage payments." />
+            </SettingsCard>
+          )}
         </div>
       )}
       <ConfirmDialog
-        open={confirmingCancel}
-        onOpenChange={setConfirmingCancel}
+        open={canManage && buyer !== null && cancelFor === buyer}
+        onOpenChange={(open) => setCancelFor(open ? buyer : null)}
         title="Cancel your subscription?"
         message={
           periodEnd
@@ -261,7 +267,7 @@ export function BillingSection() {
         onConfirm={() => void cancelPlan()}
       />
       <AuthModal open={authOpen} onOpenChange={setAuthOpen} />
-      <UpgradeDialog open={upgradeOpen} onOpenChange={setUpgradeOpen} />
+      <UpgradeDialog open={canManage && buyer !== null && upgradeFor === buyer} onOpenChange={(open) => setUpgradeFor(open ? buyer : null)} />
     </>
   );
 }

@@ -1,6 +1,7 @@
 import { ConvexError, v } from "convex/values";
 
 import type { Doc, Id } from "./_generated/dataModel";
+import { billingWorkspaceAtSend } from "./billing/workspace";
 import {
   internalMutation,
   type MutationCtx,
@@ -190,6 +191,7 @@ export const enqueue = mutation({
     const queued = {
       threadId,
       userId,
+      billingWorkspaceId: await billingWorkspaceAtSend(ctx, userId),
       content,
       attachments,
       ...(mentions ? { integrations: mentions } : {}),
@@ -328,6 +330,7 @@ export async function drainQueuedMessages(
     now,
     copied: true,
     sentAs,
+    queuedBillingWorkspace: { workspaceId: next.billingWorkspaceId },
   });
   // After the message records this chat on the files, so it never frees them.
   await releaseQueueHold(ctx, next.userId, fileIds);

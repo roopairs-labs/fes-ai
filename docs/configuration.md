@@ -167,8 +167,14 @@ which reply took each message. Older days are pruned daily.
 ### Billing
 
 Billing runs on [Autumn](https://useautumn.com), with Stripe behind it. If
-you set `AUTUMN_SECRET_KEY`, your Autumn account needs these products and
-features, because the gates in
+you configure `AUTUMN_SECRET_KEY`, enable `FES_WORKSPACE_BILLING=on` only
+after the billing account and its products are ready. Without workspace
+billing, shared paid routes refuse to spend. With it, the sender's active
+workspace pays, owners and admins manage its subscription and buy credits,
+and other members see the remaining allowance. Billing never moves an
+existing charge to another customer when someone changes workspaces.
+
+Your Autumn account needs these products and features, because the gates in
 [`convex/inference/billing.ts`](../packages/backend/convex/inference/billing.ts)
 look them up by id.
 
@@ -191,8 +197,10 @@ look them up by id.
 | `basic`, `pro`, `max`            | Boolean             | Plan entitlements (any one means "paid")       |
 | `reasoning`, `can_search`        | Boolean             | Thinking and web search entitlements           |
 
-The pricing page reads its plans from Autumn, so names, prices, and
-allowances are yours to set.
+Public pricing shows the flat monthly amounts reported by Autumn, not
+hardcoded plan prices. Credits are purchased through hosted checkout.
+Keep automatic top-up disabled: a reply reservation can trigger it before
+the work is settled.
 
 ## Observability
 
@@ -254,4 +262,3 @@ when it's set.
 | `VITE_CLERK_PUBLISHABLE_KEY` | Same Clerk instance as the web app         |
 | `VITE_APP_URL`               | The web app's address, for "Open Whirl"    |
 | `VITE_POSTHOG_PROJECT_TOKEN`, `VITE_POSTHOG_HOST` | Optional analytics    |
-

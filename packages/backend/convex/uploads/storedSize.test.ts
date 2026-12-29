@@ -116,6 +116,7 @@ beforeEach(() => {
   // Fake, split so the secret scan doesn't read it as a real key.
   vi.stubEnv("OPENROUTER_API_KEY", "sk-or-" + "test-deployment");
   vi.stubEnv("AUTUMN_SECRET_KEY", "test-only-placeholder");
+  vi.stubEnv("FES_WORKSPACE_BILLING", "on");
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const request = new Request(input, init);
     if (new URL(request.url).hostname === "api.useautumn.com") {

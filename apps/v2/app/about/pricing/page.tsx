@@ -9,6 +9,8 @@ import {
 } from "@/components/pricing/plan-catalog";
 import { PlanMark } from "@/components/pricing/plan-mark";
 import { NO_PAID_PLANS } from "@/lib/free-tier";
+import { formatUsd } from "@/lib/money";
+import type { PlanPrices } from "@/lib/plan-price";
 import { readPublicOffer } from "@/lib/public-offer";
 import { publicPageMetadata } from "@/lib/seo";
 
@@ -22,7 +24,7 @@ export const metadata: Metadata = publicPageMetadata({
    switched on reaches the page without a deploy. */
 export const revalidate = 300;
 
-function PlanCell({ plan }: { plan: PlanDefinition }) {
+function PlanCell({ plan, price }: { plan: PlanDefinition; price: number }) {
   return (
     <article className="flex flex-col gap-4 bg-white p-5 sm:p-6 dark:bg-[#161615]">
       <div className="flex min-h-8 items-center">
@@ -34,10 +36,10 @@ function PlanCell({ plan }: { plan: PlanDefinition }) {
       </div>
       <div className="flex items-baseline gap-1">
         <span className="text-[32px] font-semibold tracking-tight">
-          ${plan.price}
+          {formatUsd(price)}
         </span>
         <span className="text-[13px] text-neutral-500">
-          {plan.price === 0 ? "forever" : "/ month"}
+          {plan.id === "free" ? "forever" : "/ month"}
         </span>
       </div>
       <ul className="flex flex-col gap-2">
@@ -59,7 +61,7 @@ function PlanCell({ plan }: { plan: PlanDefinition }) {
   );
 }
 
-function PaidPlans() {
+function PaidPlans({ prices }: { prices: PlanPrices }) {
   return (
     <>
       <PaywallView source="marketing_pricing" />
@@ -68,9 +70,10 @@ function PaidPlans() {
         same FES AI, just with a bigger engine behind it.
       </Lede>
       <div className="mt-10 grid grid-cols-1 gap-px overflow-hidden rounded-3xl bg-black/7 ring-1 ring-black/7 sm:grid-cols-2 dark:bg-white/8 dark:ring-white/8">
-        {PLAN_DEFINITIONS.map((plan) => (
-          <PlanCell key={plan.id} plan={plan} />
-        ))}
+        {PLAN_DEFINITIONS.map((plan) => {
+          const price = plan.id === "free" ? 0 : prices[plan.id];
+          return price === undefined ? null : <PlanCell key={plan.id} plan={plan} price={price} />;
+        })}
       </div>
       <p className="mt-6 text-[13px] text-neutral-500">
         Prices in USD. Change or cancel your plan anytime.
@@ -85,7 +88,7 @@ export default async function PricingPage() {
     <article>
       <PageTitle>Pricing</PageTitle>
       {offer.paidPlans ? (
-        <PaidPlans />
+        <PaidPlans prices={offer.prices ?? {}} />
       ) : (
         <>
           <Lede>{NO_PAID_PLANS}</Lede>

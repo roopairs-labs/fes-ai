@@ -4,6 +4,7 @@ import { PersistentTextStreaming } from "@convex-dev/persistent-text-streaming";
 import { components, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
+import { billingWorkspaceAtSend } from "./billing/workspace";
 import { isApproved } from "./integrationListing";
 import { profileFor } from "./membership/guard";
 import {
@@ -332,6 +333,7 @@ export async function appendUserTurn(
     approvalId,
     copied = false,
     sentAs,
+    queuedBillingWorkspace,
   }: {
     threadId: Id<"threads">;
     userId: string;
@@ -350,6 +352,7 @@ export async function appendUserTurn(
     copied?: boolean;
     /** What the sending tab said about this send. */
     sentAs?: SentAs;
+    queuedBillingWorkspace?: { workspaceId: Id<"workspaces"> | undefined };
   },
 ) {
   const row = userMessageRow({ threadId, userId, content, attachments, mentions, skillMentions, now, approvalId, sentAs });
@@ -362,6 +365,9 @@ export async function appendUserTurn(
   }
   const status = options?.thinking ? "thinking" : "streaming";
   const streamId = await persistentTextStreaming.createStream(ctx);
+  const billingWorkspaceId = queuedBillingWorkspace
+    ? queuedBillingWorkspace.workspaceId
+    : await billingWorkspaceAtSend(ctx, userId);
 
   const userMessageId = await ctx.db.insert("messages", row);
   // A lock or purge elsewhere must see this chat holds these files.
@@ -383,6 +389,7 @@ export async function appendUserTurn(
     heartbeatAt: now,
     phases: [],
     streamId,
+    billingWorkspaceId,
     model,
     thinking: options?.thinking ?? false,
     search: options?.search ?? false,

@@ -8,6 +8,7 @@ import {
 
 import { components, internal } from "./_generated/api";
 import { resetUsageFunding } from "./billing/usageFunding";
+import { billingWorkspaceAtSend } from "./billing/workspace";
 import { voidUnusedContinuation } from "./agentApprovals";
 import { readableMessage } from "./agentKit/plainWords";
 import { requireAgentForUser } from "./agents";
@@ -965,7 +966,7 @@ export const prepareAssistantRetryFromUser = mutationGeneric({
     userMessageId: v.id("messages"),
   },
   handler: async (ctx, { threadId, userMessageId }) => {
-    const { thread } = await getOwnedThread(ctx, threadId);
+    const { thread, userId } = await getOwnedThread(ctx, threadId);
     refuseIfLocked(thread);
     const userMessage = await getOwnedMessage(
       ctx,
@@ -997,6 +998,7 @@ export const prepareAssistantRetryFromUser = mutationGeneric({
     }
 
     const now = Date.now();
+    const billingWorkspaceId = await billingWorkspaceAtSend(ctx, userId);
     await reopenTurn(ctx, thread, userMessage);
 
     // A retried continuation reply can't spend the approval its first run
@@ -1018,6 +1020,7 @@ export const prepareAssistantRetryFromUser = mutationGeneric({
         // fresh skeleton — the retry attaches its own.
         attachments: [],
         streamId,
+        billingWorkspaceId,
         model: existingAssistant.model ?? "Auto",
         thinking: existingAssistant.thinking ?? false,
         search: existingAssistant.search ?? false,
@@ -1048,6 +1051,7 @@ export const prepareAssistantRetryFromUser = mutationGeneric({
       status: "streaming",
       phases: [],
       streamId,
+      billingWorkspaceId,
       model: "Auto",
       thinking: false,
       search: false,
@@ -1073,7 +1077,7 @@ export const resetAssistantMessage = mutationGeneric({
   },
   handler: async (ctx, { threadId, messageId }) => {
     const now = Date.now();
-    const { thread } = await getOwnedThread(ctx, threadId);
+    const { thread, userId } = await getOwnedThread(ctx, threadId);
     refuseIfLocked(thread);
     const message = await getOwnedMessage(ctx, threadId, messageId, "assistant");
     // Already running (a second click on Retry before the first one's
@@ -1100,6 +1104,7 @@ export const resetAssistantMessage = mutationGeneric({
       // skeleton doesn't sit above a stale picture.
       attachments: [],
       streamId,
+      billingWorkspaceId: await billingWorkspaceAtSend(ctx, userId),
       model: message.model ?? "Auto",
       thinking: message.thinking ?? false,
       search: message.search ?? false,

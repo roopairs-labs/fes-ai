@@ -1,4 +1,3 @@
-import { Autumn } from "autumn-js";
 import { ConvexError, type Infer, v } from "convex/values";
 
 import { internal } from "./_generated/api";
@@ -9,7 +8,7 @@ import {
   type MutationCtx,
 } from "./_generated/server";
 import { decryptSecret, encryptSecret } from "./inference/crypto";
-import { isPaidCustomer } from "./inference/billing";
+import { hasWorkspacePaidPlan } from "./billing/entitlements";
 import { INTEGRATIONS } from "./integrationRegistry/entries";
 import {
   answerIsFrom,
@@ -320,12 +319,8 @@ export const startOAuth = action({
     const customerId = identity.subject;
     await refuseWhenTurnedOff(ctx, customerId, "integrations");
 
-    const autumnSecretKey = process.env.AUTUMN_SECRET_KEY;
-    if (autumnSecretKey) {
-      const autumn = new Autumn({ secretKey: autumnSecretKey });
-      if (!(await isPaidCustomer({ autumn, customerId }))) {
-        throw new ConvexError("MCP servers are a paid feature.");
-      }
+    if (!(await hasWorkspacePaidPlan(ctx, customerId))) {
+      throw new ConvexError("MCP servers are a paid feature.");
     }
 
     const server = await ctx.runQuery(internal.mcpServers.getServerInternal, {

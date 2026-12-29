@@ -6,6 +6,7 @@ import { internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import schema from "../schema";
 import { reopenTurn } from "../threadCompaction";
+import { seedBillingWorkspace } from "../../tests/fixtures/autumn";
 
 /* The model is paid for every chat summary it writes. The person is charged for
    it once, from the plan first and from extra usage for the rest. */
@@ -57,6 +58,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.stubEnv("FES_ACCESS_MODE", "public");
   vi.stubEnv("AUTUMN_SECRET_KEY", "test-placeholder");
+  vi.stubEnv("FES_WORKSPACE_BILLING", "on");
   vi.stubEnv("OPENROUTER_API_KEY", "test-placeholder");
   left = { usage: 5, extra_usage: 5 };
   taken = new Set();
@@ -85,6 +87,7 @@ const ledger = (t: T) => t.run((ctx) => ctx.db.query("usageCharges").collect());
 /** Summarizes a chat of bob's. */
 async function summarize(t: T): Promise<Id<"threads">> {
   const threadId = await t.run(async (ctx) => {
+    await seedBillingWorkspace(ctx, "bob");
     const now = Date.now();
     const id = await ctx.db.insert("threads", {
       userId: "bob",
@@ -109,8 +112,11 @@ async function summarize(t: T): Promise<Id<"threads">> {
 
 async function writeSummary(t: T, threadId: Id<"threads">) {
   const startedAt = Date.now();
-  await t.run((ctx) => ctx.db.patch(threadId, { compactionStatus: "compacting", compactionUpdatedAt: startedAt }));
-  await t.action(internal.compaction.runCompaction, { threadId, customerId: "bob", startedAt });
+  const billingWorkspaceId = await t.run(async (ctx) => {
+    await ctx.db.patch(threadId, { compactionStatus: "compacting", compactionUpdatedAt: startedAt });
+    return (await ctx.db.query("workspaces").first())!._id;
+  });
+  await t.action(internal.compaction.runCompaction, { threadId, customerId: "bob", startedAt, billingWorkspaceId });
 }
 
 /** Asks again for the reply to the chat's last message, which its summary no longer covers then. */

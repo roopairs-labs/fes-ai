@@ -3,6 +3,7 @@ import { type ObjectType, v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { internalAction, internalMutation, internalQuery, type QueryCtx } from "./_generated/server";
+import { WORKSPACE_BILLING_UNAVAILABLE, workspaceBillingEnabled, workspaceBillingTarget } from "./billing/workspace";
 import { AI_COST_FEATURE_ID, IMAGE_COST_MARKUP } from "./inference/billing";
 import { callOpenRouterImageGeneration } from "./inference/image";
 import { retryTransient } from "./inference/transient";
@@ -50,7 +51,10 @@ async function readRequest(ctx: QueryCtx, args: PaintArgs) {
   const card = message.phases?.findLast((phase) => isWaitingCard(phase, cardKey(args)));
   if (card?.kind !== "image" || card.prompt === undefined) return null;
   const thread = await ctx.db.get(message.threadId);
-  return { prompt: card.prompt, incognito: thread?.incognito === true };
+  return {
+    prompt: card.prompt, incognito: thread?.incognito === true,
+    billingWorkspaceId: message.billingWorkspaceId,
+  };
 }
 
 export const paintRequest = internalQuery({ args: paintArgs, handler: readRequest });
@@ -73,6 +77,9 @@ export const paintImage = internalAction({
     if (!request) return;
     const { captureServerEvent } = turnTelemetry(request.incognito);
     const openRouterKey = await resolveOpenRouterKey(ctx, args.userId);
+    const billingTarget = workspaceBillingEnabled() && request.billingWorkspaceId
+      ? workspaceBillingTarget(request.billingWorkspaceId)
+      : null;
     const settle = async (result: {
       count?: number;
       images?: string[];
@@ -101,7 +108,8 @@ export const paintImage = internalAction({
       const cost = (result.costDollars ?? 0) * IMAGE_COST_MARKUP;
       const charge = !args.skipBalanceCharge && result.ok && openRouterKey.ok && openRouterKey.source === "deployment" && cost > 0
         ? await recordCharge(ctx, {
-            customerId: args.userId,
+            customerId: billingTarget?.customerId ?? args.userId,
+            workspaceId: billingTarget?.workspaceId,
             idempotencyKey: args.billingKey,
             feature: AI_COST_FEATURE_ID,
             amount: cost,
@@ -140,6 +148,11 @@ export const paintImage = internalAction({
       });
       return;
     }
+    if (!args.skipBalanceCharge && openRouterKey.source === "deployment" &&
+        process.env.AUTUMN_SECRET_KEY && !billingTarget) {
+      await settle({ ok: false, error: WORKSPACE_BILLING_UNAVAILABLE });
+      return;
+    }
     const openRouterApiKey = openRouterKey.apiKey;
 
     try {
@@ -151,7 +164,7 @@ export const paintImage = internalAction({
       );
       // Scheduled from the chat tool, so it can run after the seat is gone.
       // Re-read access right before the paid request leaves.
-      if (!(await accessGateFor(ctx, args.userId).allowed())) {
+      if (!(await accessGateFor(ctx, args.userId, { billingWorkspaceId: request.billingWorkspaceId }).allowed())) {
         await settle({ ok: false, error: ACCESS_ENDED_NOTICE });
         return;
       }

@@ -1,6 +1,7 @@
 /// <reference types="vite/client" />
 import streaming from "@convex-dev/persistent-text-streaming/test";
 import { convexTest } from "convex-test";
+import { seedBillingWorkspace } from "../../tests/fixtures/autumn";
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { api, internal } from "../_generated/api";
@@ -300,7 +301,9 @@ describe("a reply that fails", () => {
 
   test("with billing on, one that broke off isn't listed, because it isn't charged", async () => {
     vi.stubEnv("AUTUMN_SECRET_KEY", "am_sk_" + "test");
+    vi.stubEnv("FES_WORKSPACE_BILLING", "on");
     const t = setup();
+    await t.run((ctx) => seedBillingWorkspace(ctx, BOB.subject));
     provide(looksBack(closes));
     expect((await send(t, "what did we do about the walk-in last time", 250)).status).toBe("stopped");
     expect(await usageList(t)).toEqual([]);

@@ -28,6 +28,7 @@ import { createTurnUsageMeter } from "./turnUsage";
 import { OutboundTimeoutError } from "../outbound/call";
 import { chargeUsage } from "../usageLedger";
 import { createReplyBilling, usesSharedReplyBalance } from "../billing/replyHolds";
+import { WORKSPACE_BILLING_UNAVAILABLE, workspaceBillingEnabled, workspaceBillingTarget } from "../billing/workspace";
 import { buildSystemPrompt } from "../prompts";
 import {
   APPROVAL_WRAPUP_INSTRUCTION,
@@ -418,9 +419,6 @@ export async function runAssistantTurn(
   // first denial is final and ends the turn (onTurnAccessEnded, wired to
   // the abort controller once the stream writer starts).
   let onTurnAccessEnded: () => void = () => {};
-  const access = accessGateFor(ctx, userId, {
-    onDenied: () => onTurnAccessEnded(),
-  });
 
   // Retried on Convex's 1 s timeout: losing this read used to end the turn
   // before anything could mark the reply as failed (QA prompt 27).
@@ -431,6 +429,10 @@ export async function runAssistantTurn(
       userName,
     }),
   );
+  const access = accessGateFor(ctx, userId, {
+    onDenied: () => onTurnAccessEnded(),
+    billingWorkspaceId: requestInfo.billingWorkspaceId,
+  });
   timings.setMeta({
     assistantId: requestInfo.assistantId,
     model: requestInfo.model,
@@ -550,7 +552,23 @@ export async function runAssistantTurn(
   const searchEnabled = requestInfo.search && exaApiKey !== undefined;
   // Billing is optional (see createBillingClient): without it every gate
   // below stays open and nothing is deducted.
-  const autumn = createBillingClient();
+  const billing = createBillingClient();
+  const billingTarget = workspaceBillingEnabled() && requestInfo.billingWorkspaceId
+    ? workspaceBillingTarget(requestInfo.billingWorkspaceId)
+    : null;
+  if (billing && sharedBalance && !billingTarget) {
+    await runMutation(internal.inference.setAssistantStatus, {
+      ...attempt, status: "error", content: WORKSPACE_BILLING_UNAVAILABLE,
+    });
+    return;
+  }
+  if (billingTarget && !(await access.allowed())) {
+    await runMutation(internal.membership.turnAccess.settleAccessEnded, { streamId, userId });
+    return;
+  }
+  const readsCompanyPlan = sharedBalance || route.kind === "plan" || route.source === "user";
+  const autumn = billingTarget && readsCompanyPlan ? billing : null;
+  const billingCustomerId = billingTarget?.customerId ?? userId;
 
   // These checks are independent and all block token spend, so start them
   // together instead of stacking Convex + Autumn round trips. The customer
@@ -558,7 +576,7 @@ export async function runAssistantTurn(
   // locally, replacing what used to be ~11 separate check() round trips.
   const [multiplierEvent, customer] = await Promise.all([
     ctx.runQuery(internal.admin.getActiveMultiplierInternal, {}),
-    autumn && sharedBalance ? readReplyBalanceCustomer(autumn, customerId) : null,
+    autumn && sharedBalance ? readReplyBalanceCustomer(autumn, billingCustomerId) : null,
   ]);
   if (customer === undefined) {
     await runMutation(internal.inference.setAssistantStatus, {
@@ -575,12 +593,13 @@ export async function runAssistantTurn(
     ? UNBILLED_PLAN_STATE
     : customer
       ? snapshotPlanState(customer)
-      : await readPlanState({ autumn, customerId });
+      : await readPlanState({ autumn, customerId: billingCustomerId });
   // The free tier (freeTier/policy.ts): a turn on the shared OpenRouter key
   // from someone who isn't paying runs on the free model whatever the picker
   // says, never thinks, and counts against a daily cap claimed below.
   const freeTurn =
     route.kind === "openrouter" &&
+    route.source === "deployment" &&
     isFreeTierTurn({
       keySource: route.source,
       billingOn: autumn !== null,
@@ -718,7 +737,7 @@ export async function runAssistantTurn(
     (customer
       ? snapshotGateAllowed(customer, IMAGE_GATE)
       : autumn && !sharedBalance
-        ? await checkAutumnGate({ autumn, customerId, gate: IMAGE_GATE })
+        ? await checkAutumnGate({ autumn, customerId: billingCustomerId, gate: IMAGE_GATE })
         : isPaid);
   // The model's own gates: paid users keep the per-tier Autumn
   // differentiation; free users answer to the admin's restriction list — a
@@ -749,7 +768,7 @@ export async function runAssistantTurn(
           gate,
           allowed: customer
             ? snapshotGateAllowed(customer, gate)
-            : await checkAutumnGate({ autumn, customerId, gate }),
+            : await checkAutumnGate({ autumn, customerId: billingCustomerId, gate }),
         })),
       )
     : [];
@@ -783,7 +802,7 @@ export async function runAssistantTurn(
       // Reuse the snapshot fetched in preflight; only re-read on fallback.
       const { used } = customer
         ? snapshotFreeMessageUsage(customer)
-        : await readFreeMessageUsage({ autumn, customerId });
+        : await readFreeMessageUsage({ autumn, customerId: billingCustomerId });
       if (used >= overloadCap) {
         await captureServerEvent({
           event: "free_overload_throttled",
@@ -866,8 +885,10 @@ export async function runAssistantTurn(
   }
   const chunks = createChunkAppender(ctx, streamId);
   const append = chunks.append;
-  const replyBilling = createReplyBilling(ctx, customerId, {
+  const replyBilling = createReplyBilling(ctx, billingCustomerId, {
     shared: sharedBalance,
+    workspaceId: billingTarget?.workspaceId,
+    allowed: () => access.allowed(),
     isPaid,
     unmetered: unmeteredTurn,
     messageUnits: isImageTurn || !scaleFreeMessages ? 1 : usageFactor,
@@ -877,6 +898,10 @@ export async function runAssistantTurn(
     await (async () => {
       const balanceProblem = await replyBilling.reserve();
       if (balanceProblem) {
+        if (balanceProblem.status === 403) {
+          await runMutation(internal.membership.turnAccess.settleAccessEnded, { streamId, userId });
+          return;
+        }
         if (freeTier) {
           await runMutation(internal.freeTier.usage.returnForStream, { streamId });
         }
@@ -2133,6 +2158,7 @@ export async function runAssistantTurn(
               modelSlug,
               isPaid,
               chargeReceipt: { chargeId },
+              billingWorkspaceId: billingTarget?.workspaceId,
               skipBalanceCharge: !sharedBalance,
               // Paints always bill, Platinum included — the freebie is the
               // Fast tier, not the picture.
@@ -2691,6 +2717,7 @@ export async function runAssistantTurn(
               ...(keyProvider ? { keyProvider } : {}),
               isPaid,
               chargeReceipt: { chargeId },
+              billingWorkspaceId: billingTarget?.workspaceId,
               skipBalanceCharge: !sharedBalance,
               unmetered: unmeteredTurn,
               incognito: requestInfo.incognito,
@@ -3108,7 +3135,8 @@ export async function runAssistantTurn(
                     }) => {
                       if (sharedBalance && costDollars > 0) {
                         await chargeUsage(ctx, {
-                          customerId,
+                          customerId: billingCustomerId,
+                          workspaceId: billingTarget?.workspaceId,
                           idempotencyKey: `${requestInfo.assistantId}:${requestInfo.streamId}:fetch:${callIdx}`,
                           feature: SEARCH_FEATURE_ID,
                           amount: costDollars * usageFactor,
@@ -3153,7 +3181,8 @@ export async function runAssistantTurn(
                       // matching how AI deductions bill provider-reported USD.
                       if (sharedBalance && costDollars > 0) {
                         await chargeUsage(ctx, {
-                          customerId,
+                          customerId: billingCustomerId,
+                          workspaceId: billingTarget?.workspaceId,
                           idempotencyKey: `${requestInfo.assistantId}:${requestInfo.streamId}:search:${callIdx}`,
                           feature: SEARCH_FEATURE_ID,
                           amount: costDollars * usageFactor,

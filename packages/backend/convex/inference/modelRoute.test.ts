@@ -32,6 +32,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["setTimeout"] });
   vi.stubEnv("FES_ACCESS_MODE", "invite_only");
   vi.stubEnv("AUTUMN_SECRET_KEY", "test-billing");
+  vi.stubEnv("FES_WORKSPACE_BILLING", "on");
   vi.stubEnv("EXA_API_KEY", "");
   vi.spyOn(console, "error").mockImplementation(() => {});
   vi.mocked(captureAiGeneration).mockClear();
