@@ -7,6 +7,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vi
 
 import { api } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
+import { setOwnConnections, workspace } from "../aiPlans/controls.fixtures";
 import { DIRECT, KEYS, keysOf, stubKeyEnv, type Direct } from "../modelKeys/ownKeys.fixtures";
 import schema from "../schema";
 
@@ -375,5 +376,122 @@ describe.each(DIRECT)("a model from %s, with a saved key", (provider) => {
 
     expect(await again("Auto")).toMatchObject({ status: "complete", content: FROM_US });
     expect(await again()).toMatchObject({ status: "complete", content: FROM_US });
+  });
+});
+
+const TURNED_OFF = [
+  {
+    how: "paused",
+    problem: "key_paused",
+    prepare: async () => {},
+    usable: async (t: T, on: boolean) => {
+      await t.withIdentity(BOB).mutation(api.modelKeys.manage.setPaused, { provider: "openai", paused: !on });
+    },
+  },
+  {
+    how: "turned off by the workspace",
+    problem: "key_workspace_off",
+    prepare: async (t: T) => {
+      await workspace(t, { olive: "owner", bob: "member" });
+    },
+    usable: async (t: T, on: boolean) => {
+      await setOwnConnections(t, "olive", on);
+    },
+  },
+];
+
+describe.each(TURNED_OFF)("a saved key that's $how", ({ problem, prepare, usable }) => {
+  const options = { model: MODELS.openai, thinking: false, search: false };
+  const held = { status: "error", content: `__MODEL_KEY__:${problem}:openai` };
+  const rows = async (t: T, role: "user" | "assistant") =>
+    (await t.run((ctx) => ctx.db.query("messages").collect())).filter((message) => message.role === role);
+
+  /** A chat on Bob's OpenAI model. `during` happens once, while the first reply
+   *  is being asked for. */
+  async function chatOnKey(during: (t: T, threadId: Id<"threads">) => Promise<void> = async () => {}) {
+    const t = setup();
+    await prepare(t);
+    await addModel(t, MODELS.openai);
+    let threadId: Id<"threads"> | undefined;
+    let happened = false;
+    const meanwhile = async () => {
+      if (happened || !threadId) return;
+      happened = true;
+      await during(t, threadId);
+    };
+    const world = providers(async () => {
+      await meanwhile();
+      return SAYS.openai.text();
+    }, meanwhile);
+    await keysOf(t, "bob", "openai").save();
+    const send = async () => {
+      ({ threadId } = await t.withIdentity(BOB).mutation(api.messages.sendUserMessage, {
+        threadId, content: "why is the walk-in warm", options,
+      }));
+      await settle(t);
+    };
+    return { t, send, ...world };
+  }
+
+  const queue = (t: T, threadId: Id<"threads">) =>
+    t.withIdentity(BOB).mutation(api.messageQueue.enqueue, { threadId, content: "and the freezer", options });
+
+  async function tryAgain(t: T, nth: number) {
+    const reply = (await rows(t, "assistant"))[nth]!;
+    await t.withIdentity(BOB).mutation(api.messages.resetAssistantMessage, {
+      threadId: reply.threadId, messageId: reply._id,
+    });
+    await settle(t);
+    return await t.run((ctx) => ctx.db.get(reply._id));
+  }
+
+  test("a message that was waiting says so, and nothing else answers it", async () => {
+    vi.stubEnv("AUTUMN_SECRET_KEY", "fixture-only");
+    const { t, send, chats, billed } = await chatOnKey(async (t, threadId) => {
+      await queue(t, threadId);
+      await usable(t, false);
+    });
+    await send();
+
+    expect(await rows(t, "assistant")).toMatchObject([{ status: "complete", content: ANSWER }, held]);
+    expect(chats.map(({ host }) => host)).toEqual([HOSTS.openai]);
+    expect(billed).toEqual([]);
+    expect(await t.run((ctx) => ctx.db.query("freeMessageClaims").collect())).toEqual([]);
+  });
+
+  test("Try again says so too, and works once the key can be used", async () => {
+    const { t, send, chats } = await chatOnKey();
+    await send();
+    await usable(t, false);
+    expect(await tryAgain(t, 0)).toMatchObject(held);
+
+    const [asked] = await rows(t, "user");
+    await t.withIdentity(BOB).mutation(api.messages.prepareAssistantRetryFromUser, {
+      threadId: asked!.threadId, userMessageId: asked!._id,
+    });
+    await settle(t);
+    expect((await rows(t, "assistant")).at(-1)).toMatchObject(held);
+
+    await usable(t, true);
+    expect(await tryAgain(t, 0)).toMatchObject({ status: "complete", content: ANSWER });
+    expect(chats.map(({ host }) => host)).toEqual([HOSTS.openai, HOSTS.openai]);
+  });
+
+  test("a message sent meanwhile stays on ours afterwards, and a new one uses the key", async () => {
+    const { t, send, chats } = await chatOnKey(async (t, threadId) => {
+      await queue(t, threadId);
+      await usable(t, true);
+    });
+    await usable(t, false);
+    await send();
+    expect((await rows(t, "assistant")).map(({ content, ownKey }) => ({ content, ownKey }))).toEqual([
+      { content: FROM_US, ownKey: null },
+      { content: FROM_US, ownKey: null },
+    ]);
+
+    expect(await tryAgain(t, 0)).toMatchObject({ content: FROM_US });
+    await send();
+    expect((await rows(t, "assistant")).at(-1)).toMatchObject({ content: ANSWER, ownKey: "openai" });
+    expect(chats.map(({ key }) => key)).toEqual([SHARED_KEY, SHARED_KEY, SHARED_KEY, KEYS.openai]);
   });
 });

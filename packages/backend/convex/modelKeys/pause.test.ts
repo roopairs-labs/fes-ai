@@ -9,6 +9,7 @@ import { resolveDirectRoute } from "./direct";
 import { as, KEYS, keysOf, providersSay, setup, storedKeys, stubKeyEnv, type T } from "./ownKeys.fixtures";
 import { resolveOpenRouterKey, savedKeyProblem } from "./resolve";
 import { heldKeyOf, keyFetch } from "./running";
+import { ownKeyFor } from "./sentOn";
 import type { ModelKeyProvider } from "./tables";
 
 /* Pause and the workspace's own setting, for a saved key. */
@@ -189,6 +190,22 @@ describe("a workspace that doesn't allow people's own keys", () => {
     const t = await switchedOff();
     await keysOf(t, "ann", "openai").remove();
     expect(await storedKeys(t)).toHaveLength(1);
+  });
+});
+
+describe("the menu and what a send saves", () => {
+  test.each<[string, (t: T) => Promise<unknown>, boolean]>([
+    ["on", async () => {}, true],
+    ["paused", (t) => pause(t, "openai"), false],
+    ["turned off by the workspace", (t) => setOwnConnections(t, "olive", false), false],
+  ])("agree while the key is %s", async (_, change, used) => {
+    const t = setup();
+    await workspace(t, { olive: "owner", ann: "member" });
+    await listModel(t);
+    await save(t, "ann", "openai");
+    await change(t);
+    expect(await marked(t)).toEqual(used ? [SLUG] : []);
+    expect(await t.run((ctx) => ownKeyFor(ctx, "ann", SLUG))).toBe(used ? "openai" : null);
   });
 });
 
