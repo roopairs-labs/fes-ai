@@ -6,7 +6,11 @@ import {
   BROKEN_NOTE,
   cutTextNote,
   doubtNotes,
+  LISTS_IN_ANSWER,
+  NOT_WORKED_OUT,
   shortenedListNote,
+  UNREAD,
+  UNREAD_NOTE,
   wholeListNote,
 } from "./notes";
 import { COMPARISONS, QueryError } from "./query";
@@ -51,7 +55,7 @@ function namesOf({ lists }: ReadShape): string {
     const fields = fieldNames(rows).slice(0, MAX_FIELDS_NAMED).join(", ");
     return `- ${path}: ${rows.length} rows. Fields: ${fields}`;
   });
-  return `Lists in the whole answer:\n${named.join("\n")}`.slice(0, MAX_NAMES_CHARS);
+  return `${LISTS_IN_ANSWER}\n${named.join("\n")}`.slice(0, MAX_NAMES_CHARS);
 }
 
 export function createKeptAnswers<Server extends { name: string }>({
@@ -79,6 +83,10 @@ export function createKeptAnswers<Server extends { name: string }>({
   /** Keeps an answer the model can't be left to count, and says what it sees.
    *  `text` is the answer as it is, cut to `maxChars`. */
   const view = (call: AnsweredCall<Server>, { text, truncated }: { text: string; truncated: boolean }): AnswerView => {
+    if (call.answer.block?.ok === false) {
+      doubts.push({ app: call.server.name, about: "unread" });
+      return { text: UNREAD, note: UNREAD_NOTE };
+    }
     const shape = readShape(call.answer);
     const [list] = shape.lists;
     const app = call.server.name;
@@ -161,7 +169,7 @@ export function createKeptAnswers<Server extends { name: string }>({
         return [frameIntegrationData(found.server.name, data), ...notes].join("\n");
       } catch (error) {
         if (!(error instanceof QueryError)) throw error;
-        return `${frameIntegrationData(found.server.name, error.message)}\nNothing was worked out. Correct the input and try again.`;
+        return `${frameIntegrationData(found.server.name, error.message)}\n${NOT_WORKED_OUT} Correct the input and try again.`;
       }
     },
   });

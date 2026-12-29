@@ -13,8 +13,10 @@ import { recordHttpsUrl } from "../appRecords/value";
 import { AccessEndedError, isAccessDenial } from "../membership/accessGate";
 import { aiOffFromHere, httpFailure, isAiOff, McpAiOffError, saysAiOff, throwIfAiOff } from "../connectedApps/aiOffAnswer";
 import { isComposioMcpUrl } from "../connectors/composioApi";
+import { blockIn } from "./appAnswers/blockAnswer";
 import { createKeptAnswers } from "./appAnswers/keptAnswers";
-import { READ_APP_ANSWER_NAME } from "./appAnswers/notes";
+import type { Outcome } from "./ownWords/heard";
+import { NO_CONTENT, READ_APP_ANSWER_NAME } from "./appAnswers/notes";
 import type { AppAnswer } from "./appAnswers/shape";
 import {
   isOpenedRecordRefusal,
@@ -638,12 +640,13 @@ function flattenContent(result: unknown): string {
 
 /** Everything in a result that can be read, uncut. Some apps write a sentence in
  *  the text and put the list itself in `structuredContent`. */
-function wholeAnswer(result: unknown): AppAnswer {
+function wholeAnswer(url: string, result: unknown): AppAnswer {
   const { content, structuredContent } = (result ?? {}) as { content?: unknown; structuredContent?: unknown };
   const blocks = (Array.isArray(content) ? content : []) as ({ type?: string; text?: unknown } | null)[];
   const texts = blocks.flatMap((block) => (block?.type === "text" && typeof block.text === "string" ? [block.text] : []));
   if (structuredContent && !texts.some((text) => /^\s*[[{]/.test(text))) texts.push(JSON.stringify(structuredContent));
-  return { texts, unreadable: blocks.filter((block) => block?.type && block.type !== "text").length };
+  const block = blockIn(url, texts);
+  return { texts, ...(block ? { block } : {}), unreadable: blocks.filter((block) => block?.type && block.type !== "text").length };
 }
 
 /** Composio's answer to a call the app refused: `successful: false` at the top.
@@ -848,12 +851,12 @@ export async function mcpCallTool(
       };
     }
     return {
-      text: text || "(the tool returned no content)",
+      text: text || NO_CONTENT,
       isError: false,
       ...(partly ? { partly } : {}),
       ...(partialApproval ? { structuredContent: (result as { structuredContent?: unknown } | null)?.structuredContent } : {}),
       truncated,
-      answer: wholeAnswer(result),
+      answer: wholeAnswer(url, result),
       aiOff,
     };
   } catch (error) {
@@ -939,6 +942,7 @@ export function createMcpGatewayTools({
   onToolsListResult,
   onToolResult,
   onServerResult,
+  onModelRead,
   authorize,
   openedRecord,
   beforeDispatch,
@@ -985,6 +989,9 @@ export function createMcpGatewayTools({
      *  for an app through Composio, which answers it with FES AI's own key. */
     toolRan?: boolean;
   }) => Promise<void>;
+  /** What a tool hands back to the model, and what became of the call, so that
+   *  none of our own words in it reach the person (ownWords/guard.ts). */
+  onModelRead?: (text: string, about: { app: string; outcome: Outcome }) => void;
   /** The agent approval gate (agentKit/policy.ts). Runs after the tool is
    *  confirmed in the server's own listing and before anything is sent. */
   authorize?: McpCallAuthorizer;
@@ -1011,6 +1018,28 @@ export function createMcpGatewayTools({
   /** The servers that said in this turn that AI is turned off in their app.
    *  Nothing more is sent to them. It isn't saved, so the next turn asks again. */
   const aiOff = new Set<string>();
+  /** What became of each call, by the input the model gave it. */
+  const became = new WeakMap<object, { app: string; outcome: Outcome }>();
+  const reported = (from: Tool): Tool => ({
+    ...from,
+    execute: async (input, options) => {
+      const text = await from.execute!(input, options);
+      onModelRead?.(String(text), became.get(input) ?? { app: String(input.integration ?? ""), outcome: "nothing ran" });
+      return text;
+    },
+  });
+  /** The app whose kept answer couldn't be read any more. */
+  let closedApp: string | undefined;
+  /** The same for reading a kept answer, which calls no app. */
+  const reportedRead = (from: Tool): Tool => ({
+    ...from,
+    execute: async (input, options) => {
+      closedApp = undefined;
+      const text = await from.execute!(input, options);
+      onModelRead?.(String(text), { app: closedApp ?? "", outcome: closedApp === undefined ? "worked" : "nothing ran" });
+      return text;
+    },
+  });
   const nowAiOff = (server: McpServerConfig, operation: string) => {
     aiOff.add(keyOf(server));
     return new McpAiOffError(operation, server.name);
@@ -1121,6 +1150,7 @@ export function createMcpGatewayTools({
         return (await dispatchTo(server)()) ? null : ACCESS_ENDED_TOOL_RESULT;
       } catch (error) {
         if (isAccessDenial(error)) return ACCESS_ENDED_TOOL_RESULT;
+        closedApp = server.name;
         if (error instanceof McpCallRefusedError) return error.refusal.message;
         if (error instanceof McpAiOffError) return failureForModel(server.name, error.diagnostic);
         throw error;
@@ -1156,7 +1186,8 @@ export function createMcpGatewayTools({
       },
       required: ["integration"],
     }),
-    execute: async ({ integration, tools, search }) => {
+    execute: async (input) => {
+      const { integration, tools, search } = input;
       let servers: McpServerConfig[];
       try {
         servers = await resolveServers();
@@ -1204,6 +1235,7 @@ export function createMcpGatewayTools({
         await saveServerResult(server);
         await onToolsListed({ server: server.name, toolCount: defs.length });
         await onToolsListResult({ server: server.name, ok: true });
+        became.set(input, { app: server.name, outcome: "worked" });
         if (defs.length === 0) {
           return `${server.name} advertises no tools right now.`;
         }
@@ -1399,7 +1431,10 @@ export function createMcpGatewayTools({
           toolCallId: (options as { toolCallId?: string } | undefined)
             ?.toolCallId,
         });
-        if (!decision.allow) return decision.message;
+        if (!decision.allow) {
+          became.set(input, { app: server.name, outcome: "held back" });
+          return decision.message;
+        }
         settle = decision.settle;
         recheck = decision.recheck;
         projection = decision.projection;
@@ -1444,6 +1479,7 @@ export function createMcpGatewayTools({
           },
         );
         const { failure, partly } = result;
+        became.set(input, { app: server.name, outcome: failure ? "unknown" : "worked" });
         if (result.aiOff) aiOff.add(keyOf(server));
         const withAiOff = (answer: string) => (result.aiOff ? `${answer}\n${aiOffFromHere(server.name)}` : answer);
         if (result.openedRecordRefused && failure) {
@@ -1515,6 +1551,10 @@ export function createMcpGatewayTools({
         return withAiOff(partly && settle ? `${answer}\n${PARTLY_RAN_GUIDANCE}` : answer);
       } catch (caught) {
         const error = caught instanceof McpAiOffError ? nowAiOff(server, toolName) : caught;
+        const turnedDown = error instanceof McpAiOffError || error instanceof McpCallTurnedDownError;
+        const heldBack = error instanceof McpCallRefusedError && !callSent;
+        const outcome = heldBack ? "held back" : callSent && !turnedDown ? "unknown" : "nothing ran";
+        became.set(input, { app: server.name, outcome });
         if (isAccessDenial(error)) return endedForAccess();
         if (error instanceof McpAbortedError) return cancelled();
         if (error instanceof McpRedirectNotFollowedError) {
@@ -1562,7 +1602,7 @@ export function createMcpGatewayTools({
                 ? "never sent"
                 : error instanceof McpDeliveryUnknownError
                   ? "no answer"
-                  : error instanceof McpAiOffError || error instanceof McpCallTurnedDownError
+                  : turnedDown
                     ? "turned down"
                     : "answered",
             )
@@ -1617,9 +1657,9 @@ export function createMcpGatewayTools({
 
   return {
     tools: {
-      [MCP_LIST_TOOLS_NAME]: listTool,
-      [MCP_CALL_TOOL_NAME]: callTool,
-      [READ_APP_ANSWER_NAME]: keptAnswers.readTool,
+      [MCP_LIST_TOOLS_NAME]: reported(listTool),
+      [MCP_CALL_TOOL_NAME]: reported(callTool),
+      [READ_APP_ANSWER_NAME]: reportedRead(keptAnswers.readTool),
     },
     preloadTools,
     partialListLine: keptAnswers.missingFrom,

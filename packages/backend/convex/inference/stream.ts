@@ -184,6 +184,8 @@ import {
   FINAL_RESPONSE_SYSTEM_INSTRUCTION,
 } from "./toolPolicy";
 import { createFireGuard, fireReply } from "./fireGuard";
+import { frameIntegrationTools } from "./dataFrame";
+import { createTurnWords, NOTHING_OF_ITS_OWN } from "./ownWords/turn";
 import { createPlainDashes, withPlainDashes } from "./plainDashes";
 import { StepOutputBuffer } from "./stepOutput";
 import {
@@ -206,6 +208,7 @@ import {
 // the race essentially always). The lookup starts before the gate checks and
 // runs concurrently with them, so the ceiling rarely costs first-token time.
 const MEMORY_LOOKUP_TIMEOUT_MS = 5_000;
+const HTML_ARTIFACT_TOOLS = ["createInlineHtml", "createHtmlPage", "createReactArtifact", "editHtml"];
 const SERVER_LOAD_REFRESH_AFTER_MS = 60_000;
 const SLOW_STREAM_LOG_THRESHOLD_MS = 2_000;
 // Per-call bounds for directory and locator lookups (toolDeadline.ts). The FES
@@ -643,6 +646,11 @@ export async function runAssistantTurn(
     : customer
       ? snapshotPlanState(customer)
       : await readPlanState({ autumn, customerId: billingCustomerId });
+  const artifactsEnabled = isPaid || !paidOnly.artifacts;
+  if (!isPaid && (paidOnly.connectedApps || paidOnly.customServers)) {
+    requestInfo.mcpServers = requestInfo.mcpServers.filter(({ capability }) => !paidOnly[capability]);
+    if (paidOnly.connectedApps) requestInfo.signedOutServers = [];
+  }
   // The free tier (freeTier/policy.ts): a turn on the shared OpenRouter key
   // from someone who isn't paying runs on the free model whatever the picker
   // says, never thinks, and counts against a daily cap claimed below.
@@ -701,14 +709,14 @@ export async function runAssistantTurn(
   const usageFactor = multiplierEvent?.multiplier ?? 1;
   const scaleFreeMessages = multiplierEvent?.applyToFreeMessages === true;
 
-  // Supermemory is a paid perk and can be switched off per user. When it's not
+  // Supermemory can be switched off per user. When it's not
   // active we neither retrieve profile context nor store completed turns.
   // Incognito turns force it off regardless of the user's setting — an ephemeral
   // chat must never leak into long-term memory.
   // Memory is optional for the deployment too: without a Supermemory key it
   // simply stays off rather than failing the turn.
   const memoryActive =
-    isPaid &&
+    (isPaid || !paidOnly.memory) &&
     requestInfo.memoryEnabled &&
     !requestInfo.incognito &&
     isSupermemoryConfigured();
@@ -1043,6 +1051,8 @@ export async function runAssistantTurn(
       };
 
       let plainDashes = createPlainDashes();
+      // What FES AI told the model stays out of the reply (ownWords/guard.ts).
+      const ownWords = createTurnWords();
       // One of each for the whole turn: a sentence can start before a tool
       // call and end after it (inference/fireGuard.ts).
       const replyGuard = createFireGuard(requestInfo.said);
@@ -1058,8 +1068,9 @@ export async function runAssistantTurn(
         text += visible;
         await append(visible);
       };
-      /** Shows what the guard still holds, when no more text comes for now. */
-      const showWaitingText = () => showText(replyGuard.end());
+      /** Shows what the guards still hold, when no more text comes for now. */
+      const showWaitingText = () =>
+        showText(replyGuard.push(plainDashes(ownWords.reply.end())) + replyGuard.end());
       const appendVisibleText = async (delta: string) => {
         if (!delta) return;
         if (!firstTextDeltaSeen) {
@@ -1067,7 +1078,7 @@ export async function runAssistantTurn(
           timings.mark("firstTextDelta");
         }
         await endReasoning();
-        await showText(replyGuard.push(plainDashes(delta)));
+        await showText(replyGuard.push(plainDashes(ownWords.reply.push(delta))));
       };
 
       // Reasoning is streamed as its own block (before/between text). We open a
@@ -1094,7 +1105,7 @@ export async function runAssistantTurn(
       const endReasoning = async () => {
         if (!reasoningActive) return;
         reasoningActive = false;
-        reasoningText += thoughtGuard.end();
+        reasoningText += thoughtGuard.push(ownWords.thought.end()) + thoughtGuard.end();
         await runMutation(internal.inference.finalizeLastPendingThought, {
           ...attempt,
           durationMs: Date.now() - reasoningStart,
@@ -1767,7 +1778,7 @@ export async function runAssistantTurn(
         }
       };
 
-      // --- HTML streaming (paid-only) ----------------------------------------
+      // --- HTML streaming ----------------------------------------------------
       // createInlineHtml and createHtmlPage both work just like createDocument:
       // the body arrives as the tool call's JSON input. Open the row on
       // tool-input-start so the card (and, for full pages, the auto-opened side
@@ -2335,7 +2346,7 @@ export async function runAssistantTurn(
         return;
       }
 
-      // MCP (paid-only): the model gets each connected integration's name +
+      // MCP: the model gets each available integration's name +
       // description in the prompt, plus two gateway tools — mcp_list_tools to
       // discover what an integration offers and mcp_call_tool to run one. No
       // per-turn tools/list round trips; header decryption and OAuth refresh
@@ -2353,7 +2364,8 @@ export async function runAssistantTurn(
       // The model can call a tool this agent wasn't given: the prompt describes
       // most of them. The SDK refuses that call, so it opens nothing either.
       const withheld = (toolName: string) =>
-        activeAgent !== null && !isToolAllowedForAgent(activeAgent, toolName);
+        (!artifactsEnabled && HTML_ARTIFACT_TOOLS.includes(toolName)) ||
+        (activeAgent !== null && !isToolAllowedForAgent(activeAgent, toolName));
       const approvalGate: McpCallAuthorizer = createChatApprovalGate({
         runMutation,
         userId: customerId,
@@ -2470,7 +2482,7 @@ export async function runAssistantTurn(
         | Promise<{ server: string; toolLines: string[] }[]>
         | undefined;
       const { signedOutServers } = requestInfo;
-      if (isPaid && requestInfo.mcpServers.length + signedOutServers.length > 0) {
+      if (requestInfo.mcpServers.length + signedOutServers.length > 0) {
         mcpIntegrations = [
           ...requestInfo.mcpServers.map((server) => ({
             name: server.name,
@@ -2483,9 +2495,8 @@ export async function runAssistantTurn(
           })),
         ];
 
-        // Shared with artifact data bindings (convex/artifactData.ts), so the
-        // model and a running dashboard can never disagree about which
-        // integrations are reachable. A server whose grant is missing or whose
+        // Uses the same connection validation as artifact data bindings
+        // (convex/artifactData.ts). A server whose grant is missing or whose
         // refresh fails drops out rather than failing the turn. The gateway
         // tells the model about the ones left out here.
         const skippedServers: SkippedMcpServer[] = signedOutServers.map((server) => ({
@@ -2560,6 +2571,7 @@ export async function runAssistantTurn(
           },
           onToolsListResult: (result) => persistMcp({ ...result, tool: MCP_LIST_TOOLS_NAME }),
           onToolResult: persistMcp,
+          onModelRead: ownWords.hearCall,
           onServerResult: async ({ id, revision, ok, error, authExpired, toolRan }) => {
             if (!id) return;
             await runMutation(
@@ -2596,10 +2608,10 @@ export async function runAssistantTurn(
       // Skills: name + description in the prompt, one load_skill gateway
       // tool to pull a skill's text on demand. FES AI's built-in FM
       // playbooks (convex/builtinSkills) are listed for everyone, free or
-      // paid; store and custom installs ride the paid gate like integrations.
+      // paid; store and custom installs follow the skills switch.
       // @mentioned installs arrive with their instructions inlined: those go
       // straight into the prompt, and the tool treats them as already loaded.
-      const userSkills = isPaid ? requestInfo.installedSkills : [];
+      const userSkills = isPaid || !paidOnly.skills ? requestInfo.installedSkills : [];
       const installedSkills: { name: string; description?: string }[] =
         withBuiltinSkills(
           userSkills.map(({ name, description }) => ({ name, description })),
@@ -2646,6 +2658,9 @@ export async function runAssistantTurn(
       const mcpMentionedIntegrations = mentionedToolsPromise
         ? await mentionedToolsPromise
         : undefined;
+      for (const { server, toolLines } of mcpMentionedIntegrations ?? []) {
+        ownWords.hear(frameIntegrationTools(server, toolLines.join("\n")));
+      }
 
       // Incognito turns are anonymous: the model gets none of the user's saved
       // personalization — no name, preferences, locale, timezone or location,
@@ -2691,7 +2706,7 @@ export async function runAssistantTurn(
         mentionedSkills:
           mentionedSkills.length > 0 ? mentionedSkills : undefined,
         threadDocuments: requestInfo.threadDocuments,
-        htmlEnabled: isPaid,
+        htmlEnabled: artifactsEnabled,
         imageToolEnabled: imageToolAllowed,
         threadHtmlArtifacts: requestInfo.threadHtmlArtifacts,
         now: Date.now(),
@@ -2931,6 +2946,7 @@ export async function runAssistantTurn(
           const result = await runApprovedCall(approvedCall, callTool);
           modelMessages = withApprovedResult(modelMessages, approvedCall, result);
         }
+        ownWords.hearMessages(modelMessages, approvedCall?.integration);
 
         const result = streamText({
           model: replyModel.model,
@@ -2946,7 +2962,7 @@ export async function runAssistantTurn(
           // grants survive (integration calls pass the gate in the gateway).
           // Every tool re-checks access right before it runs; on a removed
           // seat the turn aborts, so no further model step is requested.
-          tools: guardToolsWithAccess(applyAgentToolPolicy(activeAgent, {
+          tools: ownWords.listenTo(guardToolsWithAccess(applyAgentToolPolicy(activeAgent, {
             // The calculators are always available: models are unreliable at
             // arithmetic, so they can offload any maths to a deterministic
             // tool — `calculate` for one expression, `calculateBatch` for many.
@@ -3108,12 +3124,11 @@ export async function runAssistantTurn(
                 );
               },
             }),
-            // HTML artifacts (paid-only): an inline visualization streamed into
+            // HTML artifacts: an inline visualization streamed into
             // the chat, a full standalone page streamed into the side panel —
             // both written directly by the main agent — and a find/replace
-            // reviser for either. Withheld entirely for free users so the
-            // model never offers a feature they can't use.
-            ...(isPaid
+            // reviser for either.
+            ...(artifactsEnabled
               ? {
                   createInlineHtml: createInlineHtmlTool({
                     finalize: (args) =>
@@ -3270,8 +3285,7 @@ export async function runAssistantTurn(
                 }
               : {}),
             // The gateway to the user's own integrations (MCP servers):
-            // mcp_list_tools + mcp_call_tool. Empty unless paid + the user has
-            // enabled servers; the real tools are discovered on demand.
+            // mcp_list_tools + mcp_call_tool. The real tools are discovered on demand.
             ...mcpTools,
             // The skills gateway: load_skill pulls a skill's instruction text
             // in on demand. Always wired, since the built-in FM playbooks are
@@ -3280,7 +3294,7 @@ export async function runAssistantTurn(
           }), {
             check: () => access.allowed(),
             onDenied: () => access.deny(),
-          }),
+          })),
           // A tool runs once the loop below has read its call.
           onToolExecutionStart: ({ toolCall }) =>
             toolStarts.wait(toolCall.toolCallId),
@@ -3383,7 +3397,7 @@ export async function runAssistantTurn(
             case "reasoning-delta":
               if (!requestInfo.thinking) break;
               if (!reasoningActive) await startReasoning();
-              reasoningText += thoughtGuard.push(part.text);
+              reasoningText += thoughtGuard.push(ownWords.thought.push(part.text));
               break;
             case "reasoning-end":
               if (!requestInfo.thinking) break;
@@ -4052,6 +4066,7 @@ export async function runAssistantTurn(
           );
           await appendVisibleText(repair.text);
           await showWaitingText();
+          if (!text.trim()) await showText(NOTHING_OF_ITS_OWN);
         }
 
         // A count from part of an app's list never goes out as the full one.

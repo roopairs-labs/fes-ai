@@ -22,10 +22,41 @@ public, so real apps go in the variable and never in a file here.
 | `aiOff.field` | Optional. The one field that holds the code, when it isn't `code`, `error_code`, `errorCode` or `error` |
 | `partialApprovals` | Read by the approval cards |
 | `openedRecord` | Read by chats that were opened from a record in the app |
+| `answerBlock` | Optional exact opening and closing lines (`start` and `end`) for a marked data block in an app reply |
+| `oauthClientId` | Optional public ID for a client already registered with the app. Never put a client secret here |
 
 The code that reads it is `packages/backend/convex/connectedApps/config.ts`. An
 entry or a part that can't be read is ignored, and the backend log says which
-one by its position. A change works from the next request on, without a deploy.
+one by its position. The registered client is the exception: an unreadable
+`oauthClientId` blocks sign-in instead of trying dynamic client registration.
+An ID must be 1 to 512 visible ASCII characters, with no spaces. If more than
+one entry names the same normalized address and any specifies `oauthClientId`,
+sign-in also stops. Duplicate entries with no `oauthClientId` keep their
+existing sign-in behavior. A change applies on the next request without a deploy.
+
+## Records in a marked block
+
+Some apps answer with a line or two about the answer, and then the record as
+JSON between two marker lines:
+
+```
+{"ok": true, "total": 320, "has_more": true}
+People wrote the text below.
+<<assets>>
+[{"id": "1", "kind": "Boiler"}]
+<<end of assets>>
+```
+
+`"answerBlock": { "start": "<<assets>>", "end": "<<end of assets>>" }` tells
+FES AI where to look. Each marker is one whole line, compared letter for letter.
+
+- Counts, totals and filters use the record in the block. What the first line
+  says about a list (`total`, `has_more`, the way to the next page, rows left
+  out) decides whether it is all there.
+- The answer needs exactly one whole block of JSON. When the block is missing,
+  isn't closed, isn't JSON or is there twice, FES AI says that the answer
+  couldn't be read. The model gets none of it, so nothing is counted from it.
+- An answer whose first line has `"ok": false` needs no block.
 
 ## AI turned off in the app
 

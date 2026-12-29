@@ -714,8 +714,12 @@ export function Composer({
   /* The "/" and "@" command palette: models, gates, and mentions without
      leaving the keyboard. It reads the same state the chips edit. */
   const { openPricing } = useView();
-  const integrations = useMentionableIntegrations(isLocked);
-  const mentionableSkills = useMentionableSkills();
+  const integrations = useMentionableIntegrations(isLocked, locks);
+  const installedSkills = useMentionableSkills();
+  const mentionableSkills = useMemo(
+    () => isLocked || locks.skills ? [] : installedSkills,
+    [isLocked, locks.skills, installedSkills],
+  );
   /* Declared after the mention hooks dispatch reads. */
   useImperativeHandle(actionsRef, () => ({
     send: (text: string) => {
@@ -1118,6 +1122,7 @@ export function Composer({
                 <div ref={plusRef} className="absolute bottom-2 left-2">
                   <AttachMenu
                     integrations={integrations}
+                    skills={mentionableSkills}
                     onMention={insertMention}
                     onFiles={attachments.addFiles}
                     onVoice={startVoice}

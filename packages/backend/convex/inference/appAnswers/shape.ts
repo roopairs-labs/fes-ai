@@ -1,3 +1,6 @@
+import type { BlockAnswer } from "../../connectedApps/answerBlock";
+import { aroundBlock, restOf } from "./blockAnswer";
+
 /* What an app sent, as lists of rows. Apps put their list anywhere in the
    answer, so every list in it is found, under the path that leads to it. The
    same list on several pages of one answer ("pages[].orders") is one list. */
@@ -7,6 +10,8 @@ export type AppAnswer = {
   texts: string[];
   /** Parts that aren't text (a picture, a file), which nobody here can read. */
   unreadable: number;
+  /** For an app that puts its record in a marked block: what came of reading it. */
+  block?: BlockAnswer;
 };
 
 export type AnswerList = {
@@ -15,6 +20,8 @@ export type AnswerList = {
   /** Whether it is one list in the answer, or was put together from pages of
    *  one, or from the lists that several rows have of their own. */
   from: "one" | "pages" | "rows";
+  /** The app cut this list short, and says how long it is. */
+  cutFrom?: number;
 };
 
 export type ReadShape = {
@@ -67,7 +74,7 @@ export function idOf(row: unknown): string | null {
   return null;
 }
 
-function collectLists(json: unknown, onPages: boolean): AnswerList[] {
+function collectLists(json: unknown, onPages: boolean, inBlock = false): AnswerList[] {
   const found = new Map<string, AnswerList>();
   const visit = (value: unknown, path: string, depth: number, from: AnswerList["from"]) => {
     if (depth > MAX_DEPTH) return;
@@ -77,7 +84,9 @@ function collectLists(json: unknown, onPages: boolean): AnswerList[] {
       const list = known ?? { path: path || WHOLE_ANSWER, rows: [], from };
       if (!known) found.set(path, list);
       if (from === "rows") list.from = from;
-      for (const row of value) {
+      const total = inBlock ? restOf(value) : null;
+      if (total !== null) list.cutFrom = (list.cutFrom ?? 0) + total;
+      for (const row of total === null ? value : value.slice(0, -1)) {
         list.rows.push(row);
         // Cells of a table aren't lists of their own. A page has no id, a row does.
         if (isRecord(row)) visit(row, `${path}[]`, depth + 1, from === "rows" || idOf(row) !== null ? "rows" : "pages");
@@ -99,7 +108,12 @@ function collectLists(json: unknown, onPages: boolean): AnswerList[] {
 
 /** Some servers send one text part per row or page, so parts that are all JSON
  *  read as one list. */
-export function readShape({ texts }: AppAnswer): ReadShape {
+export function readShape({ texts, block }: AppAnswer): ReadShape {
+  if (block) {
+    if (!block.ok) return { json: undefined, said: texts, broken: false, lists: [] };
+    const { json, said } = aroundBlock(block);
+    return { json, said, broken: false, lists: collectLists(json, false, true) };
+  }
   const parts = texts.map((text) => ({ text, parsed: parse(text) }));
   const parsed = parts.flatMap((part) => (part.parsed ? [part.parsed.json] : []));
   const said = parts.flatMap(({ text, parsed: json }) => (json || !text.trim() ? [] : [text]));

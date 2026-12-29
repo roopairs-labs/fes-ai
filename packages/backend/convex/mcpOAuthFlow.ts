@@ -8,13 +8,16 @@ import {
   type MutationCtx,
 } from "./_generated/server";
 import { decryptSecret, encryptSecret } from "./inference/crypto";
-import { hasWorkspacePaidPlan } from "./billing/entitlements";
+import { hasCapabilityAccess } from "./billing/entitlements";
+import { connectedAppOauthClientFor } from "./connectedApps/config";
 import { INTEGRATIONS } from "./integrationRegistry/entries";
+import { serverCapability } from "./integrationRegistry/serverIdentity";
 import {
   answerIsFrom,
   buildAuthorizationUrl,
   codeChallengeS256,
-  discoverAndRegister,
+  CONNECTION_SETUP_FAILED,
+  discoverOAuthClient,
   exchangeCode,
   randomToken,
   sameStoredRefreshToken,
@@ -35,8 +38,8 @@ import {
 import { oauthClientFields } from "./validators";
 import { refuseWhenTurnedOff } from "./workspaceModules";
 
-// The OAuth side of MCP servers: Dynamic Client Registration, the
-// authorization-code + PKCE flow, the redirect callback, and token refresh.
+// The OAuth side of MCP servers: client selection, the authorization-code
+// + PKCE flow, the redirect callback, and token refresh.
 // A sign-in starts in startOAuth, comes back from the provider through
 // mcpOAuthCallback, and finishes in finishOAuth.
 // The CRUD + the OAuth protocol primitives live elsewhere (mcpServers.ts and
@@ -119,6 +122,9 @@ export const beginOAuthFlow = internalMutation({
  *  has it on the server's row. */
 const clientOf = (flow: Doc<"mcpOAuthFlows">, server: Doc<"mcpServers"> | null) =>
   flow.client ?? server?.oauth;
+
+const usedRegisteredClient = (flow: Doc<"mcpOAuthFlows">) =>
+  flow.client !== undefined && flow.client.registrationEndpoint === undefined;
 
 /** How long a Connect's sign-in link stays usable. */
 export const OAUTH_FLOW_TTL_MS = 60 * 60 * 1000;
@@ -307,8 +313,8 @@ export const updateOAuthTokens = internalMutation({
 
 /**
  * Kick off the OAuth flow for a server: discover its authorization server,
- * register a client via DCR, and return the consent URL for the client to open.
- * Paid-only. The browser opens the URL; the provider redirects to the callback,
+ * select a client, and return the consent URL for the browser to open.
+ * The browser opens the URL; the provider redirects to the callback,
  * and finishOAuth does the rest.
  */
 export const startOAuth = action({
@@ -319,40 +325,73 @@ export const startOAuth = action({
     const customerId = identity.subject;
     await refuseWhenTurnedOff(ctx, customerId, "integrations");
 
-    const server = await ctx.runQuery(internal.mcpServers.getServerInternal, {
+    const saved = await ctx.runQuery(internal.mcpServers.getServerInternal, {
       id,
     });
-    if (!server || server.userId !== customerId) {
+    if (!saved || saved.row.userId !== customerId) {
       throw new ConvexError(SERVER_GONE);
     }
-    if (!(await hasWorkspacePaidPlan(ctx, customerId))) {
-      throw new ConvexError("MCP servers are a paid feature.");
+    const { row: server, storeUrl } = saved;
+    const capability = serverCapability({
+      url: server.url,
+      fromComposio: server.composio !== undefined,
+      storeUrl,
+    });
+    if (!(await hasCapabilityAccess(ctx, customerId, capability))) {
+      throw new ConvexError(capability === "connectedApps"
+        ? "Connected apps are available on paid plans."
+        : "Custom MCP servers are available on paid plans.");
     }
 
-    const siteUrl = process.env.CONVEX_SITE_URL;
-    if (!siteUrl) throw new Error("CONVEX_SITE_URL is not configured.");
-    const redirectUri = `${siteUrl}/mcp/oauth/callback`;
-
-    const card = INTEGRATIONS.find(
-      (app) => app.status === "live" && app.connect.kind === "oauth" && app.connect.url === server.url,
-    );
-    const { meta, client } = await discoverAndRegister({
-      mcpUrl: server.url,
-      redirectUri,
-      ownUrl: server.integrationId === undefined,
-      appName: card?.name,
-    }).catch(async (error: unknown) => {
-      // The pop-up with the reason is gone in seconds. The row keeps it.
-      await ctx.runMutation(internal.mcpServers.recordConnectionResult, {
-        id,
-        ok: false,
-        error: error instanceof ConvexError ? String(error.data) : undefined,
-        at: Date.now(),
-        expectedServerRevision: await mcpServerRevision(server),
+    const prepare = async () => {
+      const configured = connectedAppOauthClientFor(server.url);
+      const site = process.env.CONVEX_SITE_URL;
+      if (configured.kind === "invalid") throw new ConvexError(CONNECTION_SETUP_FAILED);
+      const registered = configured.kind === "registered";
+      if (registered) {
+        const base = site && URL.canParse(site) ? new URL(site) : null;
+        if (
+          !base ||
+          base.protocol !== "https:" ||
+          base.username ||
+          base.password ||
+          /[?#]/.test(base.href)
+        ) {
+          throw new ConvexError(CONNECTION_SETUP_FAILED);
+        }
+      }
+      if (!site) throw new Error("CONVEX_SITE_URL is not configured.");
+      const redirectUri = `${registered ? site.replace(/\/+$/, "") : site}/mcp/oauth/callback`;
+      const card = INTEGRATIONS.find(
+        (app) => app.status === "live" && app.connect.kind === "oauth" && app.connect.url === server.url,
+      );
+      const { meta, client } = await discoverOAuthClient({
+        mcpUrl: server.url,
+        redirectUri,
+        ownUrl: server.integrationId === undefined,
+        appName: card?.name,
+        registeredClientId: registered ? configured.id : undefined,
       });
-      throw error;
-    });
-    // Ask for what registration actually granted, not what discovery advertised.
+      return {
+        meta,
+        client,
+        redirectUri,
+        registrationEndpoint: registered ? undefined : meta.registrationEndpoint,
+      };
+    };
+    const { meta, client, redirectUri, registrationEndpoint } = await prepare().catch(
+      async (error: unknown) => {
+        // The pop-up with the reason is gone in seconds. The row keeps it.
+        await ctx.runMutation(internal.mcpServers.recordConnectionResult, {
+          id,
+          ok: false,
+          error: error instanceof ConvexError ? String(error.data) : undefined,
+          at: Date.now(),
+          expectedServerRevision: await mcpServerRevision(server),
+        });
+        throw error;
+      },
+    );
     const scope = client.scope;
 
     const codeVerifier = randomToken(48);
@@ -374,7 +413,7 @@ export const startOAuth = action({
       clientSecretCipher,
       authorizationEndpoint: meta.authorizationEndpoint,
       tokenEndpoint: meta.tokenEndpoint,
-      registrationEndpoint: meta.registrationEndpoint,
+      registrationEndpoint,
       scope,
       resource: meta.resource,
     });
@@ -458,7 +497,15 @@ export const finishOAuth = action({
       codeVerifier: flow.codeVerifier,
       redirectUri: flow.redirectUri,
       resource: client.resource,
-    }).catch((error: unknown) => {
+    }).catch(async (error: unknown) => {
+      if (
+        usedRegisteredClient(flow) &&
+        error instanceof TokenRequestRejectedError &&
+        error.error === "invalid_client"
+      ) {
+        await ctx.runMutation(internal.mcpOAuthFlow.closeOAuthFlow, { flowId: flow._id });
+        throw new ConvexError(CONNECTION_SETUP_FAILED);
+      }
       throw exchangeFailure(error);
     });
     const stored = await ctx.runMutation(internal.mcpOAuthFlow.completeOAuth, {
@@ -608,6 +655,10 @@ export const mcpOAuthCallback = publicHttpAction(async (ctx, request) => {
   if (!answerIsFrom(flow, answer)) {
     await ctx.runMutation(internal.mcpOAuthFlow.closeOAuthFlow, { flowId: flow._id });
     return fail(UNCONFIRMED_ANSWER);
+  }
+  if (refused === "invalid_client" && usedRegisteredClient(flow)) {
+    await ctx.runMutation(internal.mcpOAuthFlow.closeOAuthFlow, { flowId: flow._id });
+    return fail(CONNECTION_SETUP_FAILED);
   }
   if (refused || !code) return fail(noCodeReason(answer));
   return finishInApp({ flow: "server", state: flow.state, code, iss: answer.getAll("iss") });

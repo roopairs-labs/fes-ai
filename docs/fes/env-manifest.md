@@ -84,6 +84,7 @@ Provided by the platform, do not set: `NODE_ENV`, `VERCEL_ENV`,
 | `AUTUMN_SECRET_KEY` | Leave unset | Unset | Unset (billing off) |
 | `FES_WORKSPACE_BILLING` | Leave unset | Unset | Set to `on` only when workspace billing is approved and ready. With a key and no workspace support, shared paid routes refuse to spend |
 | `FES_GATE_THINKING`, `FES_GATE_SEARCH`, `FES_GATE_IMAGES`, `FES_GATE_LARGE_MODELS`, `FES_GATE_LARGE_UPLOADS`, `FES_GATE_COMPACTION` | Leave unset | Unset | Unset. With billing configured, `on` makes that one capability paid-only: [Billing](../configuration.md#billing) |
+| `FES_GATE_CONNECTED_APPS`, `FES_GATE_CUSTOM_SERVERS`, `FES_GATE_SKILLS`, `FES_GATE_ARTIFACTS`, `FES_GATE_MEMORY`, `FES_GATE_LOCKED_CHATS` | Leave unset | Unset | Unset. With billing configured, `on` makes that one capability paid-only: [Billing](../configuration.md#billing) |
 | `POSTHOG_PROJECT_TOKEN`, `POSTHOG_HOST` | Optional | Unset | Same token and host as the web app |
 | `POSTHOG_LLM_PRIVACY_MODE` | Optional | Unset | `true` to keep prompt and reply text out of PostHog |
 | `POSTHOG_PERSONAL_API_KEY`, `POSTHOG_FREE_COST_ENDPOINT` | Optional | Unset | Only used by the free-tier throttle, which needs billing on. Leave unset |
