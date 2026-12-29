@@ -18,6 +18,7 @@ import {
 } from "./artifactContent";
 import { uniqueDocumentShortId } from "./documents";
 import { approvedCallMayBeSent, rollBackApprovals } from "./agentApprovals";
+import { copiedSwitch } from "./aiPlans/moved";
 import { settleIfJobDies } from "./jobWatch";
 import { removeThread } from "./threadCleanup";
 import { clearCompactionSummary, isCompacting } from "./threadCompaction";
@@ -1009,7 +1010,7 @@ async function branchArtifactPhases(
       // An approval belongs to the chat it was raised in. The copy keeps the
       // record but loses the id, so it can't be answered or run from here. A
       // card still open reads as cancelled, unless its call may have gone out.
-      const { approvalId, expiresAt: _lapsed, ...rest } = phase;
+      const { approvalId, expiresAt: _lapsed, currentValues: _originalRead, ...rest } = phase;
       if (rest.outcome || rest.decision === "denied") {
         out.push(rest);
         continue;
@@ -1177,6 +1178,7 @@ export const branchThread = mutationGeneric({
               phases,
               ...(message.model ? { model: message.model } : {}),
               ...(message.ownKey === undefined ? {} : { ownKey: message.ownKey }),
+              ...(message.switched ? { switched: copiedSwitch(message) } : {}),
               ...(message.thinking !== undefined
                 ? { thinking: message.thinking }
                 : {}),

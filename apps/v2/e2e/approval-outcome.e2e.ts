@@ -1,5 +1,5 @@
 import { expect, test } from "./support/fixtures";
-import { BROKEN_SITE, CLOSED_SITE, TRACKER_KEY, TRACKER_URL } from "./support/tracker";
+import { BROKEN_SITE, CLOSED_SITE, CUT_OFF_SITE, TRACKER_KEY, TRACKER_URL } from "./support/tracker";
 
 /* An app can answer an approved call and still say no. The card must not say
    that it ran, and the step above it must not say the app was out of reach. */
@@ -9,15 +9,23 @@ const CASES = [
     site: CLOSED_SITE,
     says: "You approved this, but it didn't run.",
     why: "Tracker says: “You can't open equipment at this site.”",
+    step: "Tracker answered with an error",
   },
   {
     site: BROKEN_SITE,
+    says: "Tracker answered with an error.",
+    why: "Tracker says: “Something went wrong halfway.” Check Tracker before you try again, in case part of it went through.",
+    step: "Tracker answered with an error",
+  },
+  {
+    site: CUT_OFF_SITE,
     says: "The request was sent, but we couldn't confirm the result. Check the connected app before trying again.",
-    why: "Tracker says: “Something went wrong halfway.”",
+    why: "Tracker says: “The call was cut off.”",
+    step: "Couldn't confirm the result from Tracker",
   },
 ];
 
-test("a card says when the app turned the call down, and when nobody can tell", async ({ page, signIn, setReply }, { project }) => {
+test("a card says when the app turned the call down, when it answered with an error, and when nobody can tell", async ({ page, signIn, setReply }, { project }) => {
   await signIn();
   await page.goto("/integrations");
   await page.getByRole("button", { name: /^Advanced/ }).click();
@@ -31,7 +39,7 @@ test("a card says when the app turned the call down, and when nobody can tell", 
   await servers.getByRole("button", { name: "Add server", exact: true }).click();
   await expect(servers.getByRole("button", { name: "Edit Tracker" })).toBeVisible();
 
-  for (const { site, says, why } of CASES) {
+  for (const { site, says, why, step } of CASES) {
     const question = `Which boiler is due at ${site}, ${project.name}?`;
     const input = { integration: "Tracker", tool: "find_assets", arguments: JSON.stringify({ site }) };
     await setReply({ to: question, steps: [{ tool: "mcp_call_tool", input }, { text: "Approve it and I'll look." }] });
@@ -45,7 +53,7 @@ test("a card says when the app turned the call down, and when nobody can tell", 
     await expect(page.getByText(says, { exact: true })).toBeVisible();
     await expect(page.getByText(why, { exact: true })).toBeVisible();
     await expect(page.getByText("You approved this. It ran.")).toHaveCount(0);
-    await expect(page.getByText("Tracker answered with an error", { exact: true })).toBeVisible();
+    await expect(page.getByText(step, { exact: true })).toBeVisible();
     await expect(page.getByText("Couldn't reach Tracker")).toHaveCount(0);
   }
 });

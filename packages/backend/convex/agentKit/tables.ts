@@ -49,10 +49,15 @@ export const agentTables = {
     // capped by refusing longer calls, never by truncating.
     arguments: v.string(),
     currentValues: v.optional(v.string()),
+    readRecordKey: v.optional(v.string()),
+    readRecordAt: v.optional(v.number()),
+    readRecordValues: v.optional(v.string()),
+    readWorkspaceId: v.optional(v.id("workspaces")),
     partialApproval: v.optional(v.object({
       changes: v.string(),
       metaKey: v.optional(v.string()),
       listMode: v.optional(v.literal("positional-patch")),
+      scopeKey: v.optional(v.string()),
       fields: v.array(v.string()),
       inputSchema: v.string(),
       selection: v.optional(v.object({
@@ -96,6 +101,7 @@ export const agentTables = {
     usedAt: v.optional(v.number()),
   })
     .index("by_thread_and_status", ["threadId", "status"])
+    .index("by_thread_server_revision_read_key_at", ["threadId", "serverId", "serverRevision", "readRecordKey", "readRecordAt"])
     .index("by_thread_hash_status", [
       "threadId",
       "argsHash",

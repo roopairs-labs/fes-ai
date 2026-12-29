@@ -18,6 +18,7 @@ export async function patchCard(
   fields: {
     decision?: "approved" | "denied";
     outcome?: "executed" | "failed" | "cancelled" | "expired" | "unknown";
+    answeredError?: boolean;
     reason?: string;
     expiresAt?: number;
     partialApproval?: PartialApprovalCard;

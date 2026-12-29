@@ -47,10 +47,13 @@ async function acmeChat() {
   await chat.t.run((ctx) =>
     ctx.db.patch(chat.serverId, { url: ACME, composio: undefined, ...signedIn }),
   );
-  const app = { answer: "works" as Answer, renewal: { status: 200, body: {} }, requests: [] as string[], asked: 0 };
+  const app = { answer: "works" as Answer, renewal: { status: 200, body: {} as object }, requests: [] as string[], asked: 0, renewed: 0 };
   const rest = globalThis.fetch;
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
-    if (String(input) === TOKENS) return Response.json(app.renewal.body, { status: app.renewal.status });
+    if (String(input) === TOKENS) {
+      app.renewed += 1;
+      return Response.json(app.renewal.body, { status: app.renewal.status });
+    }
     if (String(input) !== ACME) return await rest(input, init);
     app.requests.push(JSON.parse(String(init?.body)).method);
     const { answer } = app;
@@ -125,6 +128,43 @@ describe("a sign-in that ended for good", () => {
     await chat.say(QUESTION);
     expect(waitsFor((await reply()).content)).toEqual(["Gmail"]);
     expect(app).toMatchObject({ asked: 0, requests: [] });
+  });
+
+  /* Turning access off and on again closes the connection FES AI has, and so
+     can a second sign-in by the same person somewhere else. */
+  describe.each([
+    ["the app closed the connection and opened again", { status: 503, body: { error: { code: OFF } } }],
+    ["the same person signed in a second time, which ended this one", "works"],
+  ] as [string, Answer][])("after replies that could use the app, %s", (_, before) => {
+    test.each([
+      ["it answers 401 while the sign-in still looks good", false, 0],
+      ["it answers the renewal with invalid_grant", true, 1],
+    ])("and %s", async (_how, renews, renewals) => {
+      const { chat, app, reply, row, runOut, signInAgain, answerNow } = await acmeChat();
+      await runOut();
+      app.renewal = { status: 200, body: { access_token: "renewed", refresh_token: "renew again", expires_in: 3600 } };
+      await chat.say(QUESTION);
+      expect(await reply()).toMatchObject({ status: "complete", content: "Three jobs are open." });
+      app.answer = before;
+      await chat.say("And tomorrow?");
+      expect((await reply()).status).toBe("complete");
+      expect((await row())?.authExpiredAt).toBeUndefined();
+
+      app.answer = "ended";
+      app.renewal = { status: 400, body: { error: "invalid_grant" } };
+      if (renews) await runOut();
+      const asked = app.asked;
+      const renewed = app.renewed;
+      await chat.say("And on Friday?");
+      expect(waitsFor((await reply()).content)).toEqual(["Gmail"]);
+      expect(app.asked).toBe(asked);
+      expect(app.renewed - renewed).toBe(renewals);
+
+      await signInAgain();
+      await answerNow();
+      expect(await reply()).toMatchObject({ status: "complete", content: "Three jobs are open." });
+      expect((await chat.messages()).filter(({ content }) => content === "And on Friday?")).toHaveLength(1);
+    });
   });
 
   test("their message is answered once they are back, without sending it again", async () => {
@@ -204,12 +244,16 @@ describe("anything short of a refused sign-in", () => {
     expect((await row())?.authExpiredAt).toBeUndefined();
   });
 
-  test("a renewal that fails on the app's side doesn't stop the reply, and stays signed in", async () => {
+  test.each([
+    ["with no reason", {}],
+    ["with an OAuth error, as an app with AI turned off can", { error: "access_denied" }],
+  ])("a renewal that gets a 503 %s doesn't stop the reply, and stays signed in", async (_, body) => {
     const { chat, app, reply, row, runOut } = await acmeChat();
     await runOut();
-    app.renewal = { status: 503, body: {} };
+    app.renewal = { status: 503, body };
     await chat.say(QUESTION);
     expect((await reply()).status).toBe("complete");
+    expect(app.renewed).toBe(1);
     expect((await row())?.authExpiredAt).toBeUndefined();
   });
 

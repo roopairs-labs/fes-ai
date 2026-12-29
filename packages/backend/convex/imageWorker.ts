@@ -54,6 +54,7 @@ async function readRequest(ctx: QueryCtx, args: PaintArgs) {
   return {
     prompt: card.prompt, incognito: thread?.incognito === true,
     billingWorkspaceId: message.billingWorkspaceId,
+    onCredits: message.switched?.to.kind === "credits",
   };
 }
 
@@ -76,7 +77,7 @@ export const paintImage = internalAction({
     const request = await ctx.runQuery(internal.imageWorker.paintRequest, args);
     if (!request) return;
     const { captureServerEvent } = turnTelemetry(request.incognito);
-    const openRouterKey = await resolveOpenRouterKey(ctx, args.userId);
+    const openRouterKey = await resolveOpenRouterKey(ctx, request.onCredits ? null : args.userId);
     const billingTarget = workspaceBillingEnabled() && request.billingWorkspaceId
       ? workspaceBillingTarget(request.billingWorkspaceId)
       : null;

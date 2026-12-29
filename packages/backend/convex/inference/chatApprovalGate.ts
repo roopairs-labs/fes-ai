@@ -79,7 +79,6 @@ export function createChatApprovalGate(options: {
         serverRevision: action.serverRevision,
         tool: action.tool,
         arguments: action.arguments,
-        currentValues: action.currentValues,
         inputSchema: action.inputSchema,
       });
     },
@@ -100,7 +99,6 @@ export function createChatApprovalGate(options: {
           integration: action.integration,
           tool: action.tool,
           arguments: action.arguments,
-          currentValues: action.currentValues,
           inputSchema: action.inputSchema,
           actions: action.actions,
           wording: action.wording,

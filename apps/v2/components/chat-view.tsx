@@ -380,7 +380,8 @@ export function ChatView({
       for (let index = (messages?.length ?? 0) - 1; index >= 0; index -= 1) {
         const message = messages?.[index];
         if (message?.role === "assistant" && message.model) {
-          model = message.model;
+          /* A reply that moved for want of money leaves the chat's pick. */
+          model = message.switched?.picked ?? message.model;
           break;
         }
       }

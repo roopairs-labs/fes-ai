@@ -145,6 +145,57 @@ for (const { tool, expected } of [
   });
 }
 
+for (const action of ["update", "schedule"] as const) {
+  test(`a shared tool uses the correct approval for ${action}`, async ({ page, signIn, setReply, request }, { project }) => {
+    const authorization = `Bearer ${crypto.randomUUID()}`;
+    const question = `Please ${action} the fixture job (${project.name}).`;
+    const args = { action, params: { id: "Fixture42" }, body: proposed.changes };
+    const scoped = action === "update";
+    await page.setViewportSize(scoped ? { width: 1280, height: 800 } : { width: 375, height: 844 });
+    await page.emulateMedia({ colorScheme: scoped ? "light" : "dark" });
+    await signIn();
+    await addAcmeJobs(page, authorization);
+    await setReply({
+      to: question, title: "Shared fixture tool", steps: [
+        { tool: "mcp_call_tool", input: { integration: "Acme Jobs", tool: "change_job", arguments: JSON.stringify(args) } },
+        { text: ready },
+      ],
+    });
+    await ask(page, question);
+
+    const status = page.getByRole("checkbox", { name: "Status", exact: true });
+    const note = page.getByRole("checkbox", { name: "Note", exact: true });
+    await expect(page.getByRole("checkbox")).toHaveCount(scoped ? 2 : 0);
+    if (scoped) {
+      await expect(status).not.toBeChecked();
+      await expect(note).not.toBeChecked();
+      await expect(page.getByRole("button", { name: "Approve", exact: true })).toBeDisabled();
+    }
+    const capture = async () => {
+      const response = await request.get(`${OUTSIDE_URL}/asked`, { params: { secret: authorization } });
+      return response.json();
+    };
+    expect((await capture()).acmeJobs).toEqual([]);
+    if (evidence && project.name === "chromium") {
+      await page.getByText("FES AI wants to:", { exact: true }).scrollIntoViewIfNeeded();
+      await page.screenshot({ path: `${evidence}/shared-tool-${action}.png`, animations: "disabled" });
+    }
+    if (scoped) await status.check();
+    await page.getByRole("button", { name: scoped ? "Approve 1 change" : "Approve", exact: true }).click();
+    await expect(page.getByText(scoped ? "Sent, not confirmed" : "You approved this. It ran.", { exact: true })).toBeVisible();
+    const { acmeJobs, acmeJobState } = await capture();
+    expect(acmeJobs).toEqual([{
+      name: "change_job",
+      arguments: scoped ? { ...args, body: { status: proposed.changes.status } } : args,
+      ...(scoped ? { _meta: { [APPROVED_FIELDS_META]: ["status"] } } : {}),
+    }]);
+    expect(acmeJobState).toEqual({
+      status: proposed.changes.status,
+      note: scoped ? "Original repair notes." : proposed.changes.note,
+    });
+  });
+}
+
 test("two tabs can press Approve but only one field selection is used", async ({ context, page, signIn, setReply, request }, { project }) => {
   const authorization = `Bearer ${crypto.randomUUID()}`;
   const question = `Update fixture job from two tabs (${project.name}).`;

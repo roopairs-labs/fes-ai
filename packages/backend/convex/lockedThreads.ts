@@ -119,6 +119,7 @@ async function reopenReply(
     phases: [],
     usageCost: 0,
     ...resetUsageFunding,
+    switched: undefined,
     billingWorkspaceId: await billingWorkspaceAtSend(ctx, reply.userId),
     heartbeatAt: now,
     updatedAt: now,

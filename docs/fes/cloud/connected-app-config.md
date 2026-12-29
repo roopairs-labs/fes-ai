@@ -25,6 +25,7 @@ public, so real apps go in the variable and never in a file here.
 | `openedRecord` | Read by chats that were opened from a record in the app |
 | `answerBlock` | Optional exact opening and closing lines (`start` and `end`) for a marked data block in an app reply |
 | `oauthClientId` | Optional public ID for a client already registered with the app. Never put a client secret here |
+| `approvalReads` | Optional exact single-record reads that can supply earlier values for later approval cards |
 
 The code that reads it is `packages/backend/convex/connectedApps/config.ts`. An
 entry or a part that can't be read is ignored, and the backend log says which
@@ -83,8 +84,10 @@ only use the code for a request it did nothing for, because FES AI then tells
 the person that nothing ran. There are two exceptions. A batch whose answer shows
 that some of its actions worked keeps that result, on the card and in the reply.
 And an app that cuts a call off without knowing whether it ran can say so with
-`"outcome": "unknown"` in the JSON-RPC error's `data`: the card then says that
-the outcome is unknown, and the call isn't sent again.
+`"outcome": "unknown"` in the JSON-RPC error's `data`, or at the top of a
+result with `isError`: the card then says that the result couldn't be confirmed,
+and the call isn't sent again. For any other error the card says that the app
+answered with an error.
 
 **What FES AI does.**
 
@@ -95,6 +98,46 @@ the outcome is unknown, and the call isn't sent again.
 - It saves nothing about it. The connection stays as it was, and the next
   message asks the app again, so it works as soon as an admin turns AI back on.
 - An approval card whose call was refused says that it didn't run, and why.
+
+## Values from an approved read
+
+Without an `approvalReads` rule, a change card shows only the requested values.
+An app that supplies a marked record may opt in:
+
+```json
+{
+  "mcpUrl": "https://mcp.acme-jobs.example/mcp",
+  "answerBlock": { "start": "<example_data>", "end": "</example_data>" },
+  "approvalReads": [{
+    "readTool": "lookup_job",
+    "readAction": { "path": ["action"], "value": "get" },
+    "readId": ["jobId"],
+    "recordId": ["id"],
+    "fields": ["status", "note"],
+    "writes": {
+      "update_job": {
+        "action": { "path": ["action"], "value": "update" },
+        "id": ["jobId"],
+        "changes": ["changes"]
+      }
+    }
+  }]
+}
+```
+
+The read tool and action must be read-only on the app, not a preview or dry run
+of a write. The app must answer successfully with a JSON header that has
+`"ok": true` followed by one marked block containing the single record.
+Reads with warnings, pagination or incomplete data don't supply earlier values.
+Paths name exact object keys, not patterns or list positions. The two calls and
+the returned record must all use the same ID and type. Only listed scalar fields
+proposed on the write can appear in the comparison.
+
+FES AI does not make a read to fill the card. It looks for a read the person
+already approved in the same private chat, with the same connection settings,
+in the past 30 minutes. The card shows when those values were last read. A new
+read that changes the comparison requires a fresh approval. Reads from another
+chat, a list, or a preview do not count.
 
 ## Sign-ins that end for good
 

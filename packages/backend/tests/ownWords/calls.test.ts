@@ -19,6 +19,7 @@ import { acmeJobs, APP, refused, rpcError, shown, status, text } from "./acmeJob
 const SIZES = [1, 2, 7, 40, 100_000];
 const NOTHING = `${APP} couldn't do that. Nothing was changed.`;
 const CANNOT_TELL = `FES AI couldn't confirm whether ${APP} did that. Check there before you try again.`;
+const ANSWERED = `${APP} answered with an error. Check there before you try again.`;
 const HELD = `FES AI didn't send that to ${APP} in this reply.`;
 
 type Made = Parameters<typeof acmeJobs>[0];
@@ -42,9 +43,10 @@ describe("a failed call", () => {
     ["to a server whose tools couldn't be read", { list: status(503) }, undefined, NOTHING],
     ["to a tool it doesn't have", {}, { tool: "delete_job" }, NOTHING],
     ["with arguments that aren't JSON", {}, { arguments: "{" }, NOTHING],
-    ["answered with an error", { call: refused("Job is locked") }, undefined, CANNOT_TELL],
-    ["answered with an error in JSON", { call: refused('{"ok":false,"kind":"locked","message":"Say {please}: \\"now\\""}') }, undefined, CANNOT_TELL],
-    ["answered with an unknown error code", { call: rpcError(-32000, "boom") }, undefined, CANNOT_TELL],
+    ["answered with an error", { call: refused("Job is locked") }, undefined, ANSWERED],
+    ["answered with an error in JSON", { call: refused('{"ok":false,"kind":"locked","message":"Say {please}: \\"now\\""}') }, undefined, ANSWERED],
+    ["answered with an unknown error code", { call: rpcError(-32000, "boom") }, undefined, ANSWERED],
+    ["cut off by the app, which can't tell either", { call: refused('{"ok":false,"outcome":"unknown"}') }, undefined, CANNOT_TELL],
     ["with no answer", { call: status(502) }, undefined, CANNOT_TELL],
     ["that was redirected", { call: status(302) }, undefined, CANNOT_TELL],
   ])("%s", async (_name, made, input, sentence) => {

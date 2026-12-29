@@ -1,6 +1,5 @@
 import { jsonSchema, tool, type Tool } from "ai";
 
-import { approvalToolMeta, type ApprovalToolMeta } from "../agentKit/approvalCurrentValues";
 import { asObject, MAX_APPROVAL_FIELDS, UNEXPECTED_CHANGES } from "../agentKit/partialApproval";
 import {
   confirmedChanges,
@@ -12,13 +11,15 @@ import { ACCESS_ENDED_TOOL_RESULT } from "./accessGuard";
 import { recordHttpsUrl } from "../appRecords/value";
 import { AccessEndedError, isAccessDenial } from "../membership/accessGate";
 import { checksSignIn } from "../connectedApps/signInCheck";
-import { aiOffFromHere, httpFailure, isAiOff, mayHaveRun, McpAiOffError, saysAiOff, throwIfAiOff } from "../connectedApps/aiOffAnswer";
+import { aiOffFromHere, httpFailure, isAiOff, McpAiOffError, saysAiOff, saysCutOff, throwIfAiOff } from "../connectedApps/aiOffAnswer";
 import { isComposioMcpUrl } from "../connectors/composioApi";
+import type { StepEnd } from "../validators";
 import { blockIn } from "./appAnswers/blockAnswer";
 import { createKeptAnswers } from "./appAnswers/keptAnswers";
 import type { Outcome } from "./ownWords/heard";
 import { NO_CONTENT, READ_APP_ANSWER_NAME } from "./appAnswers/notes";
 import type { AppAnswer } from "./appAnswers/shape";
+import { captureApprovedRead, type ApprovedReadReceipt } from "../agentKit/approvedReadReceipt";
 import {
   isOpenedRecordRefusal,
   openedRecordMetadata,
@@ -111,7 +112,7 @@ export type McpServerConfig = {
   headers: McpHeader[];
 };
 
-export type McpToolDef = ApprovalToolMeta & {
+export type McpToolDef = {
   name: string;
   /** The server's display name for the tool. For the approval card only. */
   title?: string;
@@ -162,8 +163,11 @@ export type McpDelivery = "not_sent" | "unknown";
 export type McpCallOutcome = {
   ok: boolean;
   delivery?: McpDelivery;
+  /** The app itself answered, with an error. */
+  answeredError?: true;
   reason?: string;
   confirmedFields?: string[];
+  approvedRead?: ApprovedReadReceipt;
 };
 
 /** Decides whether a resolved call may be sent. A refusal settles its own
@@ -463,7 +467,11 @@ export class McpDeliveryUnknownError extends McpFailureError {
 
 /** The server got the tools/call request and answered with an error. */
 export class McpCallAnsweredError extends McpFailureError {
-  constructor(diagnostic: McpFailureDiagnostic) {
+  constructor(
+    diagnostic: McpFailureDiagnostic,
+    /** It cut the call off, and says it can't tell whether it ran. */
+    readonly cutOff = false,
+  ) {
     super(diagnostic);
     this.name = "McpCallAnsweredError";
   }
@@ -582,7 +590,6 @@ export async function mcpListTools(
       const title = t.title ?? (t.annotations as { title?: unknown } | null | undefined)?.title;
       defs.push({
         name: t.name,
-        ...approvalToolMeta(raw),
         ...(typeof title === "string" ? { title } : {}),
         description:
           typeof t.description === "string" ? t.description : undefined,
@@ -671,9 +678,12 @@ export type McpCallResult = {
   truncated: boolean;
   /** All of it, unless the call failed. */
   answer?: AppAnswer;
+  correlated?: true;
   failure?: McpFailureDiagnostic;
   /** The app says that AI is turned off in it, after some of a batch worked. */
   aiOff: boolean;
+  /** The app cut the call off, and says it can't tell whether it ran. */
+  cutOff?: true;
   openedRecordRefused?: true;
   structuredContent?: unknown;
   unrequestedFields?: true;
@@ -792,8 +802,9 @@ export async function mcpCallTool(
     }
     answered = true;
     if (msg?.error) {
-      if (!mayHaveRun(msg.error)) throwIfAiOff(url, toolName, msg.error);
-      const Failure = isNotAccepted(msg.error.code) ? McpCallTurnedDownError : McpCallAnsweredError;
+      const cutOff = saysCutOff(msg.error.data);
+      if (!cutOff) throwIfAiOff(url, toolName, msg.error);
+      const Failure = isNotAccepted(msg.error.code) && !cutOff ? McpCallTurnedDownError : McpCallAnsweredError;
       throw new Failure(
         explainExpiredSignIn(
           explainRefusal(
@@ -805,6 +816,7 @@ export async function mcpCallTool(
             { fromComposio, answer: JSON.stringify(msg.error) },
           ),
         ),
+        cutOff,
       );
     }
     const result = msg?.result;
@@ -834,7 +846,9 @@ export async function mcpCallTool(
     // isError.
     const refused =
       Boolean((result as { isError?: boolean })?.isError) || saysUnsuccessful(raw) || Boolean(batch?.failed);
-    const aiOff = refused && saysAiOff(url, [raw, (result as { structuredContent?: unknown }).structuredContent]);
+    const said = [raw, (result as { structuredContent?: unknown } | null | undefined)?.structuredContent];
+    const cutOff = refused && !partly && saysCutOff(...said);
+    const aiOff = refused && !cutOff && saysAiOff(url, said);
     // Actions in a batch that worked were done all the same.
     if (aiOff && !batch?.worked) throw new McpAiOffError(toolName);
     const failure = refused && !partly
@@ -849,6 +863,7 @@ export async function mcpCallTool(
         truncated: false,
         failure,
         aiOff,
+        ...(cutOff ? { cutOff } : {}),
         ...(partialApproval && refusedUnrequestedFields(result) ? { unrequestedFields: true } : {}),
       };
     }
@@ -859,6 +874,7 @@ export async function mcpCallTool(
       ...(partialApproval ? { structuredContent: (result as { structuredContent?: unknown } | null)?.structuredContent } : {}),
       truncated,
       answer: wholeAnswer(url, toolName, result),
+      ...(msg.id === 3 && msg.jsonrpc === "2.0" ? { correlated: true } : {}),
       aiOff,
     };
   } catch (error) {
@@ -976,6 +992,8 @@ export function createMcpGatewayTools({
     error?: string;
     /** The app answered with an error. */
     answeredError?: boolean;
+    /** Otherwise, what the approval card says as well. */
+    ended?: StepEnd;
     reconnectServerId?: string;
   }) => Promise<void>;
   /** Persist a connection outcome for the settings UI ("Connected" / lastError). */
@@ -1308,7 +1326,7 @@ export function createMcpGatewayTools({
         server: string,
         diagnostic: McpFailureDiagnostic,
         serverId?: string,
-        answeredError = false,
+        how: { answeredError?: boolean; ended?: StepEnd } = {},
       ) => {
         const enriched = withMcpIntegration(diagnostic, server);
         const error = formatMcpFailureDiagnostic(enriched);
@@ -1317,7 +1335,7 @@ export function createMcpGatewayTools({
           tool: toolName,
           ok: false,
           error,
-          ...(answeredError ? { answeredError } : {}),
+          ...how,
           ...reconnecting(diagnostic, serverId),
         });
         return error;
@@ -1377,7 +1395,7 @@ export function createMcpGatewayTools({
       // per-turn cache for this resolved server, so the gate below reads the
       // server's own annotations, never anything the model supplied.
       if (refusedOpenedRecord && recordHttpsUrl(server.url)?.href === openedRecord?.endpoint) {
-        await onToolResult({ server: server.name, tool: toolName, ok: false, error: OPENED_RECORD_REFUSAL_REASON });
+        await onToolResult({ server: server.name, tool: toolName, ok: false, error: OPENED_RECORD_REFUSAL_REASON, ended: "nothing_changed" });
         return `${OPENED_RECORD_REFUSAL_REASON} ${OPENED_RECORD_REFUSAL_GUIDANCE}`;
       }
       const recordMeta = openedRecordMetadata(server, openedRecord);
@@ -1493,12 +1511,12 @@ export function createMcpGatewayTools({
           refusedOpenedRecord = true;
           await settle?.({ ok: false, reason: OPENED_RECORD_REFUSAL_REASON });
           await onToolResult({
-            server: server.name, tool: toolName, ok: false, error: OPENED_RECORD_REFUSAL_REASON, answeredError: true,
+            server: server.name, tool: toolName, ok: false, error: OPENED_RECORD_REFUSAL_REASON, ended: "nothing_changed",
           });
           return failureForModel(server.name, failure);
         }
-        became.set(input, { app: server.name, outcome: failure ? "unknown" : "worked" });
-        const approved = settle && failure ? approvedCallFailure(server.name, failure, "answered") : undefined;
+        became.set(input, { app: server.name, outcome: !failure ? "worked" : result.cutOff ? "unknown" : "answered with an error" });
+        const approved = settle && failure ? approvedCallFailure(server.name, failure, result.cutOff ? "cut off" : "answered") : undefined;
         const batch = partly ? batchOutcome(partly) : undefined;
         let projectedOutcome: McpCallOutcome | undefined;
         if (projection) {
@@ -1516,14 +1534,21 @@ export function createMcpGatewayTools({
             } : {}),
           };
         }
-        await settle?.(projectedOutcome ?? approved?.outcome ?? batch ?? { ok: true });
+        if (settle) {
+          const outcome = projectedOutcome ?? approved?.outcome ?? batch ?? { ok: true };
+          const approvedRead = outcome.ok && !projection && !failure && !partly && result.correlated
+            ? await captureApprovedRead(server.url, toolName, args, result.answer)
+            : undefined;
+          await settle(approvedRead ? { ...outcome, approvedRead } : outcome);
+        }
         // A tool that only turned this call down says nothing about the server.
         if (!failure || isAuthFailure(failure)) {
           await saveServerResult(server, { failure, toolRan: !failure });
         }
         // An answer can mention our used-up plan after some of the work was done,
         // so it doesn't show that the app was never asked.
-        const answeredError = Boolean(failure) || partly?.worked === 0;
+        const unconfirmed = result.cutOff || (!failure && projectedOutcome?.delivery === "unknown");
+        const answeredError = !unconfirmed && (Boolean(failure) || partly?.worked === 0);
         await onToolResult({
           server: server.name,
           tool: toolName,
@@ -1531,6 +1556,7 @@ export function createMcpGatewayTools({
           ...(failure ? { error: result.text } : projectedOutcome?.reason ? { error: projectedOutcome.reason }
             : partly?.worked === 0 ? { error: batch?.reason } : {}),
           ...(answeredError ? { answeredError } : {}),
+          ...(unconfirmed ? { ended: "unconfirmed" } : {}),
           ...(failure ? reconnecting(failure, server.id) : {}),
         });
         if (projection && projectedOutcome) {
@@ -1561,8 +1587,15 @@ export function createMcpGatewayTools({
         const error = caught instanceof McpAiOffError ? nowAiOff(server, toolName) : caught;
         const turnedDown = error instanceof McpAiOffError || error instanceof McpCallTurnedDownError;
         const heldBack = error instanceof McpCallRefusedError && !callSent;
-        const outcome = heldBack ? "held back" : callSent && !turnedDown ? "unknown" : "nothing ran";
+        const answered = error instanceof McpCallAnsweredError && !error.cutOff;
+        const outcome = heldBack ? "held back"
+          : turnedDown || !callSent ? "nothing ran"
+            : answered ? "answered with an error" : "unknown";
         became.set(input, { app: server.name, outcome });
+        // Without a card, a call that got no answer just couldn't reach the app.
+        const ended = outcome === "unknown" && (settle || error instanceof McpCallAnsweredError)
+          ? { ended: "unconfirmed" as const }
+          : {};
         if (isAccessDenial(error)) return endedForAccess();
         if (error instanceof McpAbortedError) return cancelled();
         if (error instanceof McpRedirectNotFollowedError) {
@@ -1570,7 +1603,7 @@ export function createMcpGatewayTools({
           // that ended meanwhile still ends the turn (same unknown outcome).
           if (!(await accessAllowed())) return endedForAccess();
           await settle?.({ ok: false, delivery: "unknown" });
-          return fail(server.name, error.diagnostic);
+          return fail(server.name, error.diagnostic, undefined, ended);
         }
         if (error instanceof McpCallRefusedError) {
           if (callSent) {
@@ -1583,6 +1616,7 @@ export function createMcpGatewayTools({
               tool: toolName,
               ok: false,
               error: "Sent, but couldn't confirm the result",
+              ...ended,
             });
             return sentUnconfirmedMessage(server.name, toolName);
           }
@@ -1612,7 +1646,9 @@ export function createMcpGatewayTools({
                   ? "no answer"
                   : turnedDown
                     ? "turned down"
-                    : "answered",
+                    : answered
+                      ? "answered"
+                      : "cut off",
             )
           : undefined;
         if (approved) await settle?.(approved.outcome);
@@ -1620,8 +1656,8 @@ export function createMcpGatewayTools({
         if (!isExplained(diagnostic)) await saveServerResult(server, { failure: diagnostic });
         // Only our plan refusing the whole request shows that the app never heard.
         const planRefused = error instanceof McpCallTurnedDownError && isPlanUsedUp(diagnostic);
-        const answeredError = error instanceof McpCallAnsweredError && !planRefused;
-        await fail(server.name, diagnostic, server.id, answeredError);
+        const answeredError = error instanceof McpCallAnsweredError && !error.cutOff && !planRefused;
+        await fail(server.name, diagnostic, server.id, answeredError ? { answeredError } : ended);
         return failureForModel(server.name, approved?.forModel ?? diagnostic);
       }
     },

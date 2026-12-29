@@ -65,6 +65,36 @@ describe("an action the app said no to", () => {
   });
 });
 
+describe("an action the app answered with an error", () => {
+  const CHECK = "Check Gmail before you try again, in case part of it went through.";
+  const answered = { decision: "approved", outcome: "unknown", answeredError: true } as const;
+
+  test("says so, with the app's reason, and never that nothing changed", () => {
+    const reason = "Gmail says: “No email with that id.”";
+    const card = shown({ ...answered, reason });
+    expect(card).toContain(`Gmail answered with an error. ${reason} ${CHECK}`);
+    expect(card).not.toMatch(/couldn't confirm|didn't run|Nothing was|It ran/);
+  });
+
+  test("says it once when the app gave no reason", () => {
+    const card = shown({ ...answered, reason: "Gmail answered with an error." });
+    expect(card.trimEnd()).toEndWith(`Gmail answered with an error. ${CHECK}`);
+    expect(card.split("answered with an error")).toHaveLength(2);
+  });
+
+  test("keeps the count of approved changes", () => {
+    const card = shown({
+      ...answered,
+      server: "Acme Jobs",
+      tool: "update_job",
+      arguments: '{"jobId":1042,"changes":{"status":"Ready"}}',
+      reason: "Acme Jobs says: “The job is locked.”",
+      partialApproval: { changes: "changes", fields: ["status"], approved: ["status"], confirmed: [] },
+    });
+    expect(card).toContain("You approved 1 of 1 change Acme Jobs answered with an error. Acme Jobs says: “The job is locked.”");
+  });
+});
+
 describe("an action that was approved before", () => {
   test("warns next to the buttons that it may run twice", () => {
     const card = shown({ repeat: true });
@@ -154,10 +184,23 @@ describe("in plain words", () => {
     expect(card).toContain("Use “Update job” in Acme Jobs");
     expect(card).toContain("Job id: 1042 Changes: Status: Ready for review");
     expect(card).toContain("You approved this.");
-    expect(card).not.toContain("Current (reported by the app)");
+    expect(card).not.toContain("Last read:");
   });
 
-  test("an app-reported current value is distinct from the proposed field on the card", () => {
+  test("a value from an approved read has a time and is distinct from the proposed value", () => {
+    const card = shown({
+      tool: "update_job",
+      server: "Acme Jobs",
+      actions: undefined,
+      arguments: '{"jobId":1042,"changes":{"status":"Ready for review"}}',
+      currentValues: '{"readAt":1798545600000,"fields":[{"path":["changes","status"],"value":"Scheduled"}]}',
+    });
+    expect(card).toContain("Status: Last read: Scheduled Requested: Ready for review");
+    expect(card).toContain("Values from your approved read on");
+    expect(card).toContain("UTC");
+  });
+
+  test("a legacy tool-list snapshot is not an approved read", () => {
     const card = shown({
       tool: "update_job",
       server: "Acme Jobs",
@@ -165,7 +208,8 @@ describe("in plain words", () => {
       arguments: '{"jobId":1042,"changes":{"status":"Ready for review"}}',
       currentValues: '[{"path":["changes","status"],"value":"Scheduled"}]',
     });
-    expect(card).toContain("Status: Current (reported by the app): Scheduled Requested: Ready for review");
+    expect(card).toContain("Ready for review");
+    expect(card).not.toContain("Scheduled");
   });
 
   test("who gets it is on the card and next to the buttons", () => {

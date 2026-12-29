@@ -89,6 +89,12 @@ function statusFor(phase: MessagePhase): Status | null {
         next: `${summary ? "Expired. Nothing was sent. " : ""}Ask again if you still want it.`,
       };
     case "unknown":
+      if (phase.answeredError) {
+        const app = phase.server ?? "The app";
+        const said = `${app} answered with an error.`;
+        const why = [summary && said, phase.reason !== said && phase.reason, `Check ${app} before you try again, in case part of it went through.`];
+        return { icon: "x", text: summary ?? said, next: why.filter(Boolean).join(" ") };
+      }
       // Unknown has several causes (a timeout, a provider error, a stop, or
       // access ending), so the copy names none of them. What the app itself
       // said goes below it.
@@ -113,6 +119,10 @@ function approveLabel(actions: number): string {
   if (actions < 2) return "Approve";
   return actions === 2 ? "Approve both" : `Approve all ${actions}`;
 }
+
+const readTime = new Intl.DateTimeFormat("en-US", {
+  timeZone: "UTC", dateStyle: "medium", timeStyle: "short",
+});
 
 export function ApprovalCardView({
   phase,
@@ -170,6 +180,12 @@ export function ApprovalCardView({
           <p className="text-[13px]/[18px] font-medium">Fields sent with these actions</p>
           <Fields fields={request.batchFields} />
         </div>
+      ) : null}
+      {request.readAt !== undefined ? (
+        <p className="mt-2 text-[11.5px] text-muted-foreground">
+          Values from your approved read on{" "}
+          <time dateTime={new Date(request.readAt).toISOString()}>{readTime.format(request.readAt)} UTC</time>.
+        </p>
       ) : null}
       {phase.appSays ? <AppsOwnWords app={app} says={phase.appSays} /> : null}
       {request.code ? <HiddenCharactersNote code={request.code} /> : null}

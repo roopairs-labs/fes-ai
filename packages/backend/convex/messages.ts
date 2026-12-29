@@ -10,6 +10,7 @@ import { components, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { recordPageOf } from "./appRecords/value";
 import { resetUsageFunding } from "./billing/usageFunding";
+import { asSent, isMovedRun, shownSwitch } from "./aiPlans/moved";
 import { billingWorkspaceAtSend } from "./billing/workspace";
 import { voidUnusedContinuation } from "./agentApprovals";
 import { readableMessage } from "./agentKit/plainWords";
@@ -194,6 +195,7 @@ async function formatMessage(
     outputTokens: message.outputTokens,
     durationMs: message.durationMs,
     usageCost: message.usageCost,
+    switched: shownSwitch(message),
   };
 }
 
@@ -1022,6 +1024,7 @@ export const prepareAssistantRetryFromUser = mutationGeneric({
 
     if (existingAssistant) {
       const streamId = await persistentTextStreaming.createStream(ctx);
+      const sent = asSent(existingAssistant);
       await ctx.db.patch(existingAssistant._id, {
         content: "",
         status: "streaming",
@@ -1032,7 +1035,10 @@ export const prepareAssistantRetryFromUser = mutationGeneric({
         streamId,
         billingWorkspaceId,
         appRecordThreadId: userMessage.appRecordThreadId,
-        model: existingAssistant.model ?? "Auto",
+        model: sent.model ?? "Auto",
+        ownKey: sent.ownKey,
+        companyKey: sent.companyKey,
+        switched: undefined,
         thinking: existingAssistant.thinking ?? false,
         search: existingAssistant.search ?? false,
         usageCost: 0,
@@ -1116,6 +1122,7 @@ export const resetAssistantMessage = mutationGeneric({
       assistantId: messageId,
     });
     const streamId = await persistentTextStreaming.createStream(ctx);
+    const sent = asSent(message);
 
     await ctx.db.patch(messageId, {
       content: "",
@@ -1126,11 +1133,13 @@ export const resetAssistantMessage = mutationGeneric({
       attachments: [],
       streamId,
       billingWorkspaceId: await billingWorkspaceAtSend(ctx, userId),
-      model: onDefaultModel ?? message.model ?? "Auto",
+      model: onDefaultModel ?? sent.model ?? "Auto",
       // The free plan's model never thinks.
       thinking: onDefaultModel === "Fast" ? false : (message.thinking ?? false),
       search: message.search ?? false,
-      ...(onDefaultModel ? { ownKey: undefined } : {}),
+      ownKey: onDefaultModel ? undefined : sent.ownKey,
+      companyKey: sent.companyKey,
+      switched: undefined,
       // Null only while the switch is on, or when this reply already carries
       // the field. Writing it onto a row that never had it would block a
       // revert of the release.
@@ -1232,7 +1241,9 @@ export const updateAssistantMessage = mutationGeneric({
     }
     // Another tab has pressed Try again since: this Stop, and the text that
     // came with it, belong to the run before.
-    if (!isCurrentAttempt(message, streamId)) return null;
+    // A run the reply moved off when its plan or key ran out is still this one.
+    const movedOn = isMovedRun(message, streamId);
+    if (!movedOn && !isCurrentAttempt(message, streamId)) return null;
 
     let { content } = args;
     if (content !== undefined && messageByteLength(content) > MAX_MESSAGE_BYTES) {
@@ -1241,7 +1252,7 @@ export const updateAssistantMessage = mutationGeneric({
     // A tab that hadn't loaded the reply can't say what had been shown, and
     // neither can one from before Stop named its run (it may have been
     // retyping the reply from the top). Keep everything streamed so far.
-    if (message.streamId && (content === undefined || streamId === undefined)) {
+    if (message.streamId && (content === undefined || streamId === undefined || movedOn)) {
       const streamed = await persistentTextStreaming.getStreamBody(ctx, message.streamId as StreamId);
       if (streamed.text.length > (content ?? "").length) content = streamed.text;
     }
