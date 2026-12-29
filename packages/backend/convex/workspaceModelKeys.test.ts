@@ -233,6 +233,47 @@ describe("saving a workspace key", () => {
   });
 });
 
+describe("checking and removing a saved key", () => {
+  test("an admin can check it again, and the key never comes back", async () => {
+    openRouterSays("valid");
+    const t = convexTest(schema, modules);
+    const acme = await workspace(t, "Acme", "ann");
+    await seat(t, acme, "ann", "admin");
+    await seat(t, acme, "mia", "member");
+    const as = t.withIdentity(who("ann"));
+    await as.action(api.workspaceModelKeys.manage.save, { apiKey: KEY });
+
+    const checked = await as.action(api.workspaceModelKeys.manage.recheck, {});
+    expect(checked).toMatchObject({ last4: "0001", status: "valid" });
+    expect(JSON.stringify(checked)).not.toContain(KEY);
+    await expect(t.withIdentity(who("mia")).action(api.workspaceModelKeys.manage.recheck, {})).rejects.toThrow(
+      /permission/i,
+    );
+  });
+
+  test("an admin can remove it, and the change is recorded", async () => {
+    openRouterSays("valid");
+    const t = convexTest(schema, modules);
+    const acme = await workspace(t, "Acme", "ann");
+    await seat(t, acme, "ann", "owner");
+    await seat(t, acme, "mia", "member");
+    await mirror(t, "ann", "Ann");
+    const as = t.withIdentity(who("ann"));
+    await as.action(api.workspaceModelKeys.manage.save, { apiKey: KEY });
+
+    await expect(t.withIdentity(who("mia")).mutation(api.workspaceModelKeys.manage.remove, {})).rejects.toThrow(
+      /permission/i,
+    );
+    expect(await as.mutation(api.workspaceModelKeys.manage.remove, {})).toBeNull();
+    expect(await as.query(api.workspaceModelKeys.manage.settings, {})).toMatchObject({ key: null });
+    expect(await rows(t)).toHaveLength(0);
+    expect(await lines(t, acme)).toMatchObject([
+      { event: { kind: "company_key_saved", provider: "openrouter" } },
+      { actorUserId: "ann", actorName: "Ann", event: { kind: "company_key_removed", provider: "openrouter" } },
+    ]);
+  });
+});
+
 describe("the switch, off unless it is exactly on", () => {
   test("nothing is shown and nothing is read", async () => {
     vi.stubEnv("FES_COMPANY_KEY", "");
