@@ -12,8 +12,10 @@ import {
   encryptSecret,
   isKeyringConfigured,
 } from "../inference/crypto";
-import { checkOpenRouterKey } from "./openrouter";
+import { checkKey, refusalMessage } from "./check";
+import { KEY_PROVIDERS } from "./providers";
 import { takeOrRefuse } from "./quota";
+import { isKeyProviderOn, providersOn } from "./switches";
 import {
   modelKeyProvider,
   modelKeyStatus,
@@ -35,6 +37,8 @@ export type ModelKeyView = {
 
 export type ModelKeySettings = {
   key: ModelKeyView | null;
+  /** Who a key can be saved for here, in the order Settings lists them. */
+  providers: ModelKeyProvider[];
   /** The deployment has its own OpenRouter key, so a user key is optional. */
   deploymentKey: boolean;
   /** MODEL_KEY_ENCRYPTION_KEY is set, so keys can be saved at all. */
@@ -73,20 +77,34 @@ function findKey(ctx: QueryCtx, userId: string, provider: ModelKeyProvider) {
     .unique();
 }
 
+function findRemovals(ctx: QueryCtx, userId: string, provider: ModelKeyProvider) {
+  return ctx.db
+    .query("modelKeyRemovals")
+    .withIndex("by_userId_and_provider", (q) =>
+      q.eq("userId", userId).eq("provider", provider),
+    )
+    .unique();
+}
+
 /* Parse what the user pasted. Copying from a dashboard often drags along
    whitespace or a stray line break, so trim the ends and reject the rest. */
-function parsePastedKey(raw: string): string {
+function parsePastedKey(provider: ModelKeyProvider, raw: string): string {
+  const { name, keysPage } = KEY_PROVIDERS[provider];
   const key = raw.trim();
-  if (!key) throw new ConvexError("Paste your OpenRouter key first.");
+  if (!key) throw new ConvexError(`Paste your ${name} key first.`);
   if (key.length > MAX_KEY_LENGTH) {
-    throw new ConvexError("That's too long to be an OpenRouter key.");
+    throw new ConvexError(`That's too long to be an ${name} key. Copy it again from ${keysPage}.`);
   }
   if (/\s/.test(key)) {
-    throw new ConvexError(
-      "That key has spaces in it. Copy it again from OpenRouter.",
-    );
+    throw new ConvexError(`That key has spaces in it. Copy it again from ${keysPage}.`);
   }
   return key;
+}
+
+function requireSwitchedOn(provider: ModelKeyProvider) {
+  if (!isKeyProviderOn(provider)) {
+    throw new ConvexError(`Your own ${KEY_PROVIDERS[provider].name} key isn't switched on here yet.`);
+  }
 }
 
 function requireKeyring() {
@@ -102,80 +120,95 @@ export const settings = query({
   args: { provider: modelKeyProvider },
   handler: async (ctx, { provider }): Promise<ModelKeySettings | null> => {
     const identity = await ctx.auth.getUserIdentity();
-    if (!identity) return null;
+    if (!identity || !isKeyProviderOn(provider)) return null;
     const row = await findKey(ctx, identity.subject, provider);
     return {
       key: row ? toView(row) : null,
+      providers: providersOn(),
       deploymentKey: Boolean(process.env.OPENROUTER_API_KEY),
       canStore: isKeyringConfigured("modelKeys"),
     };
   },
 });
 
-/** Check a pasted key with OpenRouter, then save it encrypted. A key
- *  OpenRouter turns down is never saved, so a typo can't replace a working
- *  key. If OpenRouter can't be reached the key is saved as unverified and
- *  gets checked on first use, unless there's a working key to keep. */
+/** Check a pasted key with its provider, then save it encrypted. A key the
+ *  provider turns down is never saved, so a typo can't replace a working key.
+ *  If the provider can't be reached the key is saved as unverified, unless
+ *  there's a working key to keep. A Remove during the check wins. */
 export const save = action({
   args: { provider: modelKeyProvider, apiKey: v.string() },
   handler: async (ctx, { provider, apiKey }): Promise<ModelKeyView> => {
     const userId = await requireUserId(ctx);
+    requireSwitchedOn(provider);
     requireKeyring();
-    const key = parsePastedKey(apiKey);
+    const key = parsePastedKey(provider, apiKey);
 
+    const removals: number = await ctx.runQuery(internal.modelKeys.manage.removals, {
+      userId,
+      provider,
+    });
     await takeOrRefuse(ctx, userId);
-    const check = await checkOpenRouterKey(key);
-    if (check === "invalid") {
-      throw new ConvexError(
-        "OpenRouter didn't accept that key. Copy a fresh one from openrouter.ai/keys.",
-      );
+    const check = await checkKey(provider, key);
+    if (check === "invalid" || check === "not_allowed") {
+      throw new ConvexError(refusalMessage(provider, check));
     }
+    const { name } = KEY_PROVIDERS[provider];
     const saved = await ctx.runMutation(internal.modelKeys.manage.storeKey, {
       userId,
       provider,
       keyCipher: await encryptSecret(key, "modelKeys"),
       last4: key.slice(-4),
       status: check === "valid" ? "valid" : "unverified",
+      removals,
     });
-    if (!saved) {
+    if (saved === "removed") {
       throw new ConvexError(
-        "Couldn't reach OpenRouter to check that key, so we kept your current one. Try again in a moment.",
+        `You removed your ${name} key while we checked the new one, so we didn't save it. Paste it again if you want to use it.`,
+      );
+    }
+    if (saved === "kept") {
+      throw new ConvexError(
+        `Couldn't reach ${name} to check that key, so we kept your current one. Try again in a moment.`,
       );
     }
     return saved;
   },
 });
 
-/** Ask OpenRouter about the saved key again. */
+/** Ask the provider about the saved key again. */
 export const recheck = action({
   args: { provider: modelKeyProvider },
   handler: async (ctx, { provider }): Promise<ModelKeyView> => {
     const userId = await requireUserId(ctx);
+    requireSwitchedOn(provider);
+    const { name } = KEY_PROVIDERS[provider];
     const row = await ctx.runQuery(internal.modelKeys.manage.keyForResolver, {
       userId,
       provider,
     });
-    if (!row) throw new ConvexError("There's no saved key to check.");
+    if (!row) throw new ConvexError(`There's no saved key to check for ${name}.`);
 
     let key: string;
     try {
       key = await decryptSecret(row.keyCipher, "modelKeys");
     } catch {
       throw new ConvexError(
-        "Your saved key can't be read anymore. Remove it and paste it again.",
+        `Your saved ${name} key can't be read anymore. Remove it and paste it again.`,
       );
     }
     await takeOrRefuse(ctx, userId);
-    const check = await checkOpenRouterKey(key);
+    const check = await checkKey(provider, key);
     if (check === "unreachable") {
-      throw new ConvexError("Couldn't reach OpenRouter to check your key. Try again in a moment.");
+      throw new ConvexError(`Couldn't reach ${name} to check your key. Try again in a moment.`);
     }
     const view = await ctx.runMutation(internal.modelKeys.manage.recordCheck, {
       id: row._id,
       keyCipher: row.keyCipher,
-      status: check,
+      status: check === "valid" ? "valid" : "invalid",
     });
-    if (!view) throw new ConvexError("That key changed while we checked it.");
+    if (!view) throw new ConvexError(`That ${name} key changed while we checked it.`);
+    /* The row says it was turned down. Only this says why. */
+    if (check === "not_allowed") throw new ConvexError(refusalMessage(provider, check));
     return view;
   },
 });
@@ -186,8 +219,20 @@ export const remove = mutation({
     const userId = await requireUserId(ctx);
     const row = await findKey(ctx, userId, provider);
     if (row) await ctx.db.delete(row._id);
+    if (provider !== "openrouter") {
+      const removals = await findRemovals(ctx, userId, provider);
+      if (removals) await ctx.db.patch(removals._id, { count: removals.count + 1 });
+      else await ctx.db.insert("modelKeyRemovals", { userId, provider, count: 1 });
+    }
     return null;
   },
+});
+
+/** How many times this person has removed a key for this provider. */
+export const removals = internalQuery({
+  args: { userId: v.string(), provider: modelKeyProvider },
+  handler: async (ctx, { userId, provider }): Promise<number> =>
+    (await findRemovals(ctx, userId, provider))?.count ?? 0,
 });
 
 /** Server-only: the cipher the resolver decrypts right before a request. */
@@ -214,8 +259,9 @@ export const keyForResolver = internalQuery({
   },
 });
 
-/** Insert or replace the user's key for a provider (one row per pair). Null,
- *  and nothing saved, when an unverified key would replace a working one. */
+/** Insert or replace the user's key for a provider (one row per pair). Nothing
+ *  is saved when an unverified key would replace a working one ("kept"), or
+ *  when they removed theirs since `removals` was read ("removed"). */
 export const storeKey = internalMutation({
   args: {
     userId: v.string(),
@@ -223,10 +269,13 @@ export const storeKey = internalMutation({
     keyCipher: v.string(),
     last4: v.string(),
     status: modelKeyStatus,
+    removals: v.number(),
   },
-  handler: async (ctx, args): Promise<ModelKeyView | null> => {
+  handler: async (ctx, { removals, ...args }): Promise<ModelKeyView | "kept" | "removed"> => {
+    const removed = await findRemovals(ctx, args.userId, args.provider);
+    if ((removed?.count ?? 0) !== removals) return "removed";
     const existing = await findKey(ctx, args.userId, args.provider);
-    if (args.status === "unverified" && existing?.status === "valid") return null;
+    if (args.status === "unverified" && existing?.status === "valid") return "kept";
     const now = Date.now();
     const fields = {
       ...args,
