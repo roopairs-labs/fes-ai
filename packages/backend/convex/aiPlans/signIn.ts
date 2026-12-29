@@ -15,6 +15,7 @@ import {
   requireUserId,
 } from "../membership/guard";
 import { hasAgreed, requireCurrentWording, saveAgreement } from "./agreements";
+import { workspaceAllows, WORKSPACE_OFF_MESSAGE } from "./controls";
 import { MIN_POLL_INTERVAL_MS, planName, type PlanProvider } from "./providers";
 import { queueRevoke } from "./revoke";
 import { findConnection, findSignIn, removeConnection } from "./rows";
@@ -50,6 +51,8 @@ export const connect = action({
     const userId = await requireUserId(ctx);
     const plan = requireProvider({ userId, provider });
     requireCurrentWording({ userId, provider }, wording);
+    const allowed: boolean = await ctx.runQuery(internal.aiPlans.controls.allowedByWorkspace, { userId });
+    if (!allowed) throw new ConvexError(WORKSPACE_OFF_MESSAGE);
     const taken: boolean = await ctx.runMutation(internal.modelKeys.quota.take, { userId });
     if (!taken) throw new ConvexError("Too many tries. Please wait a minute.");
 
@@ -100,6 +103,7 @@ export const begin = internalMutation({
   },
   handler: async (ctx, { userId, provider, wording, startedAt, expiresAt, ...code }): Promise<Id<"aiPlanSignIns"> | null> => {
     await assertStillAllowed(ctx, userId);
+    if (!(await workspaceAllows(ctx, userId))) throw new ConvexError(WORKSPACE_OFF_MESSAGE);
     const owner = { userId, provider };
     await saveAgreement(ctx, owner, wording);
     const connection = await findConnection(ctx, owner);
@@ -168,6 +172,11 @@ export const startPoll = internalMutation({
       await setFailed(ctx, id, "unavailable");
       return null;
     }
+    /* The page says why, so there is no failure to show. */
+    if (!(await workspaceAllows(ctx, userId))) {
+      await ctx.db.delete(id);
+      return null;
+    }
     if (Date.now() >= row.expiresAt) {
       await setFailed(ctx, id, "expired");
       return null;
@@ -208,8 +217,9 @@ export const fail = internalMutation({
 });
 
 /** Turns an approved sign-in into the person's connection. If it was cancelled,
- *  replaced or switched off, they no longer have access, or the notice has
- *  changed since they agreed to it, the provider is asked to revoke it instead. */
+ *  replaced or switched off, they no longer have access, their workspace stopped
+ *  allowing it, or the notice has changed since they agreed to it, the provider
+ *  is asked to revoke it instead. */
 export const finish = internalMutation({
   args: {
     id: v.id("aiPlanSignIns"),
@@ -223,7 +233,11 @@ export const finish = internalMutation({
     const isWaiting = row?.state.kind === "waiting";
     if (isWaiting) await ctx.db.delete(id);
     const isWanted =
-      isWaiting && canConnect(owner) && (await isStillAllowed(ctx, userId)) && (await hasAgreed(ctx, owner));
+      isWaiting &&
+      canConnect(owner) &&
+      (await isStillAllowed(ctx, userId)) &&
+      (await workspaceAllows(ctx, userId)) &&
+      (await hasAgreed(ctx, owner));
     if (!isWanted) {
       await queueRevoke(ctx, owner, tokens);
       return null;

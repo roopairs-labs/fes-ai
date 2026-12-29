@@ -11,12 +11,21 @@ export const TRACKER_URL = `https://${TRACKER_HOST}`;
 export const CHECKED_TRACKER_URL = `${TRACKER_URL}/checked`;
 /** Works as it is, and with anything added to it. */
 export const TRACKER_KEY = "a-good-key";
+export const OPENED_RECORD_META = "tracker.example/opened-record";
+export const TRACKER_APPROVED_FIELDS_META = "tracker.example/approved-fields";
+export const trackerRecordKey = (browser: string) => `${TRACKER_KEY}-late-record-${browser}`;
 /** The token a sign-in ends with, by the code its page handed back. */
 export const trackerToken = (code: string) => `a-good-token-${code}`;
 
-type Message = { id?: number; method: string; params?: { arguments?: { site?: string } } };
+type CallParams = {
+  name?: string;
+  arguments?: { site?: string; jobId?: string; showLabel?: boolean; changes?: Record<string, unknown> };
+  _meta?: { [OPENED_RECORD_META]?: { kind?: string; id?: string }; [TRACKER_APPROVED_FIELDS_META]?: string[] };
+};
+type Message = { id?: number; method: string; params?: CallParams };
 
 const asked = new Map<string, string[]>();
+const lastRecordCalls = new Map<string, CallParams>();
 const revoked = new Set<string>();
 const down = new Set<string>();
 
@@ -34,6 +43,7 @@ export const setTrackerAi = (secret: string, on: boolean) => void (on ? aiOff.de
 
 /** Every request made with this key or token, in order. */
 export const askedOfTracker = (secret: string | null): string[] => asked.get(secret ?? "") ?? [];
+export const lastRecordCall = (secret: string | null): CallParams | null => lastRecordCalls.get(secret ?? "") ?? null;
 
 const note = (secret: string, request: string) => asked.set(secret, [...askedOfTracker(secret), request]);
 
@@ -43,9 +53,7 @@ const RESULTS: Record<string, unknown> = {
     capabilities: { tools: {} },
     serverInfo: { name: "Tracker", version: "1" },
   },
-  "tools/list": {
-    tools: [{ name: "find_assets", description: "Find assets", inputSchema: { type: "object" } }],
-  },
+  "tools/list": { tools: [{ name: "find_assets", description: "Find assets", inputSchema: { type: "object" } }] },
   "tools/call": { content: [{ type: "text", text: "Boiler 4 is due on Friday." }] },
 };
 
@@ -62,6 +70,12 @@ const ERRORS: Record<string, object> = {
     },
   },
 };
+/** The same two answers for another test: replies to an approved call are found
+ *  by its site. */
+export const LOCKED_SITE = "Locked shop";
+export const HALFWAY_SITE = "Halfway shop";
+ERRORS[LOCKED_SITE] = ERRORS[CLOSED_SITE]!;
+ERRORS[HALFWAY_SITE] = ERRORS[BROKEN_SITE]!;
 
 /** A site with more equipment than fits in front of the model, one where Tracker
  *  sends the first page of its list, and one where it stops at a round number
@@ -82,6 +96,17 @@ const LISTS: Record<string, () => object> = {
   [PAGED_SITE]: () => ({ assets: assets(100), total_count: 320 }),
   [ROUND_SITE]: () => ({ assets: assets(100) }),
 };
+/** The same server at a second address, where a list stands in a marked block
+ *  with a line about it above (FES_CONNECTED_APPS in backend.ts). At one site
+ *  the block is never closed. */
+export const MARKED_PATH = "/marked-mcp";
+export const MARKERS = { start: "<<assets>>", end: "<<end of assets>>" };
+export const UNCLOSED_SITE = "Unclosed site";
+const marked = (site: string) => {
+  const lines = ['{"ok":true,"total":320,"has_more":true}', MARKERS.start, JSON.stringify(assets(100))];
+  const text = [...lines, ...(site === UNCLOSED_SITE ? [] : [MARKERS.end])].join("\n");
+  return { result: { content: [{ type: "text", text }] } };
+};
 const listed = (list: object) => ({ result: { content: [{ type: "text", text: JSON.stringify(list) }] } });
 
 export async function answerTracker(request: Request): Promise<Response> {
@@ -91,6 +116,8 @@ export async function answerTracker(request: Request): Promise<Response> {
     case "/mcp":
     case "/checked":
       return await answerMcp(request);
+    case MARKED_PATH:
+      return await answerMcp(request, marked);
     case "/.well-known/oauth-protected-resource/mcp":
       return Response.json({ resource: `${TRACKER_URL}/mcp`, authorization_servers: [TRACKER_URL] });
     case "/.well-known/oauth-protected-resource/checked":
@@ -119,7 +146,7 @@ export async function answerTracker(request: Request): Promise<Response> {
   }
 }
 
-async function answerMcp(request: Request): Promise<Response> {
+async function answerMcp(request: Request, answer?: (site: string) => object): Promise<Response> {
   const secret = (request.headers.get("Authorization") ?? "").replace("Bearer ", "");
   const good = secret.startsWith(TRACKER_KEY) || secret.startsWith(trackerToken(""));
   if (down.has(secret)) return new Response("Service unavailable", { status: 503 });
@@ -130,9 +157,65 @@ async function answerMcp(request: Request): Promise<Response> {
     return Response.json({ error: { code: AI_OFF_CODE, message: "AI access is turned off." } }, { status: 403 });
   }
   if (id === undefined) return new Response(null, { status: 202 });
+  if (secret.startsWith(trackerRecordKey(""))) {
+    if (method === "tools/list") {
+      return Response.json({
+        jsonrpc: "2.0",
+        id,
+        result: { tools: [{
+          name: "update_job",
+          description: "Update one job",
+          inputSchema: {
+            type: "object",
+            properties: {
+              jobId: { type: "string" },
+              showLabel: { type: "boolean" },
+              changes: {
+                type: "object",
+                properties: { status: { type: "string" }, note: { type: "string" } },
+                additionalProperties: false,
+              },
+            },
+            required: ["jobId"],
+          },
+        }] },
+      });
+    }
+    if (method === "tools/call" && params?.name === "update_job") {
+      return Response.json({ jsonrpc: "2.0", id, result: recordChange(secret, params) });
+    }
+  }
   const site = method === "tools/call" ? (params?.arguments?.site ?? "") : "";
+  if (answer && method === "tools/call") return Response.json({ jsonrpc: "2.0", id, ...answer(site) });
   const list = LISTS[site]?.();
   return Response.json({ jsonrpc: "2.0", id, ...(ERRORS[site] ?? (list ? listed(list) : { result: RESULTS[method] })) });
+}
+
+function recordChange(secret: string, params: CallParams) {
+  lastRecordCalls.delete(secret);
+  if (lastRecordCalls.size >= 32) {
+    const oldest = lastRecordCalls.keys().next().value;
+    if (oldest !== undefined) lastRecordCalls.delete(oldest);
+  }
+  lastRecordCalls.set(secret, params);
+  const record = params._meta?.[OPENED_RECORD_META];
+  if (record && (record.kind !== "job" || record.id !== params.arguments?.jobId)) {
+    return {
+      isError: true,
+      content: [{
+        type: "text",
+        text: JSON.stringify({ ok: false, kind: "different_record", message: "Fixture record refusal." }),
+      }],
+    };
+  }
+  return { content: [{
+    type: "text",
+    text: JSON.stringify({
+      id: params.arguments?.jobId,
+      ...(params.arguments?.showLabel !== false ? { label: "Job 2098" } : {}),
+      status: "updated",
+    }),
+  }] };
 }
 
 /** The page someone allows FES AI on. The browser shows it, not this server,

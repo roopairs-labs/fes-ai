@@ -9,12 +9,14 @@ import { KEY_TROUBLE } from "@/lib/key-trouble";
 import { EASE_OUT } from "@/lib/motion";
 import { SettingsCard, SettingsRow } from "./settings-rows";
 
-const REASON: Record<ModelKeyView["status"] | "missing", string> = {
+const REASON: Record<ModelKeyView["status"] | "missing" | "paused" | "workspace_off", string> = {
   missing:
     "Every reply uses it until you add your own OpenRouter key. After that, chat offers the models you turn on below.",
   invalid: `${KEY_TROUBLE.invalid}, so every reply uses the free model until you fix it.`,
   unverified: `${KEY_TROUBLE.unverified}, so every reply uses the free model for now.`,
   valid: "",
+  paused: `${KEY_TROUBLE.paused}, so every reply uses the free model until you resume it.`,
+  workspace_off: `${KEY_TROUBLE.workspace_off}, so every reply uses the free model.`,
 };
 
 const FOLDED = { height: 0, opacity: 0 };
@@ -26,11 +28,14 @@ const FOLDED = { height: 0, opacity: 0 };
 export function FreeModelNote({
   show,
   status,
+  hold,
   onGoToKey,
 }: {
   show: boolean;
   /** The saved key's status, or undefined when there is no key. */
   status: ModelKeyView["status"] | undefined;
+  /** What has the saved key turned off, if anything has. */
+  hold?: "paused" | "workspace_off";
   onGoToKey: () => void;
 }) {
   const reduceMotion = useReducedMotion();
@@ -48,11 +53,14 @@ export function FreeModelNote({
             <SettingsRow
               icon={IconKeyFilled}
               title="You're on the free model"
-              description={REASON[status ?? "missing"]}
+              description={REASON[hold ?? status ?? "missing"]}
             >
-              <Button variant="secondary" onClick={onGoToKey}>
-                {status ? "Check your key" : "Add your key"}
-              </Button>
+              {/* Nothing of theirs to go to where the workspace says no. */}
+              {hold !== "workspace_off" && (
+                <Button variant="secondary" onClick={onGoToKey}>
+                  {status ? "Check your key" : "Add your key"}
+                </Button>
+              )}
             </SettingsRow>
           </SettingsCard>
         </motion.div>

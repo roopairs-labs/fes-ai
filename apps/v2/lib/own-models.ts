@@ -3,6 +3,7 @@ import { parsePlanModel, planModelName } from "@whirl/backend/convex/aiPlans/mod
 import { planName, type PlanModel } from "@whirl/backend/convex/aiPlans/providers";
 import type { AiPlanProvider } from "@whirl/backend/convex/aiPlans/tables";
 import type { DirectProvider } from "@whirl/backend/convex/inference/directNames";
+import type { KeyState } from "@whirl/backend/convex/modelKeys/menu";
 import { KEY_PROVIDERS } from "@whirl/backend/convex/modelKeys/providers";
 import { IconUserFilled } from "@tabler/icons-react";
 
@@ -16,6 +17,17 @@ export type OwnModels = {
   plans: PlanMenu[];
   /** Catalog slugs that run on the person's own key. */
   keyed: string[];
+  /** What their keys and workspace change about the rest of the catalog. */
+  state: KeyState;
+};
+
+/** Someone with nothing of their own to say anything about. */
+export const NO_KEY_STATE: KeyState = {
+  controls: false,
+  workspaceOff: false,
+  onOpenRouterKey: false,
+  sharedKey: false,
+  held: [],
 };
 
 /** "your ChatGPT plan", "your OpenAI key". */
@@ -52,15 +64,17 @@ function planEntries(plans: PlanMenu[], pick: string, loaded: boolean): Composer
   return [...entries, planEntry(wanted.provider, unknown)];
 }
 
-/** The catalog with the models on the person's own key marked, then the models
- *  on their plans. */
+/** The catalog with the models on the person's own key marked, without those
+ *  whose key is turned off, then the models on their plans. */
 export function composerLineup(
   catalog: ComposerModel[],
-  { plans, keyed }: OwnModels,
+  { plans, keyed, state }: OwnModels,
   { pick, loaded }: { pick: string; loaded: boolean },
 ): ComposerModel[] {
   const onKey = new Set(keyed);
-  const marked = catalog.map((model) =>
+  const off = new Set(state.held.map(({ slug }) => slug));
+  const offered = off.size > 0 ? catalog.filter((model) => !off.has(model.key)) : catalog;
+  const marked = offered.map((model) =>
     onKey.has(model.key)
       ? { ...model, own: { kind: "key" as const, provider: model.key.split("/")[0] as DirectProvider } }
       : model,
@@ -92,6 +106,14 @@ export function lostPickNotice({
   pickName: string;
   fallbackName: string;
 }): string | null {
+  const held = own.state.held.find(({ slug }) => slug === pick);
+  if (held) {
+    const why =
+      held.reason === "paused"
+        ? `Your ${KEY_PROVIDERS[held.provider].name} key is paused`
+        : "Your workspace turned off using your own keys";
+    return `${why}, so you're on ${fallbackName}.`;
+  }
   const planPick = parsePlanModel(pick);
   if (planPick) {
     const name = planName(planPick.provider);

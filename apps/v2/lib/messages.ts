@@ -290,6 +290,8 @@ export type ModelKeyProblem =
   | "locked_no_key"
   | "key_invalid"
   | "key_unverified"
+  | "key_paused"
+  | "key_workspace_off"
   | "key_gone";
 export type FreeCapReason = "user" | "workspace" | "global";
 
@@ -336,6 +338,8 @@ export function parseMessageError(content: string): MessageError {
         problem === "locked_no_key" ||
         problem === "key_invalid" ||
         problem === "key_unverified" ||
+        problem === "key_paused" ||
+        problem === "key_workspace_off" ||
         problem === "key_gone"
           ? problem
           : "no_key",

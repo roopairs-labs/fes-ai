@@ -9,9 +9,11 @@ import { useQueryResult } from "@/lib/use-optional-query";
 
 /** Why chats don't use the key someone saved. Each works as a sentence, or
  *  with ", so" after it. */
-export const KEY_TROUBLE: Record<Exclude<ModelKeyStatus, "valid">, string> = {
+export const KEY_TROUBLE: Record<Exclude<ModelKeyStatus, "valid"> | "paused" | "workspace_off", string> = {
   invalid: "OpenRouter turned your key down",
   unverified: "We haven't been able to check your OpenRouter key yet",
+  paused: "Your OpenRouter key is paused",
+  workspace_off: "Your workspace turned off using your own key",
 };
 
 /** What's wrong with the signed-in user's saved OpenRouter key, for places
@@ -30,6 +32,8 @@ export function useKeyTrouble(wanted = true): string | null | undefined {
   if (failedNow && !failed) setFailed(true);
   if (!wanted || failed || (!isLoading && !isAuthenticated)) return null;
   if (data === undefined) return undefined;
+  if (data?.workspaceOff) return KEY_TROUBLE.workspace_off;
+  if (data?.key?.paused) return KEY_TROUBLE.paused;
   const status = data?.key?.status;
   return status && status !== "valid" ? KEY_TROUBLE[status] : null;
 }

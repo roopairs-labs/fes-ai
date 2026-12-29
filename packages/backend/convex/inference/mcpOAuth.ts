@@ -1,13 +1,3 @@
-// OAuth 2.1 client for remote MCP servers: metadata discovery, Dynamic Client
-// Registration (RFC 7591), the authorization-code + PKCE flow, and token
-// refresh. All over `fetch` + Web Crypto so it stays in Convex's default
-// runtime (no Node), same as the rest of the inference layer.
-//
-// We support DCR only: the user clicks "Connect", we discover the server's
-// authorization server, register a public client, and send them through the
-// consent flow. Servers that don't advertise OAuth metadata or DCR can't be
-// connected this way (they can still use static headers).
-
 import { ConvexError } from "convex/values";
 
 import { isAccessDenial } from "../membership/accessGate";
@@ -91,6 +81,8 @@ export class UnreachableError extends Error {
 }
 const NOT_APPROVED =
   "This service only lets approved apps sign in, and FES AI isn't approved there yet. If it offers an API key, use that instead.";
+export const CONNECTION_SETUP_FAILED =
+  "This connection can't be set up right now. Ask your workspace admin for help.";
 
 /** An address from a server's sign-in details. Those have to be public https,
  *  like the server's own. */
@@ -433,37 +425,40 @@ export async function registerClient({
   }
 }
 
-/**
- * The front half of every "Connect" flow: discover the authorization server
- * for an MCP endpoint and register a client for `redirectUri`. Failures here
- * are user-actionable (bad URL, no DCR, Whirl not on the server's client
- * allowlist), and Convex redacts plain `Error` messages to "Server Error" in
- * production — so anything thrown is wrapped in a ConvexError, whose payload
- * survives to the browser.
- */
-export async function discoverAndRegister({
-  mcpUrl,
-  redirectUri,
-  ownUrl = true,
-  appName,
-}: {
+type ClientDiscovery = {
   mcpUrl: string;
   redirectUri: string;
   /** Whether the person typed the URL. For a store app, somebody else did. */
   ownUrl?: boolean;
   /** The app, when the URL is the one on FES AI's own card for it. */
   appName?: string;
-}): Promise<{ meta: AuthServerMetadata; client: RegisteredClient }> {
+};
+
+export function discoverAndRegister(options: ClientDiscovery) {
+  return discoverOAuthClient(options);
+}
+
+export async function discoverOAuthClient({
+  mcpUrl,
+  redirectUri,
+  ownUrl = true,
+  appName,
+  registeredClientId,
+}: ClientDiscovery & { registeredClientId?: string }): Promise<{
+  meta: AuthServerMetadata;
+  client: RegisteredClient;
+}> {
   try {
     const meta = await discoverAuthServer(mcpUrl);
+    const scope = meta.scopesSupported?.join(" ");
+    if (registeredClientId !== undefined) {
+      return { meta, client: { clientId: registeredClientId, scope } };
+    }
     if (!meta.registrationEndpoint) throw new Error(NOT_APPROVED);
     const client = await registerClient({
       registrationEndpoint: meta.registrationEndpoint,
       redirectUri,
-      // Registration may narrow it.
-      scope: meta.scopesSupported?.length
-        ? meta.scopesSupported.join(" ")
-        : undefined,
+      scope,
     });
     return { meta, client };
   } catch (error) {
@@ -478,9 +473,7 @@ export async function discoverAndRegister({
       throw new ConvexError(new UnreachableError(error.host).message);
     }
     console.warn(`[mcp] Connect failed at ${new URL(mcpUrl).host}: ${reason}`);
-    throw new ConvexError(
-      "This connection can't be set up right now. Ask your workspace admin for help.",
-    );
+    throw new ConvexError(CONNECTION_SETUP_FAILED);
   }
 }
 

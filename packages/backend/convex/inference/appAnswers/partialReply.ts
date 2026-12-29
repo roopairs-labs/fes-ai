@@ -5,7 +5,7 @@ import type { Doubt } from "./notes";
    already did: words can't settle that, and saying it twice does no harm. */
 
 /** What a reply may have to say about one app's answer. */
-export type AppDoubt = { app: string; about: Doubt | "broken" };
+export type AppDoubt = { app: string; about: Doubt | "broken" | "unread" };
 
 /** A number, or a word that counts or speaks for the whole list. A word too many
  *  costs a line nobody needed, and one too few hides that rows are missing. */
@@ -26,6 +26,7 @@ const plainName = (app: string) => app.replace(/[^\p{L}\p{N} .,&'-]+/gu, " ").tr
 function line({ app, about }: AppDoubt): string {
   const name = plainName(app);
   if (about === "broken") return `${name}'s answer broke off, so part of it may be missing.`;
+  if (about === "unread") return `FES AI couldn't read ${name}'s answer, so no count or total here comes from it.`;
   const { completeness, sent } = about;
   if (completeness.state !== "partial") {
     return `There may be more than this: ${name} sent exactly ${rows(sent)} and doesn't say whether that's all.`;
@@ -42,7 +43,7 @@ function line({ app, about }: AppDoubt): string {
 export function partialListLine(reply: string, doubts: readonly AppDoubt[]): string {
   if (!reply.trim()) return "";
   const matters = doubts.filter(
-    ({ about }) => about === "broken" || about.completeness.state === "partial" || COUNTS.test(reply),
+    ({ about }) => typeof about === "string" || about.completeness.state === "partial" || COUNTS.test(reply),
   );
   const lines = new Set(matters.map(line));
   return lines.size > 0 ? `\n\n${[...lines].join(" ")}` : "";

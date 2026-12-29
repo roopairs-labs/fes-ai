@@ -1,5 +1,6 @@
 import { brokenChain } from "./chain";
 import { CONTRACT } from "./check";
+import { deadEnd } from "./questions";
 import type { GetOffersOutput, GetReplacementsOutput } from "./sheet/wire";
 
 /* The contract's rules that a JSON Schema can't hold. An answer that breaks one
@@ -21,6 +22,8 @@ function offers({ asOf, offers: found }: GetOffersOutput & { asOf: string }): st
 
 /** Null when `output`, already held to its schema, keeps the rules. */
 export function brokenRule(tool: string, output: unknown): string | null {
+  const stuck = deadEnd(tool, output);
+  if (stuck) return stuck;
   if (tool === "get_offers") return offers(output as GetOffersOutput & { asOf: string });
   if (tool === "get_replacements") return brokenChain(output as GetReplacementsOutput);
   return null;

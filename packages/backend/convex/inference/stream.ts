@@ -80,6 +80,7 @@ import { planSentinel } from "../aiPlans/problems";
 import { resolveDirectRoute } from "../modelKeys/direct";
 import { plainRefusalMessage } from "../modelKeys/plainRefusals";
 import { rejectedKeyProblem } from "../modelKeys/rejection";
+import { heldKeyOf, keyFetch } from "../modelKeys/running";
 import { modelKeySentinel } from "../modelKeys/resolve";
 import { authorizeBoundSpend, resolveReplyKey, sharedReplyBalance, workspaceKeyRefused } from "../workspaceModelKeys/reply";
 import {
@@ -185,6 +186,8 @@ import {
   FINAL_RESPONSE_SYSTEM_INSTRUCTION,
 } from "./toolPolicy";
 import { createFireGuard, fireReply } from "./fireGuard";
+import { frameIntegrationTools } from "./dataFrame";
+import { createTurnWords, NOTHING_OF_ITS_OWN } from "./ownWords/turn";
 import { createPlainDashes, withPlainDashes } from "./plainDashes";
 import { StepOutputBuffer } from "./stepOutput";
 import {
@@ -561,10 +564,16 @@ export async function runAssistantTurn(
   // no price comes back.
   const billedElsewhere = route.kind !== "openrouter";
   const sharedBalance = sharedReplyBalance(route);
+  // Their own key is handed over once, so each request asks whether it may
+  // still be used.
+  const ownKey = keyProvider ?? (route.kind === "openrouter" && route.source === "user" ? "openrouter" : null);
+  const replyFetch = ownKey ? keyFetch(ctx, { userId, provider: ownKey }, gatedFetch(access)) : gatedFetch(access);
   const personalUsageSource = route.kind === "plan" ? "plan" : sharedBalance ? undefined : "key";
   // What a failed reply says: the add-a-key prompt when the provider refused the
   // user's own key partway (modelKeys/rejection.ts), else what went wrong.
   const failureReply = async (error: unknown) => {
+    const held = heldKeyOf(error);
+    if (held) return modelKeySentinel(held.problem, held.provider);
     if (route.kind === "plan") {
       const problem = planProblemOf(error);
       return problem ? planSentinel(route.provider, problem) : turnErrorMessage(error, privacy);
@@ -927,7 +936,7 @@ export async function runAssistantTurn(
     modelKey,
     modelOverride,
     thinking: requestInfo.thinking,
-    fetch: gatedFetch(access),
+    fetch: replyFetch,
     buildPlanModel: plan?.buildPlanModel,
   });
   const modelSlug = replyModel.model.modelId;
@@ -1050,6 +1059,8 @@ export async function runAssistantTurn(
       };
 
       let plainDashes = createPlainDashes();
+      // What FES AI told the model stays out of the reply (ownWords/guard.ts).
+      const ownWords = createTurnWords();
       // One of each for the whole turn: a sentence can start before a tool
       // call and end after it (inference/fireGuard.ts).
       const replyGuard = createFireGuard(requestInfo.said);
@@ -1065,8 +1076,9 @@ export async function runAssistantTurn(
         text += visible;
         await append(visible);
       };
-      /** Shows what the guard still holds, when no more text comes for now. */
-      const showWaitingText = () => showText(replyGuard.end());
+      /** Shows what the guards still hold, when no more text comes for now. */
+      const showWaitingText = () =>
+        showText(replyGuard.push(plainDashes(ownWords.reply.end())) + replyGuard.end());
       const appendVisibleText = async (delta: string) => {
         if (!delta) return;
         if (!firstTextDeltaSeen) {
@@ -1074,7 +1086,7 @@ export async function runAssistantTurn(
           timings.mark("firstTextDelta");
         }
         await endReasoning();
-        await showText(replyGuard.push(plainDashes(delta)));
+        await showText(replyGuard.push(plainDashes(ownWords.reply.push(delta))));
       };
 
       // Reasoning is streamed as its own block (before/between text). We open a
@@ -1101,7 +1113,7 @@ export async function runAssistantTurn(
       const endReasoning = async () => {
         if (!reasoningActive) return;
         reasoningActive = false;
-        reasoningText += thoughtGuard.end();
+        reasoningText += thoughtGuard.push(ownWords.thought.end()) + thoughtGuard.end();
         await runMutation(internal.inference.finalizeLastPendingThought, {
           ...attempt,
           durationMs: Date.now() - reasoningStart,
@@ -1291,16 +1303,6 @@ export async function runAssistantTurn(
         },
       }), { ms: LOCATOR_TOOL_DEADLINE_MS });
 
-      // Store search (convex/storeSearch): never in an incognito chat, and
-      // storeSearch/claim.ts decides which words may leave.
-      const storeSearchTool = chatStoreSearch({
-        incognito: requestInfo.incognito,
-        attempt,
-        userId: customerId,
-        runMutation,
-        contentOffset: () => text.length,
-      });
-
       // FES Data (convex/fesData): empty while its switch is off.
       const fesData = await createFesDataTurn({
         isAgent: Boolean(requestInfo.agent),
@@ -1309,6 +1311,17 @@ export async function runAssistantTurn(
         said: requestInfo.said,
         contentOffset: () => text.length,
         isStopped: () => stopped,
+      });
+
+      // Store search (convex/storeSearch): never in an incognito chat, and
+      // storeSearch/claim.ts decides which words may leave.
+      const storeSearchTool = chatStoreSearch({
+        incognito: requestInfo.incognito,
+        attempt,
+        userId: customerId,
+        runMutation,
+        contentOffset: () => text.length,
+        note: fesData.storeSearchNote,
       });
 
       // Write a validated chart spec onto the message's chart phase, filling
@@ -2551,6 +2564,7 @@ export async function runAssistantTurn(
           resolveServers: resolveMcpConfigs,
           skippedServers,
           authorize: approvalGate,
+          openedRecord: requestInfo.appRecord,
           // Including the @mention preload, which runs outside any tool call.
           beforeDispatch: mayUse,
           // A stop or ended access aborts requests already in flight.
@@ -2568,6 +2582,7 @@ export async function runAssistantTurn(
           },
           onToolsListResult: (result) => persistMcp({ ...result, tool: MCP_LIST_TOOLS_NAME }),
           onToolResult: persistMcp,
+          onModelRead: ownWords.hearCall,
           onServerResult: async ({ id, revision, ok, error, authExpired, toolRan }) => {
             if (!id) return;
             await runMutation(
@@ -2659,6 +2674,9 @@ export async function runAssistantTurn(
       const mcpMentionedIntegrations = mentionedToolsPromise
         ? await mentionedToolsPromise
         : undefined;
+      for (const { server, toolLines } of mcpMentionedIntegrations ?? []) {
+        ownWords.hear(frameIntegrationTools(server, toolLines.join("\n")));
+      }
 
       const refused = (await refusedSignIns) ?? [];
       timings.mark("signInCheck");
@@ -2740,8 +2758,9 @@ export async function runAssistantTurn(
       const canForceFirstTool =
         route.kind === "openrouter" && useFirstPartyRouting &&
         !requestInfo.thinking && modelSlug === "openai/gpt-5.4-nano";
-      const firstTool = localService ? "find_by_brand"
-        : product && storeSearchTool[STORE_SEARCH_TOOL_NAME] ? STORE_SEARCH_TOOL_NAME : null;
+      const storesFirst =
+        product && !fesData.leavesToOffers(requestInfo.imageRequest.prompt) && storeSearchTool[STORE_SEARCH_TOOL_NAME];
+      const firstTool = localService ? "find_by_brand" : storesFirst ? STORE_SEARCH_TOOL_NAME : null;
       // Providers report the prompt side as one lump that also carries the
       // system prompt and tool schemas. Estimate the conversation content
       // actually sent so the usage tab can charge the user just for that.
@@ -2964,6 +2983,7 @@ export async function runAssistantTurn(
           const result = await runApprovedCall(approvedCall, callTool);
           modelMessages = withApprovedResult(modelMessages, approvedCall, result);
         }
+        ownWords.hearMessages(modelMessages, approvedCall?.integration);
 
         const result = streamText({
           model: replyModel.model,
@@ -2979,7 +2999,7 @@ export async function runAssistantTurn(
           // grants survive (integration calls pass the gate in the gateway).
           // Every tool re-checks access right before it runs; on a removed
           // seat the turn aborts, so no further model step is requested.
-          tools: guardToolsWithAccess(applyAgentToolPolicy(activeAgent, {
+          tools: ownWords.listenTo(guardToolsWithAccess(applyAgentToolPolicy(activeAgent, {
             // The calculators are always available: models are unreliable at
             // arithmetic, so they can offload any maths to a deterministic
             // tool — `calculate` for one expression, `calculateBatch` for many.
@@ -3311,7 +3331,7 @@ export async function runAssistantTurn(
           }), {
             check: () => access.allowed(),
             onDenied: () => access.deny(),
-          }),
+          })),
           // A tool runs once the loop below has read its call.
           onToolExecutionStart: ({ toolCall }) =>
             toolStarts.wait(toolCall.toolCallId),
@@ -3414,7 +3434,7 @@ export async function runAssistantTurn(
             case "reasoning-delta":
               if (!requestInfo.thinking) break;
               if (!reasoningActive) await startReasoning();
-              reasoningText += thoughtGuard.push(part.text);
+              reasoningText += thoughtGuard.push(ownWords.thought.push(part.text));
               break;
             case "reasoning-end":
               if (!requestInfo.thinking) break;
@@ -4083,6 +4103,7 @@ export async function runAssistantTurn(
           );
           await appendVisibleText(repair.text);
           await showWaitingText();
+          if (!text.trim()) await showText(NOTHING_OF_ITS_OWN);
         }
 
         // A count from part of an app's list never goes out as the full one.

@@ -43,17 +43,20 @@ export function chatStoreSearch({
   userId,
   runMutation,
   contentOffset,
+  note = "",
 }: {
   incognito: boolean;
   attempt: ReplyAttempt;
   userId: string;
   runMutation: ReturnType<typeof createMutationQueue>;
   contentOffset: () => number;
+  /** What another tool of this reply takes off the store search. */
+  note?: string;
 }): Record<string, Tool> {
   if (incognito) return {};
   return {
     [STORE_SEARCH_TOOL_NAME]: tool({
-      description: DESCRIPTION,
+      description: DESCRIPTION + note,
       inputSchema: jsonSchema<{ product: string; quantity?: number }>(INPUT_SCHEMA as unknown as Record<string, unknown>),
       execute: async (input, { toolCallId, abortSignal }) => {
         const decision = await runMutation(internal.storeSearch.claim.forReply, {

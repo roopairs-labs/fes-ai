@@ -22,6 +22,7 @@ const LISTED: Readonly<Record<string, readonly string[]>> = {
   "nothing private to reach": [
     "admin:getActiveMultiplier",
     "admin:isAdmin",
+    "aiPlans/order:save",
     "customSkills:addSkill",
     "features:get",
     "folders:createFolder",

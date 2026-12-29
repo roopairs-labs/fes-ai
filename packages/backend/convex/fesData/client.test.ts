@@ -80,7 +80,7 @@ describe("what gets refused", () => {
   const spoiled = (spoil: (answer: Response) => Response | Promise<Response>) =>
     ask(mockClient(spoil).client, "part-active");
 
-  test.each(["2.0.0", "1.0.0", ""])("another contract version (%j)", async (version) => {
+  test.each(["2.0.0", "1.0.0", "1.0.0-draft.1", ""])("another contract version (%j)", async (version) => {
     const answer = spoiled((real) => {
       const headers = new Headers(real.headers);
       if (version) headers.set("FES-Contract-Version", version);
