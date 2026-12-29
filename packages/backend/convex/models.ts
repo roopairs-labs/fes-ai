@@ -1,5 +1,6 @@
 import { ConvexError, v, type Infer } from "convex/values";
 
+import { parsePlanModel } from "./aiPlans/modelNames";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import {
@@ -733,8 +734,8 @@ export async function readCustomModel(
 const WIRE_TIER_KEYS = new Set(["Auto", "Fast", "Basic", "Pro", "Max", "Image"]);
 
 /**
- * What sendUserMessage persists as the turn's model: a known tier key rides
- * as-is, a catalog slug only while that model is live in the catalog, and
+ * What sendUserMessage persists as the turn's model: a known tier key and a
+ * model on the sender's own AI plan ride as-is, a catalog slug only while that model is live in the catalog, and
  * anything else quietly lands as Auto — a stale pick (deleted or disabled
  * model, hand-crafted key) reroutes instead of erroring, mirroring the
  * stream's own fallback.
@@ -744,6 +745,8 @@ export async function resolveSendModel(
   model: string | undefined,
 ): Promise<string> {
   if (model === undefined || WIRE_TIER_KEYS.has(model)) return model ?? "Auto";
+  // The turn asks the plan, and says so when it can't be used.
+  if (parsePlanModel(model)) return model;
   return (await readCustomModel(db, model)) ? model : "Auto";
 }
 

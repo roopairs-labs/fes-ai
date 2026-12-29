@@ -12,7 +12,7 @@ import { chatgptModel } from "./chatgptModel";
 import { planFetch } from "./request";
 import { actionCtx, agreed, consoleText, stubPlanEnv } from "./standIn.fixtures";
 import type { PlanOwner } from "./tables";
-import { sealTokens } from "./vault";
+import { sealTokens, unseal } from "./vault";
 
 const modules = import.meta.glob("/convex/**/*.ts");
 const setup = () => convexTest(schema, modules);
@@ -183,6 +183,19 @@ describe("a model request", () => {
     expect(await response.json()).toEqual({ ok: true });
     expect(asked.map(({ address }) => address)).toEqual([ADDRESS.responses, ADDRESS.token, ADDRESS.responses]);
     expect(asked[2]!.body).toBe("{}");
+  });
+
+  test("a refresh that brings no new refresh token keeps the last one", async () => {
+    const t = setup();
+    await connected(t);
+    startChatgpt({
+      [ADDRESS.responses]: ({ headers }) => (headers.get("chatgpt-account-id") === "account-new" ? Response.json({ ok: true }) : refusal(401, "token_expired")),
+      [ADDRESS.token]: () => Response.json({ access_token: accessToken("new"), expires_in: 3600 }),
+    });
+    await sending(t)(RESPONSES, { method: "POST", body: "{}" });
+    const state = (await row(t))?.state;
+    if (state?.kind !== "connected") throw new Error("The plan should still be connected.");
+    expect(await unseal(ANN, "refresh", state.refreshTokenCipher!)).toBe("secret-refresh");
   });
 
   test("refused again with a new token, the person has to sign in again", async () => {

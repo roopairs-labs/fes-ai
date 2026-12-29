@@ -62,6 +62,12 @@ const AI_PLANS_ENV = {
  *  own. */
 const OWN_KEYS_ENV = { FES_OWN_KEYS: "openai,anthropic" };
 
+/** Lets an owner save a workspace key. Off unless this run asks, matching
+ *  the switch in production, so those tests get a run of their own. */
+const COMPANY_KEY_ENV = {
+  FES_COMPANY_KEY: "on",
+};
+
 /** Starts an empty backend and gives it the functions in this checkout. */
 export async function startBackend({ folder, certificate }: { folder: string; certificate: string }) {
   const binary = await download();
@@ -117,6 +123,7 @@ export async function startBackend({ folder, certificate }: { folder: string; ce
     ...(process.env.E2E_BILLING === "on" ? { AUTUMN_SECRET_KEY: "browser-fixture-only" } : {}),
     ...(process.env.E2E_AI_PLANS === "on" ? AI_PLANS_ENV : {}),
     ...(process.env.E2E_OWN_KEYS === "on" ? OWN_KEYS_ENV : {}),
+    ...(process.env.E2E_COMPANY_KEY === "on" ? COMPANY_KEY_ENV : {}),
   };
   writeFileSync(functionEnv, envFile(settings), { mode: 0o600 });
 
