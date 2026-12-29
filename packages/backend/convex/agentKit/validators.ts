@@ -58,6 +58,7 @@ export const approvalPhaseFields = {
   server: v.optional(v.string()),
   tool: v.optional(v.string()),
   arguments: v.optional(v.string()),
+  currentValues: v.optional(v.string()),
   // What the call would do, in plain words ("Send email with Gmail"), one
   // line per action; a Composio batch lists each inner action.
   actions: v.optional(v.array(v.string())),

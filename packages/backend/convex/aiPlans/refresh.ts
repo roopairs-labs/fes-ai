@@ -118,7 +118,7 @@ async function refresh(
       const { tokens } = answer;
       /* Without a new refresh token the old one keeps working. It's encrypted
          again too, so nothing here waits on an old key. */
-      const sealed = await sealTokens(owner, { refreshToken, ...tokens });
+      const sealed = await sealTokens(owner, { ...tokens, refreshToken: tokens.refreshToken ?? refreshToken });
       await ctx.runMutation(internal.aiPlans.refresh.save, {
         id,
         ...owner,

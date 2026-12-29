@@ -1,5 +1,6 @@
 import { jsonSchema, tool, type Tool } from "ai";
 
+import { approvalToolMeta, type ApprovalToolMeta } from "../agentKit/approvalCurrentValues";
 import { ACCESS_ENDED_TOOL_RESULT } from "./accessGuard";
 import { AccessEndedError, isAccessDenial } from "../membership/accessGate";
 import { isAiOff, McpAiOffError, throwIfAiOff, throwIfAiOffResponse } from "../connectedApps/aiOffAnswer";
@@ -93,7 +94,7 @@ export type McpServerConfig = {
   headers: McpHeader[];
 };
 
-export type McpToolDef = {
+export type McpToolDef = ApprovalToolMeta & {
   name: string;
   /** The server's display name for the tool. For the approval card only. */
   title?: string;
@@ -549,6 +550,7 @@ export async function mcpListTools(
       const title = t.title ?? (t.annotations as { title?: unknown } | null | undefined)?.title;
       defs.push({
         name: t.name,
+        ...approvalToolMeta(raw),
         ...(typeof title === "string" ? { title } : {}),
         description:
           typeof t.description === "string" ? t.description : undefined,
