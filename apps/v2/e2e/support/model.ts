@@ -11,6 +11,7 @@ export type Step = {
   /** How long it then writes, in milliseconds. Without it, all of the step
    *  comes at once, and the page may only hear of it once it is done. */
   takes?: number;
+  cost?: number;
 } & (
   /** Text for the person to read. */
   | { text: string }
@@ -30,13 +31,21 @@ export type Reply = {
   steps: Step[];
 };
 
-const replies = new Map<string, Reply>();
+const replies = new Map<string, { reply: Reply; streamed: number }>();
 
 /** The models that keep nothing they are sent, so a locked chat may use them. */
 const KEEP_NOTHING = ["openai/gpt-5.4-nano", "moonshotai/kimi-k2.6", "x-ai/grok-4.5"];
 
 export function setReply(reply: Reply) {
-  replies.set(reply.to, reply);
+  if (!replies.has(reply.to) && replies.size >= 2_000) {
+    const oldest = replies.keys().next().value;
+    if (oldest !== undefined) replies.delete(oldest);
+  }
+  replies.set(reply.to, { reply, streamed: 0 });
+}
+
+export function replyCalls(to: string) {
+  return replies.get(to)?.streamed ?? 0;
 }
 
 type ChatRequest = {
@@ -55,7 +64,8 @@ export async function answerModel(request: Request): Promise<Response> {
   const { model, stream, messages }: ChatRequest = await request.json();
   const asked = messages.findLastIndex(({ role }) => role === "user");
   const question = textOf(messages[asked]?.content);
-  const reply = [...replies.values()].find(({ to }) => question.includes(to));
+  const match = [...replies.values()].find(({ reply }) => question.includes(reply.to));
+  const reply = match?.reply;
 
   /* Everything but the reply itself comes in one piece: chat titles, and home
      page suggestions, which fall back to a built-in list. */
@@ -66,6 +76,7 @@ export async function answerModel(request: Request): Promise<Response> {
 
   const answered = messages.slice(asked + 1).filter(({ role }) => role === "assistant").length;
   const step = reply?.steps[answered] ?? { text: "No test wrote a reply to this message." };
+  if (match) match.streamed++;
   if (step.wait) await new Promise((done) => setTimeout(done, step.wait));
   return play(model, step);
 }
@@ -95,7 +106,7 @@ function play(model: string, step: Step): Response {
     ...deltas.map((delta) => ({ choices: [{ delta: { role: "assistant", ...delta } }] })),
     {
       choices: [{ delta: {}, finish_reason: "text" in step ? "stop" : "tool_calls" }],
-      usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2, cost: 0 },
+      usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2, cost: step.cost ?? 0 },
     },
   ];
   const events = chunks.map((chunk) => `data: ${JSON.stringify({ id: "gen-e2e", model, ...chunk })}\n\n`);

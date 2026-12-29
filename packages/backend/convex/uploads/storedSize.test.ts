@@ -12,6 +12,7 @@ import {
   UPLOAD_GATE,
 } from "../inference/billing";
 import schema from "../schema";
+import { autumnFixture } from "../../tests/fixtures/autumn";
 
 /* The free plan's per-file cap goes by the stored file, not by the size or
    type sent with the message. The whole path runs: upload, send, reply. Only
@@ -116,9 +117,9 @@ beforeEach(() => {
   vi.stubEnv("OPENROUTER_API_KEY", "sk-or-" + "test-deployment");
   vi.stubEnv("AUTUMN_SECRET_KEY", "test-only-placeholder");
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = String(input instanceof Request ? input.url : input);
-    if (url.startsWith("https://api.useautumn.com/")) {
-      return Response.json(CUSTOMER[plan]);
+    const request = new Request(input, init);
+    if (new URL(request.url).hostname === "api.useautumn.com") {
+      return autumnFixture(request, CUSTOMER[plan]);
     }
     const body = JSON.parse(String(init?.body ?? "{}")) as { stream?: boolean };
     if (body.stream !== true) return new Response("not expected", { status: 400 });
