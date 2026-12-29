@@ -1557,10 +1557,17 @@ export async function runAssistantTurn(
       const docStreams = new Map<string, DocStream>();
       const finishedDocCreates = new Map<string, Id<"documents">>();
 
-      /** A code file is kept as written. In the rest no em dash is ever shown. */
-      const shownDoc = ({ format, title, content }: DocStream) => ({
-        title: withPlainDashes(title),
-        content: format === "code" ? content : withPlainDashes(content),
+      /** A code file is kept as written. In the rest no em dash is ever shown.
+       *  What FES AI told the model is in neither (ownWords/written.ts). */
+      const shownDoc = ({ format, title, content, fileName, language }: DocStream, isOver = false) => ({
+        title: withPlainDashes(ownWords.written.label(title, isOver)),
+        ...(format === "code"
+          ? { fileName: ownWords.written.label(fileName, isOver), language: ownWords.written.label(language, isOver) }
+          : {}),
+        content:
+          format === "code"
+            ? ownWords.written.code(content, isOver)
+            : withPlainDashes(ownWords.written.document(content, isOver)),
       });
 
       const flushDocStream = async (s: DocStream) => {
@@ -1569,9 +1576,6 @@ export async function runAssistantTurn(
         await runMutation(internal.documents.patchStreamingContent, {
           documentId: s.documentId,
           ...shownDoc(s),
-          ...(s.format === "code"
-            ? { fileName: s.fileName, language: s.language }
-            : {}),
         });
       };
 
@@ -1748,7 +1752,7 @@ export async function runAssistantTurn(
         // A row the insert refused (access ended) has nothing to settle.
         const documentId = await openStream.ready.catch(() => null);
         if (!documentId) return;
-        const { title, content } = shownDoc(openStream);
+        const { title, content, fileName, language } = shownDoc(openStream, true);
         await runMutation(internal.documents.finalizeDocument, {
           documentId,
           title: title || "Untitled",
@@ -1756,8 +1760,8 @@ export async function runAssistantTurn(
           format: openStream.format,
           ...(openStream.format === "code"
             ? {
-                fileName: openStream.fileName || "untitled.txt",
-                language: openStream.language || "text",
+                fileName: fileName || "untitled.txt",
+                language: language || "text",
               }
             : {}),
         });
@@ -1840,8 +1844,8 @@ export async function runAssistantTurn(
         s.lastFlush = Date.now();
         await runMutation(internal.html.patchHtmlContent, {
           htmlId: s.htmlId,
-          content: s.content,
-          title: s.title,
+          content: ownWords.written.page(s.content, false),
+          title: ownWords.written.label(s.title, false),
         });
       };
 
@@ -2043,19 +2047,21 @@ export async function runAssistantTurn(
           return;
         }
 
+        const title = ownWords.written.label(openStream.title);
+        const content = ownWords.written.page(openStream.content);
         await runMutation(internal.html.finalizeStreamingHtml, {
           htmlId: openStream.htmlId,
-          title: openStream.title,
-          content: openStream.content,
+          title,
+          content,
         });
-        if (openStream.content.trim()) {
+        if (content.trim()) {
           await runMutation(internal.inference.finalizeLastPendingHtml, {
             ...attempt,
             contentOffset: text.length,
             op: "create",
             mode: openStream.mode,
             htmlId: openStream.htmlId,
-            ...(openStream.title ? { title: openStream.title } : {}),
+            ...(title ? { title } : {}),
             ok: true,
           });
         } else {
@@ -2990,6 +2996,8 @@ export async function runAssistantTurn(
         ownWords.hearMessages(modelMessages, approvedCall?.integration);
         // Our sentences only: the lines naming their skills are their words.
         if (skillsNote) ownWords.hear(OWN_SKILLS_INTRO);
+        ownWords.written.leave(requestInfo.said);
+        ownWords.leaveMade([...requestInfo.threadDocuments, ...requestInfo.threadHtmlArtifacts]);
 
         const result = streamText({
           model: replyModel.model,

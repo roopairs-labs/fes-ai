@@ -2,9 +2,9 @@
 
 Kept by the release owner (FESA-53) and updated with each release. Assignments come from the Captain's roster.
 
-Last change: 2026-12-29 08:16 PT.
+Last change: 2026-12-29 08:57 PT.
 
-67 threads: 44 working, 23 stopped. PRs into `fes/cloud-integration`: 10 open, 565 merged, 4 closed.
+67 threads: 44 working, 23 stopped. PRs into `fes/cloud-integration`: 10 open, 569 merged, 4 closed.
 
 ## Releases to production
 
@@ -112,6 +112,7 @@ Last change: 2026-12-29 08:16 PT.
 | 96 | Dec 29, 06:44 | fes-ai#663 a connected app can let people approve only some of its proposed changes (no app is set up for it); fes-ai#653 replies can run on a company's own OpenRouter key (switched off) | `a4ac477` | Live. All 42 smoke checks pass with nothing new against release 95, and the live styles match a clean build. No real app or provider key was tried. Nothing new is stored while both are off. Once used, keep `partialApproval`, `approvalReceipt` and `companyKey` in the schema. |
 | 97 | Dec 29, 07:11 | fes-ai#666 six features get their own paid-only switch (all off); fes-ai#664 the sign-up line and page about ways to pay for AI (switched off); fes-ai#668 connected-app settings for a registered sign-in client and answer blocks (nothing uses the client yet) | `9fe0b28` | Live. All 42 smoke checks pass with nothing new against release 96, and the live styles match a clean build. Billing is off and no plan is on for everyone, so nothing changes for people. No schema change; it can simply be reverted. |
 | 98 | Dec 29, 07:53 | fes-ai#673 FES AI's own instructions and failure details are kept out of replies; fes-ai#676 answers an app puts between marker lines are read and counted (no app set up yet); fes-ai#674 a registered sign-in client for a configured app (none configured); fes-ai#678 two timing-dependent tests fixed | `2949a4c` | Live. All 42 smoke checks pass with nothing new against release 97, and the live styles match a clean build. No app is configured for the two new settings. No schema change; it can simply be reverted. |
+| 99 | Dec 29, 08:35 | fes-ai#672 a chat opened from an app record keeps changes to that record (no app set up yet); fes-ai#670 Reconnect is offered before a reply when an app ended the sign-in (no app set up yet); fes-ai#669 pause, order and limits for your own AI plans and keys (switched off); fes-ai#659 FES Data contract draft.2 (switched off) | `5f9fc83` | Live. All 42 smoke checks pass with nothing new against release 98, and the live styles match a clean build. Nothing changes for people until an app is configured or a switch is on. Once used, keep `aiPlanOrders`, `pausedAt`, `usage`, `allowOwnConnections`, the `openrouter` own-key value and `signInOffered` in the schema. |
 
 ## Threads
 

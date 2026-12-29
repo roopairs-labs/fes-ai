@@ -36,8 +36,9 @@ const PNG = "iVBORw0KGgo=";
  *  reply have answered so far. */
 export type Asked = { told: string; results: string[] };
 /** Words, or what to call: an email to send, or any tool. Both take their
- *  arguments as JSON. */
-export type Answer = string | (string | { tool: string; args: string })[];
+ *  arguments as JSON. `ours` is one of FES AI's own tools, such as createChart,
+ *  and an input that is text is sent as it is, for a call that breaks off. */
+export type Answer = string | (string | { tool: string; args: string } | { ours: string; input: object | string })[];
 
 /** An email's arguments, in the order the approval stores them. */
 export const email = (subject: string) => JSON.stringify({ subject, to: "ops@acme.test" });
@@ -83,13 +84,20 @@ const textOf = (content: unknown): string =>
       ? content.map((part: { text?: string }) => part.text ?? "").join("\n")
       : "";
 
-function streamed(answer: Answer, pieces = Infinity): Response {
+function streamed(answer: Answer, pieces = Infinity, gap = 0): Response {
   const chunk = (choice: object) =>
     `data: ${JSON.stringify({ id: "gen-1", model: "test/model", choices: [{ index: 0, ...choice }] })}\n\n`;
+  const inPieces = (text: string) =>
+    Number.isFinite(pieces) ? (text.match(new RegExp(`[^]{1,${pieces}}`, "g")) ?? []) : [text];
   const deltas =
     typeof answer === "string"
-      ? (Number.isFinite(pieces) ? (answer.match(new RegExp(`[^]{1,${pieces}}`, "g")) ?? []) : [answer]).map((content) => ({ content }))
-      : answer.map((call, index) => {
+      ? inPieces(answer).map((content) => ({ content }))
+      : answer.flatMap<object>((call, index) => {
+          if (typeof call !== "string" && "ours" in call) {
+            const start = { index, id: `call_${crypto.randomUUID()}`, type: "function", function: { name: call.ours, arguments: "" } };
+            const rest = inPieces(typeof call.input === "string" ? call.input : JSON.stringify(call.input)).map((piece) => ({ index, function: { arguments: piece } }));
+            return [start, ...rest].map((part) => ({ tool_calls: [part] }));
+          }
           const { tool, args } = typeof call === "string" ? { tool: SEND, args: call } : call;
           const callArguments = JSON.stringify({ integration: "Gmail", tool, arguments: args });
           return {
@@ -103,14 +111,20 @@ function streamed(answer: Answer, pieces = Infinity): Response {
             ],
           };
         });
-  return new Response(
-    [
-      ...deltas.map((delta) => chunk({ delta: { role: "assistant", ...delta }, finish_reason: null })),
-      chunk({ delta: {}, finish_reason: typeof answer === "string" ? "stop" : "tool_calls" }),
-      "data: [DONE]\n\n",
-    ].join(""),
-    { headers: { "content-type": "text/event-stream" } },
-  );
+  const events = [
+    ...deltas.map((delta) => chunk({ delta: { role: "assistant", ...delta }, finish_reason: null })),
+    chunk({ delta: {}, finish_reason: typeof answer === "string" ? "stop" : "tool_calls" }),
+    "data: [DONE]\n\n",
+  ];
+  const slowly = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      const event = events.shift();
+      if (!event) return controller.close();
+      await new Promise((resolve) => setTimeout(resolve, gap));
+      controller.enqueue(new TextEncoder().encode(event));
+    },
+  });
+  return new Response(gap ? slowly : events.join(""), { headers: { "content-type": "text/event-stream" } });
 }
 
 export async function gmailChat(options: { agent?: boolean; ownKey?: boolean } = {}) {
@@ -217,6 +231,8 @@ export async function gmailChat(options: { agent?: boolean; ownKey?: boolean } =
     /** How many characters of a reply the model sends at a time. All at once
      *  when left out. */
     pieces: undefined as number | undefined,
+    /** How many milliseconds pass between those pieces. */
+    gap: undefined as number | undefined,
     /** The emails Gmail was asked to send. */
     sent: [] as string[],
     /** Every call Gmail got, whatever came of it. */
@@ -292,6 +308,7 @@ export async function gmailChat(options: { agent?: boolean; ownKey?: boolean } =
           results: results.map((message) => textOf(message.content)),
         }),
         chat.pieces,
+        chat.gap,
       );
     }
     if (url !== GMAIL_URL) throw new Error(`Unexpected request to ${url}`);

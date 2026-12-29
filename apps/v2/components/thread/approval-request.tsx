@@ -66,7 +66,7 @@ export function FieldContents({ field, parentName }: { field: RequestField; pare
   return (
     <dl className="my-1 min-w-0 space-y-1 border-l border-border pl-2.5">
       <div>
-        <dt className="inline text-muted-foreground">Current (reported by the app): </dt>
+        <dt className="inline text-muted-foreground">Last read: </dt>
         <dd className={"shown" in current && !current.scroll ? "inline" : "min-w-0"}>
           <Value value={current} name={`${name}, current`} />
         </dd>

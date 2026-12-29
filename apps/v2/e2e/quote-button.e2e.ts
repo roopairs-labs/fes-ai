@@ -25,6 +25,8 @@ test("a quick double press on an approval card leaves no Quote button behind", a
   await expect(page.getByText("You denied this. Nothing was sent.")).toBeVisible();
   await expect(quote).toHaveCount(0);
 
+  // With the card answered, what was written under it is closed until asked for.
+  await page.getByRole("button", { name: "Show what was written while waiting" }).click();
   await reply.dblclick({ position: { x: 20, y: 10 } });
   await expect(quote).toBeVisible();
 });

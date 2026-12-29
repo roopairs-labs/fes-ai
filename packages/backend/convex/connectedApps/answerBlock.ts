@@ -28,6 +28,12 @@ export function parseAnswerBlock(raw: unknown): AnswerBlock | null {
   return isMarker(start) && isMarker(end) && start !== end ? { start, end } : null;
 }
 
+/** What the block holds. Some apps put a Markdown code fence around the JSON,
+ *  which has to close with the marks that opened it. */
+function withoutFence(block: string): string {
+  return /^(`{3,}|~{3,})[^`~\n]*\n([^]*)\n\1$/.exec(block.trim())?.[2] ?? block;
+}
+
 /** The one marked block in an answer's text parts. Anything but exactly one
  *  whole block of JSON can't be read, and then nothing may be taken from the
  *  answer. */
@@ -46,7 +52,7 @@ export function readAnswerBlock(texts: readonly string[], { start, end }: Answer
   try {
     return {
       ok: true,
-      json: JSON.parse(lines.slice(from + 1, to).join("\n")),
+      json: JSON.parse(withoutFence(lines.slice(from + 1, to).join("\n"))),
       before: lines.slice(0, from).join("\n").trim(),
       after: lines.slice(to + 1).join("\n").trim(),
     };
