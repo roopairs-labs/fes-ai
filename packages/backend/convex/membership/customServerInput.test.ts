@@ -212,12 +212,66 @@ describe("what can't work is refused, with the reason", () => {
 
   test("a test on a plan without MCP servers", async () => {
     vi.stubEnv("AUTUMN_SECRET_KEY", "test-only-not-a-key");
+    vi.stubEnv("FES_GATE_CUSTOM_SERVERS", "on");
     const t = setup();
     await seat(t);
     const sent = fakeNetwork();
     const tested = asBob(t).action(api.mcpServers.testConnection, { url: MCP_URL });
-    expect(await tested.catch(sentence)).toBe("MCP servers are a paid feature.");
+    expect(await tested.catch(sentence)).toBe("Custom MCP servers are available on paid plans.");
     expect(sent).toEqual([]);
+  });
+
+  test("billing without the custom server gate still lets a free member test a connection", async () => {
+    vi.stubEnv("AUTUMN_SECRET_KEY", "test-only-not-a-key");
+    const t = setup();
+    await seat(t);
+    fakeNetwork();
+    expect(await asBob(t).action(api.mcpServers.testConnection, { url: MCP_URL }))
+      .toMatchObject({ ok: true, toolCount: 1 });
+  });
+
+  test("a catalog URL variant follows the connected-app gate before a connection test", async () => {
+    vi.stubEnv("AUTUMN_SECRET_KEY", "test-only-not-a-key");
+    vi.stubEnv("FES_GATE_CONNECTED_APPS", "on");
+    const t = setup();
+    await seat(t);
+    const sent = fakeNetwork();
+    const url = "https://MCP.maintainx.com/mcp/?region=test";
+    const bob = asBob(t);
+    expect(await bob.action(api.mcpServers.testConnection, { url }).catch(sentence))
+      .toBe("Connected apps are available on paid plans.");
+    expect(sent).toEqual([]);
+
+    vi.stubEnv("FES_GATE_CONNECTED_APPS", "");
+    vi.stubEnv("FES_GATE_CUSTOM_SERVERS", "on");
+    expect(await bob.action(api.mcpServers.testConnection, { url })).toMatchObject({ ok: true, toolCount: 1 });
+  });
+
+  test("a Store install's reviewed address, not its saved pointer, decides the connection-test gate", async () => {
+    vi.stubEnv("AUTUMN_SECRET_KEY", "test-only-not-a-key");
+    vi.stubEnv("FES_GATE_CUSTOM_SERVERS", "on");
+    const t = setup();
+    await seat(t);
+    const integrationId = await t.run((ctx) => ctx.db.insert("integrations", {
+      userId: "author", name: "Tracker", enabled: true, status: "approved",
+      mcpUrl: MCP_URL, createdAt: 1, updatedAt: 1,
+    }));
+    const id = await addRow(t, { integrationId, headers: [] });
+    const sent = fakeNetwork();
+    const bob = asBob(t);
+    const changed = "https://parts.example.com/mcp";
+    expect(await bob.action(api.mcpServers.testConnection, { id, url: changed }).catch(sentence))
+      .toBe("Custom MCP servers are available on paid plans.");
+    expect(sent).toEqual([]);
+    expect(await bob.action(api.mcpServers.testConnection, { id, url: `${MCP_URL}/?mode=test` }))
+      .toMatchObject({ ok: true, toolCount: 1 });
+    expect(await bob.query(api.mcpServers.listServers)).toMatchObject([{ id, capability: "connectedApps" }]);
+
+    await bob.mutation(api.mcpServers.updateServer, { id, url: changed });
+    expect(await bob.query(api.mcpServers.listServers)).toMatchObject([{ id, fromStore: true, capability: "customServers" }]);
+    await bob.mutation(api.mcpServers.updateServer, { id, url: MCP_URL });
+    await t.run((ctx) => ctx.db.delete(integrationId));
+    expect(await bob.query(api.mcpServers.listServers)).toMatchObject([{ id, fromStore: true, capability: "customServers" }]);
   });
 });
 
