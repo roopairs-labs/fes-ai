@@ -259,6 +259,21 @@ describe("a free person on their own key, with billing on", () => {
     expect(toolNames()).toContain("load_skill");
   });
 
+  test("is reminded of their own skills only until the skills switch is on", async () => {
+    const t = await setup();
+    await saveOwnKey(t);
+    await t.run((ctx) => ctx.db.insert("customSkills", {
+      userId: BOB.subject, name: "Fixture cooler note", instructions: "Three lines.", enabled: true, createdAt: 1, updatedAt: 1,
+    }));
+    expect(await ask(t, { content: "a cooler note" })).toMatchObject({ status: "complete" });
+    expect(JSON.stringify(modelRequests[0]!.messages)).toContain("<my_skills>");
+
+    close("skills");
+    modelRequests = [];
+    expect(await ask(t, { content: "a cooler note" })).toMatchObject({ status: "complete" });
+    expect(JSON.stringify(modelRequests[0]!.messages)).not.toMatch(/my_skills|Fixture cooler note/);
+  });
+
   test.each([
     ["connectedApps", "Fixture wiring app", "Fixture parts server"],
     ["customServers", "Fixture parts server", "Fixture wiring app"],

@@ -155,6 +155,7 @@ import { findMcpServer, resolveMcpServerConfigs, type SkippedMcpServer } from ".
 import { createExaAnswerTool } from "./search";
 import { findBuiltinSkill, withBuiltinSkills } from "../builtinSkills";
 import { createLoadSkillTool, LOAD_SKILL_NAME } from "./skills";
+import { OWN_SKILLS_INTRO, ownSkillsNote, safeLine, withOwnSkillsNote } from "./ownSkillsNote";
 import { createWebFetchTool } from "./webFetch";
 import { createWeatherTool, type WeatherPhasePayload } from "./weather";
 import { resolveWeatherUnits } from "./openMeteo";
@@ -2641,7 +2642,7 @@ export async function runAssistantTurn(
       const userSkills = isPaid || !paidOnly.skills ? requestInfo.installedSkills : [];
       const installedSkills: { name: string; description?: string }[] =
         withBuiltinSkills(
-          userSkills.map(({ name, description }) => ({ name, description })),
+          userSkills.map(({ name, description }) => ({ name, description: description && safeLine(description) })),
         );
       const mentionedSkills: { name: string; instructions: string }[] =
         userSkills.flatMap((skill) =>
@@ -2664,6 +2665,9 @@ export async function runAssistantTurn(
           onLoaded: persistSkill,
         }),
       };
+
+      // Incognito chats are sent no reminder.
+      const skillsNote = requestInfo.incognito ? null : ownSkillsNote(userSkills, requestInfo.said);
 
       let memoryContext: SupermemoryPromptContext | undefined;
       if (memoryActive) {
@@ -2995,6 +2999,8 @@ export async function runAssistantTurn(
           modelMessages = withApprovedResult(modelMessages, approvedCall, result);
         }
         ownWords.hearMessages(modelMessages, approvedCall?.integration);
+        // Our sentences only: the lines naming their skills are their words.
+        if (skillsNote) ownWords.hear(OWN_SKILLS_INTRO);
         ownWords.written.leave(requestInfo.said);
         ownWords.leaveMade([...requestInfo.threadDocuments, ...requestInfo.threadHtmlArtifacts]);
 
@@ -3007,7 +3013,7 @@ export async function runAssistantTurn(
           // shorter deadlines, so a slow lookup never trips this.
           timeout: { chunkMs: MODEL_STALL_MS },
           system: systemPrompt,
-          messages: modelMessages,
+          messages: withOwnSkillsNote(modelMessages, skillsNote),
           // Without an agent this is the full set; with one, only its
           // grants survive (integration calls pass the gate in the gateway).
           // Every tool re-checks access right before it runs; on a removed
