@@ -40,10 +40,13 @@ function requireProvider(owner: PlanOwner): PlanProvider {
   return plan;
 }
 
-/** `wording` is the version of the notice the person agreed to (notice.ts). */
+/** `wording` is the version of the notice the person agreed to (notice.ts).
+ *  Returns the sign-in it started, for `cancel`, or null if one that was
+ *  started later is already waiting. */
 export const connect = action({
   args: { provider: aiPlanProvider, wording: v.string() },
-  handler: async (ctx, { provider, wording }): Promise<null> => {
+  handler: async (ctx, { provider, wording }): Promise<Id<"aiPlanSignIns"> | null> => {
+    const startedAt = Date.now();
     const userId = await requireUserId(ctx);
     const plan = requireProvider({ userId, provider });
     requireCurrentWording({ userId, provider }, wording);
@@ -56,37 +59,46 @@ export const connect = action({
     }
     const { deviceCode, ...shown } = code;
     const deviceCodeCipher = await seal({ userId, provider }, "device", deviceCode);
-    await ctx.runMutation(internal.aiPlans.signIn.begin, { userId, provider, wording, deviceCodeCipher, ...shown });
-    return null;
+    return await ctx.runMutation(internal.aiPlans.signIn.begin, {
+      userId,
+      provider,
+      wording,
+      startedAt,
+      deviceCodeCipher,
+      ...shown,
+    });
   },
 });
 
 const isWebPage = (address: string) =>
   URL.canParse(address) && new URL(address).protocol === "https:";
 
-/** Also puts away how the last sign-in failed. */
+/** Also puts away how the last sign-in failed. With an `id` it only ends that
+ *  sign-in, and leaves one that has taken its place alone. */
 export const cancel = mutation({
-  args: { provider: aiPlanProvider },
-  handler: async (ctx, { provider }): Promise<null> => {
+  args: { provider: aiPlanProvider, id: v.optional(v.id("aiPlanSignIns")) },
+  handler: async (ctx, { provider, id }): Promise<null> => {
     const row = await findSignIn(ctx, { userId: await requireUserId(ctx), provider });
-    if (row) await ctx.db.delete(row._id);
+    if (row && (id === undefined || row._id === id)) await ctx.db.delete(row._id);
     return null;
   },
 });
 
 /** Starts waiting for the person. A newer sign-in takes the place of an older
- *  one, whose polls then find nothing. */
+ *  one, whose polls then find nothing. One that took so long to start that
+ *  another came in meanwhile doesn't. */
 export const begin = internalMutation({
   args: {
     ...ownerFields,
     wording: v.string(),
+    startedAt: v.number(),
     deviceCodeCipher: v.string(),
     userCode: v.string(),
     verificationUrl: v.string(),
     intervalMs: v.number(),
     expiresAt: v.number(),
   },
-  handler: async (ctx, { userId, provider, wording, expiresAt, ...code }): Promise<null> => {
+  handler: async (ctx, { userId, provider, wording, startedAt, expiresAt, ...code }): Promise<Id<"aiPlanSignIns"> | null> => {
     await assertStillAllowed(ctx, userId);
     const owner = { userId, provider };
     await saveAgreement(ctx, owner, wording);
@@ -95,6 +107,7 @@ export const begin = internalMutation({
       throw new ConvexError(`Your ${planName(provider)} plan is already connected.`);
     }
     const last = await findSignIn(ctx, owner);
+    if (last?.state.kind === "waiting" && last._creationTime > startedAt && last.expiresAt > Date.now()) return null;
     if (last) await ctx.db.delete(last._id);
     const id = await ctx.db.insert("aiPlanSignIns", {
       ...owner,
@@ -102,7 +115,7 @@ export const begin = internalMutation({
       expiresAt,
     });
     await ctx.scheduler.runAfter(code.intervalMs, internal.aiPlans.signIn.poll, { id });
-    return null;
+    return id;
   },
 });
 
