@@ -109,7 +109,7 @@ describe("the agreement", () => {
     expect(await rows(t)).toEqual({ agreements: [], signIns: [], connections: [] });
   });
 
-  test("an approved sign-in without a current agreement connects nothing", async () => {
+  test("an approved sign-in without a current agreement connects nothing, and its tokens are revoked", async () => {
     const t = setup();
     const standIn = startStandIn();
     await seat(t, "ann");
@@ -120,10 +120,18 @@ describe("the agreement", () => {
       await ctx.db.patch(agreement._id, { wording: "2026-12-01" });
     });
 
+    standIn.revoke = "down";
     await approve(t, standIn);
+    await wait(t, 1);
 
     expect(await rows(t)).toMatchObject({ signIns: [], connections: [] });
-    expect(standIn.revoked).toHaveLength(1);
+    const queued = () => t.run((ctx) => ctx.db.query("aiPlanRevocations").collect());
+    expect(await queued()).toMatchObject([{ userId: "ann", provider: "chatgpt", attempts: 1 }]);
+
+    standIn.revoke = "works";
+    await wait(t, 60_000);
+    expect(standIn.revoked).toEqual(["secret-refresh-1"]);
+    expect(await queued()).toEqual([]);
   });
 
   test("is for one person and one provider", async () => {
