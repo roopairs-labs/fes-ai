@@ -240,6 +240,7 @@ import type * as messageLimits from "../messageLimits.js";
 import type * as messageQueue from "../messageQueue.js";
 import type * as messages from "../messages.js";
 import type * as modelFavorites from "../modelFavorites.js";
+import type * as modelKeys_access from "../modelKeys/access.js";
 import type * as modelKeys_check from "../modelKeys/check.js";
 import type * as modelKeys_direct from "../modelKeys/direct.js";
 import type * as modelKeys_end from "../modelKeys/end.js";
@@ -595,6 +596,7 @@ declare const fullApi: ApiFromModules<{
   messageQueue: typeof messageQueue;
   messages: typeof messages;
   modelFavorites: typeof modelFavorites;
+  "modelKeys/access": typeof modelKeys_access;
   "modelKeys/check": typeof modelKeys_check;
   "modelKeys/direct": typeof modelKeys_direct;
   "modelKeys/end": typeof modelKeys_end;

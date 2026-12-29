@@ -13,6 +13,7 @@ import {
   encryptSecret,
   isKeyringConfigured,
 } from "../inference/crypto";
+import { assertStillHere } from "./access";
 import { checkKey, refusalMessage } from "./check";
 import { KEY_PROVIDERS } from "./providers";
 import { takeOrRefuse } from "./quota";
@@ -23,7 +24,7 @@ import {
   type ModelKeyProvider,
   type ModelKeyStatus,
 } from "./tables";
-import { action, isAccountDeleted, mutation, query } from "../membership/guard";
+import { action, mutation, query } from "../membership/guard";
 
 const MAX_KEY_LENGTH = 512;
 
@@ -232,11 +233,14 @@ export const remove = mutation({
   },
 });
 
-/** How many times this person has removed a key for this provider. */
+/** How many times this person has removed a key for this provider. Refused once
+ *  they've left, so a save can't start from the count their leaving made. */
 export const removals = internalQuery({
   args: { userId: v.string(), provider: modelKeyProvider },
-  handler: async (ctx, { userId, provider }): Promise<number> =>
-    (await findRemovals(ctx, userId, provider))?.count ?? 0,
+  handler: async (ctx, { userId, provider }): Promise<number> => {
+    await assertStillHere(ctx, userId);
+    return (await findRemovals(ctx, userId, provider))?.count ?? 0;
+  },
 });
 
 /** Server-only: the cipher the resolver decrypts right before a request. */
@@ -265,8 +269,8 @@ export const keyForResolver = internalQuery({
 
 /** Insert or replace the user's key for a provider (one row per pair). Nothing
  *  is saved when an unverified key would replace a working one ("kept"), or
- *  when they removed theirs since `removals` was read, or their account is
- *  deleted ("removed"). */
+ *  when they removed theirs since `removals` was read ("removed"). Refused once
+ *  they've left. */
 export const storeKey = internalMutation({
   args: {
     userId: v.string(),
@@ -277,9 +281,9 @@ export const storeKey = internalMutation({
     removals: v.number(),
   },
   handler: async (ctx, { removals, ...args }): Promise<ModelKeyView | "kept" | "removed"> => {
+    await assertStillHere(ctx, args.userId);
     const removed = await findRemovals(ctx, args.userId, args.provider);
     if ((removed?.count ?? 0) !== removals) return "removed";
-    if (await isAccountDeleted(ctx, args.userId)) return "removed";
     const existing = await findKey(ctx, args.userId, args.provider);
     if (args.status === "unverified" && existing?.status === "valid") return "kept";
     const now = Date.now();

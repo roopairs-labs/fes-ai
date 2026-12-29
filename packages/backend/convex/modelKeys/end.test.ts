@@ -1,10 +1,13 @@
 /// <reference types="vite/client" />
+import { getFunctionName } from "convex/server";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-import { api } from "../_generated/api";
+import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
+import type { ActionCtx } from "../_generated/server";
 import { deliver, userDeleted, WEBHOOK_SECRET } from "../membership/clerkWebhook.fixtures";
-import { as, keysOf, providersSay, setup, storedKeys, stubKeyEnv, type T } from "./ownKeys.fixtures";
+import { save } from "./manage";
+import { as, keysOf, KEYS, providersSay, setup, storedKeys, stubKeyEnv, type T } from "./ownKeys.fixtures";
 import { MODEL_KEY_PROVIDERS } from "./providers";
 import type { ModelKeyProvider } from "./tables";
 
@@ -58,6 +61,42 @@ async function saveDuring(t: T, who: string, provider: ModelKeyProvider, meanwhi
   answer();
   return await saving;
 }
+
+/** Saves a key, with something happening right before one of the save's own
+ *  steps. */
+async function saveInterrupted(
+  t: T,
+  { who, provider, step, meanwhile }: { who: string; provider: ModelKeyProvider; step: string; meanwhile: () => Promise<unknown> },
+) {
+  const person = as(t, who);
+  let reached = false;
+  type Run = (ref: Parameters<typeof getFunctionName>[0], args: unknown) => Promise<unknown>;
+  const pausing =
+    (run: unknown): Run =>
+    async (ref, args) => {
+      if (getFunctionName(ref) === step) {
+        reached = true;
+        await meanwhile();
+      }
+      return await (run as Run)(ref, args);
+    };
+  const ctx = {
+    auth: { getUserIdentity: async () => ({ subject: who, issuer: "https://test.fes.ai", tokenIdentifier: `https://test.fes.ai|${who}` }) },
+    runQuery: pausing(person.query),
+    runMutation: pausing(person.mutation),
+  } as unknown as ActionCtx;
+  const { _handler: run } = save as unknown as {
+    _handler: (ctx: ActionCtx, args: { provider: ModelKeyProvider; apiKey: string }) => Promise<unknown>;
+  };
+  const outcome = await run(ctx, { provider, apiKey: KEYS[provider] }).then(() => "saved", () => "refused");
+  expect(reached).toBe(true);
+  return outcome;
+}
+
+const STEPS = [internal.modelKeys.manage.removals, internal.modelKeys.quota.take, internal.modelKeys.manage.storeKey].map(
+  (step) => getFunctionName(step),
+);
+const EVERY_STEP = MODEL_KEY_PROVIDERS.flatMap((provider) => STEPS.map((step) => ({ provider, step })));
 
 beforeEach(() => {
   stubKeyEnv();
@@ -113,6 +152,14 @@ describe("when a seat ends", () => {
     expect(await saveDuring(t, "bob", provider, () => removeSeat(t, "ann", seats.bob!))).toBe("refused");
     expect(await owners(t)).toEqual([]);
   });
+
+  test.each(EVERY_STEP)("a $provider key isn't saved when it ends right before $step", async (at) => {
+    const t = setup();
+    const seats = await team(t, ["ann", "bob"]);
+    const meanwhile = () => removeSeat(t, "ann", seats.bob!);
+    expect(await saveInterrupted(t, { who: "bob", ...at, meanwhile })).toBe("refused");
+    expect(await owners(t)).toEqual([]);
+  });
 });
 
 describe("when an account is deleted", () => {
@@ -143,8 +190,20 @@ describe("when an account is deleted", () => {
     await team(t, ["ann", "bob"]);
     expect(await saveDuring(t, "bob", provider, () => deleteAccount(t, "bob"))).toBe("refused");
     expect(await owners(t)).toEqual([]);
-    expect(await about(t, "bob")).toMatchObject({ removals: [] });
+    expect(await about(t, "bob")).toEqual({ removals: [], quota: [] });
   });
+
+  test.each(EVERY_STEP.flatMap((at) => ["invite_only", "public"].map((mode) => ({ ...at, mode }))))(
+    "nothing about a $provider key is kept when that happens right before $step ($mode)",
+    async ({ mode, ...at }) => {
+      vi.stubEnv("FES_ACCESS_MODE", mode);
+      const t = setup();
+      await team(t, ["ann", "bob"]);
+      expect(await saveInterrupted(t, { who: "bob", ...at, meanwhile: () => deleteAccount(t, "bob") })).toBe("refused");
+      expect(await owners(t)).toEqual([]);
+      expect(await about(t, "bob")).toEqual({ removals: [], quota: [] });
+    },
+  );
 });
 
 test("a key left behind by someone who left earlier isn't touched when a teammate leaves", async () => {
