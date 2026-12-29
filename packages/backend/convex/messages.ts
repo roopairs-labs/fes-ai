@@ -1021,7 +1021,6 @@ export const prepareAssistantRetryFromUser = mutationGeneric({
         model: existingAssistant.model ?? "Auto",
         thinking: existingAssistant.thinking ?? false,
         search: existingAssistant.search ?? false,
-        ownKey: existingAssistant.ownKey ?? undefined,
         usageCost: 0,
         ...resetUsageFunding,
         addedMemoryIds: [],
@@ -1113,9 +1112,7 @@ export const resetAssistantMessage = mutationGeneric({
       // The free plan's model never thinks.
       thinking: onDefaultModel === "Fast" ? false : (message.thinking ?? false),
       search: message.search ?? false,
-      // Theirs stays with the reply. One that ran on ours may use a key they
-      // have saved since: they pressed Try again.
-      ownKey: onDefaultModel ? undefined : (message.ownKey ?? undefined),
+      ...(onDefaultModel ? { ownKey: undefined } : {}),
       usageCost: 0,
       ...resetUsageFunding,
       addedMemoryIds: [],

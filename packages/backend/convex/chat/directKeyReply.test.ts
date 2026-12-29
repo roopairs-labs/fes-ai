@@ -328,7 +328,7 @@ describe.each(DIRECT)("a model from %s, with a saved key", (provider) => {
     expect(billed).toEqual([]);
   });
 
-  test("a message that waited while a key was saved stays on ours, until they send or try again", async () => {
+  test("a message that waited while a key was saved stays on ours, also when it's tried again", async () => {
     const options = { model: MODELS[provider], thinking: false, search: false };
     const t = setup();
     await addModel(t, MODELS[provider]);
@@ -346,8 +346,11 @@ describe.each(DIRECT)("a model from %s, with a saved key", (provider) => {
     expect(replies.map(({ content }) => content)).toEqual([FROM_US, FROM_US]);
     await t.withIdentity(BOB).mutation(api.messages.resetAssistantMessage, { threadId, messageId: replies[1]!._id });
     await settle(t);
+    const [, waited] = (await t.run((ctx) => ctx.db.query("messages").collect())).filter(({ role }) => role === "user");
+    await t.withIdentity(BOB).mutation(api.messages.prepareAssistantRetryFromUser, { threadId, userMessageId: waited!._id });
+    await settle(t);
     expect(await ask(t, MODELS[provider])).toMatchObject({ content: ANSWER });
-    expect(chats.slice(2).map(({ key }) => key)).toEqual([KEYS[provider], KEYS[provider]]);
+    expect(chats.slice(2).map(({ key }) => key)).toEqual([SHARED_KEY, SHARED_KEY, KEYS[provider]]);
   });
 
   test("trying a reply again stays with the key until they press Use FES AI", async () => {

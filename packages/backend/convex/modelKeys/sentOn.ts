@@ -6,8 +6,9 @@ import { findKey } from "./manage";
 
 /** Whose saved key would answer a message sent now. Null when one could but none
  *  is saved, and undefined when no key serves that model here.
- *  It's kept with the message and its reply, so that one that waits is paid for
- *  the way it was sent, whichever key is saved or removed meanwhile (direct.ts). */
+ *  It's kept with the message and its reply, so that one that waits or is tried
+ *  again is paid for the way it was sent, whichever key is saved or removed
+ *  meanwhile (direct.ts). */
 export async function ownKeyFor(
   ctx: QueryCtx,
   userId: string,
