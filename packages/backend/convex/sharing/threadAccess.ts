@@ -1,6 +1,7 @@
 import type { Doc } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { activeMembershipFor } from "../membership/guard";
+import { closedToOwner } from "./chatCompany";
 import { isTeamMember } from "./teams";
 
 /* The one thread access decision (docs/fes/workspaces-sharing-onboarding.md,
@@ -66,7 +67,11 @@ export async function decideThreadAccess(
   capability: ThreadCapability,
 ): Promise<ThreadAccessDecision> {
   if (!thread) return { allowed: false, reason: "not_found" };
-  if (thread.userId === userId) return { allowed: true, via: "owner" };
+  if (thread.userId === userId) {
+    // Off by default: a company chat its owner no longer has a seat for.
+    if (await closedToOwner(ctx, thread, userId)) return { allowed: false, reason: "cross_workspace" };
+    return { allowed: true, via: "owner" };
+  }
   // Rename, delete, share, lock, audience, rollback: owner only.
   if (capability === "manage") return { allowed: false, reason: "not_owner" };
   if (!threadAudiencesEnabled()) return { allowed: false, reason: "flag_off" };
