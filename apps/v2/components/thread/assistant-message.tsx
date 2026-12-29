@@ -17,6 +17,7 @@ import {
 } from "@tabler/icons-react";
 import { api } from "@whirl/backend/convex/_generated/api";
 import { planProblemMessage, type PlanProblem } from "@whirl/backend/convex/aiPlans/problems";
+import { appsWithAiOff } from "@whirl/backend/convex/connectedApps/aiOff";
 import { isKeyRefusal } from "@whirl/backend/convex/modelKeys/refusalWords";
 import { KEY_PROVIDERS } from "@whirl/backend/convex/modelKeys/providers";
 
@@ -48,6 +49,7 @@ import { useClock } from "@/lib/use-clock";
 import { useOptionalQuery } from "@/lib/use-optional-query";
 import { useTypewriter } from "@/lib/use-typewriter";
 import { useView } from "@/lib/view";
+import { AiOffNotice } from "./ai-off-notice";
 import { ArtifactActivityScope } from "./artifacts/artifact-activity";
 import { CheckpointMenu } from "./checkpoint-menu";
 import { GeneratedImageSlot } from "./generated-image";
@@ -308,6 +310,7 @@ export function AssistantMessage({
       (item.type === "phase" && isCompactPhase(item.phase)),
   );
   const toReconnect = serversToReconnect(message.phases);
+  const aiOffIn = appsWithAiOff(message.phases);
   /* The live indicator is ONE persistent element (the slot after the plan
      below) so phase-to-phase changes morph in place. Keyed plan items
      remount as the plan restructures (phase-0 + phase-1 collapse into
@@ -443,6 +446,7 @@ export function AssistantMessage({
       {terminal && toReconnect.length > 0 && (
         <ReconnectCards serverIds={toReconnect} animate={sawLive} />
       )}
+      {terminal && aiOffIn.length > 0 && <AiOffNotice apps={aiOffIn} animate={sawLive} />}
       {imageTurn && <GeneratedImageSlot message={message} />}
       {error && (
         <ErrorBanner
@@ -467,7 +471,9 @@ export function AssistantMessage({
       {terminal && !error && (
         <MessageActions
           message={message}
-          onRetry={onRetry}
+          /* The same question would only be refused again. The next message
+             asks the app afresh. */
+          onRetry={aiOffIn.length > 0 ? undefined : onRetry}
           onBranch={onBranch}
           onRollback={onRollback}
         />
