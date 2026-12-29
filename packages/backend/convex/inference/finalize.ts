@@ -359,6 +359,7 @@ export async function finalizeAssistantTurn(
       amount: turnCost * args.usageFactor,
       source: "assistant_turn",
       assistantId: args.assistantId,
+      assistantAttempt: { kind: "standard", id: args.streamId },
       messageCost: turnCost,
     });
   } else if (!args.chargeReceipt && !skipBalanceCharge) {
@@ -375,6 +376,7 @@ export async function finalizeAssistantTurn(
       amount: messageUnits,
       source: "assistant_turn_free",
       assistantId: args.assistantId,
+      assistantAttempt: { kind: "standard", id: args.streamId },
       messageCost: turnCost,
     });
   }

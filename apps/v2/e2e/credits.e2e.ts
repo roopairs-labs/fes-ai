@@ -17,12 +17,16 @@ test("checkout waits for a confirmed credit balance before allowing another purc
   await page.route(checkoutPath, async (route) => {
     const { creditsCheckout } = await (await request.get(account)).json();
     expect(creditsCheckout).toEqual({ amount: 5, returnUrl: `${baseURL}${creditsPath}?checkout=credits` });
-    await route.fulfill({ status: 302, headers: { location: creditsCheckout.returnUrl } });
+    await route.fulfill({
+      contentType: "text/html",
+      body: `<a href="${baseURL}${creditsPath}?checkout=credits">Return to FES AI</a>`,
+    });
   });
   await page.goto(creditsPath);
   await expect(page.getByText("No balance yet. Add some below.")).toBeVisible();
   await page.getByRole("button", { name: "$5", exact: true }).click();
   await page.getByRole("button", { name: "Continue to checkout · $5.00" }).click();
+  await page.getByRole("link", { name: "Return to FES AI" }).click();
   await expect(page).toHaveURL(/\/settings\/extra-usage\?checkout=credits/);
   await expect(page.getByText("Checking your credit balance after checkout…")).toBeVisible();
   await expect(page.getByText("Your credit balance is up to date.")).toHaveCount(0);
