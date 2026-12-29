@@ -32,6 +32,7 @@ import { createReplyBilling } from "../billing/replyHolds";
 import { WORKSPACE_BILLING_UNAVAILABLE, workspaceBillingEnabled, workspaceBillingTarget } from "../billing/workspace";
 import { readCapabilityGates } from "./capabilityGates";
 import { buildSystemPrompt } from "../prompts";
+import { findRefusedSignIns, type RefusedApp } from "../connectedApps/signInCheck";
 import { withAppRecordPrompt } from "../appRecords/prompt";
 import {
   APPROVAL_WRAPUP_INSTRUCTION,
@@ -79,6 +80,7 @@ import { planSentinel } from "../aiPlans/problems";
 import { resolveDirectRoute } from "../modelKeys/direct";
 import { plainRefusalMessage } from "../modelKeys/plainRefusals";
 import { rejectedKeyProblem } from "../modelKeys/rejection";
+import { heldKeyOf, keyFetch } from "../modelKeys/running";
 import { modelKeySentinel } from "../modelKeys/resolve";
 import { authorizeBoundSpend, resolveReplyKey, sharedReplyBalance, workspaceKeyRefused } from "../workspaceModelKeys/reply";
 import {
@@ -562,10 +564,16 @@ export async function runAssistantTurn(
   // no price comes back.
   const billedElsewhere = route.kind !== "openrouter";
   const sharedBalance = sharedReplyBalance(route);
+  // Their own key is handed over once, so each request asks whether it may
+  // still be used.
+  const ownKey = keyProvider ?? (route.kind === "openrouter" && route.source === "user" ? "openrouter" : null);
+  const replyFetch = ownKey ? keyFetch(ctx, { userId, provider: ownKey }, gatedFetch(access)) : gatedFetch(access);
   const personalUsageSource = route.kind === "plan" ? "plan" : sharedBalance ? undefined : "key";
   // What a failed reply says: the add-a-key prompt when the provider refused the
   // user's own key partway (modelKeys/rejection.ts), else what went wrong.
   const failureReply = async (error: unknown) => {
+    const held = heldKeyOf(error);
+    if (held) return modelKeySentinel(held.problem, held.provider);
     if (route.kind === "plan") {
       const problem = planProblemOf(error);
       return problem ? planSentinel(route.provider, problem) : turnErrorMessage(error, privacy);
@@ -928,7 +936,7 @@ export async function runAssistantTurn(
     modelKey,
     modelOverride,
     thinking: requestInfo.thinking,
-    fetch: gatedFetch(access),
+    fetch: replyFetch,
     buildPlanModel: plan?.buildPlanModel,
   });
   const modelSlug = replyModel.model.modelId;
@@ -1295,16 +1303,6 @@ export async function runAssistantTurn(
         },
       }), { ms: LOCATOR_TOOL_DEADLINE_MS });
 
-      // Store search (convex/storeSearch): never in an incognito chat, and
-      // storeSearch/claim.ts decides which words may leave.
-      const storeSearchTool = chatStoreSearch({
-        incognito: requestInfo.incognito,
-        attempt,
-        userId: customerId,
-        runMutation,
-        contentOffset: () => text.length,
-      });
-
       // FES Data (convex/fesData): empty while its switch is off.
       const fesData = await createFesDataTurn({
         isAgent: Boolean(requestInfo.agent),
@@ -1313,6 +1311,17 @@ export async function runAssistantTurn(
         said: requestInfo.said,
         contentOffset: () => text.length,
         isStopped: () => stopped,
+      });
+
+      // Store search (convex/storeSearch): never in an incognito chat, and
+      // storeSearch/claim.ts decides which words may leave.
+      const storeSearchTool = chatStoreSearch({
+        incognito: requestInfo.incognito,
+        attempt,
+        userId: customerId,
+        runMutation,
+        contentOffset: () => text.length,
+        note: fesData.storeSearchNote,
       });
 
       // Write a validated chart spec onto the message's chart phase, filling
@@ -2481,6 +2490,8 @@ export async function runAssistantTurn(
       let mentionedToolsPromise:
         | Promise<{ server: string; toolLines: string[] }[]>
         | undefined;
+      // Apps that end sign-ins for good are asked first (connectedApps/signInCheck.ts).
+      let refusedSignIns: Promise<RefusedApp[]> | undefined;
       const { signedOutServers } = requestInfo;
       if (requestInfo.mcpServers.length + signedOutServers.length > 0) {
         mcpIntegrations = [
@@ -2553,6 +2564,7 @@ export async function runAssistantTurn(
           resolveServers: resolveMcpConfigs,
           skippedServers,
           authorize: approvalGate,
+          openedRecord: requestInfo.appRecord,
           // Including the @mention preload, which runs outside any tool call.
           beforeDispatch: mayUse,
           // A stop or ended access aborts requests already in flight.
@@ -2589,6 +2601,11 @@ export async function runAssistantTurn(
         });
         mcpTools = gateway.tools;
         partialListLine = gateway.partialListLine;
+
+        // The reply an approval started goes on: its card says what happened.
+        if (!requestInfo.approvalContinuation) {
+          refusedSignIns = findRefusedSignIns(requestInfo.mcpServers, gateway.refusesSignIn);
+        }
 
         const mentioned = requestInfo.mcpServers.filter(
           (server) => server.mentioned,
@@ -2661,6 +2678,26 @@ export async function runAssistantTurn(
         ownWords.hear(frameIntegrationTools(server, toolLines.join("\n")));
       }
 
+      const refused = (await refusedSignIns) ?? [];
+      timings.mark("signInCheck");
+      if (
+        refused.length > 0 &&
+        (await runMutation(internal.connectedApps.holdReply.holdForSignIn, {
+          assistantId: attempt.assistantId,
+          streamId,
+          apps: refused.map((app) => ({ ...app, serverId: app.serverId as Id<"mcpServers"> })),
+        }))
+      ) {
+        // The model was never asked, so the free message goes back.
+        if (freeTier) {
+          await bestEffort(
+            "free message return",
+            runMutation(internal.freeTier.usage.returnForStream, { streamId }),
+          );
+        }
+        return;
+      }
+
       // Incognito turns are anonymous: the model gets none of the user's saved
       // personalization — no name, preferences, locale, timezone or location,
       // on top of memory already being forced off above. Anything tied to the
@@ -2721,8 +2758,9 @@ export async function runAssistantTurn(
       const canForceFirstTool =
         route.kind === "openrouter" && useFirstPartyRouting &&
         !requestInfo.thinking && modelSlug === "openai/gpt-5.4-nano";
-      const firstTool = localService ? "find_by_brand"
-        : product && storeSearchTool[STORE_SEARCH_TOOL_NAME] ? STORE_SEARCH_TOOL_NAME : null;
+      const storesFirst =
+        product && !fesData.leavesToOffers(requestInfo.imageRequest.prompt) && storeSearchTool[STORE_SEARCH_TOOL_NAME];
+      const firstTool = localService ? "find_by_brand" : storesFirst ? STORE_SEARCH_TOOL_NAME : null;
       // Providers report the prompt side as one lump that also carries the
       // system prompt and tool schemas. Estimate the conversation content
       // actually sent so the usage tab can charge the user just for that.

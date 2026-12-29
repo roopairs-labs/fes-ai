@@ -8,6 +8,7 @@ import {
   type PlanTokens,
   type SignInAnswer,
 } from "./providers";
+import type { UsageWindow } from "./tables";
 
 /* Signing in to ChatGPT with a code. Everything about how that works is in
    this file, so another way to sign in only has to replace it. */
@@ -21,6 +22,11 @@ export const CHATGPT_API = "https://chatgpt.com/backend-api/codex";
 /** The list leaves out models that need a newer client than this. */
 const CLIENT_VERSION = "1.0.0";
 const MAX_MODELS = 30;
+/** More than a plan can report: it goes past 100 when a last reply runs over. */
+const MAX_USED_PERCENT = 1_000;
+const YEAR_MINUTES = 366 * 24 * 60;
+/** Longer than any plan's limit lasts. */
+const LONGEST_RESET_MS = 40 * 24 * 60 * 60_000;
 const MAX_NAME = 80;
 /** Each entry carries long instructions that aren't used here. */
 const MAX_LIST_BYTES = 4_000_000;
@@ -117,6 +123,31 @@ function readModel(entry: unknown): (PlanModel & { rank: number }) | null {
   };
 }
 
+/** A header holding a plain number from `min` to `max`. */
+function numberIn(headers: Headers, name: string, min: number, max: number): number | undefined {
+  const value = headers.get(name);
+  if (value === null || !/^\d{1,12}(\.\d{1,6})?$/.test(value)) return undefined;
+  const number = Number(value);
+  return number >= min && number <= max ? number : undefined;
+}
+
+/* The names and their meaning are the ones OpenAI's own client reads:
+   github.com/openai/codex, codex-rs/codex-api/src/rate_limits.rs. */
+function readWindow(headers: Headers, which: "primary" | "secondary"): UsageWindow | null {
+  const prefix = `x-codex-${which}`;
+  const used = numberIn(headers, `${prefix}-used-percent`, 0, MAX_USED_PERCENT);
+  /* In seconds since 1970. */
+  const now = Date.now();
+  const reset = numberIn(headers, `${prefix}-reset-at`, now / 1000, (now + LONGEST_RESET_MS) / 1000);
+  if (used === undefined || reset === undefined) return null;
+  const minutes = numberIn(headers, `${prefix}-window-minutes`, 1, YEAR_MINUTES);
+  return {
+    usedPercent: Math.round(used),
+    resetsAt: Math.round(reset * 1000),
+    ...(minutes === undefined ? {} : { windowMinutes: Math.round(minutes) }),
+  };
+}
+
 /** Refresh tokens that will never work again. */
 const REFUSED = new Set([
   "invalid_grant",
@@ -209,6 +240,12 @@ export const chatgpt: PlanProvider = {
   requestHeaders(accessToken) {
     const { accountId } = readClaims(accessToken);
     return { originator: "fes_ai", ...(accountId ? { "chatgpt-account-id": accountId } : {}) };
+  },
+
+  readUsage(headers) {
+    return (["primary", "secondary"] as const)
+      .map((which) => readWindow(headers, which))
+      .filter((window) => window !== null);
   },
 
   readRefusal(status, body) {

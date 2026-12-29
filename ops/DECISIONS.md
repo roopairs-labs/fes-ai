@@ -884,3 +884,27 @@ One line each: when, who, what, why.
 - 2026-12-29 FESA-28 (fes-ai#664): There's no box to tick at sign-up. People agree when they connect a plan, where the notice is.
 - 2026-12-29 FESA-28 (fes-ai#664): "A saved API key stays until you remove it" is true today. #645 would change it, and that waits for a decision.
 - 2026-12-29 FESA-28 (fes-ai#664): An OpenRouter key works differently from the others: if OpenRouter refuses it, FES AI goes back to its own. The page says it's used "while OpenRouter accepts it".
+- 2026-12-29 14:52 UTC, Captain: one-time exception to "never re-run anything on main": re-run only the failed backend job of release 96's CI run (a4ac4775). Why: it failed on a clock-dependent test (a timestamp contained 555), and a4ac4775 was still main's tip, so no older code could be deployed. The rule stays otherwise.
+- 2026-12-29 crew (fes-ai#676): The line about an unreadable answer shows on every reply that used one, even when the reply has no number in it.
+- 2026-12-29 crew (fes-ai#676): A marker must be a whole line and match letter for letter. A wrong `answerBlock` setting is ignored with a warning in the log, and the app is then read as if it had none.
+- 2026-12-29 crew (fes-ai#673): Only our own text, letter for letter. `prompts.ts` says why pattern matching on replies was dropped: it killed honest answers. So nothing here looks for things that seem like a leak. If the model was given none of our text, every piece passes straight through.
+- 2026-12-29 crew (fes-ai#673): Only spaces and line breaks may differ, because models wrap lines and lay out JSON.
+- 2026-12-29 crew (fes-ai#673): JSON needs a mark that is ours. `{"ok":false,"error":` can be any app's, so a copy counts once it also has our next key.
+- 2026-12-29 crew (fes-ai#673): A plain fact stays when it stands alone, such as "The request was sent, but we couldn't confirm the result." A good reply may say the same. It goes when it is copied together with our instructions.
+- 2026-12-29 crew (fes-ai#673): Fire and safety replies come first, unchanged. Our fixed fire reply doesn't pass through this. For other replies the fire rules read the text after this step, so what they add is never touched.
+- 2026-12-29 crew (fes-ai#673): The saved step still holds the failure as JSON, because the page and the approval cards read its error code. The step's line in the chat never shows it.
+- 2026-12-29 FESA-28 (fes-ai#669): A paused key's models leave the menu, so pausing never leads someone to spend credits without picking another model.
+- 2026-12-29 FESA-28 (fes-ai#669): An OpenRouter key that hasn't been checked yet isn't recorded on a message, because it could still turn out not to work.
+- 2026-12-29 FESA-28 (fes-ai#669): Someone who resumes their OpenRouter key goes back to paying with it, also for a message they sent while it was paused. An OpenAI or Anthropic key isn't used for those.
+- 2026-12-29 FESA-28 (fes-ai#669): There's no separate default-model setting. The menu already remembers the last pick.
+- 2026-12-29 crew (fes-ai#659): "An option has an answer" means a confirmed one, or unknown because the sources disagree. Plain unknown does not count.
+- 2026-12-29 crew (fes-ai#659): A question, an option label or a fitted part's note is shown as written. No price or stock figure is read out of them, and the model is told never to repeat one from there.
+- 2026-12-29 crew (fes-ai#659): A part number and a model number look alike to code, so either one stops the forced store search. The model still chooses from the two tool descriptions.
+- 2026-12-29 crew (fes-ai#659): An outage counts as having no offer, so a person asking where to buy a part gets no dead end.
+- 2026-12-29 crew (fes-ai#670): Check every message, instead of remembering an "off" answer. Remembering would miss the case where nobody chatted while access was off.
+- 2026-12-29 crew (fes-ai#670): 1.5 seconds. After that the reply goes on, and a dead sign-in shows up under it as it did before.
+- 2026-12-29 crew (fes-ai#670): One hold per chat. After the person was asked once, only a message that tags or names the app is held again. Other questions in that chat aren't interrupted.
+- 2026-12-29 crew (fes-ai#670): Answering by itself only after a sign-in from that card. An old message shouldn't go out because someone reconnected the app elsewhere days later.
+- 2026-12-29 crew (fes-ai#670): Queued messages go on. A message typed ahead is sent after the held one, which still waits.
+- 2026-12-29 crew (fes-ai#670): Replies started by an approval aren't checked. Their card already says when a new sign-in is needed.
+- 2026-12-29 crew (fes-ai#670): For an app with `checkSignIn`, a 403 on connecting no longer marks the connection as signed out. Other apps keep today's rule.

@@ -99,6 +99,7 @@ export const SETTINGS: Record<string, string> = {
   SITE_URL: "https://fes.test",
   FES_COMPANY_KEY: "on",
   FES_INVITE_EMAIL: "on",
+  FES_OWN_KEYS: "openai,anthropic",
   RESEND_API_KEY: "made-up",
   RESEND_FROM_EMAIL: "invites@fes.test",
 };

@@ -1,12 +1,14 @@
 import { internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import type { ActionCtx } from "../_generated/server";
+import { bestEffort } from "../inference/bestEffort";
 import { readJsonCapped } from "../inference/urlSafety";
 import { plainFailure } from "./failures";
 import { PlanError } from "./problems";
 import { dropToken, usableToken } from "./refresh";
 import { providerFor } from "./switches";
-import type { PlanOwner } from "./tables";
+import type { PlanOwner, UsageWindow } from "./tables";
+import { usageChanged } from "./usage";
 
 /** A response, what it says when that had to be read, and whether it turned the
  *  token down. */
@@ -35,6 +37,15 @@ export function planFetch(
 ): typeof fetch {
   const { provider } = owner;
   let id = connection;
+  let saved: UsageWindow[] | undefined;
+
+  /* A reply makes many requests, so only a change is written down. */
+  const noteUsage = async (to: Id<"aiPlanConnections">, headers: Headers) => {
+    const windows = providerFor(provider)?.readUsage?.(headers) ?? [];
+    if (windows.length === 0 || !usageChanged(saved, windows)) return;
+    saved = windows;
+    await bestEffort("plan usage", ctx.runMutation(internal.aiPlans.usage.save, { id: to, windows }));
+  };
 
   const ask = async (input: RequestInfo | URL, init: RequestInit | undefined, token: string) => {
     const address = new URL(input instanceof Request ? input.url : input);
@@ -80,6 +91,7 @@ export function planFetch(
       }
     }
     const { response, body } = answer;
+    await noteUsage(id, response.headers);
     if (response.ok) return response;
 
     /* A page where data should be is a bot check, or the provider being down. */
