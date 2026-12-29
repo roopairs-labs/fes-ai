@@ -96,8 +96,6 @@ export function HostSignIn({ refused }: { refused: "refused" | "wait" | null }) 
       onSwitch={() => signOut(PAGE)}
       onKeep={() => void keepAccount()}
       onRetry={() => (leaving === "refused" ? stay() : window.location.reload())}
-      onHome={() => router.replace("/")}
-      onSignIn={() => router.replace("/sign-in")}
     />
   );
 }

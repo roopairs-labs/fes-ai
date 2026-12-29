@@ -1,4 +1,5 @@
 import { IconLoader2 } from "@tabler/icons-react";
+import Link from "next/link";
 
 import { FesLogo } from "@/components/fes-logo";
 import { Button } from "@/components/ui/button";
@@ -45,8 +46,6 @@ export function HostSignInCard({
   onSwitch,
   onKeep,
   onRetry,
-  onHome,
-  onSignIn,
 }: {
   face: HostSignInFace;
   app?: string;
@@ -55,8 +54,6 @@ export function HostSignInCard({
   onSwitch: () => void;
   onKeep: () => void;
   onRetry: () => void;
-  onHome: () => void;
-  onSignIn: () => void;
 }) {
   const { title, body } = wordsFor(face, app, accountEmail);
   return (
@@ -83,7 +80,13 @@ export function HostSignInCard({
             Try again
           </Button>
         ) : (
-          <Button variant="outline" onClick={signedIn ? onHome : onSignIn} className="mt-5 h-10 w-full">
+          /* A link, so it works as soon as the page shows. */
+          <Button
+            variant="outline"
+            nativeButton={false}
+            render={<Link href={signedIn ? "/" : "/sign-in"} replace />}
+            className="mt-5 h-10 w-full"
+          >
             {signedIn ? "Go to FES AI" : "Sign in"}
           </Button>
         )}
