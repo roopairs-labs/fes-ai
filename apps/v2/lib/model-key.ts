@@ -5,13 +5,13 @@ import { useAction, useConvexAuth, useMutation } from "convex/react";
 
 import { api } from "@whirl/backend/convex/_generated/api";
 import type { ModelKeySettings } from "@whirl/backend/convex/modelKeys/manage";
+import { KEY_PROVIDERS } from "@whirl/backend/convex/modelKeys/providers";
+import type { ModelKeyProvider } from "@whirl/backend/convex/modelKeys/tables";
 import { useQueryResult } from "@/lib/use-optional-query";
 
-/* The signed-in user's own OpenRouter key, as Settings > Models sees it:
-   last4 and status only. The key itself goes up once, on save, and never
+/* The signed-in user's own key with one provider, as Settings > Models sees
+   it: last4 and status only. The key itself goes up once, on save, and never
    comes back down (convex/modelKeys/manage.ts). */
-
-const PROVIDER = { provider: "openrouter" } as const;
 
 /** Whether chat is stuck until this person does something about their key:
  *  the saved one isn't working, or there's no key at all to chat with. */
@@ -22,15 +22,15 @@ export function modelKeyNeedsPerson({
   return key ? key.status !== "valid" : !deploymentKey;
 }
 
-export function useModelKey() {
+export function useModelKey(provider: ModelKeyProvider = "openrouter") {
   const { isAuthenticated } = useConvexAuth();
   /* A failed request stops asking until `retry`: the answer to a request
      that's still open would be the same failure. */
   const [failed, setFailed] = useState(false);
   const request = useQueryResult(
     api.modelKeys.manage.settings,
-    isAuthenticated && !failed ? PROVIDER : "skip",
-    "OpenRouter key",
+    isAuthenticated && !failed ? { provider } : "skip",
+    `${KEY_PROVIDERS[provider].name} key`,
   );
   if (request.failed && !failed) setFailed(true);
   const save = useAction(api.modelKeys.manage.save);
@@ -41,9 +41,9 @@ export function useModelKey() {
     settings: request.data,
     failed,
     retry: () => setFailed(false),
-    saveKey: (apiKey: string) => save({ ...PROVIDER, apiKey }),
-    recheckKey: () => recheck(PROVIDER),
-    removeKey: () => remove(PROVIDER),
+    saveKey: (apiKey: string) => save({ provider, apiKey }),
+    recheckKey: () => recheck({ provider }),
+    removeKey: () => remove({ provider }),
   };
 }
 

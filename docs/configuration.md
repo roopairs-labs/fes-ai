@@ -15,7 +15,7 @@ A few secrets have to match on both sides; they're marked _shared_ below.
 | Where    | Variable                            | What it's for                                         |
 | -------- | ----------------------------------- | ----------------------------------------------------- |
 | Convex   | `CLERK_JWT_ISSUER_DOMAIN`           | Your Clerk Frontend API URL, so Convex trusts sign-ins |
-| Convex   | `MODEL_KEY_ENCRYPTION_KEY`          | Encrypts the OpenRouter key each user adds in Settings > Models. 32 bytes, base64 |
+| Convex   | `MODEL_KEY_ENCRYPTION_KEY`          | Encrypts the model keys each user adds in Settings > Models. 32 bytes, base64 |
 | Convex   | `SITE_URL`                          | The web app's public origin, for share links, OAuth returns, and emails. Defaults to `http://localhost:3000` |
 | Web app  | `NEXT_PUBLIC_CONVEX_URL`            | Your deployment's `.convex.cloud` URL                 |
 | Web app  | `NEXT_PUBLIC_CONVEX_SITE_URL`       | Your deployment's `.convex.site` URL                  |
@@ -41,6 +41,7 @@ controls it can't honor instead of letting them fail.
 | Long-term memory     | Convex | `SUPERMEMORY_API_KEY`                      | Memory stays off                                                    |
 | Billing              | Convex | `AUTUMN_SECRET_KEY`                        | Everyone gets every feature, nothing is metered, and plan UI hides |
 | AI plans             | Convex | `FES_AI_PLANS`, `AI_PLAN_ENCRYPTION_KEY`   | Nobody can connect a plan of their own, and nothing about it shows  |
+| Own OpenAI and Anthropic keys | Convex | `FES_OWN_KEYS`                    | Only an OpenRouter key can be saved, under Advanced in Settings > Models |
 | Composio integrations| Convex | `COMPOSIO_API_KEY`                         | Composio listings can't be installed                                |
 
 ### Integrations
@@ -57,7 +58,7 @@ read with a new one, so everyone would have to reconnect.
 
 ### Model keys
 
-Each user's OpenRouter key is stored encrypted with
+Each user's keys are stored encrypted with
 `MODEL_KEY_ENCRYPTION_KEY` and only decrypted server-side, right before a
 model call. It's its own key, separate from `MCP_ENCRYPTION_KEY`, so
 rotating one never signs anyone out of the other. It must decode to exactly
@@ -69,6 +70,27 @@ bunx convex env set MODEL_KEY_ENCRYPTION_KEY "$(openssl rand -base64 32)"
 
 Rotating it makes every saved key unreadable, and users have to paste theirs
 again.
+
+A request runs on the user's own key when OpenRouter accepted it, else on
+`OPENROUTER_API_KEY` when that's set, else the reply asks the user to add a
+key. Chat, locked chats, voice input, image painting, titles and compaction
+follow that rule. Store categorization (a global sweep) only ever uses
+`OPENROUTER_API_KEY`.
+
+Everyone can save an OpenRouter key. `FES_OWN_KEYS`, a comma list of `openai`
+and `anthropic`, lets them save a key from those providers too, and moves the
+keys in Settings > Models into a "Your API keys" group. Empty means neither.
+Taking a provider off the list hides its row and refuses saving and checking
+its keys. Saved keys stay, and removing one is always allowed.
+
+**Don't set it on a deployment people use yet.** Nothing runs on an OpenAI or
+Anthropic key so far: chat, voice and the rest still ask for the OpenRouter
+key. Someone who saved one would expect to be chatting on it.
+
+A key is checked by listing the provider's models, which costs nothing and
+can't tell whether the account has money left. A key the provider turns down
+isn't saved, and neither is a key that may not list models: an OpenAI key
+without that permission, or an Anthropic key that isn't tied to one workspace.
 
 ### AI plans
 
@@ -95,12 +117,6 @@ Only ChatGPT is built in so far, so naming the others does nothing yet.
 `FES_AI_PLANS_STAND_IN` holds the address of a made-up provider that takes the
 place of all three, for tests and for working locally. Only an address on the
 same machine counts. With any other address every provider is off.
-
-A request runs on the user's own key when OpenRouter accepted it, else on
-`OPENROUTER_API_KEY` when that's set, else the reply asks the user to add a
-key. Chat, locked chats, voice input, image painting, titles and compaction
-follow that rule. Store categorization (a global sweep) only ever uses
-`OPENROUTER_API_KEY`.
 
 ### Free tier
 
