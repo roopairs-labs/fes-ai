@@ -1,7 +1,8 @@
 // @ts-expect-error Bun provides this module to its runner, not the app's tsconfig.
 import { describe, expect, test } from "bun:test";
 
-import { approvalRequest, type FieldValue, type RequestField } from "./approval-request";
+import { approvalRequest } from "./approval-request";
+import type { FieldValue, RequestField } from "./approval-request-values";
 import type { MessagePhase } from "./messages";
 
 const phase = (args: object, extra: Partial<MessagePhase> = {}): MessagePhase => ({
@@ -15,8 +16,8 @@ const phase = (args: object, extra: Partial<MessagePhase> = {}): MessagePhase =>
 });
 
 const say = (value: FieldValue): string => {
-  if ("shown" in value) return value.shown + (value.more?.rest ?? "");
-  if ("items" in value) return `[${value.items.map(say).join(", ")}]`;
+  if ("shown" in value) return value.shown;
+  if ("items" in value) return `[${value.items.map(({ value }) => say(value)).join(", ")}]`;
   return `{${lines(value.fields).join(", ")}}`;
 };
 const lines = (fields: RequestField[]) => fields.map(({ label, value }) => `${label}: ${say(value)}`);
@@ -34,15 +35,16 @@ describe("what a card shows without its details", () => {
       user_id: "me",
     };
     expect(fieldsOf(phase(args))).toEqual([
-      ["To: ops@acme.test", "Bcc: boss@acme.test", "Subject: Walk-in", "Body: It's at 50F."],
+      ["To: ops@acme.test", "User id: me", "Cc: Empty list", "Bcc: [boss@acme.test]", "Subject: Walk-in", "Body: It's at 50F.", "HTML: No"],
     ]);
     expect(approvalRequest(phase(args)).reaches).toEqual(["ops@acme.test", "boss@acme.test"]);
   });
 
-  test("one that only reads shows what it looks for, and nothing else", () => {
+  test("one that only reads shows every field, with friendly names where available", () => {
     const read = { tool: "GMAIL_FETCH_EMAILS", actions: ["Search your emails in Gmail"], wording: ["reads"] as const };
     const args = { query: "from:sysco", max_results: 5, user_id: "me" };
-    expect(fieldsOf(phase(args, { ...read, wording: [...read.wording] }))).toEqual([["Search for: from:sysco"]]);
+    expect(fieldsOf(phase(args, { ...read, wording: [...read.wording] }))[0]?.toSorted())
+      .toEqual(["Mailbox: me", "Max results: 5", "Search for: from:sysco"]);
     expect(fieldsOf(phase({ user_id: "sam@acme.test" }, { ...read, wording: [...read.wording] }))).toEqual([["Mailbox: sam@acme.test"]]);
   });
 
@@ -51,25 +53,30 @@ describe("what a card shows without its details", () => {
     for (const wording of [["named"], ["outside"], undefined] as MessagePhase["wording"][]) {
       expect(fieldsOf(phase(args, { tool: "delete_records", wording }))[0]?.toSorted()).toEqual([
         "Force: Yes",
-        "Ids: None",
-        "Note: Empty",
+        "Ids: Empty list",
+        "Note: Empty text",
         "User id: me",
         "Where: {All: Yes}",
       ]);
     }
   });
 
-  test("each action in a batch has its own fields", () => {
+  test("every field in a batch is shown, including the wrapper and action settings", () => {
     const tools = [
-      { tool_slug: "GMAIL_FETCH_EMAILS", arguments: { query: "sysco" } },
+      { tool_slug: "GMAIL_FETCH_EMAILS", arguments: { query: "sysco" }, optional_setting: false },
       { tool_slug: "GMAIL_SEND_EMAIL", arguments: { recipient_email: "ops@acme.test" } },
     ];
-    const batch = phase({ tools }, {
+    const batch = phase({ tools, mode: "sequential" }, {
       tool: "COMPOSIO_MULTI_EXECUTE_TOOL",
       actions: ["Search your emails in Gmail", "Send an email from Gmail"],
       wording: ["reads", "ours"],
     });
-    expect(fieldsOf(batch)).toEqual([["Search for: sysco"], ["To: ops@acme.test"]]);
+    const result = approvalRequest(batch);
+    expect(result.actions.map(({ line }) => line)).toEqual(batch.actions!);
+    expect(lines(result.batchFields)).toEqual([
+      "Mode: sequential",
+      "Tools: [{Tool slug: GMAIL_FETCH_EMAILS, Optional setting: No, Arguments: {Query: sysco}}, {Tool slug: GMAIL_SEND_EMAIL, Arguments: {To: ops@acme.test}}]",
+    ]);
   });
 
   test("a server's own tool named like that batch shows its whole request", () => {
@@ -93,13 +100,39 @@ describe("what a card shows without its details", () => {
     expect(code).toBe("\\u200b");
   });
 
-  test("long text keeps its end, and an address is never cut", () => {
+  test("long text and addresses are both complete in the plain view", () => {
     const [{ fields } = { fields: [] }] = approvalRequest(
       phase({ body: "word ".repeat(200), to: `${"a".repeat(400)}@acme.test` }),
     ).actions;
     const [to, body] = fields.map(({ value }) => value);
-    expect(to).toEqual({ shown: `${"a".repeat(400)}@acme.test` });
-    expect(body).toMatchObject({ more: { count: 1000 - 239 } });
+    expect(to).toEqual({ shown: `${"a".repeat(400)}@acme.test`, scroll: true });
+    expect(body).toEqual({ shown: "word ".repeat(200), scroll: true });
+  });
+
+  test("only app-supplied values are current, matched by their exact paths", () => {
+    const input = {
+      jobId: 1042, status: "Ready for review",
+      changes: [{ startsAt: "08:30" }],
+      current_values: { status: "This is a requested field, not current data." },
+    };
+    const extra = {
+      tool: "update_job",
+      server: "Acme Jobs",
+      actions: undefined,
+      wording: undefined,
+      currentValues: JSON.stringify([
+        { path: ["status"], value: "Scheduled" },
+        { path: ["changes", 0, "startsAt"], value: null },
+      ]),
+    };
+    const [{ fields } = { fields: [] }] = approvalRequest(phase(input, extra)).actions;
+    expect(fields.find(({ label }) => label === "Status")).toEqual({
+      label: "Status", current: { shown: "Scheduled" }, value: { shown: "Ready for review" },
+    });
+    expect(fields.find(({ label }) => label === "Changes")?.value).toMatchObject({
+      items: [{ value: { fields: [{ label: "Starts at", current: { shown: "Null" }, value: { shown: "08:30" } }] } }],
+    });
+    expect(fields.find(({ label }) => label === "Current values")).not.toHaveProperty("current");
   });
 });
 

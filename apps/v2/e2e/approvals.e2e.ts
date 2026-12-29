@@ -70,10 +70,8 @@ for (const [size, viewport] of Object.entries(SIZES)) {
     await expect(fields).toContainText("Fix the walk-in\\u200b cooler");
     await expect(page.getByText("Hidden characters are shown as codes, like \\u200b.")).toBeVisible();
 
-    const notes = fields.locator("dd").last();
-    await notes.getByRole("button", { name: /^Show \d+ more characters$/ }).click();
+    const notes = fields.getByRole("region", { name: "Description" });
     await expect(notes).toContainText(NOTES.trim());
-    await notes.getByRole("button", { name: "Show less" }).click();
 
     await page.getByRole("button", { name: "Show details" }).click();
     await expect(page.getByText("Runs create_task on Limble with:")).toBeVisible();
