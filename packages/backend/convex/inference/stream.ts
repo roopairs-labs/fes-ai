@@ -73,7 +73,7 @@ import { captureBackendPerformance } from "../performance";
 import { planProblemOf, resolvePlanTurn } from "../aiPlans/chat";
 import { planSentinel } from "../aiPlans/problems";
 import { resolveDirectRoute } from "../modelKeys/direct";
-import { directRefusalMessage } from "../modelKeys/refusals";
+import { plainRefusalMessage } from "../modelKeys/plainRefusals";
 import { rejectedKeyProblem } from "../modelKeys/rejection";
 import { modelKeySentinel, resolveOpenRouterKey } from "../modelKeys/resolve";
 import {
@@ -541,7 +541,7 @@ export async function runAssistantTurn(
     const problem = await rejectedKeyProblem(ctx, { error, userId, key });
     if (problem) return modelKeySentinel(problem, keyProvider);
     const said = turnErrorMessage(error, privacy);
-    return (keyProvider && directRefusalMessage(keyProvider, error)) ?? said;
+    return (keyProvider && plainRefusalMessage(error)) ?? said;
   };
   // Web search is optional: without an Exa key a search turn runs without
   // the web instead of failing over a toggle this deployment can't honor.
