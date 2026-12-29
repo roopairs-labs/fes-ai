@@ -20,6 +20,12 @@ const down = new Set<string>();
 /** From now on it is out of order for whoever has this key. */
 export const takeTrackerDown = (secret: string) => void down.add(secret);
 
+const aiOff = new Set<string>();
+/** The code it refuses with once its AI access is turned off. The backend's
+ *  FES_CONNECTED_APPS says so (backend.ts). */
+export const AI_OFF_CODE = "AI_DISABLED";
+export const setTrackerAi = (secret: string, on: boolean) => void (on ? aiOff.delete(secret) : aiOff.add(secret));
+
 /** Every request made with this key or token, in order. */
 export const askedOfTracker = (secret: string | null): string[] => asked.get(secret ?? "") ?? [];
 
@@ -90,6 +96,9 @@ async function answerMcp(request: Request): Promise<Response> {
   const { id, method, params }: Message = await request.json();
   note(secret, method);
   if (!good || revoked.has(secret)) return new Response("Unauthorized", { status: 401 });
+  if (aiOff.has(secret)) {
+    return Response.json({ error: { code: AI_OFF_CODE, message: "AI access is turned off." } }, { status: 403 });
+  }
   if (id === undefined) return new Response(null, { status: 202 });
   const error = method === "tools/call" ? ERRORS[params?.arguments?.site ?? ""] : undefined;
   return Response.json({ jsonrpc: "2.0", id, ...(error ?? { result: RESULTS[method] }) });

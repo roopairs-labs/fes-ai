@@ -9,6 +9,7 @@ import { ISSUER } from "./clerk";
 import { PLATFORM_ADMIN_ID, WEBHOOK_SECRET } from "./people";
 import { PLANS_URL } from "./plans";
 import { baseURL, CONVEX_SITE_URL, CONVEX_URL, OUTSIDE_URL } from "./server";
+import { AI_OFF_CODE, TRACKER_URL } from "./tracker";
 
 /* Convex's own open source backend, the one `convex dev` runs locally. Pinned
    with its checksum, because CI runs what it downloads. */
@@ -34,6 +35,7 @@ const FUNCTION_ENV = {
   CLERK_WEBHOOK_SECRET: WEBHOOK_SECRET,
   COMPOSIO_API_KEY: "e2e",
   FES_ACCESS_MODE: "invite_only",
+  FES_CONNECTED_APPS: JSON.stringify([{ mcpUrl: `${TRACKER_URL}/mcp`, aiOff: { codes: [AI_OFF_CODE] } }]),
   FES_PLATFORM_ADMIN_USER_IDS: PLATFORM_ADMIN_ID,
   FES_DIRECTORY_MCP_URL: "https://fes.directory/mcp/fes",
   MCP_ENCRYPTION_KEY: randomBytes(32).toString("base64"),
@@ -170,6 +172,6 @@ async function answers(url: string) {
 
 function envFile(values: Record<string, string>): string {
   return Object.entries(values)
-    .map(([name, value]) => `${name}="${value}"\n`)
+    .map(([name, value]) => `${name}='${value}'\n`)
     .join("");
 }

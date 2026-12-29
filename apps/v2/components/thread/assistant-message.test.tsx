@@ -19,6 +19,10 @@ mock.module("convex/react", () => ({
     ownKey && requests.value?.args.provider ? { value: { key: { status: ownKey } } } : {},
 }));
 
+/* The buttons under a finished reply read the person's plan (lib/billing.ts). */
+const clerk = { ...(await import("@clerk/nextjs")) };
+mock.module("@clerk/nextjs", () => ({ ...clerk, useUser: () => ({ isLoaded: true, isSignedIn: false, user: null }) }));
+
 const { AssistantMessage } = await import("./assistant-message");
 
 /* A reply the free tier refused: the banner says when the count resets on
@@ -38,8 +42,12 @@ afterEach(() => {
 });
 
 function bannerAt(now: number, message: Partial<ChatMessage>): string {
+  return htmlAt(now, message).replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ").trim();
+}
+
+function htmlAt(now: number, message: Partial<ChatMessage>): string {
   setSystemTime(new Date(now));
-  const html = renderToStaticMarkup(
+  return renderToStaticMarkup(
     <AppRouterContext.Provider value={{} as AppRouterInstance}>
       <PathnameContext.Provider value="/thread/abc">
         <AssistantMessage
@@ -56,7 +64,6 @@ function bannerAt(now: number, message: Partial<ChatMessage>): string {
       </PathnameContext.Provider>
     </AppRouterContext.Provider>,
   );
-  return html.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ").trim();
 }
 
 test("before the reset it gives the time and the way to keep going", () => {
@@ -106,4 +113,18 @@ test("a running reply draws a table once it is one, not as loose text", () => {
     bannerAt(REFUSED_AT, { status, content }).replaceAll(" ", "");
   expect(reply("streaming", heading)).not.toContain("Check");
   expect(reply("streaming", heading + "|---|---|\n")).toContain("CheckHowoften");
+});
+
+test("a reply that met an app with AI turned off says so, and has no retry", () => {
+  const reply = (code: string) =>
+    htmlAt(REFUSED_AT, {
+      status: "complete",
+      content: "I couldn't use Acme Jobs.",
+      phases: [{ kind: "mcp", server: "Acme Jobs", tool: "find_jobs", ok: false, error: JSON.stringify({ error: { code } }) }],
+    });
+  const notice = "AI is turned off in Acme Jobs. Ask an admin there to turn it on.";
+  expect(reply("AI_OFF")).toContain(notice);
+  expect(reply("AI_OFF")).not.toContain("Retry message");
+  expect(reply("TIMEOUT")).not.toContain(notice);
+  expect(reply("TIMEOUT")).toContain("Retry message");
 });

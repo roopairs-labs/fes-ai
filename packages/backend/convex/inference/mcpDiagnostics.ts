@@ -1,3 +1,4 @@
+import { AI_OFF } from "../connectedApps/aiOff";
 import type { SkippedMcpServer } from "./mcpResolve";
 import { readTextCapped } from "./urlSafety";
 
@@ -712,7 +713,7 @@ export const isPlanUsedUp = (diagnostic: McpFailureDiagnostic): boolean =>
 
 /** Whether explainRefusal had words for this failure. */
 export const isExplained = (diagnostic: McpFailureDiagnostic): boolean =>
-  diagnostic.code === MISSING_PERMISSION || diagnostic.code === APP_CALLS_USED_UP;
+  diagnostic.code === MISSING_PERMISSION || diagnostic.code === APP_CALLS_USED_UP || diagnostic.code === AI_OFF;
 
 /** How an app or Composio says that the sign-in itself is over, for an answer
  *  that comes without a status. */
@@ -762,7 +763,7 @@ export function isAuthFailure(diagnostic: McpFailureDiagnostic): boolean {
 }
 
 /** Failures whose reason is already a sentence for the person. */
-const PLAIN_REASONS = new Set(["BAD_ADDRESS", "RESPONSE_TOO_LARGE", MISSING_PERMISSION, APP_CALLS_USED_UP]);
+const PLAIN_REASONS = new Set(["BAD_ADDRESS", "RESPONSE_TOO_LARGE", MISSING_PERMISSION, APP_CALLS_USED_UP, AI_OFF]);
 /** JSON-RPC's code for a protocol version the server doesn't speak. */
 const UNSUPPORTED_VERSION = "-32022";
 /** Reasons written here because the server gave none. */

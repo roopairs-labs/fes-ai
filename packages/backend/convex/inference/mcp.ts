@@ -2,6 +2,7 @@ import { jsonSchema, tool, type Tool } from "ai";
 
 import { ACCESS_ENDED_TOOL_RESULT } from "./accessGuard";
 import { AccessEndedError, isAccessDenial } from "../membership/accessGate";
+import { isAiOff, McpAiOffError, throwIfAiOff, throwIfAiOffResponse } from "../connectedApps/aiOffAnswer";
 import { isComposioMcpUrl } from "../connectors/composioApi";
 import {
   approvedCallFailure,
@@ -331,6 +332,7 @@ async function handshake(
       },
     }),
   }, beforeRequest);
+  await throwIfAiOffResponse(url, "initialize", initRes);
   if (!initRes.ok) {
     throw new McpFailureError(
       await diagnosticFromHttpResponse("initialize", initRes),
@@ -339,6 +341,7 @@ async function handshake(
   const sessionId = initRes.headers.get("mcp-session-id") ?? undefined;
   const msg = await readRpcMessage(initRes, 1);
   if (msg?.error) {
+    throwIfAiOff(url, "initialize", [msg.error]);
     throw new McpFailureError(
       diagnosticFromMcpPayload(
         "initialize",
@@ -494,6 +497,7 @@ export async function mcpListTools(
           ...(cursor ? { params: { cursor } } : {}),
         }),
       }, beforeRequest);
+      await throwIfAiOffResponse(url, "tools/list", res);
       if (!res.ok) {
         throw new McpFailureError(
           await diagnosticFromHttpResponse("tools/list", res),
@@ -503,6 +507,7 @@ export async function mcpListTools(
       // A server without tools may not know the method at all.
       if (msg?.error?.code === METHOD_NOT_FOUND) break;
       if (msg?.error) {
+        throwIfAiOff(url, "tools/list", [msg.error]);
         throw new McpFailureError(
           diagnosticFromMcpPayload(
             "tools/list",
@@ -692,6 +697,7 @@ export async function mcpCallTool(
         }),
       );
     }
+    await throwIfAiOffResponse(url, toolName, res);
     if (!res.ok) {
       const diagnostic = await diagnosticFromHttpResponse(toolName, res);
       // A 5xx (a gateway's 502/503/504 included) can come from a proxy after
@@ -708,6 +714,7 @@ export async function mcpCallTool(
     }
     answered = true;
     if (msg?.error) {
+      throwIfAiOff(url, toolName, [msg.error]);
       const Failure = isNotAccepted(msg.error.code) ? McpCallTurnedDownError : McpCallAnsweredError;
       throw new Failure(
         explainExpiredSignIn(
@@ -732,6 +739,7 @@ export async function mcpCallTool(
     // isError.
     const refused =
       Boolean((result as { isError?: boolean })?.isError) || saysUnsuccessful(raw) || Boolean(batch?.failed);
+    if (refused) throwIfAiOff(url, toolName, [raw, (result as { structuredContent?: unknown }).structuredContent]);
     const failure = refused && !partly
       ? explainExpiredSignIn(
           explainRefusal(diagnosticFromMcpPayload(toolName, result, text), { fromComposio, answer: raw }),
@@ -755,7 +763,7 @@ export async function mcpCallTool(
     if (error instanceof AccessEndedError) throw error;
     if (error instanceof McpCallRefusedError) throw error;
     if (outer?.aborted) throw new McpAbortedError();
-    if (error instanceof McpDeliveryUnknownError) throw error;
+    if (error instanceof McpDeliveryUnknownError || error instanceof McpAiOffError) throw error;
     if (error instanceof McpFailureError && answered) throw error;
     const diagnostic = withMcpOperation(
       diagnosticFromThrownError(toolName, error),
@@ -897,10 +905,19 @@ export function createMcpGatewayTools({
     integration: string,
   ) => Promise<{ server: string; toolLines: string[] } | null>;
 } {
-  const dispatchTo = (server?: McpServerConfig) => async () =>
-    beforeDispatch ? await beforeDispatch(server) : true;
-  const accessAllowed = dispatchTo();
   const keyOf = (server: McpServerConfig) => server.id ?? server.name;
+  /** The servers that said in this turn that AI is turned off in their app.
+   *  Nothing more is sent to them. It isn't saved, so the next turn asks again. */
+  const aiOff = new Set<string>();
+  const nowAiOff = (server: McpServerConfig, operation: string) => {
+    aiOff.add(keyOf(server));
+    return new McpAiOffError(operation, server.name);
+  };
+  const dispatchTo = (server?: McpServerConfig) => async () => {
+    if (server && aiOff.has(keyOf(server))) throw nowAiOff(server, "tools/list");
+    return beforeDispatch ? await beforeDispatch(server) : true;
+  };
+  const accessAllowed = dispatchTo();
 
   // The servers this turn already saved as working.
   const working = new Set<string>();
@@ -967,6 +984,7 @@ export function createMcpGatewayTools({
         diagnosticFromThrownError("tools/list", error),
         server.name,
       );
+      if (isAiOff(failure)) throw nowAiOff(server, "tools/list");
       await saveServerResult(server, { failure });
       throw new McpFailureError(failure);
     });
@@ -1095,6 +1113,7 @@ export function createMcpGatewayTools({
           error: formatMcpFailureDiagnostic(diagnostic),
           ...reconnecting(diagnostic, server.id),
         });
+        if (isAiOff(diagnostic)) return failureForModel(server.name, diagnostic);
         return `Couldn't reach ${server.name}:\n${failureForModel(server.name, diagnostic)}`;
       }
     },
@@ -1213,6 +1232,10 @@ export function createMcpGatewayTools({
           await onToolResult({ server: server.name, tool: toolName, ok: false, error: reason });
           return message;
         }
+        if (error instanceof McpAiOffError) {
+          await fail(server.name, error.diagnostic);
+          return failureForModel(server.name, error.diagnostic);
+        }
         const failure = callNotSent(
           explained(
             server,
@@ -1309,7 +1332,8 @@ export function createMcpGatewayTools({
         const note = settle ? CUT_APPROVED_ANSWER_NOTE : CUT_ANSWER_NOTE;
         const answer = result.truncated ? `${framed}\n${note}` : framed;
         return partly && settle ? `${answer}\n${PARTLY_RAN_GUIDANCE}` : answer;
-      } catch (error) {
+      } catch (caught) {
+        const error = caught instanceof McpAiOffError ? nowAiOff(server, toolName) : caught;
         if (isAccessDenial(error)) return endedForAccess();
         if (error instanceof McpAbortedError) return cancelled();
         if (error instanceof McpRedirectNotFollowedError) {
@@ -1357,7 +1381,7 @@ export function createMcpGatewayTools({
                 ? "never sent"
                 : error instanceof McpDeliveryUnknownError
                   ? "no answer"
-                  : error instanceof McpCallTurnedDownError
+                  : error instanceof McpAiOffError || error instanceof McpCallTurnedDownError
                     ? "turned down"
                     : "answered",
             )
