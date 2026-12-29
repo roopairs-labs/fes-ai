@@ -1,4 +1,6 @@
-import { internalQuery } from "../_generated/server";
+import { v } from "convex/values";
+
+import { internalMutation, internalQuery } from "../_generated/server";
 import type { QueryCtx } from "../_generated/server";
 import type { Id } from "../_generated/dataModel";
 import { mutation, query, requireUserId } from "../membership/guard";
@@ -63,6 +65,21 @@ export const disconnect = mutation({
   handler: async (ctx, { provider }): Promise<null> => {
     const row = await findConnection(ctx, { userId: await requireUserId(ctx), provider });
     if (row) await removeConnection(ctx, row);
+    return null;
+  },
+});
+
+/** Longer than any plan's limit lasts. */
+const LONGEST_LIMIT_MS = 40 * 24 * 60 * 60_000;
+
+/** The plan's limit is reached until then. */
+export const limited = internalMutation({
+  args: { id: v.id("aiPlanConnections"), until: v.number() },
+  handler: async (ctx, { id, until }): Promise<null> => {
+    const now = Date.now();
+    if (until <= now || until > now + LONGEST_LIMIT_MS) return null;
+    const row = await ctx.db.get(id);
+    if (row?.state.kind === "connected") await ctx.db.patch(id, { limitedUntil: until });
     return null;
   },
 });

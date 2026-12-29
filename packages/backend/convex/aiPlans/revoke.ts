@@ -55,7 +55,7 @@ export const run = internalAction({
     const token = await unseal(row, secret, tokenCipher).catch(() => null);
     const revoke = providerFor(provider)?.revoke;
     /* Nothing to ask with, or nobody to ask, so trying again won't help. */
-    const settled = token === null || !revoke || (await revoke(token));
+    const settled = token === null || !revoke || (await revoke(token, secret));
     await ctx.runMutation(internal.aiPlans.revoke.settle, { id, attempts, settled });
     return null;
   },
