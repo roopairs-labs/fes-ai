@@ -11,6 +11,7 @@ const NAMES: Partial<Record<Phase["kind"], string>> = {
   fes_coverage: "Coverage check",
   fes_brands: "Brand list",
   fes_products: "Product list",
+  fes_data: "FES Data answer",
   weather: "Weather",
 };
 

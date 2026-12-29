@@ -15,6 +15,7 @@ import { answerClerkApi, startSession, useTicket } from "./clerk-api";
 import { clerkScript } from "./clerk-browser";
 import { answerComposio, askedOfComposio, COMPOSIO_HOST } from "./composio";
 import { answerDirectory } from "./directory";
+import { answerFesData, FES_DATA_HOST } from "./fes-data";
 import { ANTHROPIC_HOST, answerKeyProvider, OPENAI_HOST } from "./key-providers";
 import { hostAppPage, linkHostUser, makePass, sendNotice } from "./host-app";
 import { answerLimble } from "./limble";
@@ -45,6 +46,7 @@ const SITES: Record<string, Answer> = {
   "api.open-meteo.com": answerWeather,
   "api.resend.com": answerResend,
   "fes.directory": answerDirectory,
+  [FES_DATA_HOST]: answerFesData,
   "geocoding-api.open-meteo.com": answerWeather,
   "mcp.limblecmms.com": answerLimble,
   [OPENAI_HOST]: answerKeyProvider,

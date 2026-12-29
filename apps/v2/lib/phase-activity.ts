@@ -71,6 +71,7 @@ export function currentPhase(
         phase.kind === "chart" ||
         phase.kind === "integrationSuggestion" ||
         phase.kind === "question" ||
+        phase.kind === "fes_data" ||
         isFesPhaseKind(phase.kind),
     );
 }
@@ -116,6 +117,8 @@ export function phaseAction(
       return "Drawing a chart";
     case "image":
       return "Making an image";
+    case "fes_data":
+      return "Checking FES Data";
     default:
       return isFesPhaseKind(phase.kind) ? fesPhaseAction(phase.kind) : null;
   }
@@ -194,6 +197,8 @@ export function completedLabel(phase: MessagePhase): string {
       return "Asked you a question";
     case "approval":
       return "Asked for your approval";
+    case "fes_data":
+      return phase.error === undefined ? "Checked FES Data" : "Couldn't get FES Data";
     default:
       return isFesPhaseKind(phase.kind)
         ? fesCompletedLabel(phase.kind, phase.error !== undefined)
