@@ -121,6 +121,7 @@ const SAVES: Record<string, (ids: Ids) => Record<string, unknown>> = {
   "documents:openStreamingDocument": ({ threadId }) => ({ threadId, userId: "bob", format: "markdown" }),
   "fes/phases:drop": () => ({ toolCallId: "call_1" }),
   "fes/phases:finalize": () => ({ toolCallId: "call_1", kind: "fes_listings", error: "No answer." }),
+  "fesData/phases:finalize": () => ({ toolCallId: "call_4", error: "No answer.", contentOffset: 0 }),
   "html:applyHtmlEdits": ({ threadId, htmlId }) => ({ threadId, userId: "bob", htmlId, edits: EDITS }),
   "html:createStreamingHtml": ({ threadId }) => ({ threadId, userId: "bob", kind: "inline" }),
   "inference:addAssistantPhase": () => ({ phase: { kind: "calc", pending: true } }),

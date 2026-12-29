@@ -2,9 +2,9 @@
 
 Kept by the release owner (FESA-53) and updated with each release. Assignments come from the Captain's roster.
 
-Last change: 2026-12-29 05:28 PT.
+Last change: 2026-12-29 05:45 PT.
 
-67 threads: 44 working, 23 stopped. PRs into `fes/cloud-integration`: 9 open, 551 merged, 4 closed.
+67 threads: 44 working, 23 stopped. PRs into `fes/cloud-integration`: 9 open, 552 merged, 4 closed.
 
 ## Releases to production
 
@@ -106,6 +106,7 @@ Last change: 2026-12-29 05:28 PT.
 | 90 | Dec 29, 04:29 | fes-ai#641 count and add up everything a connected app sent, not only the part that fits | `be6bbd4` | Live. All 42 smoke checks pass with nothing new against release 89, and the live styles match a clean build. The tests used a made-up app and a stand-in model, so how well a real model uses the new tool and passes on the warning about a partial list isn't proved. No schema change; it can simply be reverted. |
 | 91 | Dec 29, 04:49 | fes-ai#643 a reply about part of an app's list always says that it is; fes-ai#646 only OpenRouter's own answer says a personal key works; fes-ai#642 the model menu can offer the models on your own plan and keys, switched off; fes-ai#654 tests wait until Settings has stopped scrolling before they press Save key | `2a4993e` | Live. All 42 smoke checks pass with nothing new against release 90, and the live styles match a clean build. The line from #643 was tested with a made-up app and a stand-in model. #646 works at once for people with their own OpenRouter key; no real key was tested, but the answer it expects matches OpenRouter's documentation. The code behind the model menu and the message box was rebuilt for #642, so both should look and work as before. No real plan or key was tested. One new optional field on messages and waiting messages; keep it in a rollback once own keys have been on. |
 | 92 | Dec 29, 05:09 | fes-ai#649 a link from a connected app opens a new private chat with its record attached; fes-ai#658 counts in words also get the line about a list that may be partial; fes-ai#656 chat on your own Grok plan, switched off | `7d38987` | Live. All 42 smoke checks pass with nothing new against release 91, and the live styles match a clean build. No real connected app and no real Grok account was tested. Two new optional fields, on chats and on messages; keep them in a rollback once any row has them. |
+| 93 | Dec 29, 05:28 | fes-ai#648 chat says plainly when an app's admins turned AI off in it, for apps named in a setting that is still empty | `7fb4e4b` | Live. All 42 smoke checks pass with nothing new against release 92, and the live styles match a clean build. No real app was asked. No schema change; it can simply be reverted. |
 
 ## Threads
 
