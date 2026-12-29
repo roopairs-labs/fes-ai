@@ -31,14 +31,22 @@ export function planFetch(ctx: ActionCtx, owner: PlanOwner, send: typeof fetch):
     return await send(input, { ...init, headers, redirect: "manual" });
   };
 
+  const isTokenRefused = async (response: Response) => {
+    if (response.status === 401) return true;
+    const plan = providerFor(provider);
+    if (response.ok || !plan?.refusesToken) return false;
+    const body = await readJsonCapped(response.clone()).catch(() => null);
+    return plan.refusesToken(response.status, body);
+  };
+
   return (async (input: RequestInfo | URL, init?: RequestInit) => {
     const token = await usableToken(ctx, owner);
     let response = await ask(input, init, token);
-    if (response.status === 401) {
+    if (await isTokenRefused(response)) {
       await response.body?.cancel();
       const newer = await usableToken(ctx, owner, token);
       response = await ask(input, init, newer);
-      if (response.status === 401) {
+      if (await isTokenRefused(response)) {
         await response.body?.cancel();
         await dropToken(ctx, owner, newer);
         throw new PlanError(provider, "needs_reconnect");
@@ -52,7 +60,7 @@ export function planFetch(ctx: ActionCtx, owner: PlanOwner, send: typeof fetch):
       throw new PlanError(provider, "no_answer");
     }
     const body = await readJsonCapped(response.clone()).catch(() => null);
-    const refusal = providerFor(provider)?.readRefusal?.(response.status, body);
+    const refusal = providerFor(provider)?.readRefusal?.(response.status, body, response.headers);
     if (!refusal) return response;
     await response.body?.cancel();
     if (refusal.kind === "limit_reached" && refusal.until) {

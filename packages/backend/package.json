@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@ai-sdk/openai": "4.0.11",
+    "@ai-sdk/xai": "4.0.10",
     "@convex-dev/persistent-text-streaming": "^0.3.3",
     "@fes/connectors": "workspace:*",
     "@firecrawl/anydoc": "^0.1.7",

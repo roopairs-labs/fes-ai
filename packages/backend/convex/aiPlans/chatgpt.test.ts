@@ -353,8 +353,8 @@ describe("a reply on the plan", () => {
 describe("which provider answers", () => {
   const names = async (t: T) => (await t.withIdentity({ subject: "ann" }).query(api.aiPlans.connections.list, {})).map((plan) => plan.provider);
 
-  test("only ChatGPT has a way in so far", async () => {
-    expect(await names(setup())).toEqual(["chatgpt"]);
+  test("only ChatGPT and Grok have a way in so far", async () => {
+    expect(await names(setup())).toEqual(["chatgpt", "grok"]);
   });
 
   test("a stand-in with an address that isn't local turns everything off, and asks nobody", async () => {
