@@ -117,8 +117,12 @@ const customerWith = ({ plan, usage, messages }: Customer) => ({
 type Chat = { host: string; key: string; body: string };
 
 /** Both providers and OpenRouter. Listing models says whether a key works, and
- *  `answer` serves the reply. Returns the replies asked for. */
-function providers(answer: (request: { provider: Direct; nth: number }) => Response) {
+ *  `answer` serves the reply, or `onOurs` happens before OpenRouter does.
+ *  Returns the replies asked for. */
+function providers(
+  answer: (request: { provider: Direct; nth: number }) => Response | Promise<Response>,
+  onOurs = async () => {},
+) {
   const chats: Chat[] = [];
   const state = { listing: 200, customer: NOTHING_LEFT };
   /** What was asked of billing beyond reading what someone has. */
@@ -136,7 +140,9 @@ function providers(answer: (request: { provider: Direct; nth: number }) => Respo
     // Titles and other side jobs are not what these tests watch.
     if (!provider && !body.includes('"stream":true')) return Response.json({ error: { message: "No." } }, { status: 400 });
     chats.push({ host, key, body });
-    return provider ? answer({ provider, nth: chats.length }) : openRouterStream();
+    if (provider) return answer({ provider, nth: chats.length });
+    await onOurs();
+    return openRouterStream();
   });
   function answerBilling(pathname: string, body: string) {
     if (pathname.startsWith("/v1/customers")) return Response.json(customerWith(state.customer));
@@ -297,5 +303,77 @@ describe.each(DIRECT)("a model from %s, with a saved key", (provider) => {
     await keysOf(t, "bob", provider).remove();
     expect(await ask(t, MODELS[provider])).toMatchObject({ status: "complete", content: FROM_US });
     expect(chats.map(({ key }) => key)).toEqual([SHARED_KEY, SHARED_KEY, SHARED_KEY]);
+  });
+
+  test("a message that waited while its key was removed says so, and nobody else is asked", async () => {
+    vi.stubEnv("AUTUMN_SECRET_KEY", "fixture-only");
+    const options = { model: MODELS[provider], thinking: false, search: false };
+    let threadId: Id<"threads">;
+    const { t, chats, billed } = await withKey(provider, async () => {
+      if (chats.length === 1) {
+        await t.withIdentity(BOB).mutation(api.messageQueue.enqueue, { threadId, content: "and the freezer", options });
+        await keysOf(t, "bob", provider).remove();
+      }
+      return SAYS[provider].text();
+    });
+    ({ threadId } = await t.withIdentity(BOB).mutation(api.messages.sendUserMessage, { content: "hi", options }));
+    await settle(t);
+
+    const replies = (await t.run((ctx) => ctx.db.query("messages").collect())).filter(({ role }) => role === "assistant");
+    expect(replies).toMatchObject([
+      { status: "complete", content: ANSWER },
+      { status: "error", content: `__MODEL_KEY__:key_gone:${provider}` },
+    ]);
+    expect(chats.map(({ host }) => host)).toEqual([HOSTS[provider]]);
+    expect(billed).toEqual([]);
+  });
+
+  test("a message that waited while a key was saved stays on ours, also when it's tried again", async () => {
+    const options = { model: MODELS[provider], thinking: false, search: false };
+    const t = setup();
+    await addModel(t, MODELS[provider]);
+    let threadId: Id<"threads">;
+    const { chats } = providers(() => SAYS[provider].text(), async () => {
+      if (chats.length > 1) return;
+      await t.withIdentity(BOB).mutation(api.messageQueue.enqueue, { threadId, content: "and the freezer", options });
+      await keysOf(t, "bob", provider).save();
+    });
+    ({ threadId } = await t.withIdentity(BOB).mutation(api.messages.sendUserMessage, { content: "hi", options }));
+    await settle(t);
+    expect(chats.map(({ key }) => key)).toEqual([SHARED_KEY, SHARED_KEY]);
+
+    const replies = (await t.run((ctx) => ctx.db.query("messages").collect())).filter(({ role }) => role === "assistant");
+    expect(replies.map(({ content }) => content)).toEqual([FROM_US, FROM_US]);
+    await t.withIdentity(BOB).mutation(api.messages.resetAssistantMessage, { threadId, messageId: replies[1]!._id });
+    await settle(t);
+    const [, waited] = (await t.run((ctx) => ctx.db.query("messages").collect())).filter(({ role }) => role === "user");
+    await t.withIdentity(BOB).mutation(api.messages.prepareAssistantRetryFromUser, { threadId, userMessageId: waited!._id });
+    await settle(t);
+    expect(await ask(t, MODELS[provider])).toMatchObject({ content: ANSWER });
+    expect(chats.slice(2).map(({ key }) => key)).toEqual([SHARED_KEY, SHARED_KEY, KEYS[provider]]);
+  });
+
+  test("trying a reply again stays with the key until they press Use FES AI", async () => {
+    const { t, chats } = await withKey(provider, () => SAYS[provider].text());
+    const sent = await ask(t, MODELS[provider]);
+    const again = async (onDefaultModel?: "Auto") => {
+      await t.withIdentity(BOB).mutation(api.messages.resetAssistantMessage, {
+        threadId: sent!.threadId, messageId: sent!._id, onDefaultModel,
+      });
+      await settle(t);
+      return await t.run((ctx) => ctx.db.get(sent!._id));
+    };
+    const gone = { status: "error", content: `__MODEL_KEY__:key_gone:${provider}` };
+
+    await keysOf(t, "bob", provider).remove();
+    expect(await again()).toMatchObject(gone);
+    await keysOf(t, "bob", provider).save();
+    expect(await again()).toMatchObject({ status: "complete", content: ANSWER });
+    vi.stubEnv("FES_OWN_KEYS", "");
+    expect(await again()).toMatchObject(gone);
+    expect(chats.map(({ host }) => host)).toEqual([HOSTS[provider], HOSTS[provider]]);
+
+    expect(await again("Auto")).toMatchObject({ status: "complete", content: FROM_US });
+    expect(await again()).toMatchObject({ status: "complete", content: FROM_US });
   });
 });

@@ -13,7 +13,8 @@ export type Step = {
   takes?: number;
   cost?: number;
 } & (
-  /** Text for the person to read. */
+  /** Text for the person to read. "{tool:count}" in it is what the last tool
+   *  gave as its "count". */
   | { text: string }
   /** A tool call. The reply goes on to its next step once the tool answers. */
   | ToolCall
@@ -36,6 +37,19 @@ const replies = new Map<string, { reply: Reply; streamed: number }>();
 
 /** The models that keep nothing they are sent, so a locked chat may use them. */
 const KEEP_NOTHING = ["openai/gpt-5.4-nano", "moonshotai/kimi-k2.6", "x-ai/grok-4.5"];
+
+/** The one model a test can add to the catalog. */
+export const CATALOG_MODEL = "openai/gpt-5.4";
+
+const describeModel = () =>
+  Response.json({
+    data: {
+      id: CATALOG_MODEL,
+      name: "OpenAI: GPT-5.4",
+      architecture: { input_modalities: ["text", "image"], output_modalities: ["text"] },
+      endpoints: [{ context_length: 128_000, supported_parameters: ["tools", "reasoning"] }],
+    },
+  });
 
 export function setReply(reply: Reply) {
   if (!replies.has(reply.to) && replies.size >= 2_000) {
@@ -60,6 +74,7 @@ export async function answerModel(request: Request): Promise<Response> {
   if (pathname === "/api/v1/key") return checkKey(request.headers.get("authorization") ?? "");
   if (pathname === "/api/v1/models") return Response.json({ data: KEEP_NOTHING.map((id) => ({ id })) });
   if (pathname === "/api/v1/images") return answerPictures(request);
+  if (pathname === `/api/v1/models/${CATALOG_MODEL}/endpoints`) return describeModel();
   if (pathname !== "/api/v1/chat/completions") return refusal(404, "No stand-in for this.");
 
   const { model, stream, messages }: ChatRequest = await request.json();
@@ -88,8 +103,12 @@ export async function answerModel(request: Request): Promise<Response> {
     : reply?.steps[answered] ?? { text: "No test wrote a reply to this message." };
   if (match) match.streamed++;
   if (step.wait) await new Promise((done) => setTimeout(done, step.wait));
-  return play(model, step);
+  const lastResult = textOf(messages.findLast(({ role }) => role === "tool")?.content);
+  return play(model, "text" in step ? { ...step, text: withResults(step.text, lastResult) } : step);
 }
+
+const withResults = (text: string, result: string) =>
+  text.replace(/\{tool:(\w+)\}/g, (_, name: string) => new RegExp(`"${name}":"?([^",}]+)`).exec(result)?.[1] ?? `no ${name}`);
 
 const checkedKeys = new Set<string>();
 

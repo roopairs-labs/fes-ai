@@ -23,6 +23,7 @@ import {
   MAX_MESSAGE_BYTES,
   messageByteLength,
 } from "./messageLimits";
+import { ownKeyFor } from "./modelKeys/sentOn";
 import { resolveSendModel } from "./models";
 import {
   appendUserTurn,
@@ -841,6 +842,7 @@ export const sendUserMessage = mutationGeneric({
         now,
         appRecordThreadId,
         sentAs: { clientSendId, typed },
+        ownKey: await ownKeyFor(ctx, userId, model),
       },
     );
 
@@ -1077,8 +1079,12 @@ export const resetAssistantMessage = mutationGeneric({
   args: {
     threadId: v.id("threads"),
     messageId: v.id("messages"),
+    /** "Use FES AI for this chat": run a failed reply again on FES AI's own
+     *  model. "Fast" is the free plan's. It can name nothing else, so this never
+     *  moves a reply onto someone's plan or key. */
+    onDefaultModel: v.optional(v.union(v.literal("Auto"), v.literal("Fast"))),
   },
-  handler: async (ctx, { threadId, messageId }) => {
+  handler: async (ctx, { threadId, messageId, onDefaultModel }) => {
     const now = Date.now();
     const { thread } = await getOwnedThread(ctx, threadId);
     refuseIfLocked(thread);
@@ -1088,6 +1094,10 @@ export const resetAssistantMessage = mutationGeneric({
     // A second reset would mint another stream and schedule a second,
     // separately billed turn over the same row.
     if (message.status && LIVE_ASSISTANT_STATUSES.has(message.status)) {
+      return { assistantId: messageId, streamId: message.streamId };
+    }
+    // Only a failed reply moves, so a late second press sends nothing again.
+    if (onDefaultModel && message.status !== "error") {
       return { assistantId: messageId, streamId: message.streamId };
     }
     await reopenTurn(ctx, thread, message);
@@ -1107,9 +1117,11 @@ export const resetAssistantMessage = mutationGeneric({
       // skeleton doesn't sit above a stale picture.
       attachments: [],
       streamId,
-      model: message.model ?? "Auto",
-      thinking: message.thinking ?? false,
+      model: onDefaultModel ?? message.model ?? "Auto",
+      // The free plan's model never thinks.
+      thinking: onDefaultModel === "Fast" ? false : (message.thinking ?? false),
       search: message.search ?? false,
+      ...(onDefaultModel ? { ownKey: undefined } : {}),
       usageCost: 0,
       ...resetUsageFunding,
       addedMemoryIds: [],
@@ -1120,6 +1132,7 @@ export const resetAssistantMessage = mutationGeneric({
 
     await ctx.db.patch(threadId, {
       updatedAt: now,
+      ...(onDefaultModel ? { model: onDefaultModel } : {}),
     });
 
     await scheduleAssistantTurn(ctx, { streamId, userId: message.userId });

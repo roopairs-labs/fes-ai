@@ -64,6 +64,7 @@ const LISTED: Readonly<Record<string, readonly string[]>> = {
   "reached in convex/membership/membership.test.ts": ["membership/invites:accept", "membership/invites:preview"],
   "reached in convex/membership/pagination.test.ts": ["threads:runningThreadIds"],
   "reached in convex/membership/scanSignIn.test.ts": ["integrationScan:finishScanSignIn"],
+  "reached in convex/modelKeys/menu.test.ts": ["modelKeys/menu:list"],
   "reached in convex/membership/skillInstall.test.ts": ["skillStore:install"],
   "reached in convex/procurement/orders.test.ts": ["procurement:chatReceipt", "procurement:manualReceipt"],
   "reached in convex/serviceRequests/requests.test.ts": [
@@ -84,6 +85,12 @@ const LISTED: Readonly<Record<string, readonly string[]>> = {
     "slots:imageAccess",
   ],
   "reached in convex/workspaceModules/workspaceModules.test.ts": ["procurement:overview"],
+  "reached in convex/workspaceModelKeys.test.ts": [
+    "workspaceModelKeys/manage:settings",
+    "workspaceModelKeys/manage:save",
+    "workspaceModelKeys/manage:recheck",
+    "workspaceModelKeys/manage:remove",
+  ],
 };
 
 /** An answer with the caller's own identity, ids and numbers taken out. */

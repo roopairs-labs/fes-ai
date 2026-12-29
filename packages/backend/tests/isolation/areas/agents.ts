@@ -18,6 +18,7 @@ const DESCRIPTION = "Orders parts, and asks first.";
 const CALL = { tool: "create_order", arguments: '{"part":"fan motor"}' };
 const ACTION = { ...CALL, integration: "Parts desk" };
 const FROM_THE_TURN = { ownOnly: ["userId"] };
+const CURRENT_VALUES = '[{"path":["part"],"value":"filter"}]';
 
 /** Agents, and the actions they may take only once someone says yes. */
 export const agents = defineArea({
@@ -58,6 +59,7 @@ export const agents = defineArea({
     const chat = await addChat("Compressor", agent);
     const { running, streamId } = await addRunningReply(ctx, side, chat);
     const approved = await ask(chat, running, { status: "approved", decidedAt: NOW });
+    const approvedWithCurrent = await ask(chat, running, { status: "approved", decidedAt: NOW, currentValues: CURRENT_VALUES });
     const sending = await ask(chat, running, { status: "used", decidedAt: NOW, usedAt: NOW, continuationStreamId: streamId });
 
     // Everyone has the starters, so only the chat itself can close this one.
@@ -69,7 +71,7 @@ export const agents = defineArea({
     await ask(plainChat, plain.running, { agentKey: PLAIN_CHAT_APPROVAL_KEY, agentRevision: undefined, idempotencyKey: askedAs });
 
     return {
-      agent, otherAgent, server, serverRevision, waiting, chat, starterChat, running, approved, sending,
+      agent, otherAgent, server, serverRevision, waiting, chat, starterChat, running, approved, approvedWithCurrent, sending,
       plainChat, plainReply: plain.running, plainStream: plain.streamId, askedAs,
     };
   },
@@ -96,7 +98,7 @@ export const agents = defineArea({
       internal.agentApprovals.requestApproval,
       (side) => ({
         ...ACTION, userId: side.me.userId, threadId: side.chat, assistantId: side.running, agentKey: side.agent,
-        serverId: side.server, serverRevision: side.serverRevision,
+        serverId: side.server, serverRevision: side.serverRevision, currentValues: CURRENT_VALUES,
       }),
       { ...FROM_THE_TURN, when: "for an agent" },
     ),
@@ -121,8 +123,8 @@ export const agents = defineArea({
     on.mutation(
       internal.agentApprovals.consumeApproval,
       (side) => ({
-        ...CALL, userId: side.me.userId, threadId: side.chat, approvalId: side.approved, agentKey: side.agent,
-        serverId: side.server, serverRevision: side.serverRevision, now: NOW,
+        ...CALL, userId: side.me.userId, threadId: side.chat, approvalId: side.approvedWithCurrent, agentKey: side.agent,
+        serverId: side.server, serverRevision: side.serverRevision, now: NOW, currentValues: CURRENT_VALUES,
       }),
       { ...FROM_THE_TURN, when: "at a given time" },
     ),

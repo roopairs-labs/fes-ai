@@ -3,7 +3,9 @@ import type { Tool } from "ai";
 import { ACCESS_ENDED_TOOL_RESULT } from "../inference/accessGuard";
 import { isFesToolName } from "../fes/kinds";
 import { LOCATOR_TOOL_NAME } from "../fes/locatorTypes";
+import { READ_APP_ANSWER_NAME } from "../inference/appAnswers/notes";
 import type { McpCallAuthorizer, McpCallOutcome } from "../inference/mcp";
+import { currentValuesForCall, MAX_CURRENT_VALUES_CHARS } from "./approvalCurrentValues";
 import {
   type AppSays,
   appSays,
@@ -72,7 +74,7 @@ export function isToolAllowedForAgent(
     }
     if (GRANT_TOOLS[grant].includes(toolName)) return true;
   }
-  if (toolName === MCP_LIST_TOOLS || toolName === MCP_CALL_TOOL) {
+  if (toolName === MCP_LIST_TOOLS || toolName === MCP_CALL_TOOL || toolName === READ_APP_ANSWER_NAME) {
     return agent.tools.integrations.length > 0;
   }
   return false;
@@ -226,6 +228,7 @@ export type GatedAction = {
   tool: string;
   /** Canonical JSON (sorted keys) of the call's arguments. */
   arguments: string;
+  currentValues?: string;
   /** What it would do, in plain words, for the card (describeGatedCall). */
   actions: string[];
   /** Where each of those lines comes from. */
@@ -404,7 +407,14 @@ export function createApprovalGate(deps: ApprovalGateDeps): McpCallAuthorizer {
     if (deps.incognito) {
       return block("Blocked: no actions in incognito chats", incognitoRefusal(named));
     }
-    const described = describeGatedCall(server, tool.name, rawArguments);
+    const currentValues = currentValuesForCall(tool.approvalCurrentValues, args, canonicalArguments);
+    if (currentValues && currentValues.length > MAX_CURRENT_VALUES_CHARS) {
+      return block(
+        "Blocked: the app reported too much information to review",
+        cannotAskRefusal(named, "The app reported too much information about the current values to show it all. Ask for a smaller change."),
+      );
+    }
+    const described = describeGatedCall(server, tool.name, args);
     // Our own words need nothing next to them, and the dispatcher's description
     // is about batches, not about what this one does.
     const ownWords = described.wording.every((wording) => wording === "reads" || wording === "ours");
@@ -414,6 +424,7 @@ export function createApprovalGate(deps: ApprovalGateDeps): McpCallAuthorizer {
       serverId: server.id,
       serverRevision: server.revision,
       arguments: args,
+      ...(currentValues ? { currentValues } : {}),
       ...described,
       ...(says ? { appSays: says } : {}),
       ...(toolCallId ? { toolCallId } : {}),

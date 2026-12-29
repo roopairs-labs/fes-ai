@@ -4,6 +4,7 @@ import { PersistentTextStreaming } from "@convex-dev/persistent-text-streaming";
 import { components, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
+import type { DirectProvider } from "./inference/directNames";
 import { isApproved } from "./integrationListing";
 import { profileFor } from "./membership/guard";
 import {
@@ -336,6 +337,7 @@ export async function appendUserTurn(
     appRecordThreadId,
     copied = false,
     sentAs,
+    ownKey,
   }: {
     threadId: Id<"threads">;
     userId: string;
@@ -355,6 +357,8 @@ export async function appendUserTurn(
     copied?: boolean;
     /** What the sending tab said about this send. */
     sentAs?: SentAs;
+    /** Whose saved key the reply is for (modelKeys/sentOn.ts). */
+    ownKey?: DirectProvider | null;
   },
 ) {
   const row = userMessageRow({
@@ -393,6 +397,7 @@ export async function appendUserTurn(
     model,
     thinking: options?.thinking ?? false,
     search: options?.search ?? false,
+    ...(ownKey === undefined ? {} : { ownKey }),
     ...(appRecordThreadId ? { appRecordThreadId } : {}),
     // The reply carries its send's id too: findSentTurn matches on it,
     // since two sends in the same ms interleave their rows (user rows at

@@ -18,6 +18,8 @@ import type { ChartSpec } from "./chart-spec";
 import type { AppSays, Wording } from "@whirl/backend/convex/agentKit/plainWords";
 import type { LocatorResult } from "@whirl/backend/convex/fes/locatorTypes";
 import type { FesResult } from "@whirl/backend/convex/fes/schemas";
+import { readPlanSentinel, type PlanProblem } from "@whirl/backend/convex/aiPlans/problems";
+import type { AiPlanProvider } from "@whirl/backend/convex/aiPlans/tables";
 import { MODEL_KEY_PROVIDERS } from "@whirl/backend/convex/modelKeys/providers";
 import type { ModelKeyProvider } from "@whirl/backend/convex/modelKeys/tables";
 import type { StoreSearchResult } from "@whirl/backend/convex/storeSearch/types";
@@ -34,7 +36,8 @@ import {
   updateLoadedPages,
   type PagedStore,
 } from "./paged-lists";
-import { isCustomModelKey, type ThinkingLevel } from "./models";
+import { wireModel, type DefaultModel, type ThinkingLevel } from "./models";
+import { setModelPref } from "./model-pref";
 import { newClientSendId } from "./client-send-id";
 import type { EditedTags } from "./edited-tags";
 import { reportFrontendPerformance } from "./performance";
@@ -168,6 +171,7 @@ export type MessagePhase = {
   approvalId?: string;
   agentName?: string;
   arguments?: string;
+  currentValues?: string;
   actions?: string[];
   /* Where each of those lines comes from, and what the app itself says about
      the tool (convex/agentKit/plainWords.ts). */
@@ -279,13 +283,15 @@ export type ModelKeyProblem =
   | "no_key"
   | "locked_no_key"
   | "key_invalid"
-  | "key_unverified";
+  | "key_unverified"
+  | "key_gone";
 export type FreeCapReason = "user" | "workspace" | "global";
 
 export type MessageError =
   | { kind: "gate"; feature: string }
   | { kind: "overload" }
   | { kind: "model_key"; problem: ModelKeyProblem; provider: ModelKeyProvider }
+  | { kind: "ai_plan"; problem: PlanProblem; provider: AiPlanProvider }
   | { kind: "free_cap"; reason: FreeCapReason }
   | { kind: "generic"; detail?: string };
 
@@ -310,6 +316,8 @@ export function parseMessageError(content: string): MessageError {
     };
   }
   if (content === OVERLOAD_SENTINEL) return { kind: "overload" };
+  const plan = readPlanSentinel(content);
+  if (plan) return { kind: "ai_plan", ...plan };
   if (content.startsWith(MODEL_KEY_SENTINEL_PREFIX)) {
     const [problem, named] = content.slice(MODEL_KEY_SENTINEL_PREFIX.length).split(":");
     return {
@@ -318,7 +326,8 @@ export function parseMessageError(content: string): MessageError {
       problem:
         problem === "locked_no_key" ||
         problem === "key_invalid" ||
-        problem === "key_unverified"
+        problem === "key_unverified" ||
+        problem === "key_gone"
           ? problem
           : "no_key",
     };
@@ -602,15 +611,6 @@ export type SendMessageArgs = {
   agentId?: string;
 };
 
-const WIRE_MODEL_KEYS = ["Auto", "Fast", "Basic", "Max", "Image"] as const;
-
-/* Catalog slugs ride verbatim; anything else must be a known tier key or
-   it folds to Auto before it ever leaves the tab. */
-function wireModel(model: string): string {
-  if (isCustomModelKey(model)) return model;
-  return WIRE_MODEL_KEYS.find((key) => key === model) ?? "Auto";
-}
-
 type TranscriptArgs = { threadId: string; paginationOpts: unknown };
 const transcriptStore = (store: OptimisticLocalStore) =>
   store as unknown as PagedStore<TranscriptArgs, ChatMessage>;
@@ -860,13 +860,17 @@ export function useMessageActions() {
     [sendUserMessage],
   );
 
-  /* Wipe an errored/stopped reply and run it again on a fresh stream. */
+  /* Wipe an errored/stopped reply and run it again on a fresh stream. With
+     `onDefaultModel` it runs on FES AI's own model, and the composer's pick
+     goes there too, for this chat only. */
   const retryAssistant = useCallback(
-    async (threadId: string, messageId: string) => {
+    async (threadId: string, messageId: string, onDefaultModel?: DefaultModel) => {
       await resetAssistantMessage({
         threadId: threadId as Id<"threads">,
         messageId: messageId as Id<"messages">,
+        ...(onDefaultModel ? { onDefaultModel } : {}),
       });
+      if (onDefaultModel) setModelPref(onDefaultModel, { explicit: false });
       captureEvent(ANALYTICS_EVENTS.generationRetried);
     },
     [resetAssistantMessage],
