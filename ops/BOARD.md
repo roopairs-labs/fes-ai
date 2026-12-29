@@ -2,9 +2,9 @@
 
 Kept by the release owner (FESA-53) and updated with each release. Assignments come from the Captain's roster.
 
-Last change: 2026-12-29 10:42 PT.
+Last change: 2026-12-29 11:21 PT.
 
-67 threads: 44 working, 23 stopped. PRs into `fes/cloud-integration`: 10 open, 573 merged, 4 closed.
+67 threads: 44 working, 23 stopped. PRs into `fes/cloud-integration`: 6 open, 578 merged, 4 closed.
 
 ## Releases to production
 
@@ -115,6 +115,7 @@ Last change: 2026-12-29 10:42 PT.
 | 99 | Dec 29, 08:35 | fes-ai#672 a chat opened from an app record keeps changes to that record (no app set up yet); fes-ai#670 Reconnect is offered before a reply when an app ended the sign-in (no app set up yet); fes-ai#669 pause, order and limits for your own AI plans and keys (switched off); fes-ai#659 FES Data contract draft.2 (switched off) | `5f9fc83` | Live. All 42 smoke checks pass with nothing new against release 98, and the live styles match a clean build. Nothing changes for people until an app is configured or a switch is on. Once used, keep `aiPlanOrders`, `pausedAt`, `usage`, `allowOwnConnections`, the `openrouter` own-key value and `signInOffered` in the schema. |
 | 100 | Dec 29, 09:16 | fes-ai#682 and #685 an app's marked block can be fenced, and tools that answer without a block can be named (no app set up yet); fes-ai#680 FES AI's notes to the model are kept out of documents, pages and charts; fes-ai#677 answered approval notes are folded and the leave-page warning only shows for unsaved work | `7552997` | Live. All 42 smoke checks pass with nothing new against release 99, and the live styles match a clean build. Built from main plus these PRs; fes-ai#681 ships later. No schema change; it can simply be reverted. |
 | 101 | Dec 29, 09:56 | fes-ai#681 approval cards compare only against approved reads (no app set up yet); fes-ai#683 what happens when your own plan or key runs out (switched off); fes-ai#686 the card says when the app answered with an error; fes-ai#689 field approvals can be limited to single-record actions (no app set up yet) | `a496daf` | Live. All 42 smoke checks pass with nothing new against release 100, and the live styles match a clean build. Schema only added. If reverted, keep `readRecordKey`, `readRecordAt`, `readRecordValues`, `readWorkspaceId` and their index, `scopeKey`, `switched`, `whenRunOut`, and `answeredError` and `ended` on cards and steps. Main's first CI run was cut off by the 20-minute limit with no failed test; that one job was re-run once, with the Captain's yes. |
+| 102 | Dec 29, 10:58 | fes-ai#687 a list an app cut short is never treated as complete (no app set up yet); fes-ai#694 typed document text counts as unsaved until the server has it; fes-ai#691 test fixes and 30 minutes for the browser jobs | `e156fb7` | Live. All 42 smoke checks pass with nothing new against release 101, and the live styles match a clean build. No schema change; it can simply be reverted. |
 
 ## Threads
 

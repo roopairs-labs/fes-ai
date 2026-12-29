@@ -1,3 +1,4 @@
+import { renewalSaysAiOff } from "../connectedApps/aiOffAnswer";
 import { isComposioMcpUrl } from "../connectors/composioApi";
 import { decryptSecret, encryptSecret } from "./crypto";
 import type { McpHeader, McpServerConfig } from "./mcp";
@@ -49,10 +50,11 @@ export type StoredMcpServer = {
 };
 
 /** A server that was left out of one use: its sign-in has expired or couldn't
- *  be renewed this time, or it was disconnected, paused or changed since the
- *  reply started (connectors/stillConnected.ts). */
+ *  be renewed this time, AI is turned off in the app, or it was disconnected,
+ *  paused or changed since the reply started (connectors/stillConnected.ts). */
 export type SkippedMcpServer = { id: string; name: string } & (
   | { signIn: "expired" | "not-renewed" }
+  | { aiOff: true }
   | { gone: true }
 );
 
@@ -181,6 +183,11 @@ export async function resolveMcpServerConfigs(
           // Access ended or the turn stopped: not a dead grant. Say nothing
           // about the row and stop resolving.
           if (isAccessDenial(error) || signal?.aborted) throw error;
+          // The app's own code for that, so the sign-in stays as it was.
+          if (renewalSaysAiOff(server.url, error)) {
+            onSkipped?.({ id: server.id, name: server.name, aiOff: true });
+            return null;
+          }
           // Only an OAuth error answer (invalid_grant and the like) proves
           // the grant is gone for good, so only that asks for a reconnect.
           if (error instanceof TokenRequestRejectedError) {
