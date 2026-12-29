@@ -20,6 +20,7 @@ export const workspaceEventValidator = v.union(
   v.object({ kind: v.literal("invite_cancelled"), ...invited }),
   v.object({ kind: v.literal("module_switched"), ...person, module: moduleKeyValidator, on: v.boolean() }),
   v.object({ kind: v.literal("workspace_renamed"), from: v.string(), to: v.string() }),
+  v.object({ kind: v.literal("own_connections_switched"), on: v.boolean() }),
 );
 
 export type WorkspaceEvent = Infer<typeof workspaceEventValidator>;

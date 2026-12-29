@@ -2,6 +2,7 @@ import { v } from "convex/values";
 import { Autumn } from "autumn-js";
 
 import { internal } from "../_generated/api";
+import { holdOn } from "../aiPlans/controls";
 import { internalMutation, type ActionCtx, type MutationCtx } from "../_generated/server";
 import { isPaidCustomer } from "../inference/billing";
 import type { ResolvedModelKey } from "../modelKeys/resolve";
@@ -69,5 +70,5 @@ export async function freeJobsUsedUp(ctx: MutationCtx, free: FreeJob): Promise<b
       q.eq("userId", free.userId).eq("provider", "openrouter"),
     )
     .unique();
-  return ownKey?.status !== "valid";
+  return ownKey?.status !== "valid" || (await holdOn(ctx, free.userId, ownKey)) !== null;
 }

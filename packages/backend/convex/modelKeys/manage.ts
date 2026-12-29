@@ -8,6 +8,13 @@ import {
   type QueryCtx,
 } from "../_generated/server";
 import {
+  hasControls,
+  holdOn,
+  workspaceAllows,
+  WORKSPACE_OFF_MESSAGE,
+  type Hold,
+} from "../aiPlans/controls";
+import {
   decryptSecret,
   encryptSecret,
   isKeyringConfigured,
@@ -33,6 +40,7 @@ export type ModelKeyView = {
   status: ModelKeyStatus;
   verifiedAt?: number;
   createdAt: number;
+  paused?: true;
 };
 
 export type ModelKeySettings = {
@@ -43,12 +51,16 @@ export type ModelKeySettings = {
   deploymentKey: boolean;
   /** MODEL_KEY_ENCRYPTION_KEY is set, so keys can be saved at all. */
   canStore: boolean;
+  /** A saved key can be paused here. */
+  canPause?: true;
+  /** Their workspace doesn't let them use keys of their own. */
+  workspaceOff?: true;
 };
 
 function toView(
   row: Pick<
     Doc<"userModelKeys">,
-    "provider" | "last4" | "status" | "verifiedAt" | "createdAt"
+    "provider" | "last4" | "status" | "verifiedAt" | "createdAt" | "pausedAt"
   >,
 ): ModelKeyView {
   return {
@@ -57,6 +69,7 @@ function toView(
     status: row.status,
     verifiedAt: row.verifiedAt,
     createdAt: row.createdAt,
+    ...(row.pausedAt === undefined ? {} : { paused: true }),
   };
 }
 
@@ -121,12 +134,16 @@ export const settings = query({
   handler: async (ctx, { provider }): Promise<ModelKeySettings | null> => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity || !isKeyProviderOn(provider)) return null;
-    const row = await findKey(ctx, identity.subject, provider);
+    const { subject: userId } = identity;
+    const row = await findKey(ctx, userId, provider);
+    const controls = hasControls(userId);
     return {
-      key: row ? toView(row) : null,
+      key: row ? toView(controls ? row : { ...row, pausedAt: undefined }) : null,
       providers: providersOn(),
       deploymentKey: Boolean(process.env.OPENROUTER_API_KEY),
       canStore: isKeyringConfigured("modelKeys"),
+      ...(controls ? { canPause: true as const } : {}),
+      ...(controls && !(await workspaceAllows(ctx, userId)) ? { workspaceOff: true as const } : {}),
     };
   },
 });
@@ -141,6 +158,8 @@ export const save = action({
     const userId = await requireUserId(ctx);
     requireSwitchedOn(provider);
     requireKeyring();
+    const allowed: boolean = await ctx.runQuery(internal.aiPlans.controls.allowedByWorkspace, { userId });
+    if (!allowed) throw new ConvexError(WORKSPACE_OFF_MESSAGE);
     const key = parsePastedKey(provider, apiKey);
 
     const removals: number = await ctx.runQuery(internal.modelKeys.manage.removals, {
@@ -161,6 +180,7 @@ export const save = action({
       status: check === "valid" ? "valid" : "unverified",
       removals,
     });
+    if (saved === "workspace_off") throw new ConvexError(WORKSPACE_OFF_MESSAGE);
     if (saved === "removed") {
       throw new ConvexError(
         `You removed your ${name} key while we checked the new one, so we didn't save it. Paste it again if you want to use it.`,
@@ -187,6 +207,8 @@ export const recheck = action({
       provider,
     });
     if (!row) throw new ConvexError(`There's no saved key to check for ${name}.`);
+    if (row.held === "workspace_off") throw new ConvexError(WORKSPACE_OFF_MESSAGE);
+    if (row.held === "paused") throw new ConvexError(`Resume your ${name} key to check it.`);
 
     let key: string;
     try {
@@ -210,6 +232,20 @@ export const recheck = action({
     /* The row says it was turned down. Only this says why. */
     if (check === "not_allowed") throw new ConvexError(refusalMessage(provider, check));
     return view;
+  },
+});
+
+/** Turns a saved key off, or on again, without touching it. */
+export const setPaused = mutation({
+  args: { provider: modelKeyProvider, paused: v.boolean() },
+  handler: async (ctx, { provider, paused }): Promise<null> => {
+    const userId = await requireUserId(ctx);
+    if (!hasControls(userId)) return null;
+    const row = await findKey(ctx, userId, provider);
+    if (row && (row.pausedAt !== undefined) !== paused) {
+      await ctx.db.patch(row._id, { pausedAt: paused ? Date.now() : undefined });
+    }
+    return null;
   },
 });
 
@@ -246,22 +282,26 @@ export const keyForResolver = internalQuery({
     keyCipher: string;
     status: ModelKeyStatus;
     verifiedAt?: number;
+    held?: Hold;
   } | null> => {
     const row = await findKey(ctx, userId, provider);
-    return row
-      ? {
-          _id: row._id,
-          keyCipher: row.keyCipher,
-          status: row.status,
-          verifiedAt: row.verifiedAt,
-        }
-      : null;
+    if (!row) return null;
+    const held = await holdOn(ctx, userId, row);
+    return {
+      _id: row._id,
+      keyCipher: row.keyCipher,
+      status: row.status,
+      verifiedAt: row.verifiedAt,
+      ...(held ? { held } : {}),
+    };
   },
 });
 
 /** Insert or replace the user's key for a provider (one row per pair). Nothing
- *  is saved when an unverified key would replace a working one ("kept"), or
- *  when they removed theirs since `removals` was read ("removed"). */
+ *  is saved when an unverified key would replace a working one ("kept"), when
+ *  they removed theirs since `removals` was read ("removed"), or when their
+ *  workspace stopped allowing it ("workspace_off"). A paused key that is
+ *  replaced stays paused. */
 export const storeKey = internalMutation({
   args: {
     userId: v.string(),
@@ -271,7 +311,8 @@ export const storeKey = internalMutation({
     status: modelKeyStatus,
     removals: v.number(),
   },
-  handler: async (ctx, { removals, ...args }): Promise<ModelKeyView | "kept" | "removed"> => {
+  handler: async (ctx, { removals, ...args }): Promise<ModelKeyView | "kept" | "removed" | "workspace_off"> => {
+    if (!(await workspaceAllows(ctx, args.userId))) return "workspace_off";
     const removed = await findRemovals(ctx, args.userId, args.provider);
     if ((removed?.count ?? 0) !== removals) return "removed";
     const existing = await findKey(ctx, args.userId, args.provider);
@@ -281,6 +322,7 @@ export const storeKey = internalMutation({
       ...args,
       verifiedAt: args.status === "unverified" ? undefined : now,
       createdAt: now,
+      ...(existing?.pausedAt === undefined ? {} : { pausedAt: existing.pausedAt }),
     };
     if (existing) {
       await ctx.db.replace(existing._id, fields);

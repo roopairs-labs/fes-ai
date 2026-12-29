@@ -34,6 +34,8 @@ export const modelKeyTables = {
     last4: v.string(),
     status: modelKeyStatus,
     verifiedAt: v.optional(v.number()),
+    /** Set while the person has turned it off without removing it. */
+    pausedAt: v.optional(v.number()),
     createdAt: v.number(),
   }).index("by_userId_and_provider", ["userId", "provider"]),
   /* How many times each person has removed an OpenAI or Anthropic key. A save

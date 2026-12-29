@@ -119,8 +119,9 @@ export function standInFor(provider: AiPlanProvider): PlanProvider | null {
       const answer = await post("revoke", { token }, REFRESH_TIMEOUT_MS);
       return answer?.ok === true;
     },
-    /* It says no the way ChatGPT does. */
+    /* It says no the way ChatGPT does, and as ChatGPT it says what is used. */
     readRefusal: chatgpt.readRefusal,
+    ...(provider === "chatgpt" ? { readUsage: chatgpt.readUsage } : {}),
     listModels: async () => MODELS,
   };
 }

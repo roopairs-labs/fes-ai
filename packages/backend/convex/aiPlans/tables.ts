@@ -36,6 +36,26 @@ export type SignInFailure = Infer<typeof signInFailure>;
 export const revocable = v.union(v.literal("access"), v.literal("refresh"));
 export type Revocable = Infer<typeof revocable>;
 
+/** How much of one of the plan's limits is used, as the provider last said. */
+export const usageWindow = v.object({
+  usedPercent: v.number(),
+  resetsAt: v.number(),
+  /** How long the limit runs, when the provider says. */
+  windowMinutes: v.optional(v.number()),
+});
+export type UsageWindow = Infer<typeof usageWindow>;
+
+/** Everyone a plan or a key can be from, each at most once per person. */
+export const connectionProvider = v.union(
+  v.literal("chatgpt"),
+  v.literal("grok"),
+  v.literal("claude"),
+  v.literal("openrouter"),
+  v.literal("openai"),
+  v.literal("anthropic"),
+);
+export type ConnectionProvider = Infer<typeof connectionProvider>;
+
 export const planModel = v.object({
   id: v.string(),
   name: v.string(),
@@ -62,6 +82,9 @@ export const aiPlanTables = {
     limitedUntil: v.optional(v.number()),
     /** The models it can use, and when the provider last said so (models.ts). */
     models: v.optional(v.object({ list: v.array(planModel), checkedAt: v.number() })),
+    /** Set while the person has turned it off without disconnecting. */
+    pausedAt: v.optional(v.number()),
+    usage: v.optional(v.array(usageWindow)),
     createdAt: v.number(),
   }).index("by_userId_and_provider", ["userId", "provider"]),
 
@@ -92,6 +115,12 @@ export const aiPlanTables = {
     wording: v.string(),
     agreedAt: v.number(),
   }).index("by_userId_and_provider_and_wording", ["userId", "provider", "wording"]),
+
+  /* The order someone arranged their plans and keys in (order.ts). */
+  aiPlanOrders: defineTable({
+    userId: v.string(),
+    order: v.array(connectionProvider),
+  }).index("by_userId", ["userId"]),
 
   /* Tokens whose connection is gone, until the provider has revoked them
      (revoke.ts). Nothing else reads this table, so they can't be used. */

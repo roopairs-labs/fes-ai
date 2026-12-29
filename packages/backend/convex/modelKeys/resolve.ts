@@ -2,26 +2,30 @@ import { ConvexError } from "convex/values";
 
 import { internal } from "../_generated/api";
 import type { ActionCtx } from "../_generated/server";
+import type { Hold } from "../aiPlans/controls";
 import { decryptSecret } from "../inference/crypto";
 import { checkKey } from "./check";
 import type { ModelKeyProvider, ModelKeyStatus } from "./tables";
 
 /* Which OpenRouter key serves a request. One rule, used by every caller that
    runs a model on a user's behalf:
-     1. the user's own key, if OpenRouter accepted it;
+     1. the user's own key, if OpenRouter accepted it and it isn't turned off;
      2. else the deployment's OPENROUTER_API_KEY, if set;
      3. else a reason the caller turns into "add a key in Settings". */
 
 export type StoredUserKey =
   | { status: "valid"; apiKey: string }
-  | { status: Exclude<ModelKeyStatus, "valid"> };
+  /** A turned off one is never read (aiPlans/controls.ts). */
+  | { status: Exclude<ModelKeyStatus, "valid"> | Hold };
 
 export type ModelKeyProblem =
   | "no_key"
   /** No key of their own, and the shared one doesn't serve locked chats. */
   | "locked_no_key"
   | "key_invalid"
-  | "key_unverified";
+  | "key_unverified"
+  | "key_paused"
+  | "key_workspace_off";
 
 export type ResolvedModelKey =
   | { ok: true; apiKey: string; source: "user" | "deployment" }
@@ -41,10 +45,7 @@ export function pickOpenRouterKey({
     return { ok: true, apiKey: deploymentKey, source: "deployment" };
   }
   if (!userKey) return { ok: false, problem: "no_key" };
-  return {
-    ok: false,
-    problem: userKey.status === "invalid" ? "key_invalid" : "key_unverified",
-  };
+  return { ok: false, problem: `key_${userKey.status}` };
 }
 
 const PROBLEM_MESSAGES: Record<ModelKeyProblem, string> = {
@@ -55,6 +56,8 @@ const PROBLEM_MESSAGES: Record<ModelKeyProblem, string> = {
     "OpenRouter turned down your saved key. Update it in Settings > Models to keep chatting.",
   key_unverified:
     "We couldn't check your OpenRouter key yet. Open Settings > Models and check it again.",
+  key_paused: "Your OpenRouter key is paused. Resume it in Settings > Models to keep chatting.",
+  key_workspace_off: "Your workspace turned off using your own OpenRouter key.",
 };
 
 export function modelKeyProblemMessage(problem: ModelKeyProblem): string {
@@ -81,8 +84,8 @@ export function modelKeySentinel(
   return `${MODEL_KEY_SENTINEL_PREFIX}${problem}${whose}`;
 }
 
-/** What is wrong with the key this person saved. Null when it works, or when
- *  they never saved one. For a caller the shared key can't serve. */
+/** Why the key this person saved isn't used. Null when it is, or when they
+ *  never saved one. For a caller the shared key can't serve. */
 export async function savedKeyProblem(
   ctx: Pick<ActionCtx, "runQuery">,
   userId: string,
@@ -91,6 +94,7 @@ export async function savedKeyProblem(
     userId,
     provider: "openrouter",
   });
+  if (row?.held) return `key_${row.held}`;
   return row && row.status !== "valid" ? `key_${row.status}` : null;
 }
 
@@ -110,6 +114,7 @@ export async function loadSavedKey(
     provider,
   });
   if (!row) return null;
+  if (row.held) return { status: row.held };
   const checkedAgo = Date.now() - (row.verifiedAt ?? 0);
   if (row.status === "invalid" && checkedAgo < RECHECK_INVALID_AFTER_MS) {
     return { status: "invalid" };

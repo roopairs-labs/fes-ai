@@ -53,6 +53,8 @@ export const PERMISSIONS = {
     changeRole: "admin",
     remove: "admin",
     renameWorkspace: "admin",
+    /** Say whether members may use AI plans and keys of their own. */
+    setOwnConnections: "admin",
     /** Invite, promote, demote or remove an owner. */
     manageOwners: "owner",
     /** Turn Orders or Requests on or off for a member. */
