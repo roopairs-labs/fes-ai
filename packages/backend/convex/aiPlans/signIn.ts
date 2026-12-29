@@ -15,7 +15,8 @@ import {
   requireUserId,
 } from "../membership/guard";
 import { MIN_POLL_INTERVAL_MS, planName, type PlanProvider } from "./providers";
-import { findConnection, findSignIn } from "./rows";
+import { queueRevoke } from "./revoke";
+import { findConnection, findSignIn, removeConnection } from "./rows";
 import { canConnect, providerFor } from "./switches";
 import {
   aiPlanProvider,
@@ -130,9 +131,7 @@ export const poll = internalAction({
       case "approved": {
         const { tokens, label } = answer;
         const sealed: SealedTokens = await sealTokens(owner, tokens);
-        const saved: boolean = await ctx.runMutation(internal.aiPlans.signIn.finish, { id, label, ...sealed });
-        /* Cancelled in the meantime, or their seat ended. */
-        if (!saved) await plan.revoke?.(tokens.refreshToken ?? tokens.accessToken);
+        await ctx.runMutation(internal.aiPlans.signIn.finish, { id, ...owner, label, ...sealed });
         return null;
       }
     }
@@ -190,33 +189,35 @@ export const fail = internalMutation({
   },
 });
 
-/** Turns an approved sign-in into the person's connection. False when it was
- *  cancelled, replaced or switched off, or they no longer have access. */
+/** Turns an approved sign-in into the person's connection. If it was cancelled,
+ *  replaced or switched off, or they no longer have access, the provider is
+ *  asked to revoke it instead. */
 export const finish = internalMutation({
   args: {
     id: v.id("aiPlanSignIns"),
+    ...ownerFields,
     label: v.optional(v.string()),
     ...sealedTokensFields,
   },
-  handler: async (ctx, { id, label, ...tokens }): Promise<boolean> => {
+  handler: async (ctx, { id, userId, provider, label, ...tokens }): Promise<null> => {
+    const owner = { userId, provider };
     const row = await ctx.db.get(id);
-    if (row?.state.kind !== "waiting") return false;
-    const { userId, provider } = row;
-    if (!canConnect(row) || !(await isStillAllowed(ctx, userId))) {
-      await ctx.db.delete(id);
-      return false;
+    const isWaiting = row?.state.kind === "waiting";
+    if (isWaiting) await ctx.db.delete(id);
+    if (!isWaiting || !canConnect(owner) || !(await isStillAllowed(ctx, userId))) {
+      await queueRevoke(ctx, owner, tokens);
+      return null;
     }
-    await ctx.db.delete(id);
-    const fields = {
-      userId,
-      provider,
+    /* A new row for every sign-in, so a refresh that started under the last
+       one can't write into this one. */
+    const last = await findConnection(ctx, owner);
+    if (last) await removeConnection(ctx, last);
+    await ctx.db.insert("aiPlanConnections", {
+      ...owner,
       label,
-      state: { kind: "connected" as const, ...tokens },
+      state: { kind: "connected", ...tokens },
       createdAt: Date.now(),
-    };
-    const existing = await findConnection(ctx, row);
-    if (existing) await ctx.db.replace(existing._id, fields);
-    else await ctx.db.insert("aiPlanConnections", fields);
-    return true;
+    });
+    return null;
   },
 });

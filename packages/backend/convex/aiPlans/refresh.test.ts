@@ -133,25 +133,81 @@ describe("a token for the next request", () => {
     expect(await token(t)).toBe("secret-access-1");
   });
 
-  test("a slow refresh that lost its lease changes nothing", async () => {
-    const t = setup();
-    startStandIn();
-    const id = await connected(t, { expiresInMs: -1 });
-    await t.run((ctx) => ctx.db.patch(id, { refreshing: { lease: "newer", until: Date.now() + 1_000, failed: false } }));
-    const before = await row(t);
-    const late = { id, lease: "older", accessTokenCipher: "late", expiresAt: Date.now() + HOUR_MS };
-    expect(await t.mutation(internal.aiPlans.refresh.save, late)).toBe("too_late");
-    expect(await row(t)).toEqual(before);
-  });
-
-  test("disconnected during a refresh: the new tokens are revoked, not saved", async () => {
+  test("a slow refresh that lost its lease is still saved, but never over newer tokens", async () => {
     const t = setup();
     const provider = startStandIn();
     const id = await connected(t, { expiresInMs: -1 });
-    provider.beforeTokens = () => t.run((ctx) => ctx.db.delete(id));
-    await expect(token(t)).rejects.toMatchObject({ problem: "not_connected" });
-    expect(await row(t)).toBeNull();
+    const { state } = (await row(t))!;
+    if (state.kind !== "connected") throw new Error("not connected");
+    const refreshedFrom = state.accessTokenCipher;
+    await t.run((ctx) => ctx.db.patch(id, { refreshing: { lease: "newer", until: Date.now() + 1_000, failed: false } }));
+    const late = { id, ...ANN, refreshedFrom, accessTokenCipher: "late", expiresAt: Date.now() + HOUR_MS };
+    await t.mutation(internal.aiPlans.refresh.save, late);
+    const saved = await row(t);
+    expect(saved?.state).toMatchObject({ accessTokenCipher: "late" });
+    expect(saved?.refreshing).toBeUndefined();
+
+    await t.mutation(internal.aiPlans.refresh.save, { ...late, accessTokenCipher: "later" });
+    expect(await row(t)).toEqual(saved);
+    await t.finishInProgressScheduledFunctions();
+    expect(provider.revoked).toEqual([]);
+  });
+
+  test("refused after losing its lease: whoever has it now decides", async () => {
+    const t = setup();
+    const provider = startStandIn();
+    provider.refresh = "refused";
+    const id = await connected(t, { expiresInMs: -1 });
+    /* The first one stalls until its lease has run out and the next has it. */
+    const newer = { lease: "newer", until: Date.now() + 300, failed: false };
+    provider.beforeTokens = async () => {
+      provider.beforeTokens = async () => {};
+      await t.run((ctx) => ctx.db.patch(id, { refreshing: newer }));
+    };
+    const waiting = token(t);
+    await vi.waitFor(() => expect(provider.refreshed).toHaveLength(1));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(await row(t)).toMatchObject({ state: { kind: "connected" }, refreshing: newer });
+
+    provider.refresh = "works";
+    expect(await waiting).toBe("secret-access-1");
+  });
+
+  test.each([
+    ["one that lasts 20 seconds is used", 20],
+    ["one that is already over isn't", 0],
+  ])("a new token is asked for once: %s", async (_, lifetimeSeconds) => {
+    const t = setup();
+    const provider = startStandIn();
+    provider.lifetimeSeconds = lifetimeSeconds;
+    await connected(t, { expiresInMs: -1 });
+    if (lifetimeSeconds > 0) expect(await token(t)).toBe("secret-access-1");
+    else await expect(token(t)).rejects.toMatchObject({ problem: "no_answer" });
+    expect(provider.refreshed).toHaveLength(1);
+  });
+
+  test.each([
+    ["disconnected", "not_connected"],
+    ["signed out", "needs_reconnect"],
+  ])("%s during a refresh: the new tokens are revoked, even after an outage", async (how, problem) => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "Date"] });
+    const t = setup();
+    const provider = startStandIn();
+    provider.revoke = "down";
+    const id = await connected(t, { expiresInMs: -1 });
+    provider.beforeTokens = () =>
+      t.run((ctx) => (how === "disconnected" ? ctx.db.delete(id) : ctx.db.patch(id, { state: { kind: "needs_reconnect" } })));
+    await expect(token(t)).rejects.toMatchObject({ problem });
+    await vi.advanceTimersByTimeAsync(1);
+    await t.finishInProgressScheduledFunctions();
+    expect(provider.revoked).toEqual([]);
+    expect(await t.run((ctx) => ctx.db.query("aiPlanRevocations").collect())).toHaveLength(1);
+
+    provider.revoke = "works";
+    await vi.advanceTimersByTimeAsync(60_001);
+    await t.finishInProgressScheduledFunctions();
     expect(provider.revoked).toEqual(["secret-refresh-1"]);
+    expect(await t.run((ctx) => ctx.db.query("aiPlanRevocations").collect())).toEqual([]);
   });
 
   test("a new encryption key in front of the old one: nobody has to sign in again", async () => {

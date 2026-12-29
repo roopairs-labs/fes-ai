@@ -5,8 +5,9 @@ import { internalMutation, type ActionCtx } from "../_generated/server";
 import type { ConnectionInUse } from "./connections";
 import { PlanError } from "./problems";
 import { REFRESH_TIMEOUT_MS } from "./providers";
+import { queueRevoke } from "./revoke";
 import { providerFor } from "./switches";
-import { sealedTokensFields, type PlanOwner } from "./tables";
+import { ownerFields, sealedTokensFields, type PlanOwner } from "./tables";
 import { sealTokens, unseal } from "./vault";
 
 /* A refresh token usually works once, so two replies refreshing at the same
@@ -25,15 +26,20 @@ const GIVE_UP_MS = LEASE_MS + REFRESH_TIMEOUT_MS;
 type Connection = Exclude<ConnectionInUse, { problem: unknown }>;
 
 /** A token that works for the next request, refreshed first if it's about to
- *  expire. Throws a PlanError when there is none. */
+ *  expire. Takes one new token at most. Throws a PlanError when there is none. */
 export async function usableToken(ctx: ActionCtx, owner: PlanOwner): Promise<string> {
   const { userId, provider } = owner;
   const giveUpAt = Date.now() + GIVE_UP_MS;
+  let seen: string | undefined;
   while (Date.now() < giveUpAt) {
     const row: ConnectionInUse = await ctx.runQuery(internal.aiPlans.connections.inUse, { userId, provider });
     if ("problem" in row) throw new PlanError(provider, row.problem);
+    seen ??= row.accessTokenCipher;
+    /* A token that came in just now is used however short it lasts. */
+    const isNew = row.accessTokenCipher !== seen;
     const left = row.expiresAt - Date.now();
-    if (left > (row.refreshTokenCipher ? EARLY_MS : 0)) return await read(ctx, owner, row);
+    if (left > (row.refreshTokenCipher && !isNew ? EARLY_MS : 0)) return await read(ctx, owner, row);
+    if (isNew) break;
 
     switch (await refresh(ctx, owner, row)) {
       case "look_again":
@@ -65,13 +71,13 @@ async function refresh(
   owner: PlanOwner,
   { id, accessTokenCipher, refreshTokenCipher }: Connection,
 ): Promise<"look_again" | "busy" | "no_answer"> {
-  const signedOut = async () => {
-    await ctx.runMutation(internal.aiPlans.refresh.signedOut, { id, accessTokenCipher });
+  const lease = crypto.randomUUID();
+  const signedOut = async (held: { lease?: string }) => {
+    await ctx.runMutation(internal.aiPlans.refresh.signedOut, { id, accessTokenCipher, ...held });
     return "look_again" as const;
   };
-  if (!refreshTokenCipher) return await signedOut();
+  if (!refreshTokenCipher) return await signedOut({});
 
-  const lease = crypto.randomUUID();
   const turn = await ctx.runMutation(internal.aiPlans.refresh.takeLease, { id, accessTokenCipher, lease });
   if (turn !== "yours") return turn;
 
@@ -79,7 +85,7 @@ async function refresh(
   const refreshToken = await unseal(owner, "refresh", refreshTokenCipher).catch(() => null);
   if (refreshToken === null) {
     console.error("ai_plan_unreadable", owner);
-    return await signedOut();
+    return await signedOut({ lease });
   }
   const answer = (await plan?.refresh(refreshToken)) ?? { kind: "no_answer" as const };
   switch (answer.kind) {
@@ -88,13 +94,16 @@ async function refresh(
       /* Without a new refresh token the old one keeps working. It's encrypted
          again too, so nothing here waits on an old key. */
       const sealed = await sealTokens(owner, { refreshToken, ...tokens });
-      const saved = await ctx.runMutation(internal.aiPlans.refresh.save, { id, lease, ...sealed });
-      /* Disconnected in the meantime, so the new tokens go too. */
-      if (saved === "gone") await plan?.revoke?.(tokens.refreshToken ?? tokens.accessToken);
+      await ctx.runMutation(internal.aiPlans.refresh.save, {
+        id,
+        ...owner,
+        refreshedFrom: accessTokenCipher,
+        ...sealed,
+      });
       return "look_again";
     }
     case "refused":
-      return await signedOut();
+      return await signedOut({ lease });
     case "no_answer":
       await ctx.runMutation(internal.aiPlans.refresh.rest, { id, lease });
       return "no_answer";
@@ -117,18 +126,25 @@ export const takeLease = internalMutation({
   },
 });
 
-/** Saves refreshed tokens, if the caller still holds the lease. */
+/** Saves refreshed tokens in place of the ones they came from, also when the
+ *  lease ran out meanwhile: the old refresh token may no longer work. */
 export const save = internalMutation({
-  args: { ...rowArgs, lease: v.string(), ...sealedTokensFields },
-  handler: async (ctx, { id, lease, ...tokens }): Promise<"saved" | "gone" | "too_late"> => {
+  args: { ...rowArgs, ...ownerFields, refreshedFrom: v.string(), ...sealedTokensFields },
+  handler: async (ctx, { id, userId, provider, refreshedFrom, ...tokens }): Promise<null> => {
     const row = await ctx.db.get(id);
-    if (!row) return "gone";
-    if (row.state.kind !== "connected" || row.refreshing?.lease !== lease) return "too_late";
+    /* Disconnected or signed out meanwhile, so the new tokens go too. */
+    if (row?.state.kind !== "connected") {
+      await queueRevoke(ctx, { userId, provider }, tokens);
+      return null;
+    }
+    /* Somebody was faster. Theirs are from the same sign-in, and revoking
+       these could end it. */
+    if (row.state.accessTokenCipher !== refreshedFrom) return null;
     await ctx.db.patch(id, {
       state: { kind: "connected", ...tokens },
       refreshing: undefined,
     });
-    return "saved";
+    return null;
   },
 });
 
@@ -142,12 +158,15 @@ export const rest = internalMutation({
   },
 });
 
-/** Drops tokens that no longer work, unless the row has newer ones. */
+/** Drops tokens that no longer work, unless the row has newer ones. Whoever
+ *  learned it from a refresh names its lease: if that ran out, someone else is
+ *  asking by now, and their answer counts. */
 export const signedOut = internalMutation({
-  args: { ...rowArgs, accessTokenCipher: v.string() },
-  handler: async (ctx, { id, accessTokenCipher }): Promise<null> => {
+  args: { ...rowArgs, accessTokenCipher: v.string(), lease: v.optional(v.string()) },
+  handler: async (ctx, { id, accessTokenCipher, lease }): Promise<null> => {
     const row = await ctx.db.get(id);
     if (row?.state.kind !== "connected" || row.state.accessTokenCipher !== accessTokenCipher) return null;
+    if (lease !== undefined && row.refreshing?.lease !== lease) return null;
     await ctx.db.patch(id, {
       state: { kind: "needs_reconnect" },
       refreshing: undefined,

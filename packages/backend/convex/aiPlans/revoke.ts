@@ -11,7 +11,8 @@ import { providerFor } from "./switches";
 import type { PlanOwner, SealedTokens } from "./tables";
 import { unseal } from "./vault";
 
-/* Asks a provider to revoke the tokens of a connection that is gone. They wait
+/* Asks a provider to revoke tokens that nobody will use: their connection is
+   gone, or was before they came in. They wait
    in `aiPlanRevocations`, still encrypted, and are deleted once the provider
    has answered or after the last try. */
 
@@ -20,7 +21,7 @@ const RETRY_DELAYS_MS = [60_000, 10 * 60_000, 60 * 60_000];
 const RUN_LOST_AFTER_MS = 5 * 60_000;
 const SWEEP_LIMIT = 100;
 
-/** In the transaction that deletes the connection. Revoking the refresh token
+/** In the transaction that deletes or turns down the tokens. Revoking the refresh token
  *  ends the sign-in it came from. */
 export async function queueRevoke(
   ctx: MutationCtx,

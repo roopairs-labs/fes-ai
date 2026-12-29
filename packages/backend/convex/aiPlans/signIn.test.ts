@@ -184,8 +184,35 @@ describe("signing in", () => {
     provider.beforeTokens = async () => {
       await as(t, "ann").mutation(plans.signIn.cancel, { provider: "chatgpt" });
     };
+    provider.revoke = "down";
     await wait(t, 5_000);
-    expect(await rows(t)).toEqual({ connections: [], signIns: [], revocations: [] });
+    await wait(t, 1);
+    expect(await rows(t)).toMatchObject({ connections: [], signIns: [], revocations: [{ attempts: 1 }] });
+
+    provider.revoke = "works";
+    await wait(t, 60_000);
+    expect(provider.revoked).toEqual(["secret-refresh-1"]);
+    expect((await rows(t)).revocations).toEqual([]);
+  });
+
+  test("signing in again starts a new row, which a late refresh of the last one can't touch", async () => {
+    const t = setup();
+    const provider = startStandIn();
+    await team(t, ["ann"]);
+    await connect(t, provider, "ann");
+    const [old] = (await rows(t)).connections;
+    if (old?.state.kind !== "connected") throw new Error("not connected");
+    await t.run((ctx) => ctx.db.patch(old._id, { state: { kind: "needs_reconnect" } }));
+    await connect(t, provider, "ann");
+    const before = (await rows(t)).connections;
+    expect(before).toHaveLength(1);
+
+    const { kind: _, ...tokens } = old.state;
+    await t.mutation(internal.aiPlans.refresh.save, {
+      id: old._id, userId: "ann", provider: "chatgpt", refreshedFrom: tokens.accessTokenCipher, ...tokens,
+    });
+    expect((await rows(t)).connections).toEqual(before);
+    await wait(t, 1);
     expect(provider.revoked).toEqual(["secret-refresh-1"]);
   });
 
