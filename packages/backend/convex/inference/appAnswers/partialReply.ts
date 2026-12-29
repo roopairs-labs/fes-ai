@@ -7,19 +7,25 @@ import type { Doubt } from "./notes";
 /** What a reply may have to say about one app's answer. */
 export type AppDoubt = { app: string; about: Doubt | "broken" };
 
-/** Words that say it already. Narrow on purpose: "a partial shipment" and
- *  "3 orders are not complete" say nothing about the list, and one sentence too
- *  many does less harm than none. */
+/** Words that say it already, and only ones that name the list. "This isn't
+ *  everything", "there may be more" and "a partial shipment" can be about
+ *  anything, so they don't count. A line too many does less harm than none. */
 const SAYS_SO = [
-  /\bpartial (?:list|count|total|sum|results?|data|answer|picture|view)\b/i,
-  /\b(?:list|count|total|sum|results?|data|answer) (?:is|are|was|were) (?:only )?(?:partial|incomplete|cut off)\b/i,
-  /\b(?:incomplete|first part of the|part of the|part of its|part of a longer|part of your) (?:full |whole |complete )?(?:list|data|results?|records)\b/i,
-  /\b(?:not|isn't|aren't|wasn't) (?:all of (?:them|it|the)|the (?:full|whole|complete|entire)|a (?:full|complete)|everything)\b/i,
-  /\b(?:there|it|they) (?:may|might|could) (?:well )?(?:be|have) (?:\w+ )?more\b/i,
-  /\bonly (?:sent|shows?|returned|gave|includes?|covers?) (?:me )?(?:the first|part|some|one page)\b/i,
+  /\bpartial (?:list|count|total)\b/i,
+  /\b(?:this|the) (?:list|count|total) is (?:only )?(?:partial|incomplete|not complete|cut off)\b/i,
+  /\b(?:only|just) (?:a )?(?:part|some|one page|the first page|the first part) of (?:the|its|your|this|a) (?:full |whole |complete |longer )?(?:list|rows|records)\b/i,
+  /\b(?:not|isn't|wasn't) the (?:full|whole|complete|entire) list\b/i,
 ];
 
-const saysSo = (reply: string) => SAYS_SO.some((words) => words.test(reply.replaceAll("’", "'")));
+/** "100 of 320", with the numbers of this very list. */
+function givesBoth(reply: string, { about }: AppDoubt): boolean {
+  if (about === "broken" || about.completeness.state !== "partial" || about.completeness.total === undefined) return false;
+  const [sent, total] = [about.sent, about.completeness.total].map(String);
+  return new RegExp(`(?<![\\d.])${sent} of (?:the |its |all )?${total}(?!\\d|\\.\\d)`).test(reply.replace(/(\d),(?=\d{3})/g, "$1"));
+}
+
+const saysSo = (reply: string, doubt: AppDoubt) =>
+  givesBoth(reply, doubt) || SAYS_SO.some((words) => words.test(reply.replaceAll("’", "'")));
 
 const rows = (count: number) => (count === 1 ? "1 row" : `${count.toLocaleString("en-US")} rows`);
 /** The name someone gave their app, as words and nothing else. */
@@ -42,10 +48,12 @@ function line({ app, about }: AppDoubt): string {
 /** What to add to a finished reply, or nothing. A list that only may be partial
  *  matters when the reply has a number in it. */
 export function partialListLine(reply: string, doubts: readonly AppDoubt[]): string {
-  if (!reply.trim() || saysSo(reply)) return "";
+  if (!reply.trim()) return "";
   const matters = doubts.filter(
     ({ about }) => about === "broken" || about.completeness.state === "partial" || /\d/.test(reply),
   );
-  const lines = new Set(matters.map(line));
-  return lines.size > 0 ? `\n\n${[...lines].join(" ")}` : "";
+  const lines = [...new Set(matters.map(line))];
+  // One mention could be about any of several lists.
+  if (lines.length === 0 || (lines.length === 1 && saysSo(reply, matters[0]))) return "";
+  return `\n\n${lines.join(" ")}`;
 }

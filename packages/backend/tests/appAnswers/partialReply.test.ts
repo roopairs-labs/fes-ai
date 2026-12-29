@@ -17,6 +17,14 @@ describe("a reply that doesn't say so gets a line that does", () => {
     "Three partial shipments are late, and 12 orders are not complete.",
     "There are more boilers than coolers. The remaining budget is $300.",
     "Tienes 34 pedidos abiertos.",
+    "This is not the full price. There are 34 boilers.",
+    "It may have more issues next quarter. You have 34 open orders.",
+    "These aren't all of them boilers, but 34 are open.",
+    "There might be more delays. 34 are open.",
+    "This isn't everything we hoped. 34 are open.",
+    "There may well be more. The vendor only sent some of the parts, and 34 are open.",
+    "That isn’t the complete repair. The boiler is part of the list of 34.",
+    "Of the 320 orders, 34 are open. The first 100 of 3200 parts are here.",
   ])("%s", (reply) => {
     expect(partialListLine(reply, [partial])).toBe(
       "\n\nThis is only part of the list: Work Orders has 320 rows and sent 100.",
@@ -28,7 +36,8 @@ describe("a reply that says so stays as it is", () => {
   test.each([
     "Of the 100 orders it sent, 34 are open. That's only part of the list.",
     "34 are open, but this isn’t the full list.",
-    "I found 34. There may be more, because Work Orders only sent the first 100.",
+    "I looked at 100 of 320 orders, and 34 are open.",
+    "This covers just one page of its records: 34 are open.",
     "This is a partial count: 34.",
     "The total is incomplete: $1,240.50 so far.",
   ])("%s", (reply) => {
@@ -55,6 +64,11 @@ test("each app is named once, and its name is only words", () => {
     "\n\nThis is only part of the list: Work Orders has 320 rows and sent 100. " +
       "Orders https x.example's answer broke off, so part of it may be missing.",
   );
+});
+
+test("one mention isn't enough for two lists", () => {
+  const other: AppDoubt = { ...unknown, app: "Invoices" };
+  expect(partialListLine("This is only part of the list: 34 are open.", [partial, other])).toContain("Invoices sent 100 rows");
 });
 
 test("nothing is added to a whole list, or to no reply", () => {
