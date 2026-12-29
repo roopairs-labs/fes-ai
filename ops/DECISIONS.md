@@ -818,3 +818,6 @@ One line each: when, who, what, why.
 - 2026-12-29 FESA-28 (fes-ai#622): The first time a browser opens Models with a provider on, the card comes in just after the model list and moves it down. After that its place is held.
 - 2026-12-29 FESA-28 (fes-ai#627): One existing test changed: "nothing is listed" without a stand-in no longer holds, because a real provider exists now. The case uses a stand-in with an address that isn't local instead, and a new test covers having none.
 - 2026-12-29 FESA-28 (fes-ai#627): A token that is refused is never used again, even if the refresh gets no answer.
+- 2026-12-29 FESA-28 (fes-ai#631): A key with no money left can't be told apart by this check. Chat will say so when a reply is refused.
+- 2026-12-29 FESA-28 (fes-ai#631): An OpenAI key that may not list models is turned down, though it might be able to chat.
+- 2026-12-29 FESA-28 (fes-ai#631): Two existing tests have a line added for the new prop and the new field in `settings`.
