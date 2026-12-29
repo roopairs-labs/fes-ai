@@ -34,6 +34,7 @@ const paintArgs = {
   callIdx: v.number(),
   streamId: v.string(),
   billingKey: v.string(),
+  skipBalanceCharge: v.optional(v.boolean()),
   // Only on a paint queued before cards had numbers.
   prompt: v.optional(v.string()),
 };
@@ -98,7 +99,7 @@ export const paintImage = internalAction({
         delayMs: 150 + Math.random() * 350,
       });
       const cost = (result.costDollars ?? 0) * IMAGE_COST_MARKUP;
-      const charge = result.ok && openRouterKey.ok && openRouterKey.source === "deployment" && cost > 0
+      const charge = !args.skipBalanceCharge && result.ok && openRouterKey.ok && openRouterKey.source === "deployment" && cost > 0
         ? await recordCharge(ctx, {
             customerId: args.userId,
             idempotencyKey: args.billingKey,

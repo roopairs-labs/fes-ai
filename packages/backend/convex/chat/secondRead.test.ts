@@ -7,6 +7,7 @@ import { api } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { PAID_PRODUCT_IDS } from "../inference/billing";
 import schema from "../schema";
+import { autumnFixture } from "../../tests/fixtures/autumn";
 
 /* A turn reads the chat before it knows which model runs: the free tier has
    its own, whatever was picked. When that one takes less, the turn reads the
@@ -53,9 +54,11 @@ beforeEach(() => {
   vi.stubEnv("OPENROUTER_API_KEY", "sk-or-" + "test-deployment");
   vi.stubEnv("AUTUMN_SECRET_KEY", "test-only-placeholder");
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
-    if (String(input instanceof Request ? input.url : input).startsWith("https://api.useautumn.com/")) {
-      await onPlanCheck();
-      return Response.json(customer);
+    const request = new Request(input, init);
+    const { hostname, pathname } = new URL(request.url);
+    if (hostname === "api.useautumn.com") {
+      if (pathname.startsWith("/v1/customers/")) await onPlanCheck();
+      return autumnFixture(request, customer);
     }
     const body = JSON.parse(String(init?.body ?? "{}")) as Sent & { stream?: boolean };
     if (body.stream !== true) return new Response("not expected", { status: 400 });
