@@ -5,6 +5,7 @@ import { LONG_LIST, LONG_SITE, PAGED_SITE } from "./support/tracker";
 /* An app can send more than fits in front of the model. What the reply says
    about it is worked out on every row, from the one call someone approved. */
 
+const APP = "Equipment list";
 const REPAIRS = "11733.48"; // 602 repairs at 19.99, and 601 refunds of 0.50
 
 const CASES = [
@@ -23,17 +24,17 @@ const CASES = [
     /* This model forgets to say that it only saw one page. */
     text: "There are {tool:count} boilers.",
     shown: "There are 34 boilers.",
-    added: "This is only part of the list: Tracker has 320 rows and sent 100.",
+    added: `This is only part of the list: ${APP} has 320 rows and sent 100.`,
   },
 ];
 
 test("a long list from an app is added up in full, and one page of a list is called that", async ({ page, signIn, setReply }, { project }) => {
   await signIn();
-  await addTracker(page);
+  await addTracker(page, APP);
 
   for (const { site, told, work, text, shown, added } of CASES) {
     const question = `What do repairs cost at ${site}, ${project.name}?`;
-    const input = { integration: "Tracker", tool: "find_assets", arguments: JSON.stringify({ site }) };
+    const input = { integration: APP, tool: "find_assets", arguments: JSON.stringify({ site }) };
     await setReply({ to: question, steps: [{ tool: "mcp_call_tool", input }, { text: "Approve it and I'll look." }] });
     await setReply({ to: told, steps: [{ tool: "read_app_answer", input: work }, { text }] });
     await page.goto("/");
