@@ -47,7 +47,7 @@ import {
   isBeingDeleted,
   type ThreadCapability,
 } from "./sharing/threadAccess";
-import { newChatCompany } from "./sharing/chatCompany";
+import { chatIdClosedToOwner, newChatCompany } from "./sharing/chatCompany";
 import { formatMessageForViewer } from "./sharing/viewer";
 import { reopenTurn } from "./threadCompaction";
 import { claimUploads, clientAttachments, issueUploadUrl } from "./uploads/ownership";
@@ -879,7 +879,7 @@ export const getStreamBody = queryGeneric({
       .withIndex("by_stream_id", (q: any) => q.eq("streamId", streamId))
       .first();
 
-    if (!message || message.userId !== userId) {
+    if (!message || message.userId !== userId || (await chatIdClosedToOwner(ctx, message.threadId, userId))) {
       throw new Error("Stream not found");
     }
     // A sealed reply reads only from its row.

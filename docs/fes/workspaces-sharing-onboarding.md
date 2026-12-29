@@ -104,7 +104,7 @@ decideThreadAccess(ctx, thread, userId, capability): Promise<ThreadAccessDecisio
 
 Rules, in order:
 1. No thread: deny `not_found`.
-2. Owner (`thread.userId === userId`): allow every capability. This is today's rule and stays first.
+2. Owner (`thread.userId === userId`): allow every capability. This is today's rule and stays first. With `FES_CHAT_OWNER_NEEDS_SEAT` exactly `on` (default off), an owner with no active seat in the chat's workspace is denied `cross_workspace` (section 10, item 1).
 3. `manage` (rename, delete, share, lock, audience, rollback, model, agent) is owner only. [OPEN] whether an Owner/Participant/Viewer role model changes this.
 4. Everything below runs only when `FES_THREAD_AUDIENCES` is exactly `on` (default off). Flag off: deny `flag_off`. Slice 1 ships with it off, so behavior is owner only.
 5. Personal chat (no `workspaceId`) or a locked or incognito chat: deny. Locked and incognito chats are never shared.
@@ -209,6 +209,7 @@ Before slice 2 and 3:
 1. Who leaves with a chat when its owner leaves the workspace: the chat stays in the workspace (company record) or follows the person? This design assumes it stays, readable by admins, and the departed person loses access. Cases to decide:
    - Today the owner rule comes first, so a departed owner keeps full access to a workspace chat, including when they now hold an active seat in another workspace. If the chat stays with the company, ownership must transfer (to whom: an admin, the workspace owner?) or the owner rule must also require an active seat in `thread.workspaceId`.
    - Personal chats (no `workspaceId`) always stay with the person.
+   - Built, and off: the second choice (the owner rule also requires an active seat) is `FES_CHAT_OWNER_NEEDS_SEAT=on`. Before turning it on, decide what happens to share links the person already made: they still open, and the person can no longer reach the chat to turn them off.
 2. Do new chats of a workspace member land in the workspace by default (admin readable after the notice), or start personal? Built as the workspace (the Captain's call, Dec 29, following the decided label). Nothing made before a company's notice can become admin readable, so starting personal instead is still open to David.
 3. Do Team and Workspace audiences let members post, or only read? Owner/Participant/Viewer roles are not decided.
 
