@@ -21,6 +21,7 @@ import {
   MAX_MESSAGE_BYTES,
   messageByteLength,
 } from "./messageLimits";
+import { ownKeyFor } from "./modelKeys/sentOn";
 import { resolveSendModel } from "./models";
 import {
   appendUserTurn,
@@ -834,6 +835,7 @@ export const sendUserMessage = mutationGeneric({
         userName: await displayNameFromIdentity(ctx),
         now,
         sentAs: { clientSendId, typed },
+        ownKey: await ownKeyFor(ctx, userId, model),
       },
     );
 
@@ -1110,6 +1112,7 @@ export const resetAssistantMessage = mutationGeneric({
       // The free plan's model never thinks.
       thinking: onDefaultModel === "Fast" ? false : (message.thinking ?? false),
       search: message.search ?? false,
+      ...(onDefaultModel ? { ownKey: undefined } : {}),
       usageCost: 0,
       ...resetUsageFunding,
       addedMemoryIds: [],

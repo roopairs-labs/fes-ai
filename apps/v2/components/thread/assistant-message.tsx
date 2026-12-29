@@ -106,6 +106,10 @@ const MODEL_KEY_COPY: Record<
     headline: (provider) => `We couldn't check your ${provider} key yet.`,
     subline: "Check it again in Settings > Models, then try again.",
   },
+  key_gone: {
+    headline: (provider) => `This message was for your ${provider} key, which can't answer it now.`,
+    subline: "Save the key again in Settings > Models, or pick another model.",
+  },
 };
 
 /* What to do about a plan that can't answer. Its headline says what's wrong. */
