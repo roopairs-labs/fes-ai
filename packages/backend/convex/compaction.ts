@@ -35,6 +35,7 @@ import {
 } from "./braintrust";
 import { accessGateFor, gatedFetch } from "./membership/accessGate";
 import { action, appError, isStillAllowed } from "./membership/guard";
+import { closedToOwner } from "./sharing/chatCompany";
 import { quoteCopiedMessages } from "./sharing/sharedHistory";
 import { LIVE_ASSISTANT_STATUSES } from "./turns";
 
@@ -150,7 +151,7 @@ export const getThreadForCustomer = internalQuery({
   },
   handler: async (ctx, { threadId, customerId }) => {
     const thread = await ctx.db.get(threadId);
-    if (!thread || thread.userId !== customerId) {
+    if (!thread || thread.userId !== customerId || (await closedToOwner(ctx, thread, customerId))) {
       return null;
     }
     return {

@@ -821,3 +821,11 @@ One line each: when, who, what, why.
 - 2026-12-29 FESA-28 (fes-ai#631): A key with no money left can't be told apart by this check. Chat will say so when a reply is refused.
 - 2026-12-29 FESA-28 (fes-ai#631): An OpenAI key that may not list models is turned down, though it might be able to chat.
 - 2026-12-29 FESA-28 (fes-ai#631): Two existing tests have a line added for the new prop and the new field in `settings`.
+- 2026-12-29 FESA-28 (fes-ai#634): With OpenAI, a thinking model's thoughts aren't shown. Some accounts may not ask for them, and then the whole reply would fail.
+- 2026-12-29 FESA-28 (fes-ai#634): `FES_OWN_KEYS` stays unset until the model menu offers these models to people on the shared key.
+- 2026-12-29 crew (fes-ai#636): A branch or copy takes the copier's current company, not the source's. It is a new chat by that person.
+- 2026-12-29 crew (fes-ai#636): Locking removes the company. Locked chats are never shared or admin readable, and this keeps words written under a lock from turning up after an unlock. It is also a way to keep a chat personal, which the notice design mentions.
+- 2026-12-29 crew (fes-ai#636): The admin-read rule also checks the oldest message, because a branch or copy made after a notice can carry words written before it.
+- 2026-12-29 crew (fes-ai#636): Share links ignore the company (Captain's call, following section 5 of the design: current links stay; narrowing them is still open).
+- 2026-12-29 crew (fes-ai#636): New chats land in the company by default (Captain's call). Nothing made before a notice can become admin readable, so this stays reversible.
+- 2026-12-29 crew (fes-ai#636): Whether someone who has left keeps opening their company chats is still open. That check comes in a follow-up PR, off by default; nothing changes for them here.

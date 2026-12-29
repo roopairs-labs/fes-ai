@@ -22,6 +22,7 @@ import {
   type MemorySourcePage,
 } from "./supermemoryManage";
 import { action } from "./membership/guard";
+import { closedToOwner } from "./sharing/chatCompany";
 
 /**
  * The Memory settings tab's backend. Supermemory lives behind an HTTP API, so
@@ -108,7 +109,7 @@ export const threadTitlesForSources = internalQuery({
       const id = ctx.db.normalizeId("threads", raw);
       if (!id) continue;
       const thread = await ctx.db.get(id);
-      if (!thread || thread.userId !== userId) continue;
+      if (!thread || thread.userId !== userId || (await closedToOwner(ctx, thread, userId))) continue;
       titles[raw] = thread.lock ? LOCKED_THREAD_TITLE : thread.title;
     }
     return titles;
