@@ -484,6 +484,16 @@ describe("a server with a sign-in", () => {
     expect(await shown(t)).toEqual(WORKED);
   });
 
+  test("stays signed in when AI is turned off in the app, and says so", async () => {
+    vi.stubEnv("FES_CONNECTED_APPS", JSON.stringify([{ mcpUrl: HOME, aiOff: { codes: ["AI_DISABLED"], field: "kind" } }]));
+    const t = await setup();
+    const id = await addServer(t, await signedIn());
+    const sent = serve({ token: json({ error: "access_denied", kind: "AI_DISABLED" }, 503) });
+    expect((await testServer(t, { id })).error).toMatch(/^AI is turned off in .+\. Ask an admin there to turn it on\.$/);
+    expect(await shown(t)).toEqual(WORKED);
+    expect(sent).toEqual([]);
+  });
+
   test.each<[string, Answer, string, string?]>([
     ["can't be reached", offline, "Couldn't reach mcp.example.com. Try again in a moment."],
     [

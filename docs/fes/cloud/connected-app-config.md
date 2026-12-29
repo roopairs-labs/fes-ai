@@ -77,6 +77,11 @@ error. Any of these works, for `initialize`, `tools/list` and `tools/call`:
 - a JSON-RPC error, in `code` or inside `data`
 - a tool result with `isError: true`, in `structuredContent` or as JSON in its text
 
+It also works when FES AI renews a sign-in that has run out: the token endpoint
+answers with an error whose JSON body has the code, next to the OAuth `error` if
+there is one. `invalid_grant` is the exception. It always means that the sign-in
+ended, whatever else the answer says.
+
 The code has to be the whole value of `code`, `error_code`, `errorCode` or
 `error`, or of `aiOff.field` when that is set. The same word inside a sentence,
 inside a list, or in an answer that isn't an error doesn't count. The app may
@@ -95,7 +100,8 @@ answered with an error.
   turn it on." There is no Retry on that reply and no Reconnect.
 - It sends that app nothing more during the reply. Other apps, and the rest of
   the reply, go on.
-- It saves nothing about it. The connection stays as it was, and the next
+- It saves nothing about it. The connection and its sign-in stay as they were,
+  also when the sign-in couldn't be renewed because of it, and the next
   message asks the app again, so it works as soon as an admin turns AI back on.
 - An approval card whose call was refused says that it didn't run, and why.
 
@@ -153,8 +159,10 @@ reply that couldn't use the app, and Reconnect only under it. With
   message is answered by itself. If they signed in somewhere else, the chat
   offers "Answer now". "Answer without it" starts the reply without the app.
 - Only a clear refusal counts: HTTP 401, or an OAuth server that turns the
-  renewal down, like with `invalid_grant`. An app that is slow, down, too busy
-  or answers 403 is not marked as signed out, and the reply goes on.
+  renewal down, like with `invalid_grant`. A refusal with one of the
+  `aiOff.codes` doesn't, unless it is `invalid_grant`. An app that is slow,
+  down, too busy or answers 403 is not marked as signed out, and the reply goes
+  on.
 - A reply waits at most 1.5 seconds for this (`SIGN_IN_CHECK_MS`). The check
   runs beside the other preparation, so often less of it is noticed.
 - A reply is held once. Later in the same chat, only a message that tags or

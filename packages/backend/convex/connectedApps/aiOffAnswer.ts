@@ -5,6 +5,7 @@ import {
   type McpFailureDiagnostic,
   readErrorBody,
 } from "../inference/mcpDiagnostics";
+import { TokenRequestError, TokenRequestRejectedError } from "../inference/mcpOAuth";
 import { AI_OFF, aiOffSentence, hasAiOffCode, parseObject } from "./aiOff";
 import { connectedAppFor } from "./config";
 
@@ -37,6 +38,13 @@ export function saysAiOff(url: string, refusals: unknown[]): boolean {
 export function throwIfAiOff(url: string, operation: string, refusal: unknown): void {
   if (saysAiOff(url, [refusal])) throw new McpAiOffError(operation);
 }
+
+/** Whether a sign-in wasn't renewed because AI is turned off in the app, so the
+ *  sign-in itself may still be good. `invalid_grant` always means that it isn't. */
+export const renewalSaysAiOff = (url: string, error: unknown): boolean =>
+  error instanceof TokenRequestError &&
+  !(error instanceof TokenRequestRejectedError && error.error === "invalid_grant") &&
+  saysAiOff(url, [error.answer]);
 
 /** Whether the app cut a call off and says it can't tell if it ran. Its code for
  *  AI being off then doesn't mean that nothing happened. */
