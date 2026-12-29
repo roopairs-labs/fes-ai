@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { IconArchive, IconChevronDown } from "@tabler/icons-react";
 
 import { SectionErrorFallback } from "@/components/errors/section-error-boundary";
@@ -8,6 +8,7 @@ import { filterModels, ModelFilterMenu } from "@/components/model-filter-menu";
 import { ModelGlyph } from "@/components/model-glyph";
 import { matchCount } from "@/components/search-status";
 import { Disclosure } from "@/components/ui/disclosure";
+import { useCachedList } from "@/lib/cached-list";
 import { useCoarsePointer } from "@/lib/coarse-pointer";
 import { useModelAccess } from "@/lib/model-access";
 import { useComposerModels } from "@/lib/model-catalog";
@@ -18,6 +19,8 @@ import { revealInPane } from "@/lib/reveal";
 import { useFreeTier } from "@/lib/use-free-tier";
 import { useKeySection } from "@/lib/use-key-section";
 import { ToggleSwitch } from "../toggle-switch";
+import { AiPlansCard } from "./ai-plans/ai-plans-card";
+import { ApiKeysGroup } from "./api-keys-group";
 import { FreeModelNote } from "./free-model-note";
 import { ModelKeyCard } from "./model-key-card";
 import {
@@ -26,6 +29,7 @@ import {
   SettingsRow,
   SettingsSearchRow,
 } from "./settings-rows";
+import { useKeepInView } from "./use-keep-in-view";
 
 function capabilityBlurb(model: ComposerModel): string {
   const bits = [
@@ -41,23 +45,62 @@ function capabilityBlurb(model: ComposerModel): string {
   return blurb.charAt(0).toUpperCase() + blurb.slice(1);
 }
 
-/* Settings > Models: which models the chat's menu offers, then the person's
-   own OpenRouter key under Advanced. */
+/* Settings > Models: the AI plans a person can connect, which models the
+   chat's menu offers, then their own OpenRouter key under Advanced. Where keys
+   for other providers are switched on, all the keys sit under the plans
+   instead. */
 export function ModelsSection() {
   const { isPaid } = useModelAccess();
   const freeTier = useFreeTier(isPaid);
-  const { key, failed, retry, open, goToKey, setOpen, openAtKey } =
-    useKeySection();
+  const {
+    key,
+    providers: offered,
+    failed,
+    retry,
+    open,
+    goToKey,
+    setOpen,
+    openAtKey,
+  } = useKeySection();
+  /* Who had a row last time, so the page doesn't rearrange itself while the
+     answer is on its way. */
+  const providers = useCachedList("model-key-providers", offered);
+  const grouped = providers !== null && providers.length > 1;
   const keyCard = useRef<HTMLDivElement>(null);
   const keyInput = useRef<HTMLInputElement>(null);
   /* Focusing a field on a phone throws the keyboard over the page, and most
      people have to go and get a key first. */
   const coarsePointer = useCoarsePointer();
 
+  const keepInView = useKeepInView();
+
   const showKey = () => {
-    if (keyCard.current) revealInPane(keyCard.current);
+    /* A row has the rest of the page above it, which may still be arriving. */
+    if (keyCard.current) (grouped ? keepInView : revealInPane)(keyCard.current);
     if (!coarsePointer) keyInput.current?.focus({ preventScroll: true });
   };
+
+  /* Under Advanced this waits for the panel to open. A row is already there. */
+  useEffect(() => {
+    if (grouped && goToKey) showKey();
+  }, [grouped, goToKey]);
+
+  const openRouterKey = failed ? (
+    <SectionErrorFallback
+      label="Your OpenRouter key"
+      variant="inline"
+      onRetry={retry}
+    />
+  ) : (
+    <div ref={keyCard}>
+      <ModelKeyCard
+        provider="openrouter"
+        inputRef={keyInput}
+        listed={grouped}
+        folded={grouped && !open}
+      />
+    </div>
+  );
 
   return (
     <>
@@ -70,32 +113,28 @@ export function ModelsSection() {
         status={key?.status}
         onGoToKey={open ? showKey : openAtKey}
       />
+      <AiPlansCard />
+      {grouped && (
+        <ApiKeysGroup providers={providers} openRouter={openRouterKey} />
+      )}
       <ModelList isPaid={isPaid} />
-      <div className="mt-4">
-        <Disclosure
-          title="Advanced"
-          description={
-            key
-              ? `Your OpenRouter key, ending in ${key.last4}`
-              : "Use your own OpenRouter key"
-          }
-          open={open}
-          onOpenChange={setOpen}
-          onOpened={goToKey ? showKey : undefined}
-        >
-          {failed ? (
-            <SectionErrorFallback
-              label="Your OpenRouter key"
-              variant="inline"
-              onRetry={retry}
-            />
-          ) : (
-            <div ref={keyCard}>
-              <ModelKeyCard inputRef={keyInput} />
-            </div>
-          )}
-        </Disclosure>
-      </div>
+      {!grouped && (
+        <div className="mt-4">
+          <Disclosure
+            title="Advanced"
+            description={
+              key
+                ? `Your OpenRouter key, ending in ${key.last4}`
+                : "Use your own OpenRouter key"
+            }
+            open={open}
+            onOpenChange={setOpen}
+            onOpened={goToKey ? showKey : undefined}
+          >
+            {openRouterKey}
+          </Disclosure>
+        </div>
+      )}
     </>
   );
 }

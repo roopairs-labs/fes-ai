@@ -1,5 +1,7 @@
 import { makeFunctionReference } from "convex/server";
 
+import { planNotice } from "../../../convex/aiPlans/notice";
+
 import {
   as,
   attempt,
@@ -94,6 +96,8 @@ const HOLDS: Readonly<Record<string, (aim: Aim) => unknown>> = {
   slug: () => "authz/probe",
   productId: () => "free",
   "workspaceModules:setMember enabled": () => false,
+  // Connecting a plan is refused unless the notice read is today's.
+  "aiPlans/signIn:connect wording": () => planNotice("chatgpt").version,
 };
 
 function argFor(json: ValidatorJson, name: string, aim: Aim): unknown {

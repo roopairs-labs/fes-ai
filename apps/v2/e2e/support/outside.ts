@@ -15,10 +15,11 @@ import { answerClerkApi } from "./clerk-api";
 import { clerkScript } from "./clerk-browser";
 import { answerComposio, askedOfComposio, COMPOSIO_HOST } from "./composio";
 import { answerDirectory } from "./directory";
+import { ANTHROPIC_HOST, answerKeyProvider, OPENAI_HOST } from "./key-providers";
 import { answerLimble } from "./limble";
 import { answerModel, replyCalls, setReply } from "./model";
 import { createPerson, deleteAccount } from "./people";
-import { answerPlans, askedOfPlans, decidePlanSignIn, PLANS_HOST } from "./plans";
+import { answerPlans, askedOfPlans, decidePlanSignIn, PLANS_HOST, slowPlanStart } from "./plans";
 import { answerResend, emailsTo } from "./resend";
 import { CLERK_HOST, OUTSIDE_URL } from "./server";
 import { answerStores } from "./stores";
@@ -36,6 +37,7 @@ type Answer = (request: Request) => Response | Promise<Response>;
 const people = new Map<string, Awaited<ReturnType<typeof createPerson>>>();
 
 const SITES: Record<string, Answer> = {
+  [ANTHROPIC_HOST]: answerKeyProvider,
   [CLERK_HOST]: answerClerk,
   [COMPOSIO_HOST]: answerComposio,
   "api.useautumn.com": answerAutumn,
@@ -44,6 +46,7 @@ const SITES: Record<string, Answer> = {
   "fes.directory": answerDirectory,
   "geocoding-api.open-meteo.com": answerWeather,
   "mcp.limblecmms.com": answerLimble,
+  [OPENAI_HOST]: answerKeyProvider,
   "openrouter.ai": answerModel,
   "mcp.zinc.com": answerStores,
   [PLANS_HOST]: answerPlans,
@@ -135,6 +138,9 @@ async function answerPageOrTest(request: Request): Promise<Response> {
       return new Response(null, { status: 204 });
     case "PUT /plans":
       decidePlanSignIn(await request.json());
+      return new Response(null, { status: 204 });
+    case "PUT /plans/slow":
+      slowPlanStart(await request.json());
       return new Response(null, { status: 204 });
     case "PUT /replies":
       setReply(await request.json());
