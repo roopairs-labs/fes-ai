@@ -4,18 +4,22 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { api, internal } from "../_generated/api";
 import schema from "../schema";
+import { autumnFixture } from "../../tests/fixtures/autumn";
 
 const modules = import.meta.glob("/convex/**/*.ts");
 
 beforeEach(() => vi.stubEnv("FES_ACCESS_MODE", "public"));
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
 
 test("zero-dollar funded replies and confirmed split costs appear only for their owner", async () => {
   const t = convexTest(schema, modules);
   const ids = await t.run(async (ctx) => {
     const threadId = await ctx.db.insert("threads", { userId: "buyer", title: "Usage", createdAt: 1, updatedAt: 1 });
     const add = (createdAt: number, fields: { personalUsageSource?: "plan" | "key"; usageCost?: number }) =>
-      ctx.db.insert("messages", { threadId, userId: "buyer", role: "assistant", status: "complete", content: "", createdAt, updatedAt: createdAt, ...fields });
+      ctx.db.insert("messages", { threadId, userId: "buyer", role: "assistant", status: "complete", content: "", streamId: `stream-${createdAt}`, createdAt, updatedAt: createdAt, ...fields });
     return {
       old: await add(1, { usageCost: 0.16 }),
       plan: await add(2, { personalUsageSource: "plan" }),
@@ -33,6 +37,7 @@ test("zero-dollar funded replies and confirmed split costs appear only for their
     const chargeId = await t.mutation(internal.usageLedger.openCharge, {
       customerId: "buyer", idempotencyKey: `charge-${feature}`, feature,
       amount: feature === "messages" ? 1 : 0.2, source: "test", assistantId,
+      assistantAttempt: { kind: "standard", id: feature === "messages" ? "stream-5" : "stream-4" },
     });
     const token = `token-${feature}`;
     await t.mutation(internal.usageLedger.claimCharge, { chargeId: chargeId!, token, expiresAt: Date.now() + 60_000 });
@@ -53,18 +58,22 @@ test("zero-dollar funded replies and confirmed split costs appear only for their
   expect(await t.withIdentity({ subject: "another-person" }).query(api.messages.recentUsage, {})).toEqual([]);
 });
 
-test.each(["standard", "locked"] as const)("a late %s receipt settles the ledger without changing a newer attempt", async (kind) => {
+test.each(["standard", "locked", "unlinked", "legacy-locked"] as const)("a late %s receipt settles the ledger without changing a newer attempt", async (kind) => {
   const t = convexTest(schema, modules);
   const assistantId = await t.run(async (ctx) => {
     const threadId = await ctx.db.insert("threads", { userId: "buyer", title: "Usage", createdAt: 1, updatedAt: 1 });
     return ctx.db.insert("messages", {
       threadId, userId: "buyer", role: "assistant", content: "", createdAt: 1, updatedAt: 1,
-      status: "streaming", ...(kind === "locked" ? { lockedAttemptId: "next" } : { streamId: "next" }),
+      status: "streaming",
+      ...(kind === "locked" ? { lockedAttemptId: "next" } : kind === "legacy-locked" ? {} : { streamId: "next" }),
     });
   });
   const chargeId = await t.mutation(internal.usageLedger.openCharge, {
     customerId: "buyer", idempotencyKey: "old-charge", feature: "ai_cost", amount: 0.05,
-    source: "test", assistantId, assistantAttempt: { kind, id: "previous" }, messageCost: 0.1,
+    source: "test", assistantId, messageCost: 0.1,
+    ...(kind !== "unlinked" && {
+      assistantAttempt: kind === "legacy-locked" ? { kind: "locked", id: null } : { kind, id: "previous" },
+    }),
   });
   const token = "claim";
   await t.mutation(internal.usageLedger.claimCharge, { chargeId: chargeId!, token, expiresAt: Date.now() + 60_000 });
@@ -75,5 +84,50 @@ test.each(["standard", "locked"] as const)("a late %s receipt settles the ledger
     expect(message).not.toHaveProperty("usageCost");
     expect(message).not.toHaveProperty("includedUsageCost");
     expect(message).not.toHaveProperty("extraUsageCost");
+  });
+});
+
+test.each([false, true])("a background paint bills the attempt that started it (retried: %s)", async (retried) => {
+  vi.stubEnv("AUTUMN_SECRET_KEY", "fixture-only");
+  vi.stubEnv("OPENROUTER_API_KEY", "fixture-deployment-key");
+  const t = convexTest(schema, modules);
+  const { threadId, assistantId } = await t.run(async (ctx) => {
+    const threadId = await ctx.db.insert("threads", { userId: "buyer", title: "Usage", createdAt: 1, updatedAt: 1 });
+    const assistantId = await ctx.db.insert("messages", {
+      threadId, userId: "buyer", role: "assistant", content: "", createdAt: 1, updatedAt: 1,
+      status: "streaming", streamId: "previous",
+      phases: [{ kind: "image", prompt: "Cooler", callIdx: 0, contentOffset: 0, pending: true }],
+    });
+    return { threadId, assistantId };
+  });
+  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+    const request = new Request(input, init);
+    const { hostname, pathname } = new URL(request.url);
+    if (hostname === "api.useautumn.com") {
+      return autumnFixture(request, { features: { usage: { balance: 0.01 }, extra_usage: { balance: 5 } } });
+    }
+    if (hostname === "openrouter.ai" && pathname === "/api/v1/images") {
+      if (retried) {
+        await t.run((ctx) => ctx.db.patch(assistantId, { streamId: "next", phases: [], usageCost: 0 }));
+      }
+      return Response.json({ data: [{ b64_json: btoa("fixture image") }], usage: { cost: 0.02 } });
+    }
+    throw new Error(`Unexpected request to ${hostname}${pathname}`);
+  });
+  await t.action(internal.imageWorker.paintImage, {
+    threadId, assistantId, userId: "buyer", callIdx: 0, streamId: "previous", billingKey: "paint-0",
+  });
+  await t.run(async (ctx) => {
+    expect(await ctx.db.query("usageCharges").collect()).toMatchObject([{
+      status: "settled", includedPortion: 0.01, extraPortion: 0.03,
+    }]);
+    const message = await ctx.db.get(assistantId);
+    if (retried) {
+      expect(message).toMatchObject({ streamId: "next", usageCost: 0 });
+      expect(message).not.toHaveProperty("includedUsageCost");
+      expect(message).not.toHaveProperty("extraUsageCost");
+    } else {
+      expect(message).toMatchObject({ usageCost: 0.04, includedUsageCost: 0.01, extraUsageCost: 0.03 });
+    }
   });
 });

@@ -255,11 +255,12 @@ describe("a charge", () => {
         userId: "bob",
         role: "assistant",
         content: "",
+        lockedAttemptId: "reply-attempt",
         createdAt: now,
         updatedAt: now,
       });
     });
-    const charge = { ...CHARGE, assistantId, messageCost: 0.02 };
+    const charge = { ...CHARGE, assistantId, assistantAttempt: { kind: "locked", id: "reply-attempt" } as const, messageCost: 0.02 };
     expect(await t.action((ctx) => recordCharge(ctx, charge))).toBeNull();
     await sweepIn(t, 60);
     expect((await t.run((ctx) => ctx.db.get(assistantId)))?.usageCost).toBe(0.02);

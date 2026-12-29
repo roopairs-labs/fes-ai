@@ -13,10 +13,10 @@ export function isUsageAttempt(
   message: Pick<Doc<"messages">, "streamId" | "lockedAttemptId">,
   attempt: UsageAssistantAttempt | undefined,
 ) {
-  return attempt === undefined ||
-    (attempt.kind === "locked"
-      ? (message.lockedAttemptId ?? null) === attempt.id
-      : message.streamId === attempt.id);
+  if (!attempt || attempt.id === null) return false;
+  return attempt.kind === "locked"
+    ? message.streamId === undefined && message.lockedAttemptId === attempt.id
+    : message.streamId === attempt.id;
 }
 
 export const resetUsageFunding = {
