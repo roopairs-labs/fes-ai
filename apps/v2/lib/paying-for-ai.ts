@@ -64,7 +64,7 @@ export function ownKey(providers: ModelKeyProvider[]) {
 export const CREDITS = {
   title: CREDITS_NAME,
   paragraphs: [
-    `On a paid FES AI plan with a usage limit, you can buy ${CREDITS_NAME} for when the included usage runs out.`,
+    "On a paid FES AI plan with a usage limit, your workspace can buy credits for when the included usage runs out.",
   ],
   link: "See paid plans",
 };

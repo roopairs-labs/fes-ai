@@ -1,4 +1,4 @@
-import { readPublicOffer } from "@/lib/public-offer";
+import { readOwnWaysToPay } from "@/lib/public-offer";
 
 import { AuthFrame } from "./auth-frame";
 
@@ -8,6 +8,6 @@ export const revalidate = 60;
 
 export default async function AuthLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   /* Signing in never depends on this answer. */
-  const offer = await readPublicOffer().catch(() => null);
-  return <AuthFrame aiPlans={offer?.aiPlans ?? []}>{children}</AuthFrame>;
+  const own = await readOwnWaysToPay().catch(() => null);
+  return <AuthFrame aiPlans={own?.aiPlans ?? []}>{children}</AuthFrame>;
 }

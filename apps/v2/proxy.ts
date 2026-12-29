@@ -5,7 +5,7 @@ import { NextResponse } from "next/server";
 import { logger } from "@/lib/axiom/server";
 import { demoUserId, skipsDemoSignIn } from "@/lib/demo-mode";
 import { PAYING_FOR_AI_PATH } from "@/lib/paying-for-ai";
-import { readPublicOffer } from "@/lib/public-offer";
+import { readOwnWaysToPay } from "@/lib/public-offer";
 
 // Next 16 renamed the middleware convention to proxy. Clerk still owns the
 // auth handshake; Axiom observes the same request without changing it.
@@ -18,8 +18,8 @@ const DEMO_MODE = demoUserId(process.env) !== null;
  *  False when that can't be asked: the page then says what went wrong. */
 async function isHidden(pathname: string): Promise<boolean> {
   if (pathname !== PAYING_FOR_AI_PATH) return false;
-  const offer = await readPublicOffer().catch(() => null);
-  return offer !== null && !offer.aiPlans?.length;
+  const own = await readOwnWaysToPay().catch(() => null);
+  return own !== null && !own.aiPlans.length;
 }
 
 export default clerkMiddleware(async (auth, request, event) => {

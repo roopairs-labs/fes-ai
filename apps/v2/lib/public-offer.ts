@@ -20,11 +20,16 @@ export type PublicOffer = {
   /** Free messages per person per day, null when there are none. Undefined
    *  when the backend couldn't be asked. */
   freeMessagesPerDay?: number | null;
-  /** The AI plan providers that are on for everyone. Undefined when the
-   *  backend couldn't be asked. */
-  aiPlans?: AiPlanProvider[];
+};
+
+/* What the pages may say about people's own AI plans and keys. */
+export type OwnWaysToPay = {
+  /** The AI plan providers that are on for everyone. */
+  aiPlans: AiPlanProvider[];
   /** Whose API keys can be saved. */
-  keyProviders?: ModelKeyProvider[];
+  keyProviders: ModelKeyProvider[];
+  /** Billing is on, so there are credits too. */
+  credits: boolean;
 };
 
 const TIMEOUT_MS = 5_000;
@@ -35,11 +40,22 @@ const fetchWithTimeout = ((input, init) =>
     signal: AbortSignal.timeout(TIMEOUT_MS),
   })) as typeof fetch;
 
+function backend() {
+  const url = process.env.NEXT_PUBLIC_CONVEX_URL;
+  if (!url) throw new Error("NEXT_PUBLIC_CONVEX_URL is not set");
+  return new ConvexHttpClient(url, { fetch: fetchWithTimeout });
+}
+
+/** Without the prices, which the billing provider is asked for: no page about
+ *  plans, and no menu, waits for those. */
+export async function readOwnWaysToPay(): Promise<OwnWaysToPay> {
+  const { aiPlans = [], keyProviders = [], billing } = await backend().query(api.features.get, {});
+  return { aiPlans, keyProviders, credits: billing };
+}
+
 export async function readPublicOffer(): Promise<PublicOffer> {
   try {
-    const url = process.env.NEXT_PUBLIC_CONVEX_URL;
-    if (!url) throw new Error("NEXT_PUBLIC_CONVEX_URL is not set");
-    const client = new ConvexHttpClient(url, { fetch: fetchWithTimeout });
+    const client = backend();
     const features = await client.query(api.features.get, {});
     const prices: PlanPrices = {};
     if (features.billing) {
@@ -59,8 +75,6 @@ export async function readPublicOffer(): Promise<PublicOffer> {
       paidPlans: Object.keys(prices).length > 0,
       prices,
       freeMessagesPerDay: features.freeMessagesPerDay,
-      aiPlans: features.aiPlans,
-      keyProviders: features.keyProviders,
     };
   } catch (error) {
     /* On a live site an error here keeps the last good page up. A build has

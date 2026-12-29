@@ -48,14 +48,14 @@ function PageLink({ href, children }: { href: string; children: ReactNode }) {
 export function PayingForAi({
   providers,
   keyProviders,
-  paidPlans,
+  credits,
 }: {
   /** The providers that are on for everyone, never none. */
   providers: AiPlanProvider[];
   /** Whose API keys can be saved. */
   keyProviders: ModelKeyProvider[];
   /** Billing is on, so there are credits to buy. */
-  paidPlans: boolean;
+  credits: boolean;
 }) {
   const plan = ownPlan(providers);
   const key = ownKey(keyProviders);
@@ -74,7 +74,7 @@ export function PayingForAi({
       <Section title={key.title}>
         <Paragraphs of={key.paragraphs} />
       </Section>
-      {paidPlans && (
+      {credits && (
         <Section title={CREDITS.title}>
           <Paragraphs of={CREDITS.paragraphs} />
           <PageLink href="/pricing">{CREDITS.link}</PageLink>

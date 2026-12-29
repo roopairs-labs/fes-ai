@@ -7,7 +7,7 @@ import {
   PAYING_FOR_AI_PATH,
   PAYING_FOR_AI_TITLE,
 } from "@/lib/paying-for-ai";
-import { readPublicOffer } from "@/lib/public-offer";
+import { readOwnWaysToPay } from "@/lib/public-offer";
 import { publicPageMetadata } from "@/lib/seo";
 
 /* Asked on every visit: a build or a cached copy from before the switch
@@ -16,8 +16,8 @@ import { publicPageMetadata } from "@/lib/seo";
 export const dynamic = "force-dynamic";
 
 export async function generateMetadata(): Promise<Metadata> {
-  const { aiPlans } = await readPublicOffer();
-  if (!aiPlans?.length) return {};
+  const { aiPlans } = await readOwnWaysToPay();
+  if (!aiPlans.length) return {};
   return publicPageMetadata({
     title: `${PAYING_FOR_AI_TITLE} · FES AI`,
     description: PAYING_FOR_AI_DESCRIPTION,
@@ -26,7 +26,7 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function PayingForAiPage() {
-  const { aiPlans, keyProviders = [], paidPlans } = await readPublicOffer();
-  if (!aiPlans?.length) notFound();
-  return <PayingForAi providers={aiPlans} keyProviders={keyProviders} paidPlans={paidPlans} />;
+  const { aiPlans, keyProviders, credits } = await readOwnWaysToPay();
+  if (!aiPlans.length) notFound();
+  return <PayingForAi providers={aiPlans} keyProviders={keyProviders} credits={credits} />;
 }

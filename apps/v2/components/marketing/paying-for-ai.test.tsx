@@ -104,6 +104,20 @@ describe("while a plan is on for everyone", () => {
     expect(page).not.toMatch(/credits/i);
 
     backendSays({ aiPlans: ["chatgpt"], billing: true });
-    expect(await pageWords()).toContain("buy Roopairs credits");
+    expect(await pageWords()).toContain("your workspace can buy credits");
+  });
+
+  test("nothing here asks for prices, so a billing provider that's down takes nothing with it", async () => {
+    backendSays({ aiPlans: ["chatgpt"], billing: true });
+    const answer = globalThis.fetch;
+    const asked: string[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      asked.push(JSON.parse(String(init?.body)).path);
+      return await answer(input, init);
+    }) as typeof fetch;
+    await pageWords();
+    expect(await listed()).toBe(true);
+    expect(await menu()).toContain("Paying for AI");
+    expect([...new Set(asked)]).toEqual(["features:get"]);
   });
 });

@@ -1,7 +1,7 @@
 import type { MetadataRoute } from "next";
 
 import { PAYING_FOR_AI_PATH } from "@/lib/paying-for-ai";
-import { readPublicOffer } from "@/lib/public-offer";
+import { readOwnWaysToPay } from "@/lib/public-offer";
 import { SITE_URL } from "@/lib/seo";
 
 const pages = [
@@ -21,8 +21,8 @@ const pages = [
 export const revalidate = 60;
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const offer = await readPublicOffer().catch(() => null);
-  const listed = offer?.aiPlans?.length
+  const own = await readOwnWaysToPay().catch(() => null);
+  const listed = own?.aiPlans.length
     ? [...pages, { path: PAYING_FOR_AI_PATH, changeFrequency: "monthly", priority: 0.6 } as const]
     : pages;
   return listed.map(({ path, changeFrequency, priority }) => ({
