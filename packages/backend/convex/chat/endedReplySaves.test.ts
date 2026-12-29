@@ -201,6 +201,7 @@ const TIDY_UP = new Set([
 /** Internal saves that name a message but aren't a turn adding to its reply.
  *  One can be listed here before the pull request that adds it has merged. */
 const NOT_A_TURN_SAVE: Record<string, string> = {
+  "aiPlans/runOut:move": "starts over a reply that has shown nothing, never adds to one (aiPlans/runOutLifecycle.test.ts)",
   "compaction:applyCompactionResult": "the message only marks where the chat's summary ends",
   "lockedThreads:beat": "locked chats run their own turn (lockedInference.ts)",
   "lockedThreads:failTurn": "locked chats run their own turn (lockedInference.ts)",

@@ -16,6 +16,7 @@ import { stopAssistantStream } from "./assistant-stream";
 import type { AttachmentUpload } from "./attachments";
 import type { ChartSpec } from "./chart-spec";
 import type { AppSays, Wording } from "@whirl/backend/convex/agentKit/plainWords";
+import type { shownSwitch } from "@whirl/backend/convex/aiPlans/moved";
 import type { PartialApprovalCard } from "@whirl/backend/convex/agentKit/partialApproval";
 import type { LocatorResult } from "@whirl/backend/convex/fes/locatorTypes";
 import type { FesResult } from "@whirl/backend/convex/fes/schemas";
@@ -26,6 +27,7 @@ import { readHeldReply, type SignedOutApp } from "@whirl/backend/convex/connecte
 import { MODEL_KEY_PROVIDERS } from "@whirl/backend/convex/modelKeys/providers";
 import type { ModelKeyProvider } from "@whirl/backend/convex/modelKeys/tables";
 import type { StoreSearchResult } from "@whirl/backend/convex/storeSearch/types";
+import type { StepEnd } from "@whirl/backend/convex/validators";
 import type { MessagePhaseKind } from "./phase-kinds";
 import {
   useCachedThreadMessages,
@@ -125,6 +127,8 @@ export type MessagePhase = {
   reconnectServerId?: string;
   /** The app answered with an error, so it was reached. */
   answeredError?: boolean;
+  /** Otherwise, what the call's approval card says as well. */
+  ended?: StepEnd;
   name?: string;
   matches?: number;
   expression?: string;
@@ -202,6 +206,10 @@ export type MessagePhase = {
   sheet?: FesDataSheet;
 };
 
+/** How a reply moved off a plan or key that had run out, and the model it was
+ *  sent with (server rows only). */
+export type SwitchedReply = NonNullable<ReturnType<typeof shownSwitch>>;
+
 export type ChatMessage = {
   id: string;
   role: "user" | "assistant";
@@ -230,6 +238,7 @@ export type ChatMessage = {
   outputTokens?: number;
   durationMs?: number;
   usageCost?: number;
+  switched?: SwitchedReply;
   /** Client-decorated marker persisted in the transcript cache. */
   compactedAt?: number;
 };

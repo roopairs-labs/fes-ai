@@ -84,6 +84,8 @@ function reasonForCard(app: string, failure: McpFailureDiagnostic, ran: "no" | "
 
 const DID_NOT_RUN_GUIDANCE =
   "The approved action did not run. Tell the user so in one short sentence, with the app's reason in plain words and no error codes. Don't call it again in this reply: another try needs the user to ask for it, and a new approval.";
+const ANSWERED_GUIDANCE =
+  "The app answered with an error. Beyond that, nothing shows whether the approved action ran. Tell the user in one short sentence that the app answered with an error, with its reason in plain words and no error codes. Never say that it worked, that it changed nothing or that trying again is safe. If it could have changed something, ask the user to check the app before trying again. Do not run it again in this reply.";
 const CANNOT_TELL_GUIDANCE =
   "The outcome may be unknown: nothing shows whether the approved action ran. Say that in one short sentence, never that it worked or that it didn't, and ask the user to check the app before trying again. Do not run it again in this reply, and don't say that trying again is safe.";
 /** How to put it right, for a failure we know, without a word on what ran. */
@@ -99,8 +101,9 @@ export const PARTLY_RAN_GUIDANCE =
   "Some of the approved actions did not work. Tell the user in plain words which did and which didn't, from the answer above. Don't call any of them again in this reply: another try needs the user to ask for it, and a new approval.";
 
 /** What shows whether a call that failed ran: it never left, all of it was
- *  turned down, it was answered with some error, or it got no answer. */
-export type FailedCall = "never sent" | "turned down" | "answered" | "no answer";
+ *  turned down, it was answered with some error, the app cut it off and can't
+ *  tell either, or it got no answer. */
+export type FailedCall = "never sent" | "turned down" | "answered" | "cut off" | "no answer";
 
 /** What the card says about an approved call that failed, and what the model
  *  reads about it. */
@@ -118,6 +121,7 @@ export function approvedCallFailure(
     outcome: {
       ok: false,
       ...(ran === "unknown" ? { delivery: "unknown" as const } : {}),
+      ...(how === "answered" ? { answeredError: true as const } : {}),
       // With no answer there is nothing from the app to pass on.
       ...(how === "no answer" ? {} : { reason }),
     },
@@ -125,7 +129,8 @@ export function approvedCallFailure(
       ...failure,
       retrySafe: false,
       // The advice for an explained failure says that nothing was changed.
-      retryGuidance: ran === "unknown" ? `${CANNOT_TELL_GUIDANCE}${advice(failure)}` : didNotRun,
+      retryGuidance:
+        ran === "no" ? didNotRun : `${how === "answered" ? ANSWERED_GUIDANCE : CANNOT_TELL_GUIDANCE}${advice(failure)}`,
       retryAfterSeconds: failure.retry.afterSeconds,
     }),
   };
@@ -135,5 +140,6 @@ export function approvedCallFailure(
 export const batchOutcome = ({ worked, failed }: BatchResults): McpCallOutcome => ({
   ok: false,
   delivery: "unknown",
+  answeredError: true,
   reason: worked > 0 ? `${failed} of the ${worked + failed} actions didn't work.` : "None of the actions worked.",
 });

@@ -245,6 +245,7 @@ export type AssistantHistoryPhase = {
   partialApproval?: PartialApprovalCard;
   decision?: string;
   outcome?: string;
+  answeredError?: boolean;
   reason?: string;
   expiresAt?: number;
   fes?: FesResult | LocatorResult | StoreSearchResult;
@@ -483,6 +484,8 @@ export function assistantHistoryEvents(
           ? phase.reason
             ? `whirl asked to run ${call}; the user approved it, but it did not run: the app turned it down or couldn't be reached. The card says why. Do not retry it on your own; it needs the user to ask for it, and a new approval.`
             : `whirl asked to run ${call}; the user approved it, it ran and failed. Do not retry it on your own; tell the user and let them decide.`
+          : phase.outcome === "unknown" && phase.answeredError
+            ? `whirl asked to run ${call}; the user approved it and it was sent, but the app answered with an error, so whether any of it was done is unknown. Do not run it again unless the user asks for it again, which needs a new approval; if it could have changed something, they should check the app first.`
           : phase.outcome === "unknown"
             ? `whirl asked to run ${call}; the user approved it and it was sent, but no result could be confirmed (a timeout, a provider error, a stop, or access ending), so whether it worked is unknown. Do not run it again; ask the user to check the result first.`
             : phase.outcome === "cancelled"

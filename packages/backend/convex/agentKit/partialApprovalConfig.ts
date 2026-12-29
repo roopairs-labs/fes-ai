@@ -1,20 +1,39 @@
-import { ConvexError } from "convex/values";
-
 import { connectedAppFor } from "../connectedApps/config";
 import { isMcpAppMetaKey } from "../connectedApps/metaKey";
 import { asObject, isFieldName, type PartialApprovalConfig } from "./partialApproval";
+import { readSingleRecordScope, type SingleRecordScope } from "./partialApprovalScope";
 
-export function partialApprovalFor(url: string, tool: string): PartialApprovalConfig | undefined {
-  const tools = asObject(connectedAppFor(url)?.partialApprovals);
-  if (!tools || !Object.hasOwn(tools, tool)) return undefined;
-  const configured = asObject(tools[tool]);
-  const changes = configured?.changes;
-  const metaKey = configured?.metaKey;
-  const listMode = configured?.listMode;
-  if (!isFieldName(changes) || (metaKey !== undefined && !isMcpAppMetaKey(metaKey)) ||
-    (listMode !== undefined && listMode !== "positional-patch")) {
-    throw new ConvexError("This app's field approval settings are invalid. Ask your app administrator to check them.");
+type Rule =
+  | { kind: "invalid" }
+  | { kind: "legacy"; config: PartialApprovalConfig }
+  | { kind: "singleRecord"; config: PartialApprovalConfig; scope: SingleRecordScope };
+
+export function partialApprovalFor(url: string, tool: string): Rule | undefined {
+  const raw = connectedAppFor(url)?.partialApprovals;
+  if (raw === undefined) return;
+  const tools = asObject(raw);
+  if (!tools) return { kind: "invalid" };
+  if (!Object.hasOwn(tools, tool)) return;
+  const outer = asObject(tools[tool]);
+  if (!outer) return { kind: "invalid" };
+  if (Object.hasOwn(outer, "singleRecord")) {
+    const entry = asObject(outer.singleRecord);
+    if (Object.keys(outer).length !== 1 || !entry || Object.keys(entry).some((key) =>
+      !["changes", "metaKey", "fixed", "recordId", "fields"].includes(key))) return { kind: "invalid" };
+    const config = readConfig(entry);
+    const scope = config && readSingleRecordScope(entry, config.changes);
+    return config && scope ? { kind: "singleRecord", config, scope } : { kind: "invalid" };
   }
+  if (Object.keys(outer).some((key) => !["changes", "metaKey", "listMode"].includes(key))) {
+    return { kind: "invalid" };
+  }
+  const config = readConfig(outer);
+  return config ? { kind: "legacy", config } : { kind: "invalid" };
+}
+
+function readConfig({ changes, metaKey, listMode }: Record<string, unknown>): PartialApprovalConfig | undefined {
+  if (!isFieldName(changes) || (metaKey !== undefined && !isMcpAppMetaKey(metaKey)) ||
+    (listMode !== undefined && listMode !== "positional-patch")) return;
   return {
     changes,
     ...(metaKey === undefined ? {} : { metaKey }),

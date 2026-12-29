@@ -163,6 +163,8 @@ export function completedLabel(phase: MessagePhase): string {
           return `Skipped ${phase.tool ?? "an action"}${reason ? `: ${reason}` : ""}`;
         }
         if (isAiOffStep(phase)) return `AI is turned off in ${phase.server ?? "that app"}`;
+        if (phase.ended === "unconfirmed") return `Couldn't confirm the result from ${phase.server ?? "the app"}`;
+        if (phase.ended === "nothing_changed") return `Nothing changed in ${phase.server ?? "the app"}`;
         return phase.answeredError
           ? `${phase.server ?? "The app"} answered with an error`
           : `Couldn't reach ${phase.server ?? "that tool"}`;

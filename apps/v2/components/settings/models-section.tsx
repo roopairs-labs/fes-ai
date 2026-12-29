@@ -24,6 +24,7 @@ import { ApiKeysGroup } from "./api-keys-group";
 import { ConnectionOrderCard } from "./connection-order/connection-order-card";
 import { FreeModelNote } from "./free-model-note";
 import { ModelKeyCard } from "./model-key-card";
+import { RunOutCard } from "./run-out/run-out-card";
 import {
   SettingsCard,
   SettingsHeader,
@@ -121,6 +122,7 @@ export function ModelsSection() {
         <ApiKeysGroup providers={providers} openRouter={openRouterKey} />
       )}
       <ConnectionOrderCard />
+      <RunOutCard />
       <ModelList isPaid={isPaid} />
       {!grouped && (
         <div className="mt-4">

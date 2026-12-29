@@ -84,8 +84,10 @@ only use the code for a request it did nothing for, because FES AI then tells
 the person that nothing ran. There are two exceptions. A batch whose answer shows
 that some of its actions worked keeps that result, on the card and in the reply.
 And an app that cuts a call off without knowing whether it ran can say so with
-`"outcome": "unknown"` in the JSON-RPC error's `data`: the card then says that
-the outcome is unknown, and the call isn't sent again.
+`"outcome": "unknown"` in the JSON-RPC error's `data`, or at the top of a
+result with `isError`: the card then says that the result couldn't be confirmed,
+and the call isn't sent again. For any other error the card says that the app
+answered with an error.
 
 **What FES AI does.**
 

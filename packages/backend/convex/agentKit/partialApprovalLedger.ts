@@ -3,22 +3,26 @@ import { ConvexError } from "convex/values";
 import type { Doc } from "../_generated/dataModel";
 import { asObject, changeFields, MAX_APPROVAL_FIELDS, MAX_APPROVAL_SCHEMA_CHARS, projectChanges } from "./partialApproval";
 import { partialApprovalFor } from "./partialApprovalConfig";
+import { matchesSingleRecord, type SingleRecordScope } from "./partialApprovalScope";
 import { canonicalArguments } from "./policy";
 
 export type PartialSnapshot = NonNullable<Doc<"agentApprovals">["partialApproval"]>;
 
+function scopeKey(scope: SingleRecordScope) {
+  return canonicalArguments(JSON.stringify(scope)) ?? undefined;
+}
+
 export function partialSettingsChanged(url: string, tool: string, saved: PartialSnapshot) {
-  try {
-    const live = partialApprovalFor(url, tool);
-    return live?.changes !== saved.changes || live.metaKey !== saved.metaKey || live.listMode !== saved.listMode;
-  } catch {
-    return true;
-  }
+  const live = partialApprovalFor(url, tool);
+  if (!live || live.kind === "invalid") return true;
+  return live.config.changes !== saved.changes || live.config.metaKey !== saved.metaKey ||
+    live.config.listMode !== saved.listMode ||
+    (live.kind === "singleRecord" ? scopeKey(live.scope) : undefined) !== saved.scopeKey;
 }
 
 export function samePartialApproval(a?: PartialSnapshot, b?: PartialSnapshot) {
   return a?.changes === b?.changes && a?.metaKey === b?.metaKey && a?.listMode === b?.listMode &&
-    a?.inputSchema === b?.inputSchema;
+    a?.scopeKey === b?.scopeKey && a?.inputSchema === b?.inputSchema;
 }
 
 export function partialSnapshotFor(
@@ -27,9 +31,12 @@ export function partialSnapshotFor(
   args: string,
   inputSchema: string | undefined,
 ): PartialSnapshot | undefined {
-  const config = partialApprovalFor(url, tool);
-  if (!config) return;
+  const rule = partialApprovalFor(url, tool);
+  if (!rule || rule.kind === "invalid") return;
+  const { config } = rule;
   const input = asObject(JSON.parse(args));
+  const schema = inputSchema && inputSchema.length <= MAX_APPROVAL_SCHEMA_CHARS ? inputSchema : "";
+  if (rule.kind === "singleRecord" && (!input || !schema || !matchesSingleRecord(input, config.changes, rule.scope))) return;
   if (!input) throw new ConvexError("This app's approval requires a JSON object.");
   if (!Object.hasOwn(input, config.changes)) return;
   const changeArgument = asObject(input[config.changes]);
@@ -43,8 +50,9 @@ export function partialSnapshotFor(
   }
   return {
     ...config,
+    ...(rule.kind === "singleRecord" ? { scopeKey: scopeKey(rule.scope) } : {}),
     fields: fields.map(({ name }) => name),
-    inputSchema: inputSchema && inputSchema.length <= MAX_APPROVAL_SCHEMA_CHARS ? inputSchema : "",
+    inputSchema: schema,
   };
 }
 
