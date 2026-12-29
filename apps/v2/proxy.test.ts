@@ -2,6 +2,7 @@
 // intentionally does not include Bun's ambient types in its client tsconfig.
 import { describe, expect, mock, test } from "bun:test";
 import { AsyncLocalStorage } from "node:async_hooks";
+import { unstable_doesMiddlewareMatch as runsOn } from "next/experimental/testing/server";
 import { NextRequest, type NextFetchEvent } from "next/server";
 
 /* What Axiom receives when an invitee opens /invite/<token>. The real proxy,
@@ -48,7 +49,7 @@ Object.assign(globalThis, { AsyncLocalStorage });
 process.env.AXIOM_TOKEN = "test-token";
 process.env.AXIOM_DATASET = "test-dataset";
 
-const { default: proxy } = await import("./proxy");
+const { config, default: proxy } = await import("./proxy");
 const { POST: axiomRoute } = await import("./app/api/axiom/route");
 const { onRequestError } = await import("./instrumentation");
 
@@ -165,6 +166,14 @@ describe("invitation links never reach Axiom", () => {
     expect(logged).toContain("/join?__clerk_ticket=[token]");
     expect(logged).not.toContain(TICKET);
   });
+});
+
+test("a post from a host app with a sign-in pass reaches neither the log nor Clerk", () => {
+  const runs = (path: string) => runsOn({ config, nextConfig: {}, url: `https://fes.ai${path}` });
+  expect(runs("/host-sign-in")).toBe(false);
+  expect(["/host-sign-in/open", "/host-sign-in/ticket", "/host-sign-in-other", "/", "/orders"].map(runs)).toEqual(
+    Array(5).fill(true),
+  );
 });
 
 describe("the page about paying for AI", () => {

@@ -908,6 +908,7 @@ export function createMcpGatewayTools({
   onToolsListResult,
   onToolResult,
   onServerResult,
+  onAiOff,
   authorize,
   beforeDispatch,
   signal,
@@ -953,6 +954,8 @@ export function createMcpGatewayTools({
      *  for an app through Composio, which answers it with FES AI's own key. */
     toolRan?: boolean;
   }) => Promise<void>;
+  /** Told once per server that AI is turned off in its app. */
+  onAiOff?: (server: McpServerConfig) => void;
   /** The agent approval gate (agentKit/policy.ts). Runs after the tool is
    *  confirmed in the server's own listing and before anything is sent. */
   authorize?: McpCallAuthorizer;
@@ -978,8 +981,12 @@ export function createMcpGatewayTools({
   /** The servers that said in this turn that AI is turned off in their app.
    *  Nothing more is sent to them. It isn't saved, so the next turn asks again. */
   const aiOff = new Set<string>();
-  const nowAiOff = (server: McpServerConfig, operation: string) => {
+  const turnOff = (server: McpServerConfig) => {
+    if (server.id && !aiOff.has(keyOf(server))) onAiOff?.(server);
     aiOff.add(keyOf(server));
+  };
+  const nowAiOff = (server: McpServerConfig, operation: string) => {
+    turnOff(server);
     return new McpAiOffError(operation, server.name);
   };
   const dispatchTo = (server?: McpServerConfig) => async () => {
@@ -1399,7 +1406,7 @@ export function createMcpGatewayTools({
           },
         );
         const { failure, partly } = result;
-        if (result.aiOff) aiOff.add(keyOf(server));
+        if (result.aiOff) turnOff(server);
         const withAiOff = (answer: string) => (result.aiOff ? `${answer}\n${aiOffFromHere(server.name)}` : answer);
         const approved = settle && failure ? approvedCallFailure(server.name, failure, "answered") : undefined;
         const batch = partly ? batchOutcome(partly) : undefined;

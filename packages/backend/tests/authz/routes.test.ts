@@ -114,6 +114,8 @@ const ROUTES: Readonly<Record<string, Route>> = {
   "POST /composio/webhook": { request: () => post("/composio/webhook", EXPIRED), answers: 401 },
   "POST /api/deploy-hook": { request: () => post("/api/deploy-hook", DEPLOYED), answers: 401 },
   "POST /api/clerk-webhook": { request: () => post("/api/clerk-webhook", RENAMED), answers: 401 },
+  // No host app is registered.
+  "POST /host-apps/notice": { request: () => post("/host-apps/notice", {}), answers: 404 },
   "OPTIONS /sharing/attachment": preflight("/sharing/attachment"),
   "OPTIONS /uploads/file": preflight("/uploads/file"),
   "OPTIONS /assistant-stream": preflight("/assistant-stream"),

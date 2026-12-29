@@ -114,6 +114,10 @@ const announce = (person: Account, type: "user.created" | "user.updated" = "user
 /** What our backend hears when someone deletes their Clerk account. */
 export const deleteAccount = (id: string) => sendClerkWebhook("user.deleted", { id, object: "user", deleted: true });
 
+/** What our backend hears about every new session. */
+export const announceSession = (userId: string, sessionId: string) =>
+  sendClerkWebhook("session.created", { object: "session", id: sessionId, user_id: userId, status: "active", created_at: Date.now() });
+
 /** One of Clerk's webhooks, signed the way Svix signs it. */
 async function sendClerkWebhook(type: string, data: object) {
   const now = Date.now();

@@ -24,6 +24,7 @@ import {
 import {
   appError,
   isStillAllowed,
+  signedInIdentity,
   mirroredName,
   mutationGeneric,
   queryGeneric,
@@ -974,6 +975,7 @@ export const turnState = internalQuery({
     const message = await ctx.db.get(assistantId);
     if (!isLiveAttempt(message, threadId, attemptId)) return "settled";
     if (!(await isStillAllowed(ctx, userId))) return "denied";
+    if ((await ctx.auth.getUserIdentity()) && !(await signedInIdentity(ctx))) return "denied";
     if (billingWorkspaceId &&
         (message?.billingWorkspaceId !== billingWorkspaceId ||
           !(await holdsBillingSeat(ctx, userId, billingWorkspaceId)))) return "denied";

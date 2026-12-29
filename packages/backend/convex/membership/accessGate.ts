@@ -66,19 +66,25 @@ export function stillAllowedCheck(
   ctx: Pick<ActionCtx, "runQuery">,
   userId: string,
   billingWorkspaceId?: Id<"workspaces">,
+  streamId?: string,
 ): () => Promise<boolean> {
   return () =>
     retryTransient(() =>
-      ctx.runQuery(internal.membership.turnAccess.stillAllowed, { userId, billingWorkspaceId }),
+      ctx.runQuery(internal.membership.turnAccess.stillAllowed, { userId, billingWorkspaceId, streamId }),
     );
 }
 
 export function accessGateFor(
   ctx: Pick<ActionCtx, "runQuery">,
   userId: string,
-  options?: { onDenied?: () => void; billingWorkspaceId?: Id<"workspaces"> },
+  options?: {
+    onDenied?: () => void;
+    billingWorkspaceId?: Id<"workspaces">;
+    /** The reply this is for. */
+    streamId?: string;
+  },
 ): AccessGate {
-  return createAccessGate(stillAllowedCheck(ctx, userId, options?.billingWorkspaceId), options);
+  return createAccessGate(stillAllowedCheck(ctx, userId, options?.billingWorkspaceId, options?.streamId), options);
 }
 
 /**

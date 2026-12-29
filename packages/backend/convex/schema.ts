@@ -14,6 +14,7 @@ import { messageAppRecordFields, threadAppRecordFields } from "./appRecords/valu
 import { membershipTables } from "./membership/tables";
 import { sharingTables } from "./sharing/tables";
 import { guestTables } from "./guests/tables";
+import { hostAppTables } from "./hostApps/tables";
 import { adminReadTables } from "./adminRead/tables";
 import { workspaceEventTables } from "./workspaceEvents/tables";
 import { uploadTables } from "./uploads/tables";
@@ -57,6 +58,7 @@ export default defineSchema({
   ...membershipTables,
   ...sharingTables,
   ...guestTables,
+  ...hostAppTables,
   ...adminReadTables,
   ...workspaceEventTables,
   ...uploadTables,

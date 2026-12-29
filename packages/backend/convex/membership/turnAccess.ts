@@ -2,6 +2,8 @@ import { v } from "convex/values";
 
 import { internalMutation, internalQuery, type MutationCtx } from "../_generated/server";
 import { holdsBillingSeat } from "../billing/workspace";
+import { stopReply } from "../hostApps/endings";
+import { endedSessionOf } from "../hostApps/work";
 import { drainQueuedMessages } from "../messageQueue";
 import { chatIdClosedToOwner } from "../sharing/chatCompany";
 import { settledPhases } from "../validators";
@@ -15,12 +17,18 @@ import { ACCESS_ENDED_NOTICE, isStillAllowed } from "./guard";
 
 const LIVE = new Set(["thinking", "searching", "streaming"]);
 
-/** Internal: isStillAllowed for actions. */
+/** Internal: isStillAllowed for actions. For a reply, also whether the session
+ *  from a host app that asked for it is still open. */
 export const stillAllowed = internalQuery({
-  args: { userId: v.string(), billingWorkspaceId: v.optional(v.id("workspaces")) },
+  args: {
+    userId: v.string(),
+    billingWorkspaceId: v.optional(v.id("workspaces")),
+    streamId: v.optional(v.string()),
+  },
   returns: v.boolean(),
-  handler: async (ctx, { userId, billingWorkspaceId }) => {
+  handler: async (ctx, { userId, billingWorkspaceId, streamId }) => {
     if (!(await isStillAllowed(ctx, userId))) return false;
+    if (streamId && (await endedSessionOf(ctx, streamId))) return false;
     return !billingWorkspaceId || await holdsBillingSeat(ctx, userId, billingWorkspaceId);
   },
 });
@@ -53,6 +61,11 @@ export const endTurnIfAccessLost = internalMutation({
   args: { streamId: v.string(), userId: v.string() },
   returns: v.boolean(),
   handler: async (ctx, { streamId, userId }) => {
+    const ended = await endedSessionOf(ctx, streamId);
+    if (ended) {
+      await stopReply(ctx, streamId, ended);
+      return false;
+    }
     if ((await isStillAllowed(ctx, userId)) && !(await replyInClosedChat(ctx, streamId, userId))) return true;
     await settleWithAccessNotice(ctx, streamId, userId);
     return false;

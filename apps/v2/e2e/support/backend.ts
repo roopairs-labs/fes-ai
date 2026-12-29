@@ -8,6 +8,7 @@ import { promisify } from "node:util";
 import { ACME_JOBS_CONFIG } from "./acme-jobs";
 import { ISSUER } from "./clerk";
 import { FES_DATA_ENV } from "./fes-data";
+import { HOST_APPS, useAdminKey } from "./host-app";
 import { PLATFORM_ADMIN_ID, WEBHOOK_SECRET } from "./people";
 import { PLANS_URL } from "./plans";
 import { baseURL, CONVEX_SITE_URL, CONVEX_URL, OUTSIDE_URL } from "./server";
@@ -37,6 +38,8 @@ const FUNCTION_ENV = {
   CLERK_WEBHOOK_SECRET: WEBHOOK_SECRET,
   COMPOSIO_API_KEY: "e2e",
   FES_ACCESS_MODE: "invite_only",
+  /* Unset in production, where no app may do this yet. */
+  FES_HOST_APPS: HOST_APPS,
   FES_CONNECTED_APPS: JSON.stringify([
     ...ACME_JOBS_CONFIG,
     { mcpUrl: `${TRACKER_URL}/mcp`, aiOff: { codes: [AI_OFF_CODE] } },
@@ -105,6 +108,7 @@ export async function startBackend({ folder, certificate }: { folder: string; ce
   const binary = await download();
   const instance = ["--instance-name", "anonymous-e2e", "--instance-secret", randomBytes(32).toString("hex")];
   const adminKey = execFileSync(binary, ["keygen", "admin-key", ...instance]).toString().trim();
+  useAdminKey(adminKey);
 
   const log = join(folder, "backend.log");
   const output = openSync(log, "a");

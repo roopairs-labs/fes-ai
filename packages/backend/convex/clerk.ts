@@ -9,7 +9,8 @@ import { checkSvixRequest, svixKey } from "./svix";
 
 /**
  * Clerk webhook. Mounted at `/api/clerk-webhook` in http.ts. Subscribe it to
- * user.created, user.updated and user.deleted.
+ * user.created, user.updated and user.deleted, and to session.created once an
+ * app is in FES_HOST_APPS (hostApps/sessions.ts).
  *
  * Checks the Svix signature and its 5-minute window, then hands the event to
  * membership/clerkEvents, which mirrors the person's primary email, whether it

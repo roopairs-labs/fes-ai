@@ -3,6 +3,7 @@ import { httpRouter } from "convex/server";
 import { clerkWebhook } from "./clerk";
 import { composioCallback, composioWebhook } from "./connectors/http";
 import { vercelDeployHook } from "./deployment";
+import { receiveNotice } from "./hostApps/notices";
 import { streamAssistant, streamAssistantOptions } from "./inference";
 import { integrationScanCallback } from "./integrationScan";
 import {
@@ -121,6 +122,14 @@ http.route({
   path: "/api/clerk-webhook",
   method: "POST",
   handler: clerkWebhook,
+});
+
+// A host app's server says whether AI is on or off in a company of its own.
+// Signed by the app; refused while FES_HOST_APPS is unset.
+http.route({
+  path: "/host-apps/notice",
+  method: "POST",
+  handler: receiveNotice,
 });
 
 export default http;

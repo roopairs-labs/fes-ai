@@ -440,6 +440,7 @@ export async function runAssistantTurn(
     }),
   );
   let access = accessGateFor(ctx, userId, {
+    streamId,
     onDenied: () => onTurnAccessEnded(),
     billingWorkspaceId: requestInfo.billingWorkspaceId,
   });
@@ -1029,7 +1030,9 @@ export async function runAssistantTurn(
       // Only the notice for ended access is left for the turn to write.
       const persistStopped = async () => {
         await runMutation(internal.inference.clearPendingPhases, attempt);
-        if (accessEnded) {
+        const isHostSessionOver =
+          accessEnded && (await runMutation(internal.hostApps.endings.stopIfOver, { streamId, written: text }));
+        if (accessEnded && !isHostSessionOver) {
           await runMutation(internal.inference.setAssistantStatus, {
             ...attempt,
             status: "complete",
@@ -2565,6 +2568,11 @@ export async function runAssistantTurn(
           },
           onToolsListResult: (result) => persistMcp({ ...result, tool: MCP_LIST_TOOLS_NAME }),
           onToolResult: persistMcp,
+          onAiOff: ({ id }) =>
+            void bestEffort(
+              "ending a host app's session",
+              runMutation(internal.hostApps.endings.appSaidOff, { streamId, serverId: id as Id<"mcpServers"> }),
+            ),
           onServerResult: async ({ id, revision, ok, error, authExpired, toolRan }) => {
             if (!id) return;
             await runMutation(

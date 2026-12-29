@@ -5,6 +5,7 @@ import { components, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { billingWorkspaceAtSend } from "./billing/workspace";
+import { markWork } from "./hostApps/work";
 import type { DirectProvider } from "./inference/directNames";
 import { isApproved } from "./integrationListing";
 import { profileFor } from "./membership/guard";
@@ -168,8 +169,16 @@ export async function scheduleAssistantTurn(
     streamId,
     userId,
     userName,
-  }: { streamId: string; userId: string; userName?: string },
+    from,
+  }: {
+    streamId: string;
+    userId: string;
+    userName?: string;
+    /** The queued message or the approval this reply comes from. */
+    from?: string;
+  },
 ) {
+  await markWork(ctx, streamId, from);
   await ctx.scheduler.runAfter(0, internal.replyJobs.runAssistantTurn, {
     streamId,
     userId,
@@ -421,7 +430,7 @@ export async function appendUserTurn(
     ...(companyKey === undefined ? {} : { companyKey }),
   });
 
-  await scheduleAssistantTurn(ctx, { streamId, userId, userName });
+  await scheduleAssistantTurn(ctx, { streamId, userId, userName, from: approvalId ?? sentAs?.queuedFrom });
 
   return { userMessageId, assistantId, streamId };
 }

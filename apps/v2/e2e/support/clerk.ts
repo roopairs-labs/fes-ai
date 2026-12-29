@@ -21,14 +21,14 @@ const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString("b
 
 /** A session token shaped like the one Clerk signs for Convex. It has no email
  *  or name, so the backend has to look those up. */
-export function sessionToken(userId: string): string {
+export function sessionToken(userId: string, sessionId = `sess_${userId}`): string {
   const now = Math.floor(Date.now() / 1000);
   const header = { alg: "RS256", typ: "JWT", kid: KEY_ID, cat: SESSION_TOKEN };
   const claims = {
     iss: ISSUER,
     sub: userId,
     aud: "convex",
-    sid: `sess_${userId}`,
+    sid: sessionId,
     iat: now,
     nbf: now - 10,
     exp: now + HOUR_S,

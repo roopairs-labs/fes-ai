@@ -32,6 +32,7 @@ import type { ResolvedAgent } from "./agentKit/spec";
 import { aiOffSentence, appsWithAiOff } from "./connectedApps/aiOff";
 import { isComposioReady } from "./connectors/state";
 import { signInAgain } from "./inference/callOutcome";
+import { endedSessionOf, markWork } from "./hostApps/work";
 import { isUnreached, readMcpFailure } from "./inference/mcpDiagnostics";
 import { assertOpenAttempt, attemptStreamId, isOpenAttempt } from "./inference/replyAttempt";
 import type { MessagePhase } from "./validators";
@@ -103,6 +104,7 @@ const PRUNE_BATCH = 200;
 const ASK_AGAIN = "Ask again if you still want it.";
 const AGENT_SWITCHED = `This chat's agent was changed. ${ASK_AGAIN}`;
 const REPLY_STOPPED = `The reply was stopped or started over before it ran. ${ASK_AGAIN}`;
+const HOST_SESSION_OVER = `The session that this was asked or approved in has ended. ${ASK_AGAIN}`;
 const REPLY_ENDED = `The reply ended before it ran. ${ASK_AGAIN}`;
 const ON_ANOTHER_CARD = "You already approved this on another card.";
 const ON_NEWER_CARD = "A newer card took its place.";
@@ -133,6 +135,7 @@ export async function approvalBindingProblem(
   ctx: QueryCtx | MutationCtx,
   row: Pick<
     Doc<"agentApprovals">,
+    | "_id"
     | "userId"
     | "threadId"
     | "agentKey"
@@ -150,6 +153,7 @@ export async function approvalBindingProblem(
   if (thread.incognito) {
     return "Actions that need approval are off in incognito chats.";
   }
+  if (await endedSessionOf(ctx, row._id)) return HOST_SESSION_OVER;
   let agent: ResolvedAgent | null = null;
   if (row.agentKey === PLAIN_CHAT_APPROVAL_KEY) {
     if (await threadRunsAsAgent(ctx, thread)) return AGENT_SWITCHED;
@@ -458,6 +462,8 @@ export const requestApproval = internalMutation({
       ...(args.idempotencyKey ? { idempotencyKey: args.idempotencyKey } : {}),
       createdAt: Date.now(),
     });
+    // It belongs to the session whose reply asked, whoever answers it.
+    if (args.streamId) await markWork(ctx, approvalId, args.streamId);
 
     const account = accountOf(server);
     const offset =
@@ -605,6 +611,15 @@ export const approvalStillBound = internalMutation({
     return await approvalBindingProblem(ctx, row);
   },
 });
+
+/** Closes the approvals a reply asked for that haven't run, answered or not. */
+export async function cancelOpenApprovals(ctx: MutationCtx, reply: Doc<"messages">, reason: string) {
+  for (const status of ["pending", "approved"] as const) {
+    for (const row of await approvalsWith(ctx, reply.threadId, status)) {
+      if (row.assistantId === reply._id) await revoke(ctx, row, "cancelled", reason);
+    }
+  }
+}
 
 /** A reply is being redone (retry, or an edit of the message before it), or
  *  Stop ended it. An approval its continuation turn hasn't used yet is voided,
@@ -805,6 +820,7 @@ export async function decideApprovalInChat(
       partialApproval: { changes: partial.changes, fields: partial.fields, approved: selection.fields },
     } : {}),
   });
+  await markWork(ctx, approvalId);
   // Starts the continuation now if nothing is generating; otherwise the
   // settle of the current reply does (messageQueue.ts).
   await drainQueuedMessages(ctx, row.threadId);

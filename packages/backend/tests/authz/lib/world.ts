@@ -272,6 +272,8 @@ export async function seedWorld(t: Backend, { full = false } = {}): Promise<Worl
     await ctx.db.patch(rows.workspaceModules as Id<"workspaceModules">, { orders: true, requests: true });
     // The victim's chat isn't one they deleted, which no list would show.
     await ctx.db.patch(rows.threads as Id<"threads">, { deletedAt: undefined });
+    // Someone who has come from a host app needs their own session to be known.
+    await ctx.db.patch(rows.hostPeople as Id<"hostPeople">, { ownSessions: [PEOPLE.victim.sid] });
     // The file the victim uploaded.
     rows._storage = (await ctx.db.get(rows.uploads as Id<"uploads">))!.storageId;
     return { acme, beta, roopairs, seats, request, invite, rows };

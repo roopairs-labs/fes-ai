@@ -4,6 +4,7 @@ import { z } from "zod";
 import { internal } from "../_generated/api";
 import { internalMutation, type MutationCtx } from "../_generated/server";
 import { FUNNEL_EVENTS } from "../funnel";
+import { noticeNew } from "../hostApps/sessions";
 import { onClerkAccountDeleted } from "./accountEvents";
 import { mirrorClerkUser, primaryEmailState } from "./emailVerification";
 import { accessMode } from "./guard";
@@ -28,6 +29,7 @@ const userEventValidator = v.object({
 });
 const clerkEventValidator = v.union(
   userEventValidator,
+  v.object({ type: v.literal("session.created"), subject: v.string(), sessionId: v.string(), eventAt: v.number() }),
   v.object({
     type: v.literal("user.deleted"),
     subject: v.string(),
@@ -57,6 +59,7 @@ const userSchema = z.object({
   ),
   updated_at: z.number().nullish(),
 });
+const sessionSchema = z.object({ id: z.string().min(1), user_id: z.string().min(1), created_at: z.number() });
 const deletedUserSchema = z.object({ id: z.string().min(1) });
 
 /** The parts of a delivery we use. "ignored" is an event type we have no use
@@ -77,6 +80,12 @@ export function readClerkEvent(rawBody: string): ClerkEvent | "ignored" | "unrea
     const user = deletedUserSchema.safeParse(data);
     if (!user.success) return "unreadable";
     return { type, subject: user.data.id, eventAt: timestamp ?? Date.now(), eventTimestamp };
+  }
+  if (type === "session.created") {
+    const session = sessionSchema.safeParse(data);
+    if (!session.success) return "unreadable";
+    const { id, user_id, created_at } = session.data;
+    return { type, subject: user_id, sessionId: id, eventAt: created_at };
   }
   if (type === "user.created" || type === "user.updated") {
     const user = userSchema.safeParse(data);
@@ -109,6 +118,10 @@ export const apply = internalMutation({
     if (seen) return "duplicate";
     await ctx.db.insert("clerkWebhookEvents", { svixId: messageId, receivedAt: Date.now() });
 
+    if (event.type === "session.created") {
+      await noticeNew(ctx, { sessionId: event.sessionId, userId: event.subject, createdAt: event.eventAt });
+      return "applied";
+    }
     const { subject, eventAt, eventTimestamp } = event;
     const outcome = await mirrorClerkUser(
       ctx,

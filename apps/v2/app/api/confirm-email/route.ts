@@ -2,6 +2,8 @@ import { auth, clerkClient } from "@clerk/nextjs/server";
 import { api } from "@whirl/backend/convex/_generated/api";
 import { ConvexHttpClient } from "convex/browser";
 
+import { convexTokenOptions } from "@/lib/convex-token";
+
 /* Our backend learns who owns an address from Clerk's webhook alone. For
    someone it never heard about, this has Clerk send a new message: any change
    to an account does that, so it notes the time in their private metadata.
@@ -19,8 +21,7 @@ export async function POST() {
   if (!userId) return answer(401);
   if (askedLately(userId)) return answer(204);
   try {
-    /* The same choice of token as Convex's own library for Clerk. */
-    const token = await getToken(sessionClaims.aud === "convex" ? {} : { template: "convex" });
+    const token = await getToken(convexTokenOptions(sessionClaims.aud));
     if (token && (await isUnconfirmed(token))) await haveClerkTellUs(userId);
     return answer(204);
   } catch (error) {

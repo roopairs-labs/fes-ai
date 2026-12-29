@@ -54,6 +54,8 @@ const KNOWN: Readonly<Record<string, Counts & { tag: "ACCESS" | "MIGRATE" | "OWN
   "artifactParent.ts": { tag: "OWNER", compare: 1, threadUserId: 1 },
   "turns.ts": { tag: "RESOURCE", compare: 2 }, // the poster's own MCP servers and skill installs
   "agents.ts": { tag: "RESOURCE", compare: 3 }, // the caller's own agents
+  "hostApps/sessions.ts": { tag: "RESOURCE", compare: 1 }, // a sign-in is taken only by the person it was made for
+  "hostApps/links.ts": { tag: "RESOURCE", compare: 1 }, // an operator repeating a link that is there already
 
   // The caller's own sidebar and incognito purge.
   // compare 8: listFolderPage (folder owner; each row's owner),

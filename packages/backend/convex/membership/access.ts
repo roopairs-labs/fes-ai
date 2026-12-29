@@ -7,6 +7,7 @@ import {
   type MutationCtx,
   type QueryCtx,
 } from "../_generated/server";
+import { hostSessionProblem } from "../hostApps/sessions";
 import { plainLine } from "../listingText";
 import { askerIsGone, canStillJoin, reopen, workspaceFor } from "./approvals";
 import { confirmedEmailFor, confirmedEmailOrNull } from "./emailVerification";
@@ -157,6 +158,7 @@ export const me = query({
     if (!identity) {
       return {
         signedIn: false,
+        ...(await hostSessionProblem(ctx)),
         mode,
         platformAdmin: false,
         member: null,
