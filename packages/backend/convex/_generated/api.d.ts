@@ -246,6 +246,7 @@ import type * as modelKeys_listModels from "../modelKeys/listModels.js";
 import type * as modelKeys_manage from "../modelKeys/manage.js";
 import type * as modelKeys_menu from "../modelKeys/menu.js";
 import type * as modelKeys_openrouter from "../modelKeys/openrouter.js";
+import type * as modelKeys_plainRefusals from "../modelKeys/plainRefusals.js";
 import type * as modelKeys_providers from "../modelKeys/providers.js";
 import type * as modelKeys_quota from "../modelKeys/quota.js";
 import type * as modelKeys_refusalWords from "../modelKeys/refusalWords.js";
@@ -595,6 +596,7 @@ declare const fullApi: ApiFromModules<{
   "modelKeys/manage": typeof modelKeys_manage;
   "modelKeys/menu": typeof modelKeys_menu;
   "modelKeys/openrouter": typeof modelKeys_openrouter;
+  "modelKeys/plainRefusals": typeof modelKeys_plainRefusals;
   "modelKeys/providers": typeof modelKeys_providers;
   "modelKeys/quota": typeof modelKeys_quota;
   "modelKeys/refusalWords": typeof modelKeys_refusalWords;

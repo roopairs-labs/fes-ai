@@ -67,6 +67,6 @@ test.each([
   refused(500, { type: "server_error" }),
   refused(529, { type: "overloaded_error" }),
   new Error("Something of ours."),
-])("another failure keeps its own words", (error) => {
+])("another failure has no advice of its own", (error) => {
   expect(directRefusalMessage("anthropic", error)).toBeNull();
 });
