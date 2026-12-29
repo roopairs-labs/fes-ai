@@ -117,7 +117,8 @@ test("a shared locked reply settles its measured cost", async ({ browserName, pa
   await setReply({ to: question, steps: [{ text: "A funded answer stays locked.", cost: 0.015 }] });
   await page.goto("/");
   await lockChat(page);
-  await sendLocked(page, question);
+  await page.getByPlaceholder("Ask anything (locked chat)").fill(question);
+  await page.getByRole("button", { name: "Send message" }).click();
   await expect(page.getByText("A funded answer stays locked.")).toBeVisible();
   await expect.poll(() => account(request, person.id)).toMatchObject({
     usage: 0.985, holds: 1, confirms: 1, tracks: 1, activeHolds: 0,

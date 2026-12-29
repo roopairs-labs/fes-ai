@@ -7,6 +7,7 @@ import { useConvex, useConvexAuth, useMutation, useQueries, type RequestForQueri
 
 import { AuthModal } from "@/components/auth/auth-modal";
 import { Button } from "@/components/ui/button";
+import { billingLoadingMessage } from "@/lib/billing-loading";
 import { sendOnceConfirmed, useConfirmEmail } from "@/lib/confirm-email";
 import { useOfflineHint } from "@/lib/connection-hint";
 import { useDeploymentFeatures } from "@/lib/deployment-features";
@@ -216,6 +217,7 @@ export function AccessGate({
     <TeamAccessContext.Provider value={me}>
       <AccessGateView
         state={state}
+        loadingMessage={billingLoadingMessage(pathname)}
         landing={<LandingWithAuth />}
         requestAccess={me ? <NoSeat me={me} syncUrl={syncUrl} /> : null}
         onRetry={() => window.location.reload()}
