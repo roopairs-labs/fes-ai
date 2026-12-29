@@ -13,9 +13,9 @@
 
 import type { LanguageModel, ModelMessage } from "ai";
 
+import { openRouterRepair, type RepairModelOptions } from "./modelRoute";
 import { errorForLog } from "./turnErrors";
 import { turnTelemetry } from "./turnTelemetry";
-import { reportedCostUsd } from "./turnUsage";
 
 /** Metadata tag for the failure this module exists to make visible. */
 export const EMPTY_REPLY_FAILURE = "empty_model_response";
@@ -101,34 +101,6 @@ export type ReplyRepairResult = {
   usage: RepairUsage;
 };
 
-/**
- * OpenRouter names the upstream that actually served a request in its provider
- * metadata (`bedrock`, `fireworks`, …). Read defensively — it's the one field
- * the retry's routing depends on, and an unknown shape must degrade to "unknown
- * provider", never throw inside a failure path.
- */
-function servingProvider(metadata: unknown): string | undefined {
-  const provider = (
-    metadata as { openrouter?: { provider?: unknown } } | undefined
-  )?.openrouter?.provider;
-  return typeof provider === "string" && provider.length > 0
-    ? provider
-    : undefined;
-}
-
-/**
- * Route the retry away from whatever just failed. With a named provider that's
- * a straight exclusion; without one, sorting by throughput is enough to shuffle
- * the endpoint (Auto re-picks per request anyway). The model slug never
- * changes — a different model could reject the prompt's file blocks outright,
- * which would turn one empty reply into a hard failure.
- */
-function retryRouting(failedProvider: string | undefined) {
-  return failedProvider
-    ? { ignore: [failedProvider] }
-    : { sort: "throughput" as const };
-}
-
 export type ReplyRepairTrace = {
   incognito: boolean;
   userId: string;
@@ -143,9 +115,10 @@ export type ReplyRepairTrace = {
 
 async function runRepairPass(params: {
   model: LanguageModel;
+  repair: RepairModelOptions;
   system: string;
   messages: ModelMessage[];
-  routing?: ReturnType<typeof retryRouting>;
+  failedProvider?: string;
   attempt: number;
   trace: ReplyRepairTrace;
 }): Promise<{
@@ -154,7 +127,7 @@ async function runRepairPass(params: {
   finishReason: string;
   usage: RepairUsage;
 }> {
-  const { model, system, messages, routing, attempt, trace } = params;
+  const { model, repair, system, messages, failedProvider, attempt, trace } = params;
   const { generateText, tracedGeneration } = turnTelemetry(trace.incognito);
   return tracedGeneration(
     {
@@ -169,9 +142,7 @@ async function runRepairPass(params: {
         model: trace.modelSlug,
         tool_calls: trace.toolCalls,
         attempt,
-        ...(routing && "ignore" in routing
-          ? { ignored_providers: routing.ignore }
-          : {}),
+        ...(failedProvider ? { ignored_providers: [failedProvider] } : {}),
       },
     },
     async () => {
@@ -181,18 +152,12 @@ async function runRepairPass(params: {
         messages,
         maxOutputTokens: REPAIR_MAX_OUTPUT_TOKENS,
         timeout: { totalMs: REPAIR_TIMEOUT_MS },
-        providerOptions: {
-          openrouter: {
-            usage: { include: true },
-            reasoning: { exclude: true },
-            ...(routing ? { provider: routing } : {}),
-          },
-        },
+        providerOptions: repair.providerOptions?.(attempt === 1 ? undefined : { failedProvider }),
       });
-      const provider = servingProvider(result.providerMetadata);
+      const provider = repair.servingProvider?.(result.providerMetadata);
       const text = result.text.trim();
       const usage: RepairUsage = {
-        costUsd: reportedCostUsd(result.providerMetadata),
+        costUsd: repair.reportedCost?.(result.providerMetadata) ?? 0,
         inputTokens: result.usage?.inputTokens ?? 0,
         outputTokens: result.usage?.outputTokens ?? 0,
       };
@@ -217,6 +182,7 @@ async function runRepairPass(params: {
  */
 export async function repairFinalReply(params: {
   model: LanguageModel;
+  repair?: RepairModelOptions;
   systemPrompt: string;
   /** Conversation so far plus the completed tool steps, reasoning stripped. */
   messages: ModelMessage[];
@@ -232,9 +198,10 @@ export async function repairFinalReply(params: {
     try {
       const result = await runRepairPass({
         model: params.model,
+        repair: params.repair ?? openRouterRepair,
         system: params.systemPrompt,
         messages: params.messages,
-        routing: attempt === 1 ? undefined : retryRouting(failedProvider),
+        failedProvider,
         attempt,
         trace: params.trace,
       });
