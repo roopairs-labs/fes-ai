@@ -7,6 +7,7 @@ import { join, relative } from "node:path";
    so a new one can't skip the question. */
 
 const KNOWN: Readonly<Record<string, { chats: number; withCompany: number }>> = {
+  "appRecords.ts": { chats: 1, withCompany: 1 },
   // sendUserMessage: an ordinary chat, and an incognito one that has no company.
   "messages.ts": { chats: 2, withCompany: 1 },
   // forkSharedThread and branchThread.

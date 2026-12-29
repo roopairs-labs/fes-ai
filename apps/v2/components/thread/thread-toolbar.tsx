@@ -1,6 +1,7 @@
 "use client";
 
 import { AgentBadge } from "@/components/agents/agent-badge";
+import { AppRecordChip } from "@/components/app-records/record-chip";
 import { ThreadFilesMenu } from "./thread-files-menu";
 import { ThreadShare } from "./thread-share";
 
@@ -10,7 +11,7 @@ import { ThreadShare } from "./thread-share";
    under it. Mounted there only while a thread is open and the viewer is
    signed in.
 
-   A locked thread has neither pill and the corner stays empty: it can hold
+   A locked thread has neither of those controls: it can hold
    no artifacts (nothing may write them in the clear) and can't be shared at
    all, since a viewer would have no key. */
 
@@ -21,9 +22,10 @@ export function ThreadToolbar({
   threadId: string;
   locked?: boolean;
 }) {
-  if (locked) return null;
+  if (locked) return <AppRecordChip key={threadId} threadId={threadId} locked />;
   return (
     <div className="flex items-center gap-1.5">
+      <AppRecordChip key={`record:${threadId}`} threadId={threadId} locked={false} />
       <AgentBadge threadId={threadId} />
       <ThreadFilesMenu threadId={threadId} />
       <ThreadShare key={threadId} threadId={threadId} />
