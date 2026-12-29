@@ -416,7 +416,7 @@ export function Composer({
     direct: isLocked,
     owner: question?.key,
   });
-  const { isPaid, locked } = useModelAccess();
+  const { isPaid, locked, locks } = useModelAccess();
   const freeTier = useFreeTier(isPaid);
   const allModels = useComposerModels();
   /* A locked chat can only be served by a model that keeps nothing, and
@@ -454,7 +454,8 @@ export function Composer({
        stage to convert it on. */
     (isLocked
       ? directAttachmentRejection(getAttachmentType(file))
-      : null) ?? attachmentRejectionReason(file, answeringModel, isPaid === false);
+      : null) ??
+    attachmentRejectionReason(file, answeringModel, locks.largeUploads);
   const hasInvalidFiles = attachments.drafts.some(
     (draft) => draft.status === "error" || rejectionFor(draft) !== null,
   );
@@ -541,7 +542,7 @@ export function Composer({
         text.trim(),
         sendModel,
         files,
-        effectiveGates(currentModel, { search: searchOn, thinking }, isPaid),
+        effectiveGates(currentModel, { search: searchOn, thinking }, locks),
         mentions,
         draftAtDispatch,
       );
@@ -585,7 +586,7 @@ export function Composer({
       serializeAnswers(activeQuestion.questions, answers),
       sendModel,
       files,
-      effectiveGates(currentModel, { search: searchOn, thinking }, isPaid),
+      effectiveGates(currentModel, { search: searchOn, thinking }, locks),
       { integrations: [], skills: [] },
       draftAtDispatch,
     );
@@ -740,6 +741,7 @@ export function Composer({
       favorites,
       isPaid,
       locked,
+      locks,
       onFreeTier: freeTier !== null,
       integrations,
       skills: mentionableSkills,
@@ -764,6 +766,7 @@ export function Composer({
       favorites,
       isPaid,
       locked,
+      locks,
       integrations,
       mentionableSkills,
       imageTags,

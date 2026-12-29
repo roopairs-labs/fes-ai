@@ -202,6 +202,26 @@ hardcoded plan prices. Credits are purchased through hosted checkout.
 Keep automatic top-up disabled: a reply reservation can trigger it before
 the work is settled.
 
+#### Optional paid-only capabilities
+
+Each Convex variable is off by default. Set it to `on` only to restrict that
+one capability with billing configured. An unrecognized value leaves the
+capability open and logs the variable name.
+
+| Variable | What changes for a free plan when on |
+| --- | --- |
+| `FES_GATE_THINKING` | Thinking on models paid for with an OpenRouter key requires a paid plan. The shared free tier already runs without thinking; a connected AI plan still controls its own reasoning. |
+| `FES_GATE_SEARCH` | The web search tool requires a paid plan. Opening a specific URL remains separate. |
+| `FES_GATE_IMAGES` | Generating images through the Image tier or chat tool requires image entitlement. Existing image passes remain valid. |
+| `FES_GATE_LARGE_MODELS` | The console's restricted model tiers and text models from the catalog require a paid plan. |
+| `FES_GATE_LARGE_UPLOADS` | Non-image files over 1 MB cannot be sent; an old oversized attachment is replaced by a note in model context, not deleted. |
+| `FES_GATE_COMPACTION` | Both manual and automatic chat summaries require a paid plan. |
+
+An open capability is not unlimited. The shared free tier still selects its
+configured model and enforces its daily caps. The app keeps provider and
+upload limits, workspace access checks, and locked/incognito chat rules.
+Free deployment-funded summaries still have a daily cap.
+
 ## Observability
 
 All optional, all off by default.

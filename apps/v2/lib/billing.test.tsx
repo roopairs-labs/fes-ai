@@ -167,7 +167,7 @@ test("a moved or removed member never sees the old workspace's response", async 
   page = await mountInTest(app());
   const previous = take("createCustomer");
   expect(previous.args).toEqual({ expectedWorkspaceId: "workspace-for-moved" });
-  workspace = { workspaceId: "other-workspace", name: "Other workspace", canManage: false };
+  workspace = { workspaceId: "other-workspace", name: "Other workspace", canManage: true };
   await page.render(app());
   const current = take("createCustomer");
   expect(current.args).toEqual({ expectedWorkspaceId: "other-workspace" });
@@ -175,10 +175,24 @@ test("a moved or removed member never sees the old workspace's response", async 
   expect(shown.mine.customer).toBeNull();
   await current.answer(on("mini"));
   expect(shown.mine.customer?.products).toMatchObject([{ id: "mini" }]);
-  expect(shown.mine.workspace?.canManage).toBe(false);
+  expect(shown.mine.workspace?.canManage).toBe(true);
   workspace = null;
   await page.render(app());
   expect(shown.mine).toMatchObject({ customer: null, isLoading: false, error: { code: "billing_workspace_unavailable" } });
+});
+
+test("demotion discards cached manager data before the member's balance arrives", async () => {
+  signedIn("demoted");
+  page = await mountInTest(app());
+  await take("createCustomer").answer(on("mega"));
+  await take("listProducts").answer(sold("mega"));
+  expect(shown.mine.workspace?.canManage).toBe(true);
+  workspace = { workspaceId: "workspace-for-demoted", name: "Same workspace", canManage: false };
+  await page.render(app());
+  expect(shown.mine).toMatchObject({ customer: null, isLoading: true, workspace: { canManage: false } });
+  expect(shown.plans.products).toEqual([]);
+  await take("createCustomer").answer(on("mini"));
+  expect(shown.mine.customer?.products).toMatchObject([{ id: "mini" }]);
 });
 
 test("a refusal is shown, and asking again clears it", async () => {

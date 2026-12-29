@@ -178,6 +178,7 @@ test("the next request is stopped if a member is removed mid-turn", async () => 
 
 test("paid Exa search completes on an own plan without reading or debiting a balance", async () => {
   vi.stubEnv("EXA_API_KEY", "fixture-only");
+  vi.stubEnv("FES_GATE_SEARCH", "on");
   const { requests, entitlements } = fakeNetwork(true);
   const { t, streamId, assistantId } = await queueTurn(true);
   let steps = 0;

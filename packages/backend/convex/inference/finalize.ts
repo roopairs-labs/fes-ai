@@ -10,6 +10,7 @@ import { chargeUsage, FREE_MESSAGES_FEATURE_ID, sendCharge } from "../usageLedge
 import { accessGateFor, type AccessGate } from "../membership/accessGate";
 import { workspaceBillingTarget } from "../billing/workspace";
 import { bestEffort } from "./bestEffort";
+import { readCapabilityGates } from "./capabilityGates";
 import { AI_COST_FEATURE_ID, MODEL_IDS, type ModelKey } from "./billing";
 import { replyModelAnalytics } from "./modelRoute";
 import { turnTelemetry } from "./turnTelemetry";
@@ -399,10 +400,9 @@ export async function finalizeAssistantTurn(
   // to providers (Supermemory, the compaction model), so it only runs while
   // they still have access. A failed read counts as no access.
   const access = accessGateFor(ctx, args.customerId, { billingWorkspaceId: args.billingWorkspaceId });
+  const mayCompact = !args.incognito && (args.isPaid || !readCapabilityGates().compaction);
   const stillAllowed =
-    args.memoryActive || (args.isPaid && !args.incognito)
-      ? await access.allowed()
-      : false;
+    args.memoryActive || mayCompact ? await access.allowed() : false;
 
   if (args.memoryActive && stillAllowed) {
     const saved = await bestEffort(
@@ -425,7 +425,7 @@ export async function finalizeAssistantTurn(
     }
   }
 
-  if (args.isPaid && !args.incognito && stillAllowed) {
+  if (mayCompact && stillAllowed) {
     await bestEffort(
       "auto-compaction scheduling",
       ctx.runMutation(internal.compaction.maybeScheduleCompaction, {
@@ -433,6 +433,7 @@ export async function finalizeAssistantTurn(
         customerId: args.customerId,
         billingWorkspaceId: args.billingWorkspaceId,
         ...(skipBalanceCharge ? { skipBalanceCharge } : {}),
+        ...(args.isPaid ? {} : { unpaid: true }),
       }),
     );
   }

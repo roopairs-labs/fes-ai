@@ -69,8 +69,12 @@ export async function mayRunFreeJob(
 
 /** Whether a job started now would be refused, so it needn't start. Counts
  *  nothing. With billing on only the job itself can ask about the plan. */
-export async function freeJobsUsedUp(ctx: MutationCtx, free: FreeJob): Promise<boolean> {
-  if (process.env.AUTUMN_SECRET_KEY) return false;
+export async function freeJobsUsedUp(
+  ctx: MutationCtx,
+  free: FreeJob,
+  { unpaid = false }: { unpaid?: boolean } = {},
+): Promise<boolean> {
+  if (process.env.AUTUMN_SECRET_KEY && !unpaid) return false;
   if (await hasLeft(ctx, free, utcDay(Date.now()))) return false;
   const ownKey = await ctx.db
     .query("userModelKeys")

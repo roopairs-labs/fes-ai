@@ -48,6 +48,7 @@ const LISTED: Readonly<Record<string, readonly string[]>> = {
   ],
   "reached in tests/authz/noSeat.test.ts": ["membership/access:requestAccess"],
   "reached in tests/authz/routes.test.ts": ["messages:generateAttachmentUploadUrl"],
+  "reached in tests/authz/workspaceBilling.test.ts": ["autumn:attach", "autumn:checkout", "billing/workspace:view"],
   "reached in convex/agentKit/agents.test.ts": ["agents:threadAgent"],
   "reached in convex/billing/creditsCheckout.test.ts": ["billing/creditsCheckout:start"],
   "reached in convex/chat/storeSearchCard.test.ts": ["storeSearch:fromCard"],

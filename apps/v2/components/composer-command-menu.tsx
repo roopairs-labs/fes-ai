@@ -31,6 +31,7 @@ import {
   type ComposerModel,
   type ThinkingLevel,
 } from "@/lib/models";
+import type { PlanLocks } from "@/lib/plan-locks";
 import { IntegrationLogo } from "./integration-logo";
 import { ModelGlyph } from "./model-glyph";
 
@@ -137,6 +138,8 @@ export type CommandMenuContext = {
   favorites: ReadonlySet<string>;
   isPaid: boolean | null | undefined;
   locked: (key: string) => boolean;
+  /** The capabilities the plan leaves out (lib/plan-locks.ts). */
+  locks: PlanLocks;
   /** On the shared key one fast model serves every reply and never thinks
    *  (convex/freeTier), so picking either here would change nothing. */
   onFreeTier: boolean;
@@ -214,21 +217,22 @@ export function buildCommands(
   });
 
   /* Same gate math as the model picker: Auto/Image run the gates
-     themselves, free plans lock them outright. */
-  const planLocksGates = ctx.isPaid === false;
+     themselves, and a plan can leave either one out. */
+  const planLocksThinking = ctx.locks.thinking;
+  const planLocksSearch = ctx.locks.search;
   const gatesLocked = current?.autoGates ?? false;
   const levels = current?.thinkingLevels ?? ["none"];
   const level = clampThinking(current, ctx.thinking);
   const gateDisabledHint =
     current?.key === "Auto" ? "Auto decides" : "Not on this model";
-  const thinkingHint = planLocksGates
+  const thinkingHint = planLocksThinking
     ? "Upgrade"
     : gatesLocked
       ? current?.key === "Auto"
         ? "Auto"
         : "None"
       : THINKING_LABELS[level];
-  const searchHint = planLocksGates
+  const searchHint = planLocksSearch
     ? "Upgrade"
     : gatesLocked
       ? "Auto"
@@ -239,7 +243,8 @@ export function buildCommands(
   /* Thinking unfolds in place: selecting the row opens the level list
      right under it (the palette-only dropdown — the model picker keeps
      its cycle), and picking a level finishes the command. */
-  const thinkingDisabled = !planLocksGates && (gatesLocked || levels.length < 2);
+  const thinkingDisabled =
+    !planLocksThinking && (gatesLocked || levels.length < 2);
   const thinkingCommands: Command[] = [
     {
       id: "gate:thinking",
@@ -255,14 +260,14 @@ export function buildCommands(
       hint: thinkingHint,
       disabled: thinkingDisabled,
       disabledHint: gateDisabledHint,
-      locked: planLocksGates,
-      keepOpen: !planLocksGates,
-      expandable: !planLocksGates && !thinkingDisabled,
+      locked: planLocksThinking,
+      keepOpen: !planLocksThinking,
+      expandable: !planLocksThinking && !thinkingDisabled,
       expanded: thinkingOpen,
       onSelect: () =>
-        planLocksGates ? ctx.openBilling() : onToggleThinking(),
+        planLocksThinking ? ctx.openBilling() : onToggleThinking(),
     },
-    ...(thinkingOpen && !thinkingDisabled && !planLocksGates
+    ...(thinkingOpen && !thinkingDisabled && !planLocksThinking
       ? levels.map(
           (option): Command => ({
             id: `gate:thinking:${option}`,
@@ -289,11 +294,11 @@ export function buildCommands(
           ),
           keywords: ["web", "browse", "lookup", "internet", "toggle", "google"],
           hint: searchHint,
-          disabled: !planLocksGates && gatesLocked,
+          disabled: !planLocksSearch && gatesLocked,
           disabledHint: gateDisabledHint,
-          locked: planLocksGates,
+          locked: planLocksSearch,
           onSelect: () =>
-            planLocksGates ? ctx.openBilling() : ctx.setSearchOn(!ctx.searchOn),
+            planLocksSearch ? ctx.openBilling() : ctx.setSearchOn(!ctx.searchOn),
         },
       ]
     : [];
@@ -367,11 +372,11 @@ export function buildCommands(
               <IconFileZip size={15} stroke={2.25} className="text-muted-foreground" />
             ),
           keywords: ["compact", "context", "summarize", "shorten"],
-          hint: ctx.isPaid === false ? "Upgrade" : undefined,
-          locked: ctx.isPaid === false,
+          hint: ctx.locks.compaction ? "Upgrade" : undefined,
+          locked: ctx.locks.compaction,
           disabled: ctx.compactionStatus === "compacting",
           onSelect: () =>
-            ctx.isPaid === false ? ctx.openBilling() : ctx.onCompact?.(),
+            ctx.locks.compaction ? ctx.openBilling() : ctx.onCompact?.(),
         },
       ]
     : [];

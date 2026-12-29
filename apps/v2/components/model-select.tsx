@@ -231,7 +231,7 @@ export function ModelSelect({
   const { scrollRef, onScroll, fades } = useScrollFades();
   /* Plan + admin restriction list: which models this user may actually
      pick. Free users get locks and upgrade prompts everywhere else. */
-  const { isPaid, locked } = useModelAccess();
+  const { isPaid, locked, locks } = useModelAccess();
   const { openPricing, openModelKey } = useView();
   /* On the shared key every reply runs on one fast model (convex/freeTier),
      whatever is picked, so the picker shows that model and nothing else.
@@ -297,14 +297,13 @@ export function ModelSelect({
   const level = clampThinking(current, thinking);
   /* Auto and Image run the gates themselves — both rows blank out and the
      chip shows no gate icons. The user's choices survive underneath for
-     when they switch back to a hands-on model. Free plans lock both gates
-     outright: no thinking, no search — those are paid perks (attachments
-     stay open; the attach button lives outside this picker). */
-  const planLocksGates = isPaid === false;
+     when they switch back to a hands-on model. A plan can leave either one
+     out (attachments stay open; the attach button lives outside this
+     picker). */
   const gatesLocked = current.autoGates;
   /* The free tier never thinks (the server forces it off too). */
-  const thinkingLocked = planLocksGates || freeModel !== undefined;
-  const searchShown = searchOn && !gatesLocked && !planLocksGates;
+  const thinkingLocked = locks.thinking || freeModel !== undefined;
+  const searchShown = searchOn && !gatesLocked && !locks.search;
   const thinkingOn = level !== "none" && !gatesLocked && !thinkingLocked;
   const thinkingLabel = thinkingLocked
     ? "None"
@@ -523,7 +522,10 @@ export function ModelSelect({
                         onGoToKey={goToKey}
                       />
                     )}
-                    {isPaid === false && (
+                    {isPaid === false &&
+                      (freeTier !== null ||
+                        locks.largeModels ||
+                        locks.images) && (
                       <button
                         type="button"
                         className={ROW}
@@ -543,13 +545,13 @@ export function ModelSelect({
                         type="button"
                         role="switch"
                         aria-checked={searchShown}
-                        disabled={gatesLocked || planLocksGates}
+                        disabled={gatesLocked || locks.search}
                         onClick={() => onSearchOnChange(!searchOn)}
                         className={`${ROW} justify-between disabled:cursor-default disabled:opacity-50 disabled:hover:bg-transparent`}
                       >
                         Search
                         <span className="flex items-center gap-1.5">
-                          {planLocksGates && (
+                          {locks.search && (
                             <IconLockFilled
                               size={13}
                               className="shrink-0 text-muted-foreground"

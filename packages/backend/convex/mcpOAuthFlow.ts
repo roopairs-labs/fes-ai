@@ -319,15 +319,14 @@ export const startOAuth = action({
     const customerId = identity.subject;
     await refuseWhenTurnedOff(ctx, customerId, "integrations");
 
-    if (!(await hasWorkspacePaidPlan(ctx, customerId))) {
-      throw new ConvexError("MCP servers are a paid feature.");
-    }
-
     const server = await ctx.runQuery(internal.mcpServers.getServerInternal, {
       id,
     });
     if (!server || server.userId !== customerId) {
       throw new ConvexError(SERVER_GONE);
+    }
+    if (!(await hasWorkspacePaidPlan(ctx, customerId))) {
+      throw new ConvexError("MCP servers are a paid feature.");
     }
 
     const siteUrl = process.env.CONVEX_SITE_URL;

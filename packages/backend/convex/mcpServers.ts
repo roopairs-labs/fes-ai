@@ -615,19 +615,18 @@ export const testConnection = action({
     const customerId = identity.subject;
     await refuseWhenTurnedOff(ctx, customerId, "integrations");
 
-    if (!(await hasWorkspacePaidPlan(ctx, customerId))) {
-      throw new ConvexError("MCP servers are a paid feature.");
-    }
-
     let row: Doc<"mcpServers"> | null = null;
     if (id) {
       row = await ctx.runQuery(internal.mcpServers.getServerInternal, { id });
       if (!row || row.userId !== customerId) {
         throw new ConvexError(SERVER_GONE_MESSAGE);
       }
-      if (row.composio !== undefined) {
-        return { ok: false, toolCount: 0, tools: [], error: CONNECTOR_MESSAGE };
-      }
+    }
+    if (!(await hasWorkspacePaidPlan(ctx, customerId))) {
+      throw new ConvexError("MCP servers are a paid feature.");
+    }
+    if (row?.composio !== undefined) {
+      return { ok: false, toolCount: 0, tools: [], error: CONNECTOR_MESSAGE };
     }
 
     const normalizedUrl = url.trim() === row?.url ? row.url : normalizeUrl(url);

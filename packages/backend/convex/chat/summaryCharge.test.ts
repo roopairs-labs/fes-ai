@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
+import { PAID_PRODUCT_IDS } from "../inference/billing";
 import schema from "../schema";
 import { reopenTurn } from "../threadCompaction";
 import { seedBillingWorkspace } from "../../tests/fixtures/autumn";
@@ -37,6 +38,7 @@ async function autumnApi(path: string, request: Request): Promise<Response> {
   if (path !== "/v1/track") {
     return Response.json({
       id: "bob",
+      products: [{ id: PAID_PRODUCT_IDS[0], status: "active" }],
       features: { usage: { balance: left.usage }, extra_usage: { balance: left.extra_usage } },
     });
   }
