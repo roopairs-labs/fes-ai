@@ -645,12 +645,11 @@ export async function runAssistantTurn(
   // The free tier (freeTier/policy.ts): a turn on the shared OpenRouter key
   // from someone who isn't paying runs on the free model whatever the picker
   // says, never thinks, and counts against a daily cap claimed below.
-  const openRouterSource = route.kind === "openrouter" ? route.source : undefined;
   const freeTurn =
     route.kind === "openrouter" &&
     route.source === "deployment" &&
     isFreeTierTurn({
-      keySource: openRouterSource,
+      keySource: route.source,
       billingOn: autumn !== null,
       isPaid,
     });
