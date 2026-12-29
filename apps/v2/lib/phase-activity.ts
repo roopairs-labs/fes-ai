@@ -1,3 +1,4 @@
+import { isAiOffStep } from "@whirl/backend/convex/connectedApps/aiOff";
 import { isFesPhaseKind } from "@whirl/backend/convex/fes/kinds";
 
 import { fesCompletedLabel, fesPhaseAction } from "./fes-activity";
@@ -158,6 +159,7 @@ export function completedLabel(phase: MessagePhase): string {
           const reason = phase.error.slice("Blocked:".length).trim();
           return `Skipped ${phase.tool ?? "an action"}${reason ? `: ${reason}` : ""}`;
         }
+        if (isAiOffStep(phase)) return `AI is turned off in ${phase.server ?? "that app"}`;
         return phase.answeredError
           ? `${phase.server ?? "The app"} answered with an error`
           : `Couldn't reach ${phase.server ?? "that tool"}`;
