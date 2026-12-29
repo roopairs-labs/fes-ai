@@ -11,7 +11,7 @@ import { wholeText } from "./wholeText";
 export type PlanProvider = "chatgpt" | "grok" | "claude";
 
 export type ModelRoute =
-  | { kind: "openrouter"; apiKey: string; source: "user" | "deployment" }
+  | { kind: "openrouter"; apiKey: string; source: "user" | "deployment" | "workspace" }
   | { kind: "key"; model: DirectModel; apiKey: string }
   | { kind: "plan"; provider: PlanProvider };
 

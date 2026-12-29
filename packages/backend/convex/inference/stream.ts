@@ -27,7 +27,7 @@ import { EMPTY_REPLY_FAILURE, repairFinalReply } from "./replyRepair";
 import { createTurnUsageMeter } from "./turnUsage";
 import { OutboundTimeoutError } from "../outbound/call";
 import { chargeUsage } from "../usageLedger";
-import { createReplyBilling, usesSharedReplyBalance } from "../billing/replyHolds";
+import { createReplyBilling } from "../billing/replyHolds";
 import { WORKSPACE_BILLING_UNAVAILABLE, workspaceBillingEnabled, workspaceBillingTarget } from "../billing/workspace";
 import { readCapabilityGates } from "./capabilityGates";
 import { buildSystemPrompt } from "../prompts";
@@ -78,7 +78,8 @@ import { planSentinel } from "../aiPlans/problems";
 import { resolveDirectRoute } from "../modelKeys/direct";
 import { plainRefusalMessage } from "../modelKeys/plainRefusals";
 import { rejectedKeyProblem } from "../modelKeys/rejection";
-import { modelKeySentinel, resolveOpenRouterKey } from "../modelKeys/resolve";
+import { modelKeySentinel } from "../modelKeys/resolve";
+import { resolveReplyKey, sharedReplyBalance, workspaceKeyRefused } from "../workspaceModelKeys/reply";
 import {
   chatTurnModel,
   freeCapSentinel,
@@ -475,8 +476,10 @@ export async function runAssistantTurn(
   // A model on the user's own AI plan runs on that plan (aiPlans/chat.ts). One
   // from a provider they have their own key with runs on that key
   // (modelKeys/direct.ts). Everything else goes to OpenRouter on the user's
-  // own key, else the deployment's (modelKeys/resolve.ts). With neither, the
-  // message becomes the add-a-key prompt instead of being left to the watchdog.
+  // own key, else the company's, else the deployment's
+  // (workspaceModelKeys/reply.ts). A failed own key does not move to the
+  // company key. A failed company key stops, and does not move to credits or
+  // free. With none of those, the message becomes the add-a-key prompt.
   let route: ModelRoute;
   const picked = givenPlan
     ? null
@@ -513,24 +516,24 @@ export async function runAssistantTurn(
     });
     return;
   } else {
-    const key = await resolveOpenRouterKey(ctx, userId);
-    if (!key.ok) {
-      console.warn("assistant_turn_needs_model_key", { streamId, problem: key.problem });
+    const key = await resolveReplyKey(ctx, userId);
+    if (key.outcome === "stop") {
+      console.warn("assistant_turn_needs_model_key", { streamId });
       await ctx.runMutation(internal.inference.setAssistantStatus, {
         ...attempt,
         status: "error",
-        content: modelKeySentinel(key.problem),
+        content: key.content,
       });
       return;
     }
-    route = { kind: "openrouter", apiKey: key.apiKey, source: key.source };
+    route = key.route;
   }
   const planProvider = route.kind === "plan" ? route.provider : undefined;
   const keyProvider = route.kind === "key" ? route.model.provider : undefined;
   // The provider bills the user itself, so no plan of ours covers the model and
   // no price comes back.
   const billedElsewhere = route.kind !== "openrouter";
-  const sharedBalance = usesSharedReplyBalance(route);
+  const sharedBalance = sharedReplyBalance(route);
   const personalUsageSource = route.kind === "plan" ? "plan" : sharedBalance ? undefined : "key";
   // What a failed reply says: the add-a-key prompt when the provider refused the
   // user's own key partway (modelKeys/rejection.ts), else what went wrong.
@@ -539,9 +542,24 @@ export async function runAssistantTurn(
       const problem = planProblemOf(error);
       return problem ? planSentinel(route.provider, problem) : turnErrorMessage(error, privacy);
     }
-    const key = route.kind === "key"
-      ? { apiKey: route.apiKey, source: "user" as const, provider: route.model.provider }
-      : route;
+    if (route.kind === "openrouter") {
+      if (route.source === "workspace") {
+        const refused = await workspaceKeyRefused(ctx, { error, userId, apiKey: route.apiKey });
+        return refused ?? turnErrorMessage(error, privacy);
+      }
+      const problem = await rejectedKeyProblem(ctx, {
+        error,
+        userId,
+        key: { apiKey: route.apiKey, source: route.source },
+      });
+      if (problem) return modelKeySentinel(problem);
+      return turnErrorMessage(error, privacy);
+    }
+    const key = {
+      apiKey: route.apiKey,
+      source: "user" as const,
+      provider: route.model.provider,
+    };
     const problem = await rejectedKeyProblem(ctx, { error, userId, key });
     if (problem) return modelKeySentinel(problem, keyProvider);
     const said = turnErrorMessage(error, privacy);
@@ -600,11 +618,12 @@ export async function runAssistantTurn(
   // The free tier (freeTier/policy.ts): a turn on the shared OpenRouter key
   // from someone who isn't paying runs on the free model whatever the picker
   // says, never thinks, and counts against a daily cap claimed below.
+  const openRouterSource = route.kind === "openrouter" ? route.source : undefined;
   const freeTurn =
     route.kind === "openrouter" &&
     route.source === "deployment" &&
     isFreeTierTurn({
-      keySource: route.source,
+      keySource: openRouterSource,
       billingOn: autumn !== null,
       isPaid,
     });
