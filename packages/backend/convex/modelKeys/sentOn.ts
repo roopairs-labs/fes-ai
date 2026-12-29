@@ -1,0 +1,20 @@
+import type { QueryCtx } from "../_generated/server";
+import type { DirectProvider } from "../inference/directModel";
+import { readCustomModel } from "../models";
+import { keyAnswers, modelOnSavedKey } from "./direct";
+import { findKey } from "./manage";
+
+/** Whose saved key would answer a message sent now. Null when one could but none
+ *  is saved, and undefined when no key serves that model here.
+ *  It's kept with the message and its reply, so that one that waits is paid for
+ *  the way it was sent, whichever key is saved or removed meanwhile (direct.ts). */
+export async function ownKeyFor(
+  ctx: QueryCtx,
+  userId: string,
+  slug: string | undefined,
+): Promise<DirectProvider | null | undefined> {
+  const model = modelOnSavedKey(slug);
+  if (!model) return undefined;
+  if (!(await findKey(ctx, userId, model.provider))) return null;
+  return keyAnswers(await readCustomModel(ctx.db, slug)) ? model.provider : null;
+}

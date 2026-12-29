@@ -253,6 +253,7 @@ import type * as modelKeys_refusalWords from "../modelKeys/refusalWords.js";
 import type * as modelKeys_refusals from "../modelKeys/refusals.js";
 import type * as modelKeys_rejection from "../modelKeys/rejection.js";
 import type * as modelKeys_resolve from "../modelKeys/resolve.js";
+import type * as modelKeys_sentOn from "../modelKeys/sentOn.js";
 import type * as modelKeys_switches from "../modelKeys/switches.js";
 import type * as modelKeys_tables from "../modelKeys/tables.js";
 import type * as models from "../models.js";
@@ -603,6 +604,7 @@ declare const fullApi: ApiFromModules<{
   "modelKeys/refusals": typeof modelKeys_refusals;
   "modelKeys/rejection": typeof modelKeys_rejection;
   "modelKeys/resolve": typeof modelKeys_resolve;
+  "modelKeys/sentOn": typeof modelKeys_sentOn;
   "modelKeys/switches": typeof modelKeys_switches;
   "modelKeys/tables": typeof modelKeys_tables;
   models: typeof models;

@@ -1168,6 +1168,7 @@ export const branchThread = mutationGeneric({
                   : ("complete" as const),
               phases,
               ...(message.model ? { model: message.model } : {}),
+              ...(message.ownKey ? { ownKey: message.ownKey } : {}),
               ...(message.thinking !== undefined
                 ? { thinking: message.thinking }
                 : {}),

@@ -68,7 +68,7 @@ async function requireUserId(ctx: {
   return identity.subject;
 }
 
-function findKey(ctx: QueryCtx, userId: string, provider: ModelKeyProvider) {
+export function findKey(ctx: QueryCtx, userId: string, provider: ModelKeyProvider) {
   return ctx.db
     .query("userModelKeys")
     .withIndex("by_userId_and_provider", (q) =>
