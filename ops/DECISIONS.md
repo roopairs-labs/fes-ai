@@ -884,3 +884,12 @@ One line each: when, who, what, why.
 - 2026-12-29 FESA-28 (fes-ai#664): There's no box to tick at sign-up. People agree when they connect a plan, where the notice is.
 - 2026-12-29 FESA-28 (fes-ai#664): "A saved API key stays until you remove it" is true today. #645 would change it, and that waits for a decision.
 - 2026-12-29 FESA-28 (fes-ai#664): An OpenRouter key works differently from the others: if OpenRouter refuses it, FES AI goes back to its own. The page says it's used "while OpenRouter accepts it".
+- 2026-12-29 14:52 UTC, Captain: one-time exception to "never re-run anything on main": re-run only the failed backend job of release 96's CI run (a4ac4775). Why: it failed on a clock-dependent test (a timestamp contained 555), and a4ac4775 was still main's tip, so no older code could be deployed. The rule stays otherwise.
+- 2026-12-29 crew (fes-ai#676): The line about an unreadable answer shows on every reply that used one, even when the reply has no number in it.
+- 2026-12-29 crew (fes-ai#676): A marker must be a whole line and match letter for letter. A wrong `answerBlock` setting is ignored with a warning in the log, and the app is then read as if it had none.
+- 2026-12-29 crew (fes-ai#673): Only our own text, letter for letter. `prompts.ts` says why pattern matching on replies was dropped: it killed honest answers. So nothing here looks for things that seem like a leak. If the model was given none of our text, every piece passes straight through.
+- 2026-12-29 crew (fes-ai#673): Only spaces and line breaks may differ, because models wrap lines and lay out JSON.
+- 2026-12-29 crew (fes-ai#673): JSON needs a mark that is ours. `{"ok":false,"error":` can be any app's, so a copy counts once it also has our next key.
+- 2026-12-29 crew (fes-ai#673): A plain fact stays when it stands alone, such as "The request was sent, but we couldn't confirm the result." A good reply may say the same. It goes when it is copied together with our instructions.
+- 2026-12-29 crew (fes-ai#673): Fire and safety replies come first, unchanged. Our fixed fire reply doesn't pass through this. For other replies the fire rules read the text after this step, so what they add is never touched.
+- 2026-12-29 crew (fes-ai#673): The saved step still holds the failure as JSON, because the page and the approval cards read its error code. The step's line in the chat never shows it.

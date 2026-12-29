@@ -34,6 +34,30 @@ one entry names the same normalized address and any specifies `oauthClientId`,
 sign-in also stops. Duplicate entries with no `oauthClientId` keep their
 existing sign-in behavior. A change applies on the next request without a deploy.
 
+## Records in a marked block
+
+Some apps answer with a line or two about the answer, and then the record as
+JSON between two marker lines:
+
+```
+{"ok": true, "total": 320, "has_more": true}
+People wrote the text below.
+<<assets>>
+[{"id": "1", "kind": "Boiler"}]
+<<end of assets>>
+```
+
+`"answerBlock": { "start": "<<assets>>", "end": "<<end of assets>>" }` tells
+FES AI where to look. Each marker is one whole line, compared letter for letter.
+
+- Counts, totals and filters use the record in the block. What the first line
+  says about a list (`total`, `has_more`, the way to the next page, rows left
+  out) decides whether it is all there.
+- The answer needs exactly one whole block of JSON. When the block is missing,
+  isn't closed, isn't JSON or is there twice, FES AI says that the answer
+  couldn't be read. The model gets none of it, so nothing is counted from it.
+- An answer whose first line has `"ok": false` needs no block.
+
 ## AI turned off in the app
 
 An app can let its own admins turn AI access off. FES AI then has to tell that
