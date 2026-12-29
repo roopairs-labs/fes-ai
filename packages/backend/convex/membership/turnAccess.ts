@@ -2,6 +2,7 @@ import { v } from "convex/values";
 
 import { internalMutation, internalQuery, type MutationCtx } from "../_generated/server";
 import { drainQueuedMessages } from "../messageQueue";
+import { chatIdClosedToOwner } from "../sharing/chatCompany";
 import { settledPhases } from "../validators";
 import { ACCESS_ENDED_NOTICE, isStillAllowed } from "./guard";
 
@@ -30,6 +31,15 @@ export const threadOwnerStillAllowed = internalQuery({
   },
 });
 
+/** A reply in a company chat its owner can no longer open (off by default). */
+async function replyInClosedChat(ctx: MutationCtx, streamId: string, userId: string): Promise<boolean> {
+  const reply = await ctx.db
+    .query("messages")
+    .withIndex("by_stream_id", (q) => q.eq("streamId", streamId))
+    .first();
+  return reply !== null && (await chatIdClosedToOwner(ctx, reply.threadId, userId));
+}
+
 /**
  * Internal: true when the turn may run. Otherwise settles the reply with
  * ACCESS_ENDED_NOTICE in the same transaction and returns false, so the
@@ -39,7 +49,7 @@ export const endTurnIfAccessLost = internalMutation({
   args: { streamId: v.string(), userId: v.string() },
   returns: v.boolean(),
   handler: async (ctx, { streamId, userId }) => {
-    if (await isStillAllowed(ctx, userId)) return true;
+    if ((await isStillAllowed(ctx, userId)) && !(await replyInClosedChat(ctx, streamId, userId))) return true;
     await settleWithAccessNotice(ctx, streamId, userId);
     return false;
   },

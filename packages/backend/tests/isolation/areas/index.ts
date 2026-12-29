@@ -15,8 +15,9 @@ import { serviceRequests } from "./serviceRequests";
 import { storeSearch } from "./storeSearch";
 import { summaries } from "./summaries";
 import { teams } from "./teams";
+import { workspaceKeys } from "./workspaceKeys";
 
 export const AREAS: Area[] = [
   agents, attachments, chats, documents, freeMessages, liveData, lockedChats, membership, messages,
-  moduleRights, orders, search, serviceRequests, storeSearch, summaries, teams,
+  moduleRights, orders, search, serviceRequests, storeSearch, summaries, teams, workspaceKeys,
 ];
