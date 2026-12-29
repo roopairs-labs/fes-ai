@@ -4,6 +4,7 @@ import { findBuiltinSkill } from "../builtinSkills";
 import { toContentParts } from "./attachments";
 import { fireTopic, speaksOfShock } from "./fireTalk";
 import { hasEmergencySearchTerms } from "./searchSafety";
+import { mentionsWarmCooler, reportsWarmCooler } from "./warmCooler";
 
 /* A reminder of the person's own skills, sent beside their latest message.
    Listed only in the system prompt, under some 12,000 tokens of instructions,
@@ -14,19 +15,6 @@ import { hasEmergencySearchTerms } from "./searchSafety";
 export const OWN_SKILLS_INTRO =
   "My skills. Check them against my message first. If I'm asking you to write, make or handle what one is for, your first step is load_skill with its exact name. Don't write it from memory: the format is mine. A question about the subject, or a different kind of message, uses none. If my message is also about equipment or a warranty or parts, the playbook still applies: load both in that first step. Emergencies load nothing.";
 
-/* Warm refrigeration is an emergency rule too (food safety comes first), and a
-   free model that loaded "write three lines, nothing else" left that line out.
-   A wrong match here only means no reminder, so these match widely. */
-const COLD_UNIT = /\b(?:walk[- ]?in|reach[- ]?in|cooler|freezer|fridge|refrigerator|prep table|lowboy)\b/i;
-const RUNNING_WARM =
-  /\b(?:warm(?:er|ing)?|(?:not|isn'?t|stopped|won'?t) (?:cold|cool(?:ing)?|holding|hold temp)|thaw(?:ed|ing)?|too hot)\b/i;
-/** A reading above 41F, and not a price, a time or a ZIP. */
-const HIGH_READING = /(?<![$\d.:])\b(?:4[2-9]|[5-9]\d)\b(?![:\d])/;
-const FREEZER_READING = /\bfreezer\b[^.?!\n]*(?<![$\d.:])\b(?:1[5-9]|[23]\d|4[01])\s*(?:°|degrees|f\b)/i;
-
-const runningWarm = (text: string) =>
-  (COLD_UNIT.test(text) && (RUNNING_WARM.test(text) || HIGH_READING.test(text))) || FREEZER_READING.test(text);
-
 /** What the emergency rules cover and the checks above don't read: pilot and
  *  burner trouble, refrigerant, bypassing a safety part, symptoms and injuries,
  *  and the Spanish for gas and injuries. */
@@ -35,7 +23,12 @@ const ALSO_UNSAFE =
 
 /** Smoke, fire, gas, shock, injury or a warm cooler. */
 const mayBeUnsafe = (text: string) =>
-  hasEmergencySearchTerms(text) || fireTopic(text) !== null || speaksOfShock(text) || ALSO_UNSAFE.test(text) || runningWarm(text);
+  hasEmergencySearchTerms(text) ||
+  fireTopic(text) !== null ||
+  speaksOfShock(text) ||
+  ALSO_UNSAFE.test(text) ||
+  mentionsWarmCooler(text) ||
+  reportsWarmCooler(text);
 
 type TurnSkill = { name: string; description?: string; mentioned?: boolean; instructions?: string };
 
