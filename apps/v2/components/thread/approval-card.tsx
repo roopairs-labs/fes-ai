@@ -17,6 +17,7 @@ import { approvalRequest } from "@/lib/approval-request";
 import { errorText } from "@/lib/integrations-data";
 import type { MessagePhase } from "@/lib/messages";
 import { showToast } from "@/lib/toasts";
+import { ApprovalChangeFields } from "./approval-change-fields";
 import { ApprovalDetails, HiddenCharactersNote } from "./approval-details";
 import { AppsOwnWords, Fields, Reaches, RequestedActions } from "./approval-request";
 
@@ -62,22 +63,30 @@ function StatusLine({ icon, text, next }: Status) {
 }
 
 function statusFor(phase: MessagePhase): Status | null {
+  const partial = phase.partialApproval;
+  const approved = partial?.approved?.length;
+  const summary = partial && approved && phase.decision === "approved"
+    ? `You approved ${approved} of ${partial.fields.length} ${partial.fields.length === 1 ? "change" : "changes"}`
+    : undefined;
   switch (phase.outcome) {
     case "executed":
-      return { icon: "check", text: "You approved this. It ran." };
+      return { icon: "check", text: summary ?? "You approved this. It ran." };
     case "failed":
+      if (summary) return { icon: "x", text: summary, next: phase.reason ?? "The app did not confirm the changes." };
       // Cards saved before Dec 28, 2026 have no reason, and that call may have
       // done something.
       return phase.reason
         ? { icon: "x", text: "You approved this, but it didn't run.", next: phase.reason }
         : { icon: "x", text: "You approved this, but it failed." };
     case "cancelled":
-      return { icon: "x", text: "Cancelled. Nothing was sent.", next: phase.reason };
+      return summary
+        ? { icon: "x", text: summary, next: ["Cancelled. Nothing was sent.", phase.reason].filter(Boolean).join(" ") }
+        : { icon: "x", text: "Cancelled. Nothing was sent.", next: phase.reason };
     case "expired":
       return {
         icon: "x",
-        text: "Expired. Nothing was sent.",
-        next: "Ask again if you still want it.",
+        text: summary ?? "Expired. Nothing was sent.",
+        next: `${summary ? "Expired. Nothing was sent. " : ""}Ask again if you still want it.`,
       };
     case "unknown":
       // Unknown has several causes (a timeout, a provider error, a stop, or
@@ -85,12 +94,12 @@ function statusFor(phase: MessagePhase): Status | null {
       // said goes below it.
       return {
         icon: "x",
-        text: "The request was sent, but we couldn't confirm the result. Check the connected app before trying again.",
-        next: phase.reason,
+        text: summary ?? "The request was sent, but we couldn't confirm the result. Check the connected app before trying again.",
+        next: phase.reason ?? (summary ? "We couldn’t confirm the result. Check the connected app before trying again." : undefined),
       };
   }
   if (phase.decision === "approved") {
-    return { icon: "check", text: "You approved this." };
+    return { icon: "check", text: summary ?? "You approved this." };
   }
   if (phase.decision === "denied") {
     return { icon: "x", text: "You denied this. Nothing was sent." };
@@ -116,11 +125,20 @@ export function ApprovalCardView({
   busy?: "approved" | "denied" | null;
   /** A reply is still being written; an approval runs once it finishes. */
   generating?: boolean;
-  onDecide?: (decision: "approved" | "denied") => void;
+  onDecide?: (decision: "approved" | "denied", approvedFields?: string[]) => void;
 }) {
+  const [selected, setSelected] = useState<string[]>([]);
   const status = statusFor(phase);
   const request = approvalRequest(phase);
   const app = phase.server ?? "a connected app";
+  const fields = phase.partialApproval?.fields;
+  const selectable = !status && (fields?.length ?? 0) > 1;
+  const selection = fields?.length === 1 ? fields : fields?.filter((name) => selected.includes(name));
+  const label = fields
+    ? selectable && selection?.length
+      ? `Approve ${selection.length} ${selection.length === 1 ? "change" : "changes"}`
+      : "Approve"
+    : approveLabel(request.actions.length);
   // Long tool names, server labels and arguments must wrap, never widen the
   // card past a phone screen: every block is min-w-0 and wraps anywhere.
   return (
@@ -136,6 +154,17 @@ export function ApprovalCardView({
         </span>
       </div>
       <RequestedActions actions={request.actions} account={phase.account === app ? undefined : phase.account} />
+      {request.changeFields ? (
+        <ApprovalChangeFields
+          fields={request.changeFields}
+          phase={phase}
+          selectable={selectable}
+          disabled={busy !== null}
+          selected={selected}
+          onToggle={(name) => setSelected((previous) =>
+            previous.includes(name) ? previous.filter((field) => field !== name) : [...previous, name])}
+        />
+      ) : null}
       {request.batchFields.length ? (
         <div className="mt-2 min-w-0">
           <p className="text-[13px]/[18px] font-medium">Fields sent with these actions</p>
@@ -163,8 +192,13 @@ export function ApprovalCardView({
       ) : null}
       {status ? null : (
         <div className="mt-3 flex min-w-0 flex-wrap items-center gap-2">
-          <Button size="sm" aria-label={approveLabel(request.actions.length)} disabled={busy !== null} onClick={() => onDecide?.("approved")}>
-            {busy === "approved" ? <Spinner /> : approveLabel(request.actions.length)}
+          <Button
+            size="sm"
+            aria-label={label}
+            disabled={busy !== null || Boolean(fields && (!selection?.length || fields.length !== request.changeFields?.length))}
+            onClick={() => onDecide?.("approved", selection)}
+          >
+            {busy === "approved" ? <Spinner /> : label}
           </Button>
           <Button
             size="sm"
@@ -194,20 +228,23 @@ export function ApprovalCard({
   generating?: boolean;
 }) {
   const decide = useMutation(api.agentApprovals.decideApproval);
+  const approveFields = useMutation(api.agentFieldApprovals.approveFields);
   const [busy, setBusy] = useState<"approved" | "denied" | null>(null);
   if (!phase.tool) return null;
   return (
     <ApprovalCardView
+      key={phase.approvalId}
       phase={phase}
       busy={busy}
       generating={generating}
-      onDecide={(decision) => {
+      onDecide={(decision, approvedFields) => {
         if (!phase.approvalId || busy) return;
         setBusy(decision);
-        decide({
-          approvalId: phase.approvalId as Id<"agentApprovals">,
-          decision,
-        })
+        const approvalId = phase.approvalId as Id<"agentApprovals">;
+        const answer = decision === "approved" && approvedFields
+          ? approveFields({ approvalId, decision, approvedFields })
+          : decide({ approvalId, decision });
+        answer
           .catch((error: unknown) =>
             showToast(errorText(error, "Couldn't record that. Try again.")),
           )

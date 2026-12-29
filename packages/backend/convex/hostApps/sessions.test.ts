@@ -1,6 +1,6 @@
 import { beforeAll, beforeEach, afterEach, describe, expect, test, vi } from "vitest";
 
-import { alwaysSends, type Chat, email, gmailChat } from "../agentKit/approvalChat.fixtures";
+import { alwaysSends, type Chat, DRAFT, email, gmailChat } from "../agentKit/approvalChat.fixtures";
 import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { acmeJobs, COMPANY, goodClaims, ISSUER, makeKeys, noticeClaims, signPass } from "./hostApp.fixtures";
@@ -201,6 +201,46 @@ describe("after AI is turned off, the old session", () => {
     await post(chat, await signNotice("off"));
     await chat.settled();
     expect(chat.sent).toEqual([]);
+  });
+
+  test.each([
+    ["on, the part of a request that was picked runs", "on", 1],
+    ["off, that part can't run", "off", 0],
+  ] as const)("with AI %s", async (_, ai, runs) => {
+    const { chat } = await hostChat();
+    const url = "https://backend.composio.dev/tool_router/trs_1/mcp";
+    vi.stubEnv("FES_CONNECTED_APPS", JSON.stringify([
+      { mcpUrl: url, partialApprovals: { [DRAFT]: { changes: "changes", metaKey: "example.com/approved-fields" } } },
+    ]));
+    const gmail = globalThis.fetch;
+    const drafts: unknown[] = [];
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      const { method, id, params } = JSON.parse(String(init?.body ?? "{}"));
+      if (method === "tools/call") drafts.push(params);
+      if (method === "initialize") return Response.json({ jsonrpc: "2.0", id, result: { protocolVersion: "2025-06-18" } });
+      if (method !== "tools/list") return await gmail(input, init);
+      const changes = {
+        type: "object",
+        minProperties: 1,
+        additionalProperties: false,
+        properties: { subject: { type: "string" }, body: { type: "string" } },
+      };
+      const inputSchema = { type: "object", required: ["changes"], additionalProperties: false, properties: { changes } };
+      return Response.json({ jsonrpc: "2.0", id, result: { tools: [{ name: DRAFT, inputSchema }] } });
+    });
+    const args = JSON.stringify({ changes: { subject: "Walk-in", body: "It is at 50F." } });
+    chat.model = alwaysSends({ tool: DRAFT, args });
+    await chat.say("Draft a note about the walk-in.");
+    const [card] = await chat.openCards();
+    const answer = await chat.as.mutation(api.agentFieldApprovals.approveFields, {
+      approvalId: card!.approvalId as Id<"agentApprovals">,
+      decision: "approved",
+      approvedFields: ["subject"],
+    });
+    expect(answer).toEqual({ status: "approved" });
+    await post(chat, await signNotice(ai));
+    await chat.settled();
+    expect(drafts).toHaveLength(runs);
   });
 
   test("doesn't get its queued message answered", async () => {

@@ -5,6 +5,7 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 
+import { ACME_JOBS_CONFIG } from "./acme-jobs";
 import { ISSUER } from "./clerk";
 import { FES_DATA_ENV } from "./fes-data";
 import { HOST_APPS, useAdminKey } from "./host-app";
@@ -39,7 +40,10 @@ const FUNCTION_ENV = {
   FES_ACCESS_MODE: "invite_only",
   /* Unset in production, where no app may do this yet. */
   FES_HOST_APPS: HOST_APPS,
-  FES_CONNECTED_APPS: JSON.stringify([{ mcpUrl: `${TRACKER_URL}/mcp`, aiOff: { codes: [AI_OFF_CODE] } }]),
+  FES_CONNECTED_APPS: JSON.stringify([
+    ...ACME_JOBS_CONFIG,
+    { mcpUrl: `${TRACKER_URL}/mcp`, aiOff: { codes: [AI_OFF_CODE] } },
+  ]),
   FES_PLATFORM_ADMIN_USER_IDS: PLATFORM_ADMIN_ID,
   FES_DIRECTORY_MCP_URL: "https://fes.directory/mcp/fes",
   MCP_ENCRYPTION_KEY: randomBytes(32).toString("base64"),
