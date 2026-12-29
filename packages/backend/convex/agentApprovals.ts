@@ -919,6 +919,7 @@ export async function drainApprovalContinuation(
       approvalId: row._id,
       ownKey: asked?.ownKey,
       appRecordThreadId: asked?.appRecordThreadId,
+      ...(asked?.companyKey === undefined ? {} : { companyKey: asked.companyKey }),
     });
     // Bound to this exact stream: a retried or edited reply gets a new one.
     await ctx.db.patch(row._id, { continuationStreamId: turn.streamId });
