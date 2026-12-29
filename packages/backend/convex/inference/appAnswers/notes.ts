@@ -8,6 +8,10 @@ export const READ_APP_ANSWER_NAME = "read_app_answer";
 /** Above the names of the lists, inside the app's block. */
 export const LISTS_IN_ANSWER = "Lists in the whole answer:";
 export const NO_CONTENT = "(the tool returned no content)";
+/** In place of an answer whose marked block is missing, broken or not closed. */
+export const UNREAD = "(FES AI couldn't read this answer)";
+export const UNREAD_NOTE =
+  "ANSWER NOT READ. The app answered, but its record wasn't where it should be, so FES AI left the answer out. Tell the user plainly that the app's answer couldn't be read. Never give a count, a total or a value from it, and don't guess what it said. If the call was meant to change something, it may have done so: don't run it again, and ask the user to check the app.";
 export const NOT_WORKED_OUT = "Nothing was worked out.";
 
 const amount = (count: number) => count.toLocaleString("en-US");

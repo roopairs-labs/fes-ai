@@ -82,6 +82,17 @@ const LISTS: Record<string, () => object> = {
   [PAGED_SITE]: () => ({ assets: assets(100), total_count: 320 }),
   [ROUND_SITE]: () => ({ assets: assets(100) }),
 };
+/** The same server at a second address, where a list stands in a marked block
+ *  with a line about it above (FES_CONNECTED_APPS in backend.ts). At one site
+ *  the block is never closed. */
+export const MARKED_PATH = "/marked-mcp";
+export const MARKERS = { start: "<<assets>>", end: "<<end of assets>>" };
+export const UNCLOSED_SITE = "Unclosed site";
+const marked = (site: string) => {
+  const lines = ['{"ok":true,"total":320,"has_more":true}', MARKERS.start, JSON.stringify(assets(100))];
+  const text = [...lines, ...(site === UNCLOSED_SITE ? [] : [MARKERS.end])].join("\n");
+  return { result: { content: [{ type: "text", text }] } };
+};
 const listed = (list: object) => ({ result: { content: [{ type: "text", text: JSON.stringify(list) }] } });
 
 export async function answerTracker(request: Request): Promise<Response> {
@@ -90,6 +101,8 @@ export async function answerTracker(request: Request): Promise<Response> {
       return new Response("<h1>Tracker</h1>", { headers: { "Content-Type": "text/html" } });
     case "/mcp":
       return await answerMcp(request);
+    case MARKED_PATH:
+      return await answerMcp(request, marked);
     case "/.well-known/oauth-protected-resource/mcp":
       return Response.json({ resource: `${TRACKER_URL}/mcp`, authorization_servers: [TRACKER_URL] });
     case "/.well-known/oauth-authorization-server":
@@ -116,7 +129,7 @@ export async function answerTracker(request: Request): Promise<Response> {
   }
 }
 
-async function answerMcp(request: Request): Promise<Response> {
+async function answerMcp(request: Request, answer?: (site: string) => object): Promise<Response> {
   const secret = (request.headers.get("Authorization") ?? "").replace("Bearer ", "");
   const good = secret.startsWith(TRACKER_KEY) || secret.startsWith(trackerToken(""));
   if (down.has(secret)) return new Response("Service unavailable", { status: 503 });
@@ -128,6 +141,7 @@ async function answerMcp(request: Request): Promise<Response> {
   }
   if (id === undefined) return new Response(null, { status: 202 });
   const site = method === "tools/call" ? (params?.arguments?.site ?? "") : "";
+  if (answer && method === "tools/call") return Response.json({ jsonrpc: "2.0", id, ...answer(site) });
   const list = LISTS[site]?.();
   return Response.json({ jsonrpc: "2.0", id, ...(ERRORS[site] ?? (list ? listed(list) : { result: RESULTS[method] })) });
 }

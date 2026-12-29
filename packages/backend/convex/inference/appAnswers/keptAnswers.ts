@@ -9,6 +9,8 @@ import {
   LISTS_IN_ANSWER,
   NOT_WORKED_OUT,
   shortenedListNote,
+  UNREAD,
+  UNREAD_NOTE,
   wholeListNote,
 } from "./notes";
 import { COMPARISONS, QueryError } from "./query";
@@ -81,6 +83,10 @@ export function createKeptAnswers<Server extends { name: string }>({
   /** Keeps an answer the model can't be left to count, and says what it sees.
    *  `text` is the answer as it is, cut to `maxChars`. */
   const view = (call: AnsweredCall<Server>, { text, truncated }: { text: string; truncated: boolean }): AnswerView => {
+    if (call.answer.block?.ok === false) {
+      doubts.push({ app: call.server.name, about: "unread" });
+      return { text: UNREAD, note: UNREAD_NOTE };
+    }
     const shape = readShape(call.answer);
     const [list] = shape.lists;
     const app = call.server.name;

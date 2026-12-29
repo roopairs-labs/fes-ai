@@ -1,4 +1,4 @@
-import { LISTS_IN_ANSWER, NO_CONTENT, NOT_WORKED_OUT } from "../appAnswers/notes";
+import { LISTS_IN_ANSWER, NO_CONTENT, NOT_WORKED_OUT, UNREAD } from "../appAnswers/notes";
 import { readMcpFailure } from "../mcpDiagnostics";
 
 /* What FES AI itself said to the model in one reply: the tags around someone
@@ -150,8 +150,9 @@ export function ownTexts(told: string, outcome: Outcome, app: string): { texts: 
       texts.push(ownWords(lines.filter((line) => !line.startsWith("{")).join("\n")), ...lines.flatMap(toolLine));
       continue;
     }
-    // The two times that we wrote what is in the app's block.
+    // The times that we wrote what is in the app's block.
     if (tag === "integration_data" && data === NO_CONTENT) texts.push(ownWords(data, `${app} answered without any details.`));
+    if (tag === "integration_data" && data === UNREAD) texts.push(ownWords(data, `FES AI couldn't read ${app}'s answer.`));
     if (tag === "integration_data" && opened.startsWith(`\n${NOT_WORKED_OUT}`, from)) texts.push(ownWords(data));
     const lists = data.lastIndexOf(`\n\n${LISTS_IN_ANSWER}\n`);
     if (tag === "integration_data" && lists >= 0) texts.push(ownWords(data.slice(lists)));
