@@ -1,13 +1,15 @@
 /* The made-up provider of AI plans (packages/backend/convex/aiPlans/standIn.ts).
    Someone signs in with a code, and it waits until a test says what they did
    with it. It keeps what was asked with each code, for a test to read. Once
-   connected it answers chats, and says the plan's limit is reached to a
-   message with OVER_THE_LIMIT in it. */
+   connected it answers chats. To a message with OVER_THE_LIMIT in it, it says
+   the plan's limit is reached, and with PARTWAY in it, it says so only once
+   the answer has started. */
 
-import { lastAsked, streamedAnswer } from "./responses";
+import { failedAnswer, lastAsked, streamedAnswer } from "./responses";
 
 export const PLAN_ANSWER = "Answered on your own plan.";
 export const OVER_THE_LIMIT = "past the plan limit";
+export const PARTWAY = "stop me partway";
 
 export const PLANS_HOST = "plans.e2e.invalid";
 export const PLANS_URL = `https://${PLANS_HOST}`;
@@ -76,7 +78,7 @@ export async function answerPlans(request: Request): Promise<Response> {
     case "responses":
       signIn.asked.push("model");
       if (secret !== `access-${signIn.tokens}-${code}`) return refusal("invalid_token", 401);
-      return lastAsked(body).includes(OVER_THE_LIMIT) ? limitReached() : streamedAnswer(PLAN_ANSWER);
+      return answerChat(lastAsked(body));
     default:
       signIn.asked.push("model");
       return Response.json({ ok: secret === `access-${signIn.tokens}-${code}` });
@@ -108,6 +110,11 @@ function tokensFor(code: string, signIn: SignIn): Response {
 }
 
 const refusal = (error: string, status = 400) => Response.json({ error }, { status });
+
+function answerChat(message: string): Response {
+  if (message.includes(OVER_THE_LIMIT)) return limitReached();
+  return message.includes(PARTWAY) ? failedAnswer("usage_limit_reached") : streamedAnswer(PLAN_ANSWER);
+}
 
 /** ChatGPT's answer once a plan is used up, with when it starts again. */
 const limitReached = () =>

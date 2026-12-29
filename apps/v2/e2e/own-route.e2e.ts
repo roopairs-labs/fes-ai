@@ -6,7 +6,8 @@ import { elsewhere } from "./settings/helpers";
 import { expect, test } from "./support/fixtures";
 import { KEY_ANSWER } from "./support/key-providers";
 import { CATALOG_MODEL } from "./support/model";
-import { OVER_THE_LIMIT, PLAN_ANSWER } from "./support/plans";
+import { OVER_THE_LIMIT, PARTWAY, PLAN_ANSWER } from "./support/plans";
+import { PROVIDER_WORDS } from "./support/responses";
 import { OUTSIDE_URL } from "./support/server";
 
 /* A chat on the person's own plan or key, from the model menu to the one press
@@ -21,6 +22,23 @@ const planGroup = (page: Page) => page.getByRole("group", { name: "Your ChatGPT 
 async function send(page: Page, message: string) {
   await box(page).fill(message);
   await box(page).press("Enter");
+}
+
+async function pickPlanModel(page: Page) {
+  await page.goto("/");
+  await picker(page).click();
+  await planGroup(page).getByRole("button", { name: "GPT-5.5", exact: true }).click();
+  await page.keyboard.press("Escape");
+  await expect(picker(page)).toContainText("GPT-5.5");
+  await expect(picker(page)).toContainText("ChatGPT plan");
+}
+
+/** The reply ended on a banner of ours, and nothing is left spinning. */
+async function expectStopped(page: Page, banner: string) {
+  await expect(page.getByText(banner)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Stop generating" })).toBeHidden();
+  await expect(useOurs(page)).toBeVisible();
+  await expect(page.getByText(PROVIDER_WORDS)).toHaveCount(0);
 }
 
 async function expectFreeMessagesLeft(page: Page, left: number) {
@@ -66,13 +84,7 @@ test.describe("on their own plan", () => {
     await setReply({ to: next, steps: [{ text: ours }] });
     await signIn();
     await connectPlan(page, request);
-
-    await page.goto("/");
-    await picker(page).click();
-    await planGroup(page).getByRole("button", { name: "GPT-5.5", exact: true }).click();
-    await page.keyboard.press("Escape");
-    await expect(picker(page)).toContainText("GPT-5.5");
-    await expect(picker(page)).toContainText("ChatGPT plan");
+    await pickPlanModel(page);
 
     await send(page, question);
     await expect(page.getByText(PLAN_ANSWER)).toBeVisible();
@@ -100,6 +112,22 @@ test.describe("on their own plan", () => {
     await expect(picker(page)).not.toContainText("ChatGPT");
     await picker(page).click();
     await expect(planGroup(page)).toHaveCount(0);
+  });
+
+  test("a reply that fails partway says why in our words", async ({
+    browserName, page, request, setReply, signIn,
+  }) => {
+    const question = `Why is the ice machine slow? ${PARTWAY}, in ${browserName}.`;
+    await setReply({ to: question, steps: [{ text: "Nobody should have asked." }] });
+    await signIn();
+    await connectPlan(page, request);
+    await pickPlanModel(page);
+
+    await send(page, question);
+    await expectStopped(page, "Your ChatGPT plan has reached its limit.");
+    await page.reload();
+    await expectStopped(page, "Your ChatGPT plan has reached its limit.");
+    expect(await timesAnswered(request, question)).toBe(0);
   });
 });
 
@@ -150,16 +178,36 @@ test.describe("on their own key", () => {
     await setReply({ to: question, steps: [{ text: ours }] });
     await listModel(await elsewhere(await addPerson({ seat: "platform-admin" })));
     await signIn();
-    await saveKey(page, `spent-key-${browserName}`);
+    await saveKey(page, `no-chats-key-${browserName}`);
     await pickKeyModel(page);
 
     await send(page, question);
-    await expect(page.getByText("OpenAI won't let your key use this model.")).toBeVisible();
+    await expectStopped(page, "OpenAI won't let your key use this model.");
+    await expect(page.getByText("Incorrect API key provided.")).toHaveCount(0);
     expect(await timesAnswered(request, question)).toBe(0);
 
     await useOurs(page).click();
     await expect(page.getByText(ours)).toBeVisible();
     expect(await timesAnswered(request, question)).toBe(1);
     await expectFreeMessagesLeft(page, 29);
+  });
+
+  test("an account that is out of money says so, and its key still works", async ({
+    addPerson, browserName, page, request, setReply, signIn,
+  }) => {
+    const question = `What is superheat? Asked in ${browserName}.`;
+    await setReply({ to: question, steps: [{ text: "Nobody should have asked." }] });
+    await listModel(await elsewhere(await addPerson({ seat: "platform-admin" })));
+    await signIn();
+    const key = `unpaid-key-${browserName}`;
+    await saveKey(page, key);
+    await pickKeyModel(page);
+
+    await send(page, question);
+    await expectStopped(page, "Your OpenAI account is out of credit or at its spending limit.");
+    expect(await timesAnswered(request, question)).toBe(0);
+
+    await page.goto("/settings/models");
+    await expect(page.getByText(`Ends in ${key.slice(-4)} · Working`)).toBeVisible();
   });
 });

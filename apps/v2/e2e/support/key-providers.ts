@@ -3,7 +3,7 @@
    chat answers. A made-up key says how it fares, as OpenRouter's does
    (model.ts). */
 
-import { streamedAnswer } from "./responses";
+import { PROVIDER_WORDS, streamedAnswer } from "./responses";
 
 export const KEY_ANSWER = "Answered on your own key.";
 
@@ -19,10 +19,7 @@ const checkedKeys = new Set<string>();
 export function answerKeyProvider(request: Request): Response {
   const { pathname } = new URL(request.url);
   const key = request.headers.get("authorization") ?? "";
-  /* A key with "spent" in it lists its models, and is turned down for chats. */
-  if (pathname === "/v1/responses") {
-    return key.includes("spent") ? refusal(401, "Incorrect API key provided.") : streamedAnswer(KEY_ANSWER);
-  }
+  if (pathname === "/v1/responses") return answerChat(key);
   if (pathname !== "/v1/models") return refusal(404, "No stand-in for this.");
   const first = !checkedKeys.has(key);
   checkedKeys.add(key);
@@ -31,6 +28,15 @@ export function answerKeyProvider(request: Request): Response {
   if (refused) return refusal(401, "Incorrect API key provided.");
   if (key.includes("restricted")) return refusal(403, "Missing scopes: api.model.read");
   return Response.json({ data: [{ id: "a-model" }] });
+}
+
+/** These keys list their models and then fail at a chat: one with "no-chats"
+ *  in it is turned down, and one with "unpaid" is out of money. */
+function answerChat(key: string): Response {
+  if (key.includes("no-chats")) return refusal(401, "Incorrect API key provided.");
+  if (!key.includes("unpaid")) return streamedAnswer(KEY_ANSWER);
+  const code = "insufficient_quota";
+  return Response.json({ error: { type: code, code, message: PROVIDER_WORDS } }, { status: 429 });
 }
 
 const refusal = (status: number, message: string) => Response.json({ error: { message } }, { status });
