@@ -89,8 +89,10 @@ function ownJson(json: string, instead?: string): OwnText {
   const chars = bare(json);
   const starts = [...chars.matchAll(/\{(?=")|"\w+":/g)].map(({ index }) => index);
   // From the very start, the first letter of the tool's name is enough. Without
-  // the start, it takes the key after the name, or the word on trying again.
-  const marks = [/^\{"ok":false,"error":\{"operation":"./, /"operation":"(?:[^"\\]|\\.)*","\w+":/, /"retry":\{"safe":/].flatMap((mark) => {
+  // the start, it takes the key after the name, or our advice on trying again.
+  // `"retry":{"safe":false}` alone can be in anyone's JSON.
+  const advice = /"retry":\{"safe":(?:true|false),"guidance":"[^"\\]{18}/;
+  const marks = [/^\{"ok":false,"error":\{"operation":"./, /"operation":"(?:[^"\\]|\\.)*","\w+":/, advice].flatMap((mark) => {
     const found = mark.exec(chars);
     return found ? [{ start: found.index, end: found.index + found[0].length }] : [];
   });

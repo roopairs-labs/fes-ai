@@ -62,6 +62,13 @@ describe("a list in the block", () => {
     expect(app.lineUnder("There are 25 jobs.")).toBe(`\n\nThis is only part of the list: ${line}`);
   });
 
+  test("in a code fence is read the same", async () => {
+    const list = JSON.stringify(rows);
+    const app = sent(answer({ ok: true, rows: 130, total: 320, has_more: true }, rows).replace(list, () => `\`\`\`\`json\n${list}\n\`\`\`\``));
+    expect((await app.call()).notes).toContain("it says it has 320 and sent 130");
+    expect((await app.read({ work: "sum", field: "amount" })).data.totals).toEqual([{ sum: total, rows: 130 }]);
+  });
+
   test("with nothing in it is no rows, and complete", async () => {
     const app = sent(answer({ ok: true, rows: 0, total: 0, has_more: false }, []));
     await app.call();

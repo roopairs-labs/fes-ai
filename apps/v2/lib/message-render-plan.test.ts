@@ -131,4 +131,27 @@ describe("buildMessageRenderPlan", () => {
 
     expect(plan.map((item) => item.type)).toEqual(["text", "group"]);
   });
+
+  test("marks what was written while a card waited, once it is answered", () => {
+    const content = "I'll add it.Please approve the card.";
+    const card = (answer: Partial<MessagePhase>) => ({ ...phase("approval", 12), ...answer });
+    const waited = (...cards: MessagePhase[]) =>
+      buildMessageRenderPlan(content, cards).flatMap((item) =>
+        item.type === "text" ? [item.waited] : [],
+      );
+
+    expect(waited(card({}))).toEqual([false, false]);
+    for (const answer of [
+      { decision: "approved" },
+      { decision: "denied" },
+      { outcome: "cancelled" },
+      { outcome: "expired" },
+    ] as const) {
+      expect(waited(card(answer))).toEqual([false, true]);
+    }
+    // With a second card still open, asking for approval is still right.
+    expect(waited(card({ decision: "approved" }), card({}))).toEqual([false, false]);
+    // Text is never marked in a reply that asked for nothing.
+    expect(waited(phase("mcp", 12))).toEqual([false, false]);
+  });
 });

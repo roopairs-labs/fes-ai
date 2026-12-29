@@ -51,6 +51,7 @@ People wrote the text below.
 
 `"answerBlock": { "start": "<<assets>>", "end": "<<end of assets>>" }` tells
 FES AI where to look. Each marker is one whole line, compared letter for letter.
+The JSON can also stand in a Markdown code fence between the markers.
 
 - Counts, totals and filters use the record in the block. What the first line
   says about a list (`total`, `has_more`, the way to the next page, rows left
