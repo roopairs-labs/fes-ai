@@ -83,9 +83,16 @@ keys in Settings > Models into a "Your API keys" group. Empty means neither.
 Taking a provider off the list hides its row and refuses saving and checking
 its keys. Saved keys stay, and removing one is always allowed.
 
-**Don't set it on a deployment people use yet.** Nothing runs on an OpenAI or
-Anthropic key so far: chat, voice and the rest still ask for the OpenRouter
-key. Someone who saved one would expect to be chatting on it.
+A chat reply runs on such a key when the person picked one of that provider's
+models from the catalog. The provider bills them, and it takes no free message
+and no balance here. If their key or account can't answer, the reply says so
+and never moves to another key by itself. The built-in choices (Auto, Fast and
+the rest), locked chats, voice input, image painting, titles and compaction
+stay with OpenRouter.
+
+**Don't set it on a deployment people use yet.** On the shared key the model
+menu still offers only the free model, so someone there can't pick the models
+their key is for.
 
 A key is checked by listing the provider's models, which costs nothing and
 can't tell whether the account has money left. A key the provider turns down

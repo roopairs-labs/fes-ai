@@ -5,15 +5,16 @@ import type { ActionCtx } from "../_generated/server";
 import { bestEffort } from "../inference/bestEffort";
 import { decryptSecret } from "../inference/crypto";
 import { ImageGenerationHttpError } from "../inference/image";
-import { checkOpenRouterKey } from "./openrouter";
-import type { ModelKeyProblem, ResolvedModelKey } from "./resolve";
-import type { ModelKeyStatus } from "./tables";
+import { checkKey } from "./check";
+import type { ModelKeyProblem } from "./resolve";
+import type { ModelKeyProvider, ModelKeyStatus } from "./tables";
 
 type Ctx = Pick<ActionCtx, "runQuery" | "runMutation">;
 
-/* OpenRouter answers 401 for a key it won't take: revoked, disabled or
-   expired. No credits is a 402, and a budget, guardrail, moderation or region
-   block is a 403. The key still works then, so those are left alone.
+/* Every provider answers 401 for a key it won't take: revoked, disabled or
+   expired. At OpenRouter no credits is a 402, and a budget, guardrail,
+   moderation or region block is a 403. The key still works then, so those are
+   left alone. refusals.ts has OpenAI's and Anthropic's.
    https://openrouter.ai/docs/api_reference/errors-and-debugging */
 function isUnauthorized(error: unknown): boolean {
   if (error instanceof ImageGenerationHttpError || error instanceof Response) {
@@ -28,13 +29,20 @@ async function markSavedKey(
   ctx: Ctx,
   {
     userId,
+    provider,
     apiKey,
     ...result
-  }: { userId: string; apiKey: string; status?: ModelKeyStatus; refusedAt: number },
+  }: {
+    userId: string;
+    provider: ModelKeyProvider;
+    apiKey: string;
+    status?: ModelKeyStatus;
+    refusedAt: number;
+  },
 ): Promise<void> {
   const row = await ctx.runQuery(internal.modelKeys.manage.keyForResolver, {
     userId,
-    provider: "openrouter",
+    provider,
   });
   if (!row || (await decryptSecret(row.keyCipher, "modelKeys")) !== apiKey) return;
   await ctx.runMutation(internal.modelKeys.manage.recordCheck, {
@@ -44,13 +52,13 @@ async function markSavedKey(
   });
 }
 
-/** Whether a request failed because OpenRouter refused the user's own key,
+/** Whether a request failed because the provider refused the user's own key,
  *  and what to tell them. Null means it failed for another reason. `error` is
  *  what the call threw, or the failed response of a plain fetch. A provider
- *  key the user linked inside OpenRouter can be refused with a 401 too, so
- *  the key info endpoint settles which key it was. Marking the saved key is
- *  best effort, and done before this returns so the message queued behind the
- *  failed reply doesn't start on it. */
+ *  key the user linked inside OpenRouter can be refused with a 401 too, and so
+ *  can a key that isn't allowed to do this, so checking the key again settles
+ *  it. Marking the saved key is best effort, and done before this returns so
+ *  the message queued behind the failed reply doesn't start on it. */
 export async function rejectedKeyProblem(
   ctx: Ctx,
   {
@@ -60,21 +68,23 @@ export async function rejectedKeyProblem(
   }: {
     error: unknown;
     userId: string;
-    key: Extract<ResolvedModelKey, { ok: true }>;
+    key: { apiKey: string; source: "user" | "deployment"; provider?: ModelKeyProvider };
   },
 ): Promise<ModelKeyProblem | null> {
   if (key.source !== "user" || !isUnauthorized(error)) return null;
   const refusedAt = Date.now();
-  const check = await checkOpenRouterKey(key.apiKey);
+  const provider = key.provider ?? "openrouter";
+  const check = await checkKey(provider, key.apiKey);
   if (check === "valid") return null;
 
-  const answered = check === "invalid";
+  const answered = check !== "unreachable";
   const status = answered ? "invalid" : "unverified";
-  console.warn("model_key_rejected", { userId, provider: "openrouter", status });
+  console.warn("model_key_rejected", { userId, provider, status });
   await bestEffort(
     "model key status",
     markSavedKey(ctx, {
       userId,
+      provider,
       apiKey: key.apiKey,
       refusedAt,
       ...(answered ? { status } : {}),

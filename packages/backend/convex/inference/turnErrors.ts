@@ -24,6 +24,8 @@ export class ProviderStreamError extends Error {
   constructor(
     message: string,
     readonly statusCode?: number,
+    /** The provider's own name for what went wrong. */
+    readonly code?: string,
   ) {
     super(message);
     this.name = "ProviderStreamError";
@@ -49,14 +51,26 @@ export function endedCutShort(step: { finishReason: string; rawFinishReason?: st
  *  name below), the provider's own data as a ProviderStreamError. */
 export function providerStreamError(raw: unknown): Error {
   if (raw instanceof Error) return raw;
-  const { message, code } = (typeof raw === "string" ? { message: raw } : (raw ?? {})) as {
-    message?: unknown;
-    code?: unknown;
-  };
+  const { message, code, type } = streamedErrorData(raw);
+  const name = code ?? type;
   return new ProviderStreamError(
     clipProviderText(typeof message === "string" ? message : "") || PROVIDER_ERROR_FALLBACK,
     typeof code === "number" ? code : undefined,
+    typeof name === "string" ? name : undefined,
   );
+}
+
+type StreamedErrorData = { message?: unknown; code?: unknown; type?: unknown };
+
+/** OpenAI wraps its own as `{ error }` or, for a reply that failed partway,
+ *  `{ response: { error } }`. */
+function streamedErrorData(raw: unknown): StreamedErrorData {
+  if (typeof raw === "string") return { message: raw };
+  const data = (raw ?? {}) as StreamedErrorData & {
+    error?: StreamedErrorData | null;
+    response?: { error?: StreamedErrorData | null } | null;
+  };
+  return data.error ?? data.response?.error ?? data;
 }
 
 const PROVIDER_ERROR_FALLBACK = "The model provider returned an error.";
