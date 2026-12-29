@@ -6,7 +6,7 @@ import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { deliver, userDeleted, WEBHOOK_SECRET } from "../membership/clerkWebhook.fixtures";
 import schema from "../schema";
-import { actionCtx, consoleText, startStandIn, stubPlanEnv } from "./standIn.fixtures";
+import { actionCtx, agreed, consoleText, startStandIn, stubPlanEnv } from "./standIn.fixtures";
 import { usableToken } from "./refresh";
 import type { AiPlanProvider } from "./tables";
 
@@ -37,7 +37,7 @@ async function connect(
   who: string,
   provider: AiPlanProvider = "chatgpt",
 ) {
-  await as(t, who).action(plans.signIn.connect, { provider });
+  await as(t, who).action(plans.signIn.connect, agreed(provider));
   standIn.signIn = "approved";
   await wait(t, 5_000);
   standIn.signIn = "authorization_pending";
@@ -88,7 +88,7 @@ describe("signing in", () => {
     await team(t, ["ann"]);
     expect(await status(t, "ann")).toEqual({ provider: "chatgpt", status: "not_connected" });
 
-    await as(t, "ann").action(plans.signIn.connect, { provider: "chatgpt" });
+    await as(t, "ann").action(plans.signIn.connect, agreed("chatgpt"));
     expect(await status(t, "ann")).toMatchObject({ status: "waiting", userCode: "ABCD-1234", verificationUrl: expect.stringMatching(/^https:/) });
     await wait(t, 5_000);
     await wait(t, 5_000);
@@ -108,7 +108,7 @@ describe("signing in", () => {
     const t = setup();
     const provider = startStandIn();
     await team(t, ["ann"]);
-    await as(t, "ann").action(plans.signIn.connect, { provider: "chatgpt" });
+    await as(t, "ann").action(plans.signIn.connect, agreed("chatgpt"));
     const waiting = [await as(t, "ann").query(plans.connections.list, {}), await rows(t)];
     provider.signIn = "approved";
     await wait(t, 5_000);
@@ -126,7 +126,7 @@ describe("signing in", () => {
     const t = setup();
     const provider = startStandIn();
     await team(t, ["ann"]);
-    await as(t, "ann").action(plans.signIn.connect, { provider: "chatgpt" });
+    await as(t, "ann").action(plans.signIn.connect, agreed("chatgpt"));
     provider.signIn = says;
     await wait(t, 5_000);
     expect(await status(t, "ann")).toEqual({ provider: "chatgpt", status: "failed", reason });
@@ -141,7 +141,7 @@ describe("signing in", () => {
     const t = setup();
     const provider = startStandIn();
     await team(t, ["ann"]);
-    await as(t, "ann").action(plans.signIn.connect, { provider: "chatgpt" });
+    await as(t, "ann").action(plans.signIn.connect, agreed("chatgpt"));
     provider.signIn = "down";
     for (let passed = 0; passed <= 900; passed += 5) await wait(t, 5_000);
     expect(await status(t, "ann")).toMatchObject({ status: "failed", reason: "expired" });
@@ -151,7 +151,7 @@ describe("signing in", () => {
     const t = setup();
     const provider = startStandIn();
     await team(t, ["ann"]);
-    await as(t, "ann").action(plans.signIn.connect, { provider: "chatgpt" });
+    await as(t, "ann").action(plans.signIn.connect, agreed("chatgpt"));
     provider.signIn = "slow_down";
     await wait(t, 5_000);
     provider.signIn = "authorization_pending";
@@ -167,7 +167,7 @@ describe("signing in", () => {
     const t = setup();
     const provider = startStandIn();
     await team(t, ["ann"]);
-    await as(t, "ann").action(plans.signIn.connect, { provider: "chatgpt" });
+    await as(t, "ann").action(plans.signIn.connect, agreed("chatgpt"));
     await as(t, "ann").mutation(plans.signIn.cancel, { provider: "chatgpt" });
     provider.signIn = "approved";
     await wait(t, 60_000);
@@ -179,7 +179,7 @@ describe("signing in", () => {
     const t = setup();
     const provider = startStandIn();
     await team(t, ["ann"]);
-    await as(t, "ann").action(plans.signIn.connect, { provider: "chatgpt" });
+    await as(t, "ann").action(plans.signIn.connect, agreed("chatgpt"));
     provider.signIn = "approved";
     provider.beforeTokens = async () => {
       await as(t, "ann").mutation(plans.signIn.cancel, { provider: "chatgpt" });
@@ -220,11 +220,55 @@ describe("signing in", () => {
     const t = setup();
     const provider = startStandIn();
     await team(t, ["ann"]);
-    await as(t, "ann").action(plans.signIn.connect, { provider: "chatgpt" });
-    await as(t, "ann").action(plans.signIn.connect, { provider: "chatgpt" });
+    await as(t, "ann").action(plans.signIn.connect, agreed("chatgpt"));
+    await as(t, "ann").action(plans.signIn.connect, agreed("chatgpt"));
     expect((await rows(t)).signIns).toHaveLength(1);
     await wait(t, 5_000);
     expect(provider.polls).toBe(1);
+  });
+
+  test("cancelling one sign-in leaves the one that took its place", async () => {
+    const t = setup();
+    const provider = startStandIn();
+    await team(t, ["ann", "bob"]);
+    const start = (who: string) => as(t, who).action(plans.signIn.connect, agreed("chatgpt"));
+    const cancel = (who: string, id: Id<"aiPlanSignIns"> | null) =>
+      as(t, who).mutation(plans.signIn.cancel, { provider: "chatgpt", id: id! });
+    const first = await start("ann");
+    await wait(t, 1_000);
+    const second = await start("ann");
+    expect(second).not.toBe(first);
+
+    await cancel("ann", first);
+    await cancel("bob", second);
+    expect((await rows(t)).signIns.map((row) => row._id)).toEqual([second]);
+    provider.signIn = "approved";
+    await wait(t, 5_000);
+    expect(await status(t, "ann")).toMatchObject({ status: "connected" });
+
+    const bobs = await start("bob");
+    await cancel("bob", bobs);
+    expect((await rows(t)).signIns).toEqual([]);
+  });
+
+  test("one that was slow to start doesn't take the place of a later one", async () => {
+    const t = setup();
+    startStandIn();
+    await team(t, ["ann"]);
+    const begin = (startedAt: number, userCode: string) =>
+      t.mutation(internal.aiPlans.signIn.begin, {
+        userId: "ann", ...agreed("chatgpt"), startedAt, userCode, deviceCodeCipher: "x",
+        verificationUrl: "https://example.test", intervalMs: 5_000, expiresAt: Date.now() + 60_000,
+      });
+    const slowStart = Date.now();
+    await vi.advanceTimersByTimeAsync(2_000);
+    const later = await begin(Date.now() - 1, "LATER");
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(await begin(slowStart, "SLOW")).toBeNull();
+    expect(await status(t, "ann")).toMatchObject({ status: "waiting", userCode: "LATER" });
+
+    await t.mutation(internal.aiPlans.signIn.fail, { id: later!, reason: "denied" });
+    expect(await begin(slowStart, "SLOW")).not.toBeNull();
   });
 
   test("a connected plan isn't replaced", async () => {
@@ -232,16 +276,16 @@ describe("signing in", () => {
     const provider = startStandIn();
     await team(t, ["ann"]);
     await connect(t, provider, "ann");
-    await expect(as(t, "ann").action(plans.signIn.connect, { provider: "chatgpt" })).rejects.toThrow("already connected");
+    await expect(as(t, "ann").action(plans.signIn.connect, agreed("chatgpt"))).rejects.toThrow("already connected");
   });
 
   test("the 13th try in a minute is refused without asking the provider", async () => {
     const t = setup();
     startStandIn();
     await team(t, ["ann"]);
-    for (let i = 0; i < 12; i += 1) await as(t, "ann").action(plans.signIn.connect, { provider: "chatgpt" });
+    for (let i = 0; i < 12; i += 1) await as(t, "ann").action(plans.signIn.connect, agreed("chatgpt"));
     const before = vi.mocked(fetch).mock.calls.length;
-    await expect(as(t, "ann").action(plans.signIn.connect, { provider: "chatgpt" })).rejects.toThrow("Too many tries");
+    await expect(as(t, "ann").action(plans.signIn.connect, agreed("chatgpt"))).rejects.toThrow("Too many tries");
     expect(vi.mocked(fetch).mock.calls).toHaveLength(before);
   });
 });
@@ -255,7 +299,7 @@ describe("switched off", () => {
       stubPlanEnv();
       vi.stubEnv(name, value);
       expect(await as(t, "ann").query(plans.connections.list, {})).toEqual([]);
-      await expect(as(t, "ann").action(plans.signIn.connect, { provider: "chatgpt" })).rejects.toThrow("turned off for now");
+      await expect(as(t, "ann").action(plans.signIn.connect, agreed("chatgpt"))).rejects.toThrow("turned off for now");
     }
     expect(fetch).not.toHaveBeenCalled();
   });
@@ -266,7 +310,7 @@ describe("switched off", () => {
     await team(t, ["ann"]);
     vi.stubEnv("FES_AI_PLANS", " Grok ,, nobody");
     expect((await as(t, "ann").query(plans.connections.list, {})).map((plan) => plan.provider)).toEqual(["grok"]);
-    await expect(as(t, "ann").action(plans.signIn.connect, { provider: "chatgpt" })).rejects.toThrow("turned off for now");
+    await expect(as(t, "ann").action(plans.signIn.connect, agreed("chatgpt"))).rejects.toThrow("turned off for now");
   });
 
   test("while there are testers, only they can see, connect or use a plan", async () => {
@@ -281,7 +325,7 @@ describe("switched off", () => {
 
     expect(await as(t, "ann").query(plans.connections.list, {})).toEqual([]);
     await expect(usableToken(actionCtx(t), { userId: "ann", provider: "chatgpt" })).rejects.toMatchObject({ problem: "off" });
-    await expect(as(t, "ann").action(plans.signIn.connect, { provider: "grok" })).rejects.toThrow("turned off for now");
+    await expect(as(t, "ann").action(plans.signIn.connect, agreed("grok"))).rejects.toThrow("turned off for now");
     vi.stubEnv("FES_AI_PLANS_TESTERS", " , ");
     expect(await as(t, "bob").query(plans.connections.list, {})).toEqual([]);
 
@@ -304,7 +348,7 @@ describe("switched off", () => {
     const provider = startStandIn();
     await team(t, ["ann"]);
     await connect(t, provider, "ann");
-    await as(t, "ann").action(plans.signIn.connect, { provider: "grok" });
+    await as(t, "ann").action(plans.signIn.connect, agreed("grok"));
     const polls = provider.polls;
     vi.stubEnv("FES_AI_PLANS", "");
     provider.signIn = "approved";
@@ -324,7 +368,7 @@ describe("someone else's plan", () => {
     const provider = startStandIn();
     await team(t, ["ann", "bob"]);
     await connect(t, provider, "ann");
-    await as(t, "ann").action(plans.signIn.connect, { provider: "grok" });
+    await as(t, "ann").action(plans.signIn.connect, agreed("grok"));
 
     expect(await as(t, "bob").query(plans.connections.list, {})).toEqual(
       ["chatgpt", "grok", "claude"].map((name) => ({ provider: name, status: "not_connected" })),
@@ -358,7 +402,7 @@ describe("someone else's plan", () => {
     await team(t, ["ann"]);
     for (const caller of [as(t, "stranger"), t]) {
       await expect(caller.query(plans.connections.list, {})).rejects.toThrow();
-      await expect(caller.action(plans.signIn.connect, { provider: "chatgpt" })).rejects.toThrow();
+      await expect(caller.action(plans.signIn.connect, agreed("chatgpt"))).rejects.toThrow();
       await expect(caller.mutation(plans.connections.disconnect, { provider: "chatgpt" })).rejects.toThrow();
       await expect(caller.mutation(plans.signIn.cancel, { provider: "chatgpt" })).rejects.toThrow();
     }
@@ -416,7 +460,7 @@ describe("ending it", () => {
     const t = setup();
     startStandIn();
     await team(t, ["ann"]);
-    await as(t, "ann").action(plans.signIn.connect, { provider: "chatgpt" });
+    await as(t, "ann").action(plans.signIn.connect, agreed("chatgpt"));
     await t.mutation(internal.aiPlans.sweep.run, {});
     expect((await rows(t)).signIns).toHaveLength(1);
     vi.setSystemTime(Date.now() + 20 * 60_000);
@@ -431,7 +475,7 @@ describe("ending it", () => {
     await connect(t, provider, "ann");
     await connect(t, provider, "bob");
     await connect(t, provider, "bob", "claude");
-    await as(t, "bob").action(plans.signIn.connect, { provider: "grok" });
+    await as(t, "bob").action(plans.signIn.connect, agreed("grok"));
     await as(t, "ann").mutation(api.membership.members.remove, { membershipId: seats.bob! });
     await wait(t, 1);
     const left = await rows(t);
@@ -456,7 +500,7 @@ describe("ending it", () => {
     const t = setup();
     const provider = startStandIn();
     const seats = await team(t, ["ann", "bob"]);
-    await as(t, "bob").action(plans.signIn.connect, { provider: "chatgpt" });
+    await as(t, "bob").action(plans.signIn.connect, agreed("chatgpt"));
     await as(t, "ann").mutation(api.membership.members.remove, { membershipId: seats.bob! });
     provider.signIn = "approved";
     await wait(t, 60_000);

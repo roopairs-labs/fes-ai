@@ -17,6 +17,12 @@ type SignIn = Partial<PlanSignIn> & { asked: string[]; tokens: number };
 
 const signIns = new Map<string, SignIn>();
 
+/** How long the next sign-in with a provider takes to start. */
+const slowStarts = new Map<string, number>();
+
+export const slowPlanStart = ({ provider, ms }: { provider: string; ms: number }) =>
+  void slowStarts.set(provider, ms);
+
 /** Every request made for a code, in order. */
 export const askedOfPlans = (code: string | null): string[] => signIns.get(code ?? "")?.asked ?? [];
 
@@ -28,8 +34,13 @@ export function decidePlanSignIn({ code, says, lifetimeSeconds }: PlanSignIn) {
 }
 
 export async function answerPlans(request: Request): Promise<Response> {
-  const [, , path] = new URL(request.url).pathname.split("/");
-  if (path === "device") return start();
+  const [, provider = "", path] = new URL(request.url).pathname.split("/");
+  if (path === "device") {
+    const ms = slowStarts.get(provider);
+    slowStarts.delete(provider);
+    if (ms) await new Promise((resolve) => setTimeout(resolve, ms));
+    return start();
+  }
 
   const form = new URLSearchParams(await request.text());
   const secret =

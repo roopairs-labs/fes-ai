@@ -18,7 +18,7 @@ import { answerDirectory } from "./directory";
 import { answerLimble } from "./limble";
 import { answerModel, replyCalls, setReply } from "./model";
 import { createPerson, deleteAccount } from "./people";
-import { answerPlans, askedOfPlans, decidePlanSignIn, PLANS_HOST } from "./plans";
+import { answerPlans, askedOfPlans, decidePlanSignIn, PLANS_HOST, slowPlanStart } from "./plans";
 import { answerResend, emailsTo } from "./resend";
 import { CLERK_HOST, OUTSIDE_URL } from "./server";
 import { answerStores } from "./stores";
@@ -135,6 +135,9 @@ async function answerPageOrTest(request: Request): Promise<Response> {
       return new Response(null, { status: 204 });
     case "PUT /plans":
       decidePlanSignIn(await request.json());
+      return new Response(null, { status: 204 });
+    case "PUT /plans/slow":
+      slowPlanStart(await request.json());
       return new Response(null, { status: 204 });
     case "PUT /replies":
       setReply(await request.json());
