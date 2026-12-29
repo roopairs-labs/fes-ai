@@ -11,6 +11,9 @@ export type ConnectedApp = {
   mcpUrl: string;
   /** The answer that means its AI access is turned off. */
   aiOff?: AiOffRule;
+  /** Ask it whether the person is still signed in before each reply
+   *  (signInCheck.ts). */
+  checkSignIn?: true;
   partialApprovals?: unknown;
   openedRecord?: unknown;
   answerBlock?: unknown;
@@ -71,14 +74,18 @@ function readEntry(entry: unknown, index: number): ConnectedApp | null {
     console.warn(`[connected apps] entry ${index} has no https mcpUrl, so it is ignored`);
     return null;
   }
-  const { aiOff, partialApprovals, openedRecord, answerBlock } = entry as Record<string, unknown>;
+  const { aiOff, checkSignIn, partialApprovals, openedRecord, answerBlock } = entry as Record<string, unknown>;
   const rule = parseAiOffRule(aiOff);
   if (aiOff !== undefined && !rule) {
     console.warn(`[connected apps] entry ${index} has an aiOff that can't be read, so it is ignored`);
   }
+  if (checkSignIn !== undefined && typeof checkSignIn !== "boolean") {
+    console.warn(`[connected apps] entry ${index} has a checkSignIn that isn't true or false, so it is ignored`);
+  }
   return {
     mcpUrl: address,
     ...(rule ? { aiOff: rule } : {}),
+    ...(checkSignIn === true ? { checkSignIn } : {}),
     ...(partialApprovals !== undefined ? { partialApprovals } : {}),
     ...(openedRecord !== undefined ? { openedRecord } : {}),
     ...(answerBlock !== undefined ? { answerBlock } : {}),

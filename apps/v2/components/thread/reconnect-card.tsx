@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { IconCircleCheckFilled, IconKey, IconPlugConnected } from "@tabler/icons-react";
 import { motion } from "motion/react";
 
@@ -28,7 +28,23 @@ export function serversToReconnect(phases: readonly MessagePhase[] = []): string
   return [...new Set(phases.flatMap(({ reconnectServerId: id }) => (id ? [id] : [])))];
 }
 
-export function ReconnectCards({ serverIds, animate }: { serverIds: string[]; animate: boolean }) {
+/** Its sign-in works again. */
+export const isBack = ({ connection }: IntegrationItem) =>
+  connection?.status === "connected" || connection?.status === "paused";
+
+export function ReconnectCards({
+  serverIds,
+  animate,
+  onBack,
+  backLine,
+}: {
+  serverIds: string[];
+  animate: boolean;
+  /** Every app is back, and at least one of them through these cards. */
+  onBack?: () => void;
+  /** What a card says once its app is back. */
+  backLine?: (name: string) => string;
+}) {
   const { openIntegrations, openPricing } = useView();
   const { locks } = useModelAccess();
   const off = useTurnedOff("integrations");
@@ -48,6 +64,15 @@ export function ReconnectCards({ serverIds, animate }: { serverIds: string[]; an
     if (!ok) showToast(error ?? "The sign-in didn't finish. Try again.");
   });
 
+  const items = connected.filter(({ connection }) => connection && serverIds.includes(connection.serverId));
+  const allBack = items.length > 0 && items.every(isBack);
+  const startedHere = useRef(false);
+  useEffect(() => {
+    if (!allBack || !startedHere.current) return;
+    startedHere.current = false;
+    onBack?.();
+  }, [allBack, onBack]);
+
   const reconnect = (item: IntegrationItem) => {
     if (item.id.startsWith("server:") ? locks.customServers : locks.connectedApps) {
       openPricing();
@@ -57,11 +82,11 @@ export function ReconnectCards({ serverIds, animate }: { serverIds: string[]; an
     // One of the person's own servers, whose key is edited on that page.
     if (!signIn || (signIn === "keys" && !item.keys)) return openIntegrations();
     opened.current = signIn !== "keys";
+    startedHere.current = true;
     actions.reconnect?.(item);
   };
 
   // Someone else's chat, or an app that has since been disconnected.
-  const items = connected.filter(({ connection }) => connection && serverIds.includes(connection.serverId));
   if (off || items.length === 0) return null;
 
   return (
@@ -77,6 +102,7 @@ export function ReconnectCards({ serverIds, animate }: { serverIds: string[]; an
           item={item}
           busy={busy === item.id}
           onReconnect={() => reconnect(item)}
+          backLine={backLine}
         />
       ))}
       <KeyDialog item={dialog?.kind === "keys" ? dialog.item : null} onClose={() => setDialog(null)} />
@@ -85,17 +111,20 @@ export function ReconnectCards({ serverIds, animate }: { serverIds: string[]; an
 }
 
 export function ReconnectCard({
-  item: { name, logo, connection },
+  item,
   busy,
   onReconnect,
+  backLine = (name) => `${name} is connected. Ask again to use it.`,
 }: {
   item: IntegrationItem;
   /** Its sign-in is being opened. */
   busy: boolean;
   onReconnect: () => void;
+  backLine?: (name: string) => string;
 }) {
+  const { name, logo, connection } = item;
   const status = connection?.status;
-  const back = status === "connected" || status === "paused";
+  const back = isBack(item);
   const keys = connection?.signIn === "keys";
   const label = keys ? "Replace keys" : "Reconnect";
   return (
@@ -103,7 +132,7 @@ export function ReconnectCard({
       <IntegrationLogo name={name} logoUrl={logo.url} iconSvg={logo.svg} tile={logo.tile} size={32} />
       <p role="status" className="min-w-0 flex-1 text-[13px]/[18px] [overflow-wrap:anywhere]">
         {back
-          ? `${name} is connected. Ask again to use it.`
+          ? backLine(name)
           : status === "finishing"
             ? `Finishing ${name}'s setup…`
             : keys
