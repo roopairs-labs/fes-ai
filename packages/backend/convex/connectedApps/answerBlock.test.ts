@@ -12,6 +12,13 @@ describe("the setting", () => {
     expect(parseAnswerBlock({ ...BLOCK, note: "ignored" })).toEqual(BLOCK);
   });
 
+  test("can name the tools that answer without one", () => {
+    expect(parseAnswerBlock({ ...BLOCK, toolsWithout: ["whoami"] })).toEqual({ ...BLOCK, toolsWithout: ["whoami"] });
+    for (const toolsWithout of ["whoami", [""], ["whoami", 7], {}, null]) {
+      expect(parseAnswerBlock({ ...BLOCK, toolsWithout })).toEqual(BLOCK);
+    }
+  });
+
   test.each([undefined, null, "<<record>>", {}, { start: "a" }, { start: "a", end: "a" }, { start: "", end: "b" }, { start: "a\nb", end: "c" }, { start: " a", end: "b" }, { start: 1, end: 2 }, { start: "a".repeat(201), end: "b" }])(
     "%j is not one",
     (raw) => expect(parseAnswerBlock(raw)).toBeNull(),
