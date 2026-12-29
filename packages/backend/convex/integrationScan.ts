@@ -7,6 +7,7 @@ import {
   internalMutation,
   internalQuery,
 } from "./_generated/server";
+import { connectedAppOauthClientFor } from "./connectedApps/config";
 import { decryptSecret, encryptSecret } from "./inference/crypto";
 import {
   answerIsFrom,
@@ -183,6 +184,11 @@ export const startScanOAuth = action({
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new ConvexError("Not authenticated");
     const url = normalizeUrl(args.url);
+    if (connectedAppOauthClientFor(url).kind !== "unconfigured") {
+      throw new ConvexError(
+        "OAuth tool scanning isn't set up for this app. Add its tools manually or import a tool list.",
+      );
+    }
 
     const siteUrl = process.env.CONVEX_SITE_URL;
     if (!siteUrl) throw new Error("CONVEX_SITE_URL is not configured.");
