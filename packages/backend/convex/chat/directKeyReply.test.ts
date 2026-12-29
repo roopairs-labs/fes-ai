@@ -92,18 +92,34 @@ function openRouterStream() {
   });
 }
 
+type Customer = { plan: string; usage: number; messages: number };
+const NOTHING_LEFT: Customer = { plan: "free", usage: 0, messages: 0 };
+
+const customerWith = ({ plan, usage, messages }: Customer) => ({
+  id: "bob",
+  products: [{ id: plan, status: "active" }],
+  features: {
+    usage: { type: "metered", balance: usage },
+    extra_usage: { type: "metered", balance: 0 },
+    messages: { type: "metered", balance: messages, included_usage: 20, usage: 20 - messages },
+  },
+});
+
 type Chat = { host: string; key: string; body: string };
 
 /** Both providers and OpenRouter. Listing models says whether a key works, and
  *  `answer` serves the reply. Returns the replies asked for. */
 function providers(answer: (request: { provider: Direct; nth: number }) => Response) {
   const chats: Chat[] = [];
-  const state = { listing: 200 };
+  const state = { listing: 200, customer: NOTHING_LEFT };
+  /** What was asked of billing beyond reading what someone has. */
+  const billed: string[] = [];
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const { host, pathname } = new URL(String(input));
     const headers = new Headers(init?.headers);
     const key = headers.get("x-api-key") ?? (headers.get("authorization") ?? "").replace("Bearer ", "");
     const body = String(init?.body ?? "");
+    if (host === "api.useautumn.com") return answerBilling(pathname, body);
     const provider = DIRECT.find((name) => HOSTS[name] === host);
     if (provider && pathname === "/v1/models") {
       return Response.json(state.listing === 200 ? { data: [] } : { error: { message: "No." } }, { status: state.listing });
@@ -113,7 +129,14 @@ function providers(answer: (request: { provider: Direct; nth: number }) => Respo
     chats.push({ host, key, body });
     return provider ? answer({ provider, nth: chats.length }) : openRouterStream();
   });
-  return { chats, state };
+  function answerBilling(pathname: string, body: string) {
+    if (pathname.startsWith("/v1/customers")) return Response.json(customerWith(state.customer));
+    const { product_id, lock } = JSON.parse(body || "{}") as { product_id?: string; lock?: unknown };
+    if (pathname === "/v1/check" && !lock) return Response.json({ allowed: product_id === state.customer.plan });
+    billed.push(pathname);
+    return Response.json({ allowed: state.customer.usage > 0, success: true, id: "event", code: "event_received" });
+  }
+  return { chats, state, billed };
 }
 
 const addModel = (t: T, slug: string) =>
@@ -183,6 +206,27 @@ describe.each(DIRECT)("a model from %s, with a saved key", (provider) => {
     expect(reply?.phases).toEqual([expect.objectContaining({ kind: "calc", result: "42" })]);
     expect(chats).toHaveLength(2);
     expect(chats[1]!.body).toContain("42");
+  });
+
+  test.each<[string, Customer]>([
+    ["someone with nothing left", NOTHING_LEFT],
+    ["someone on a paid plan", { plan: "turbo", usage: 5, messages: 0 }],
+  ])("with billing on, %s pays us nothing", async (_, customer) => {
+    vi.stubEnv("AUTUMN_SECRET_KEY", "fixture-only");
+    const { t, chats, state, billed } = await withKey(provider, ({ nth }) =>
+      nth === 1 ? SAYS[provider].calculate() : SAYS[provider].text(),
+    );
+    state.customer = customer;
+    const reply = await ask(t, MODELS[provider]);
+
+    expect(reply).toMatchObject({ status: "complete", content: ANSWER });
+    expect(chats.map(({ host }) => host)).toEqual([HOSTS[provider], HOSTS[provider]]);
+    expect(billed).toEqual([]);
+    expect(await t.run((ctx) => ctx.db.query("usageCharges").collect())).toEqual([]);
+
+    // The same message on our key does go through billing.
+    await ask(t, "Fast");
+    expect(billed).not.toEqual([]);
   });
 
   test("a key turned down partway asks for a new one, and nothing else answers", async () => {
