@@ -14,6 +14,7 @@ export type ConnectedApp = {
   partialApprovals?: unknown;
   openedRecord?: unknown;
   answerBlock?: unknown;
+  approvalReads?: unknown;
 };
 
 type OauthClientSetting =
@@ -71,7 +72,7 @@ function readEntry(entry: unknown, index: number): ConnectedApp | null {
     console.warn(`[connected apps] entry ${index} has no https mcpUrl, so it is ignored`);
     return null;
   }
-  const { aiOff, partialApprovals, openedRecord, answerBlock } = entry as Record<string, unknown>;
+  const { aiOff, partialApprovals, openedRecord, answerBlock, approvalReads } = entry as Record<string, unknown>;
   const rule = parseAiOffRule(aiOff);
   if (aiOff !== undefined && !rule) {
     console.warn(`[connected apps] entry ${index} has an aiOff that can't be read, so it is ignored`);
@@ -82,6 +83,7 @@ function readEntry(entry: unknown, index: number): ConnectedApp | null {
     ...(partialApprovals !== undefined ? { partialApprovals } : {}),
     ...(openedRecord !== undefined ? { openedRecord } : {}),
     ...(answerBlock !== undefined ? { answerBlock } : {}),
+    ...(approvalReads !== undefined ? { approvalReads } : {}),
   };
 }
 

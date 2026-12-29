@@ -154,10 +154,23 @@ describe("in plain words", () => {
     expect(card).toContain("Use “Update job” in Acme Jobs");
     expect(card).toContain("Job id: 1042 Changes: Status: Ready for review");
     expect(card).toContain("You approved this.");
-    expect(card).not.toContain("Current (reported by the app)");
+    expect(card).not.toContain("Last read:");
   });
 
-  test("an app-reported current value is distinct from the proposed field on the card", () => {
+  test("a value from an approved read has a time and is distinct from the proposed value", () => {
+    const card = shown({
+      tool: "update_job",
+      server: "Acme Jobs",
+      actions: undefined,
+      arguments: '{"jobId":1042,"changes":{"status":"Ready for review"}}',
+      currentValues: '{"readAt":1798545600000,"fields":[{"path":["changes","status"],"value":"Scheduled"}]}',
+    });
+    expect(card).toContain("Status: Last read: Scheduled Requested: Ready for review");
+    expect(card).toContain("Values from your approved read on");
+    expect(card).toContain("UTC");
+  });
+
+  test("a legacy tool-list snapshot is not an approved read", () => {
     const card = shown({
       tool: "update_job",
       server: "Acme Jobs",
@@ -165,7 +178,8 @@ describe("in plain words", () => {
       arguments: '{"jobId":1042,"changes":{"status":"Ready for review"}}',
       currentValues: '[{"path":["changes","status"],"value":"Scheduled"}]',
     });
-    expect(card).toContain("Status: Current (reported by the app): Scheduled Requested: Ready for review");
+    expect(card).toContain("Ready for review");
+    expect(card).not.toContain("Scheduled");
   });
 
   test("who gets it is on the card and next to the buttons", () => {
