@@ -8,6 +8,7 @@ import type { ActionCtx } from "../_generated/server";
 import { freeCapSentinel } from "../freeTier/policy";
 import { STALLED_TURN_MESSAGE } from "../inference/turnErrors";
 import schema from "../schema";
+import { autumnFixture } from "../../tests/fixtures/autumn";
 
 /* What a failed reply does to the free tier's daily count. A reply that fails
    gives its message back, once. A reply that answered keeps it, and so does
@@ -142,7 +143,8 @@ const ON_A_PLAN = {
  *  so is the second try at an empty reply unless `repair` answers it. */
 function provide(reply: Answer, repair: Answer = refuses) {
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
-    if (String(input).startsWith("https://api.useautumn.com/")) return Response.json(ON_A_PLAN);
+    const request = new Request(input, init);
+    if (new URL(request.url).hostname === "api.useautumn.com") return autumnFixture(request, ON_A_PLAN);
     const body = JSON.parse(String(init?.body ?? "{}")) as { stream?: boolean };
     return await (body.stream === true ? reply : repair)(init?.signal);
   });

@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
-import { GATE_SENTINEL_PREFIX, MODEL_IDS, USAGE_GATE } from "../inference/billing";
+import { GATE_SENTINEL_PREFIX, MODEL_IDS, REPLY_BALANCE_UNAVAILABLE, USAGE_GATE } from "../inference/billing";
 import schema from "../schema";
 
 /* Every paid model request is charged once: each time the model writes a
@@ -24,6 +24,7 @@ let paid = 0;
 let busy = 0;
 /** Every deduction sent to Autumn, repeats included. */
 let sent: { feature: string; value: number; key: string }[] = [];
+const holds = new Map<string, { feature: string; value: number }>();
 let customer = { plan: "turbo", usage: 5, extra: 0 };
 /** Whether Autumn answers customer reads, and whether it confirms charges. */
 let autumn = { reads: true, confirms: true };
@@ -73,11 +74,36 @@ async function autumnApi(path: string, request: Request): Promise<Response> {
       },
     });
   }
-  const body = (await request.json()) as Record<string, string & number>;
+  const body = await request.json() as {
+    product_id?: string;
+    feature_id?: string;
+    required_balance?: number;
+    lock?: { lock_id: string };
+    lock_id?: string;
+    action?: "confirm" | "release";
+    override_value?: number;
+    value?: number;
+    idempotency_key?: string;
+  };
   if (path === "/v1/check") {
-    const left: Record<string, number> = { usage: customer.usage, extra_usage: customer.extra };
-    const allowed = body.product_id ? body.product_id === customer.plan : (left[body.feature_id!] ?? 0) > 0;
+    const left: Record<string, number> = { ai_cost: customer.usage, usage: customer.usage, extra_usage: customer.extra };
+    const feature = body.feature_id!;
+    const amount = body.required_balance ?? 1;
+    const allowed = body.product_id ? body.product_id === customer.plan : (left[feature] ?? 0) >= amount;
+    if (body.lock && allowed) holds.set(body.lock.lock_id, { feature, value: amount });
     return Response.json({ allowed });
+  }
+  if (path === "/v1/balances.finalize") {
+    const lockId = body.lock_id!;
+    const hold = holds.get(lockId);
+    if (body.action === "confirm") {
+      if (!hold || !(body.override_value! <= hold.value)) return down();
+      sent.push({ feature: hold.feature, value: body.override_value!, key: request.headers.get("Idempotency-Key")! });
+      await confirmation;
+      if (!autumn.confirms) return down();
+    }
+    holds.delete(lockId);
+    return Response.json({ success: true });
   }
   if (path === "/v1/track") {
     sent.push({ feature: body.feature_id!, value: body.value!, key: body.idempotency_key! });
@@ -94,6 +120,7 @@ beforeEach(() => {
   paid = 0;
   busy = 0;
   sent = [];
+  holds.clear();
   customer = { plan: "turbo", usage: 5, extra: 0 };
   autumn = { reads: true, confirms: true };
   confirmation = Promise.resolve();
@@ -140,10 +167,12 @@ async function setup() {
 }
 type T = Awaited<ReturnType<typeof setup>>;
 
-/** Each paid request left one charge, under a key of its own. */
+/** Each paid reply confirms its hold, then charges just the remainder. */
 function expectEachCharged(cost: number) {
-  expect(sent.map(({ value }) => value)).toEqual(Array.from({ length: paid }, () => cost));
-  expect(new Set(sent.map(({ key }) => key)).size).toBe(paid);
+  const held = Math.min(0.01, cost);
+  const perReply = cost > held ? [held, cost - held] : [cost];
+  expect(sent.map(({ value }) => value).sort()).toEqual(Array.from({ length: paid }, () => perReply).flat().sort());
+  expect(new Set(sent.map(({ key }) => key)).size).toBe(sent.length);
 }
 
 const ledger = (t: T) => t.run((ctx) => ctx.db.query("usageCharges").collect());
@@ -442,8 +471,9 @@ describe("a reply in a locked chat", () => {
     await sweep(t);
     expect((await ledger(t)).map((row) => row.status)).toEqual(["settled"]);
     expect(paid).toBe(1);
-    expect(sent).toHaveLength(3);
-    expect(new Set(sent.map(({ key }) => key)).size).toBe(1);
+    expect(sent).toHaveLength(4);
+    expect(new Set(sent.slice(0, 3).map(({ key }) => key)).size).toBe(1);
+    expect(sent[3]!.key).not.toBe(sent[0]!.key);
   });
 
   test("and its retry both reach Autumn after an outage", async () => {
@@ -463,27 +493,28 @@ describe("a reply in a locked chat", () => {
   describe("needs usage left to draw on", () => {
     const OUT_OF_USAGE = `${GATE_SENTINEL_PREFIX}${USAGE_GATE.sentinel}`;
 
-    test.each([
-      ["read at once", true],
-      ["checked one by one while customer reads fail", false],
-    ])("so an empty plan sends nothing to the model (%s)", async (_, reads) => {
+    test("so an empty plan sends nothing to the model", async () => {
       const t = await setup();
       customer.usage = 0;
-      autumn.reads = reads;
       const reply = await send(t);
       expect(await write(t, reply)).toEqual({ status: 402, events: [{ t: "error", message: OUT_OF_USAGE }] });
       expect((await chat(t, reply)).answer).toMatchObject({ status: "error", content: OUT_OF_USAGE });
       expect({ paid, sent }).toEqual({ paid: 0, sent: [] });
     });
 
-    test("and runs while customer reads fail, to be charged once they work again", async () => {
+    test.each([0, 5])("fails closed if the balance cannot be read, then charges a retry (balance %s)", async (balance) => {
       const t = await setup();
+      customer.usage = balance;
       autumn.reads = false;
-      expect((await write(t, await send(t))).status).toBe(200);
-      expect({ paid, sent }).toEqual({ paid: 1, sent: [] });
+      const reply = await send(t);
+      expect(await write(t, reply)).toEqual({ status: 503, events: [{ t: "error", message: REPLY_BALANCE_UNAVAILABLE }] });
+      expect((await chat(t, reply)).answer).toMatchObject({ status: "error", content: REPLY_BALANCE_UNAVAILABLE });
+      expect({ paid, sent }).toEqual({ paid: 0, sent: [] });
 
       autumn.reads = true;
-      await sweep(t);
+      customer.usage = 5;
+      expect((await write(t, await retry(t, reply))).status).toBe(200);
+      expect(paid).toBe(1);
       expectEachCharged(REPLY_COST);
     });
 
@@ -491,7 +522,7 @@ describe("a reply in a locked chat", () => {
       const t = await setup();
       customer = { plan: "turbo", usage: 0, extra: 5 };
       expect((await write(t, await send(t))).status).toBe(200);
-      expect(sent.map(({ feature }) => feature)).toEqual(["extra_usage"]);
+      expect(sent.map(({ feature }) => feature)).toEqual(["extra_usage", "extra_usage"]);
       expectEachCharged(REPLY_COST);
     });
 
