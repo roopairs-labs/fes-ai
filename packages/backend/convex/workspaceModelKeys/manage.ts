@@ -229,6 +229,7 @@ export const recheck = action({
     const view: AdminKeyView | null = await ctx.runMutation(internal.workspaceModelKeys.manage.recordCheck, {
       id: row._id,
       keyCipher: row.keyCipher,
+      workspaceId: member.workspaceId,
       status: check,
     });
     if (!view) throw new ConvexError("That key changed while it was being checked.");
@@ -282,6 +283,53 @@ export const keyForReply = internalQuery({
       keyCipher: row.keyCipher,
       status: row.status,
       verifiedAt: row.verifiedAt,
+    };
+  },
+});
+
+const boundReplyRead = v.union(
+  v.object({
+    outcome: v.literal("open"),
+    keyCipher: v.string(),
+    status: modelKeyStatus,
+    verifiedAt: v.optional(v.number()),
+  }),
+  v.object({
+    outcome: v.literal("stop"),
+    reason: v.union(v.literal("left"), v.literal("off"), v.literal("gone"), v.literal("rotated")),
+  }),
+);
+
+/** The row a reply was sent on, read only while this person still has an
+ *  active seat in that workspace. The seat check and the row read are one
+ *  query, so a seat that ends between them cannot open the cipher. The
+ *  cipher is not returned when the seat is gone, the switch is off, the
+ *  row is missing, or a replace has written a different cipher than the
+ *  one this request already opened. */
+export const boundKeyForReply = internalQuery({
+  args: {
+    userId: v.string(),
+    id: v.id("workspaceModelKeys"),
+    workspaceId: v.id("workspaces"),
+    expectedCipher: v.optional(v.string()),
+  },
+  returns: boundReplyRead,
+  handler: async (ctx, { userId, id, workspaceId, expectedCipher }) => {
+    if (!companyKeyOn()) return { outcome: "stop" as const, reason: "off" as const };
+    const seat = await activeMembershipFor(ctx, userId);
+    if (seat?.workspaceId !== workspaceId) return { outcome: "stop" as const, reason: "left" as const };
+    const row = await ctx.db.get(id);
+    if (!row || row.workspaceId !== workspaceId || row.provider !== PROVIDER) {
+      return { outcome: "stop" as const, reason: "gone" as const };
+    }
+    if (expectedCipher !== undefined && row.keyCipher !== expectedCipher) {
+      return { outcome: "stop" as const, reason: "rotated" as const };
+    }
+    return {
+      outcome: "open" as const,
+      keyCipher: row.keyCipher,
+      status: row.status,
+      ...(row.verifiedAt !== undefined ? { verifiedAt: row.verifiedAt } : {}),
     };
   },
 });
@@ -378,13 +426,15 @@ export const recordCheck = internalMutation({
   args: {
     id: v.id("workspaceModelKeys"),
     keyCipher: v.string(),
+    workspaceId: v.optional(v.id("workspaces")),
     status: v.optional(modelKeyStatus),
     refusedAt: v.optional(v.number()),
   },
-  handler: async (ctx, { id, keyCipher, refusedAt, ...check }): Promise<AdminKeyView | null> => {
+  handler: async (ctx, { id, keyCipher, workspaceId, refusedAt, ...check }): Promise<AdminKeyView | null> => {
     if (!companyKeyOn()) return null;
     const row = await ctx.db.get(id);
     if (!row || row.keyCipher !== keyCipher) return null;
+    if (workspaceId && row.workspaceId !== workspaceId) return null;
     const doubted =
       row.status === "valid" && refusedAt !== undefined && (row.verifiedAt ?? 0) <= refusedAt;
     const status = check.status ?? (doubted ? "unverified" : row.status);
