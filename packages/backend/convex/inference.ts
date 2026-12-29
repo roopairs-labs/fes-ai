@@ -85,6 +85,7 @@ import {
   questionSpecValidator,
   searchSourceValidator,
   settledPhases,
+  stepEndValidator,
   weatherDayValidator,
   weatherHourValidator,
 } from "./validators";
@@ -1282,6 +1283,7 @@ export const finalizeLastPendingMcp = internalMutation({
     ok: v.optional(v.boolean()),
     error: v.optional(v.string()),
     answeredError: v.optional(v.boolean()),
+    ended: v.optional(stepEndValidator),
     reconnectServerId: v.optional(v.id("mcpServers")),
     contentOffset: v.optional(v.number()),
   },
@@ -1297,6 +1299,7 @@ export const finalizeLastPendingMcp = internalMutation({
       ok,
       error,
       answeredError,
+      ended,
       reconnectServerId,
       contentOffset,
     },
@@ -1317,6 +1320,7 @@ export const finalizeLastPendingMcp = internalMutation({
       ...(ok !== undefined ? { ok } : {}),
       ...(error !== undefined ? { error } : {}),
       ...(answeredError !== undefined ? { answeredError } : {}),
+      ...(ended !== undefined ? { ended } : {}),
       ...(reconnectServerId !== undefined ? { reconnectServerId } : {}),
       ...(offset !== undefined ? { contentOffset: offset } : {}),
     });

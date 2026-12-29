@@ -151,6 +151,7 @@ describe("the answer doesn't show whether it ran", () => {
     expect(heard).toContain('"safe":false');
     // All of these are answers, so none of them shows the app as out of reach.
     expect(await answeredErrors(chat)).toEqual([true]);
+    expect(await endings(chat)).toEqual([undefined]);
 
     // Asking again warns that it may run twice.
     let told = "";
@@ -186,6 +187,9 @@ describe("the app gave no answer to go by", () => {
     } else appAnswers(reply);
     const { outcome, answeredError, heard } = await approved(chat);
     expect({ outcome, answeredError }).toEqual({ outcome: "unknown", answeredError: undefined });
+    // The step in the chat says the same as the card.
+    expect(await answeredErrors(chat)).toEqual([false]);
+    expect(await endings(chat)).toEqual(["unconfirmed"]);
     expect(heard).not.toMatch(/did not run|The app answered with an error/);
   });
 });
@@ -220,6 +224,10 @@ const answeredErrors = async (chat: Chat) =>
     (phases ?? []).flatMap((step) => (step.kind === "mcp" ? [step.answeredError === true] : [])),
   );
 
+/** What each app call's step says instead, when neither is right. */
+const endings = async (chat: Chat) =>
+  (await chat.messages()).flatMap(({ phases }) => (phases ?? []).flatMap((step) => (step.kind === "mcp" ? [step.ended] : [])));
+
 describe("a Composio batch", () => {
   const args = (count: number) =>
     JSON.stringify({ tools: Array.from({ length: count }, () => ({ tool_slug: "GMAIL_SEND_EMAIL", arguments: { to: "ops@acme.test" } })) });
@@ -238,6 +246,7 @@ describe("a Composio batch", () => {
     // The step in the chat is a success only when something worked.
     expect(await steps(chat)).toEqual([worked.some(Boolean)]);
     expect(await answeredErrors(chat)).toEqual([!worked.some(Boolean)]);
+    expect(await endings(chat)).toEqual([undefined]);
     if (reason) expect(result.heard).toContain("which did and which didn't");
   });
 });
@@ -269,5 +278,6 @@ test("an app that can't be reached was never asked", async () => {
   expect(chat.calls).toEqual([]);
   expect((await chat.cards())[0]).toMatchObject({ outcome: "failed", reason: "FES AI couldn't reach Gmail." });
   expect(await answeredErrors(chat)).toEqual([false]);
+  expect(await endings(chat)).toEqual([undefined]);
   expect(heard).toContain("The approved action did not run.");
 });

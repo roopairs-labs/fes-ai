@@ -13,6 +13,7 @@ import { AccessEndedError, isAccessDenial } from "../membership/accessGate";
 import { checksSignIn } from "../connectedApps/signInCheck";
 import { aiOffFromHere, httpFailure, isAiOff, McpAiOffError, saysAiOff, saysCutOff, throwIfAiOff } from "../connectedApps/aiOffAnswer";
 import { isComposioMcpUrl } from "../connectors/composioApi";
+import type { StepEnd } from "../validators";
 import { blockIn } from "./appAnswers/blockAnswer";
 import { createKeptAnswers } from "./appAnswers/keptAnswers";
 import type { Outcome } from "./ownWords/heard";
@@ -991,6 +992,8 @@ export function createMcpGatewayTools({
     error?: string;
     /** The app answered with an error. */
     answeredError?: boolean;
+    /** Otherwise, what the approval card says as well. */
+    ended?: StepEnd;
     reconnectServerId?: string;
   }) => Promise<void>;
   /** Persist a connection outcome for the settings UI ("Connected" / lastError). */
@@ -1323,7 +1326,7 @@ export function createMcpGatewayTools({
         server: string,
         diagnostic: McpFailureDiagnostic,
         serverId?: string,
-        answeredError = false,
+        how: { answeredError?: boolean; ended?: StepEnd } = {},
       ) => {
         const enriched = withMcpIntegration(diagnostic, server);
         const error = formatMcpFailureDiagnostic(enriched);
@@ -1332,7 +1335,7 @@ export function createMcpGatewayTools({
           tool: toolName,
           ok: false,
           error,
-          ...(answeredError ? { answeredError } : {}),
+          ...how,
           ...reconnecting(diagnostic, serverId),
         });
         return error;
@@ -1392,7 +1395,7 @@ export function createMcpGatewayTools({
       // per-turn cache for this resolved server, so the gate below reads the
       // server's own annotations, never anything the model supplied.
       if (refusedOpenedRecord && recordHttpsUrl(server.url)?.href === openedRecord?.endpoint) {
-        await onToolResult({ server: server.name, tool: toolName, ok: false, error: OPENED_RECORD_REFUSAL_REASON });
+        await onToolResult({ server: server.name, tool: toolName, ok: false, error: OPENED_RECORD_REFUSAL_REASON, ended: "nothing_changed" });
         return `${OPENED_RECORD_REFUSAL_REASON} ${OPENED_RECORD_REFUSAL_GUIDANCE}`;
       }
       const recordMeta = openedRecordMetadata(server, openedRecord);
@@ -1508,7 +1511,7 @@ export function createMcpGatewayTools({
           refusedOpenedRecord = true;
           await settle?.({ ok: false, reason: OPENED_RECORD_REFUSAL_REASON });
           await onToolResult({
-            server: server.name, tool: toolName, ok: false, error: OPENED_RECORD_REFUSAL_REASON, answeredError: true,
+            server: server.name, tool: toolName, ok: false, error: OPENED_RECORD_REFUSAL_REASON, ended: "nothing_changed",
           });
           return failureForModel(server.name, failure);
         }
@@ -1544,7 +1547,8 @@ export function createMcpGatewayTools({
         }
         // An answer can mention our used-up plan after some of the work was done,
         // so it doesn't show that the app was never asked.
-        const answeredError = Boolean(failure) || partly?.worked === 0;
+        const unconfirmed = result.cutOff || (!failure && projectedOutcome?.delivery === "unknown");
+        const answeredError = !unconfirmed && (Boolean(failure) || partly?.worked === 0);
         await onToolResult({
           server: server.name,
           tool: toolName,
@@ -1552,6 +1556,7 @@ export function createMcpGatewayTools({
           ...(failure ? { error: result.text } : projectedOutcome?.reason ? { error: projectedOutcome.reason }
             : partly?.worked === 0 ? { error: batch?.reason } : {}),
           ...(answeredError ? { answeredError } : {}),
+          ...(unconfirmed ? { ended: "unconfirmed" } : {}),
           ...(failure ? reconnecting(failure, server.id) : {}),
         });
         if (projection && projectedOutcome) {
@@ -1587,6 +1592,10 @@ export function createMcpGatewayTools({
           : turnedDown || !callSent ? "nothing ran"
             : answered ? "answered with an error" : "unknown";
         became.set(input, { app: server.name, outcome });
+        // Without a card, a call that got no answer just couldn't reach the app.
+        const ended = outcome === "unknown" && (settle || error instanceof McpCallAnsweredError)
+          ? { ended: "unconfirmed" as const }
+          : {};
         if (isAccessDenial(error)) return endedForAccess();
         if (error instanceof McpAbortedError) return cancelled();
         if (error instanceof McpRedirectNotFollowedError) {
@@ -1594,7 +1603,7 @@ export function createMcpGatewayTools({
           // that ended meanwhile still ends the turn (same unknown outcome).
           if (!(await accessAllowed())) return endedForAccess();
           await settle?.({ ok: false, delivery: "unknown" });
-          return fail(server.name, error.diagnostic);
+          return fail(server.name, error.diagnostic, undefined, ended);
         }
         if (error instanceof McpCallRefusedError) {
           if (callSent) {
@@ -1607,6 +1616,7 @@ export function createMcpGatewayTools({
               tool: toolName,
               ok: false,
               error: "Sent, but couldn't confirm the result",
+              ...ended,
             });
             return sentUnconfirmedMessage(server.name, toolName);
           }
@@ -1646,8 +1656,8 @@ export function createMcpGatewayTools({
         if (!isExplained(diagnostic)) await saveServerResult(server, { failure: diagnostic });
         // Only our plan refusing the whole request shows that the app never heard.
         const planRefused = error instanceof McpCallTurnedDownError && isPlanUsedUp(diagnostic);
-        const answeredError = error instanceof McpCallAnsweredError && !planRefused;
-        await fail(server.name, diagnostic, server.id, answeredError);
+        const answeredError = error instanceof McpCallAnsweredError && !error.cutOff && !planRefused;
+        await fail(server.name, diagnostic, server.id, answeredError ? { answeredError } : ended);
         return failureForModel(server.name, approved?.forModel ?? diagnostic);
       }
     },
