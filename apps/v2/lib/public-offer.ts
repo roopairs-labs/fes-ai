@@ -2,6 +2,7 @@ import { ConvexHttpClient } from "convex/browser";
 import { PHASE_PRODUCTION_BUILD } from "next/constants";
 
 import { api } from "@whirl/backend/convex/_generated/api";
+import type { AiPlanProvider } from "@whirl/backend/convex/aiPlans/tables";
 
 /* What the public pricing pages may offer. They are static, so the page asks
    the backend as it is built (and rebuilt, see `revalidate` there) instead
@@ -14,6 +15,9 @@ export type PublicOffer = {
   /** Free messages per person per day, null when there are none. Undefined
    *  when the backend couldn't be asked. */
   freeMessagesPerDay?: number | null;
+  /** The AI plan providers that are on for everyone. Undefined when the
+   *  backend couldn't be asked. */
+  aiPlans?: AiPlanProvider[];
 };
 
 const TIMEOUT_MS = 5_000;
@@ -33,6 +37,7 @@ export async function readPublicOffer(): Promise<PublicOffer> {
     return {
       paidPlans: features.billing,
       freeMessagesPerDay: features.freeMessagesPerDay,
+      aiPlans: features.aiPlans,
     };
   } catch (error) {
     /* On a live site an error here keeps the last good page up. A build has

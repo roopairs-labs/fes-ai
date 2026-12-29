@@ -22,6 +22,8 @@ import { SeatEnded } from "./seat-ended";
 
 function LandingWithAuth() {
   const [authMode, setAuthMode] = useState<"sign-in" | "sign-up" | null>(null);
+  /* Asked for before the dialog opens, so the sign-up form comes up with it. */
+  useDeploymentFeatures();
   return (
     <>
       <BetaLanding onRequestAccess={() => setAuthMode("sign-up")} onSignIn={() => setAuthMode("sign-in")} />

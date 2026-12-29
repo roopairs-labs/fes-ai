@@ -4,6 +4,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useAuth } from "@clerk/nextjs";
+import type { AiPlanProvider } from "@whirl/backend/convex/aiPlans/tables";
 import { AnimatePresence, motion } from "motion/react";
 
 import { stepMotion } from "@/components/auth/bits";
@@ -16,7 +17,7 @@ import { ME_TIMEOUT_MS } from "@/lib/team-access";
 /* The dialog's forms on pages of their own, for people who type or bookmark
    the address. The frame is the layout for both pages, so going from one to
    the other swaps the form and keeps the card in place. */
-export function AuthFrame({ children }: { children: ReactNode }) {
+export function AuthFrame({ children, aiPlans }: { children: ReactNode; aiPlans: AiPlanProvider[] }) {
   const signingUp = usePathname() === "/sign-up";
   const { isLoaded, isSignedIn } = useAuth();
   const router = useRouter();
@@ -47,7 +48,7 @@ export function AuthFrame({ children }: { children: ReactNode }) {
         <AnimatePresence mode="wait" initial={false}>
           {signingUp ? (
             <motion.div key="sign-up" {...stepMotion}>
-              <SignUpPanel onSwitch={() => router.push("/sign-in")} onDone={goHome} />
+              <SignUpPanel onSwitch={() => router.push("/sign-in")} onDone={goHome} aiPlans={aiPlans} />
             </motion.div>
           ) : (
             <motion.div key="sign-in" {...stepMotion}>

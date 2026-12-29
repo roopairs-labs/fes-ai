@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { IconMessageCircleFilled } from "@tabler/icons-react";
 
+import { PAYING_FOR_AI_PATH, PAYING_FOR_AI_TITLE } from "@/lib/paying-for-ai";
 import { SITE_LINKS } from "@/lib/site";
 import { MarketingGithubButton } from "./github-link";
 import { MarketingLogo } from "./marketing-logo";
@@ -15,6 +16,10 @@ const NAV = [
   { label: "Developers", href: "/about/developers" },
   { label: "Pricing", href: "/about/pricing" },
 ] as const;
+
+/* Its page is only there while an AI plan is on for everyone. */
+const navFor = (explainsPaying: boolean) =>
+  explainsPaying ? [...NAV, { label: PAYING_FOR_AI_TITLE, href: PAYING_FOR_AI_PATH }] : NAV;
 
 /* Outbound links from lib/site.ts. The optional ones drop out when a
    deployment sets them to null. The source code isn't one of them: it
@@ -84,7 +89,7 @@ function ResourceLinks() {
   ));
 }
 
-export function MarketingSidebarNav() {
+export function MarketingSidebarNav({ explainsPaying }: { explainsPaying: boolean }) {
   return (
     <nav
       aria-label="About FES AI"
@@ -94,7 +99,7 @@ export function MarketingSidebarNav() {
         <MarketingLogo />
       </Link>
       <div className="-ml-2.5 mt-7 flex flex-col gap-1">
-        {NAV.map((item) => (
+        {navFor(explainsPaying).map((item) => (
           <NavLink key={item.href} href={item.href}>
             {item.label}
           </NavLink>
@@ -121,7 +126,7 @@ export function MarketingSidebarNav() {
   );
 }
 
-export function MarketingMobileNav() {
+export function MarketingMobileNav({ explainsPaying }: { explainsPaying: boolean }) {
   return (
     <nav aria-label="About FES AI" className="flex flex-col gap-4 md:hidden">
       <div className="flex items-center justify-between">
@@ -131,7 +136,7 @@ export function MarketingMobileNav() {
         <ChatLink />
       </div>
       <div className="-mx-2.5 flex flex-wrap items-center gap-x-2 gap-y-1">
-        {NAV.map((item) => (
+        {navFor(explainsPaying).map((item) => (
           <NavLink key={item.href} href={item.href}>
             {item.label}
           </NavLink>

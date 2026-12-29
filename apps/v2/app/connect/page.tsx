@@ -11,6 +11,9 @@ export const metadata: Metadata = publicPageMetadata({
   path: "/connect",
 });
 
+/* The menu has a link that follows a switch on the server. */
+export const revalidate = 60;
+
 export default function ConnectPage() {
   return (
     <MarketingShell>

@@ -3,6 +3,7 @@
 import { useQueries } from "convex/react";
 
 import { api } from "@whirl/backend/convex/_generated/api";
+import type { AiPlanProvider } from "@whirl/backend/convex/aiPlans/tables";
 
 /* The optional services this deployment has switched on (convex/features.ts).
    A self-hosted Whirl can run without billing, web search or long-term
@@ -22,6 +23,9 @@ export type DeploymentFeatures = {
   /** Free messages per person per day on the shared model key, or null when
    *  there are none. Undefined until it's known. */
   freeMessagesPerDay?: number | null;
+  /** The AI plan providers that are on for everyone. Undefined until it's
+   *  known, and then nothing may be said about plans. */
+  aiPlans?: AiPlanProvider[];
 };
 
 const ASSUME_ALL_ON: DeploymentFeatures = {
