@@ -114,6 +114,10 @@ const MODEL_KEY_COPY: Record<
     headline: (provider) => `Your workspace turned off using your own ${provider} key.`,
     subline: "Pick another model, then try again.",
   },
+  key_gone: {
+    headline: (provider) => `This message was for your ${provider} key, which can't answer it now.`,
+    subline: "Save the key again in Settings > Models, or pick another model.",
+  },
 };
 
 /* What to do about a plan that can't answer. Its headline says what's wrong. */

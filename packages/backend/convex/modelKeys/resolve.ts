@@ -25,7 +25,10 @@ export type ModelKeyProblem =
   | "key_invalid"
   | "key_unverified"
   | "key_paused"
-  | "key_workspace_off";
+  | "key_workspace_off"
+  /** Sent to run on their OpenAI or Anthropic key, which can't answer it any
+   *  more: removed, switched off, or the model has left the catalog. */
+  | "key_gone";
 
 export type ResolvedModelKey =
   | { ok: true; apiKey: string; source: "user" | "deployment" }
@@ -58,6 +61,7 @@ const PROBLEM_MESSAGES: Record<ModelKeyProblem, string> = {
     "We couldn't check your OpenRouter key yet. Open Settings > Models and check it again.",
   key_paused: "Your OpenRouter key is paused. Resume it in Settings > Models to keep chatting.",
   key_workspace_off: "Your workspace turned off using your own OpenRouter key.",
+  key_gone: "The key this message was for can't answer it any more. Add it again in Settings > Models.",
 };
 
 export function modelKeyProblemMessage(problem: ModelKeyProblem): string {

@@ -126,14 +126,17 @@ export const models = internalQuery({
   handler: async (
     ctx,
     owner,
-  ): Promise<{ list: PlanModel[]; checkedAt: number } | { problem: PlanProblem }> => {
+  ): Promise<
+    | { id: Id<"aiPlanConnections">; list: PlanModel[]; checkedAt: number }
+    | { problem: PlanProblem }
+  > => {
     if (!canConnect(owner)) return { problem: "off" };
     const row = await findConnection(ctx, owner);
     if (!row) return { problem: "not_connected" };
     const hold: Hold | null = await holdOn(ctx, owner.userId, row);
     if (hold) return { problem: hold };
     if (row.state.kind === "needs_reconnect") return { problem: "needs_reconnect" };
-    return row.models ?? { list: [], checkedAt: 0 };
+    return { id: row._id, ...(row.models ?? { list: [], checkedAt: 0 }) };
   },
 });
 

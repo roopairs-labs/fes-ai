@@ -12,8 +12,7 @@ export type KnownTool = {
   says: string | ((args: Arguments) => string);
   /** It can't send, change or delete anything, whatever its arguments. */
   reads?: true;
-  /** For one that reads: the fields worth showing, and what to call them. The
-   *  others are with the exact call, behind "Show details". */
+  /** Friendly labels for common fields of a tool that reads. */
   shows?: Readonly<Record<string, string>>;
 };
 
@@ -109,7 +108,7 @@ export function knownTool(preset: string | undefined, tool: string): KnownTool |
   return Object.hasOwn(tools, tool) ? tools[tool] : undefined;
 }
 
-/** The fields to show for a tool the card already knows only reads. */
+/** Friendly labels for a tool the card already knows only reads. */
 export function fieldsOfRead(tool: string): Readonly<Record<string, string>> {
   return REST.get(tool) ?? {};
 }

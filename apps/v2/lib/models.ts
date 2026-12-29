@@ -1,6 +1,6 @@
 import { parsePlanModel } from "@whirl/backend/convex/aiPlans/modelNames";
 import type { AiPlanProvider } from "@whirl/backend/convex/aiPlans/tables";
-import type { DirectProvider } from "@whirl/backend/convex/inference/directModel";
+import type { DirectProvider } from "@whirl/backend/convex/inference/directNames";
 import {
   IconBarbellFilled,
   IconBoltFilled,

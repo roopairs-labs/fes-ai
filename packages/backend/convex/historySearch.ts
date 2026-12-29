@@ -6,6 +6,7 @@ import { readableMessage } from "./agentKit/plainWords";
 import { wholeText } from "./inference/wholeText";
 import { query } from "./membership/guard";
 import { clampSearchTerms } from "./searchTerms";
+import { closedToOwner } from "./sharing/chatCompany";
 import { isBeingDeleted } from "./sharing/threadAccess";
 
 // How many raw search hits we consider before thread filtering, and how many
@@ -122,6 +123,7 @@ export const searchMessages = internalQuery({
         threadCache.set(message.threadId, thread);
       }
       if (!thread || thread.incognito || thread.lock || isBeingDeleted(thread)) continue;
+      if (await closedToOwner(ctx, thread, userId)) continue;
       if (message.role === "assistant" && (await answersCopiedQuestion(ctx, message))) continue;
 
       results.push({
@@ -161,6 +163,7 @@ export const resolveThreadTitles = internalQuery({
       const thread = await ctx.db.get(threadId);
       if (!thread) continue;
       if (thread.userId !== userId || thread.incognito || thread.lock || isBeingDeleted(thread)) continue;
+      if (await closedToOwner(ctx, thread, userId)) continue;
       titles[raw] = thread.title || "Untitled";
     }
     return titles;
@@ -209,6 +212,7 @@ export const deepSearch = query({
 
       const thread = await ctx.db.get(message.threadId);
       if (!thread || thread.incognito || thread.lock || isBeingDeleted(thread)) continue;
+      if (await closedToOwner(ctx, thread, identity.subject)) continue;
 
       results.push({
         threadId: thread._id,

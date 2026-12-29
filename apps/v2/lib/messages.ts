@@ -171,6 +171,7 @@ export type MessagePhase = {
   approvalId?: string;
   agentName?: string;
   arguments?: string;
+  currentValues?: string;
   actions?: string[];
   /* Where each of those lines comes from, and what the app itself says about
      the tool (convex/agentKit/plainWords.ts). */
@@ -284,7 +285,8 @@ export type ModelKeyProblem =
   | "key_invalid"
   | "key_unverified"
   | "key_paused"
-  | "key_workspace_off";
+  | "key_workspace_off"
+  | "key_gone";
 export type FreeCapReason = "user" | "workspace" | "global";
 
 export type MessageError =
@@ -328,7 +330,8 @@ export function parseMessageError(content: string): MessageError {
         problem === "key_invalid" ||
         problem === "key_unverified" ||
         problem === "key_paused" ||
-        problem === "key_workspace_off"
+        problem === "key_workspace_off" ||
+        problem === "key_gone"
           ? problem
           : "no_key",
     };

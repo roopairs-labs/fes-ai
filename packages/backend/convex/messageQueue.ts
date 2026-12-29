@@ -7,6 +7,7 @@ import {
   type QueryCtx,
 } from "./_generated/server";
 import { drainApprovalContinuation } from "./agentApprovals";
+import { ownKeyFor } from "./modelKeys/sentOn";
 import { resolveSendModel } from "./models";
 import {
   appendUserTurn,
@@ -187,6 +188,7 @@ export const enqueue = mutation({
       integrations,
       skills,
     );
+    const ownKey = await ownKeyFor(ctx, userId, options?.model);
     const queued = {
       threadId,
       userId,
@@ -200,6 +202,7 @@ export const enqueue = mutation({
       userName: await displayNameFromIdentity(ctx),
       ...(clientSendId ? { clientSendId } : {}),
       ...(typed ? { typed } : {}),
+      ...(ownKey === undefined ? {} : { ownKey }),
       createdAt: Date.now(),
     };
     // The whole row against the send limit, mentions and all, so the turn
@@ -328,6 +331,7 @@ export async function drainQueuedMessages(
     now,
     copied: true,
     sentAs,
+    ownKey: next.ownKey,
   });
   // After the message records this chat on the files, so it never frees them.
   await releaseQueueHold(ctx, next.userId, fileIds);

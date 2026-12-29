@@ -1,7 +1,8 @@
 import { createOpenRouter } from "@openrouter/ai-sdk-provider";
 import { wrapLanguageModel, type LanguageModel, type ModelMessage } from "ai";
 
-import { buildDirectModel, type DirectModel, type DirectProvider } from "./directModel";
+import { buildDirectModel } from "./directModel";
+import type { DirectModel, DirectProvider } from "./directNames";
 import { MODEL_IDS, type ModelKey } from "./modelTiers";
 import { routesPerRequest, stripEncryptedReasoning } from "./reasoningReplay";
 import { reportedCostUsd } from "./turnUsage";

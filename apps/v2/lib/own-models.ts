@@ -2,7 +2,7 @@ import type { PlanMenu } from "@whirl/backend/convex/aiPlans/menu";
 import { parsePlanModel, planModelName } from "@whirl/backend/convex/aiPlans/modelNames";
 import { planName, type PlanModel } from "@whirl/backend/convex/aiPlans/providers";
 import type { AiPlanProvider } from "@whirl/backend/convex/aiPlans/tables";
-import type { DirectProvider } from "@whirl/backend/convex/inference/directModel";
+import type { DirectProvider } from "@whirl/backend/convex/inference/directNames";
 import type { KeyState } from "@whirl/backend/convex/modelKeys/menu";
 import { KEY_PROVIDERS } from "@whirl/backend/convex/modelKeys/providers";
 import { IconUserFilled } from "@tabler/icons-react";

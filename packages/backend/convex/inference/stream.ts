@@ -494,7 +494,7 @@ export async function runAssistantTurn(
   const plan = givenPlan ?? picked;
   const direct = plan
     ? null
-    : await resolveDirectRoute(ctx, { userId, slug: requestInfo.model });
+    : await resolveDirectRoute(ctx, { userId, slug: requestInfo.model, ownKey: requestInfo.ownKey });
   if (plan) {
     route = plan.route;
   } else if (direct?.ok) {

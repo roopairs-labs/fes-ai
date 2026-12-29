@@ -21,6 +21,7 @@ import {
   MAX_MESSAGE_BYTES,
   messageByteLength,
 } from "./messageLimits";
+import { ownKeyFor } from "./modelKeys/sentOn";
 import { resolveSendModel } from "./models";
 import {
   appendUserTurn,
@@ -47,6 +48,7 @@ import {
   isBeingDeleted,
   type ThreadCapability,
 } from "./sharing/threadAccess";
+import { chatIdClosedToOwner, newChatCompany } from "./sharing/chatCompany";
 import { formatMessageForViewer } from "./sharing/viewer";
 import { reopenTurn } from "./threadCompaction";
 import { claimUploads, clientAttachments, issueUploadUrl } from "./uploads/ownership";
@@ -807,6 +809,7 @@ export const sendUserMessage = mutationGeneric({
           updatedAt: now,
           model,
           ...(agent ? { agentId: agent.key } : {}),
+          ...(await newChatCompany(ctx, userId)),
         });
       }
     } else {
@@ -834,6 +837,7 @@ export const sendUserMessage = mutationGeneric({
         userName: await displayNameFromIdentity(ctx),
         now,
         sentAs: { clientSendId, typed },
+        ownKey: await ownKeyFor(ctx, userId, model),
       },
     );
 
@@ -877,7 +881,7 @@ export const getStreamBody = queryGeneric({
       .withIndex("by_stream_id", (q: any) => q.eq("streamId", streamId))
       .first();
 
-    if (!message || message.userId !== userId) {
+    if (!message || message.userId !== userId || (await chatIdClosedToOwner(ctx, message.threadId, userId))) {
       throw new Error("Stream not found");
     }
     // A sealed reply reads only from its row.
@@ -1110,6 +1114,7 @@ export const resetAssistantMessage = mutationGeneric({
       // The free plan's model never thinks.
       thinking: onDefaultModel === "Fast" ? false : (message.thinking ?? false),
       search: message.search ?? false,
+      ...(onDefaultModel ? { ownKey: undefined } : {}),
       usageCost: 0,
       ...resetUsageFunding,
       addedMemoryIds: [],

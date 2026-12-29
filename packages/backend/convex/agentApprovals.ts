@@ -6,6 +6,7 @@ import {
   type MutationCtx,
   type QueryCtx,
 } from "./_generated/server";
+import { MAX_CURRENT_VALUES_CHARS } from "./agentKit/approvalCurrentValues";
 import { mcpServerRevision, sha256Hex } from "./agentKit/binding";
 import {
   actionKey,
@@ -286,10 +287,11 @@ async function closeOtherCards(
 async function onLiveCard(
   ctx: MutationCtx,
   threadId: Id<"threads">,
-  call: Call,
+  call: Call & Pick<Doc<"agentApprovals">, "currentValues">,
   used: Doc<"agentApprovals">[],
 ): Promise<NoCard | null> {
   for (const row of await openCardsFor(ctx, threadId, call)) {
+    if (row.currentValues !== call.currentValues) continue;
     if (await deadReason(ctx, row, used)) continue;
     return row.status === "approved" ? "approved" : "waiting";
   }
@@ -310,6 +312,7 @@ export const requestApproval = internalMutation({
     integration: v.string(),
     tool: v.string(),
     arguments: v.string(),
+    currentValues: v.optional(v.string()),
     contentOffset: v.optional(v.number()),
     idempotencyKey: v.optional(v.string()),
     // Plain-word lines for the card (agentKit/plainWords.ts describeGatedCall).
@@ -332,6 +335,22 @@ export const requestApproval = internalMutation({
     // could run the action twice.
     const own = args.approvalContinuation ? await ctx.db.get(args.approvalContinuation) : null;
     if (own?.status === "revoked") return { noCard: "cancelled" };
+    const canonical = canonicalArguments(args.arguments);
+    if (canonical === null) throw new ConvexError("Those arguments aren't valid JSON.");
+    if (canonical.length > MAX_GATED_ARGUMENTS_CHARS) {
+      throw new ConvexError(
+        `This action's arguments are too long to approve (over ${MAX_GATED_ARGUMENTS_CHARS.toLocaleString("en-US")} characters).`,
+      );
+    }
+    if (args.currentValues && args.currentValues.length > MAX_CURRENT_VALUES_CHARS) {
+      throw new ConvexError("The app reported too much information about the current values to show it all.");
+    }
+    const call = {
+      serverId: args.serverId,
+      tool: args.tool,
+      arguments: canonical,
+      currentValues: args.currentValues,
+    };
     // A retried call returns the card it already raised. Some models number
     // their calls the same way in every reply, so a redone reply can repeat a
     // key whose card went with the old one: that call needs a card of its own.
@@ -347,6 +366,11 @@ export const requestApproval = internalMutation({
         existing &&
         existing.userId === args.userId &&
         existing.threadId === args.threadId &&
+        existing.assistantId === args.assistantId &&
+        existing.agentKey === args.agentKey &&
+        existing.serverRevision === args.serverRevision &&
+        existing.currentValues === call.currentValues &&
+        sameAction(existing, call) &&
         cardOf(await ctx.db.get(existing.assistantId), existing._id)
       ) {
         return existing._id;
@@ -361,13 +385,6 @@ export const requestApproval = internalMutation({
       throw new Error("Assistant message not found");
     }
     assertOpenAttempt(assistant, args.streamId);
-    const canonical = canonicalArguments(args.arguments);
-    if (canonical === null) throw new ConvexError("Those arguments aren't valid JSON.");
-    if (canonical.length > MAX_GATED_ARGUMENTS_CHARS) {
-      throw new ConvexError(
-        `This action's arguments are too long to approve (over ${MAX_GATED_ARGUMENTS_CHARS.toLocaleString("en-US")} characters).`,
-      );
-    }
     const thread = await ctx.db.get(args.threadId);
     if (!thread || thread.userId !== args.userId) {
       throw new Error("Thread not found");
@@ -407,7 +424,6 @@ export const requestApproval = internalMutation({
       throw new ConvexError("This integration's settings changed. Try again.");
     }
 
-    const call = { serverId: args.serverId, tool: args.tool, arguments: canonical };
     const used = await approvalsWith(ctx, args.threadId, "used");
     const repeat = args.ranBefore === true || hasRun(used, call);
     // Nobody asked for anything else in a reply an approval started, so it
@@ -454,6 +470,7 @@ export const requestApproval = internalMutation({
       tool: args.tool,
       // The full arguments: exactly what runs if the user approves.
       arguments: canonical,
+      ...(call.currentValues ? { currentValues: call.currentValues } : {}),
       ...(args.actions && args.actions.length > 0
         ? { actions: args.actions.slice(0, 50).map((line) => (line.length > 300 ? `${line.slice(0, 299)}…` : line)) }
         : {}),
@@ -488,6 +505,7 @@ export const consumeApproval = internalMutation({
     serverRevision: v.string(),
     tool: v.string(),
     arguments: v.string(),
+    currentValues: v.optional(v.string()),
     now: v.optional(v.number()),
   },
   handler: async (
@@ -516,6 +534,7 @@ export const consumeApproval = internalMutation({
       row.serverRevision !== args.serverRevision ||
       row.tool !== args.tool ||
       row.arguments !== canonical ||
+      row.currentValues !== args.currentValues ||
       row.argsHash !== (await sha256Hex(canonical))
     ) {
       return null;
@@ -834,6 +853,7 @@ export async function drainApprovalContinuation(
       userName: row.userName,
       now,
       approvalId: row._id,
+      ownKey: asked?.ownKey,
     });
     // Bound to this exact stream: a retried or edited reply gets a new one.
     await ctx.db.patch(row._id, { continuationStreamId: turn.streamId });

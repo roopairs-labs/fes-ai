@@ -1,4 +1,4 @@
-import type { DirectProvider } from "../inference/directModel";
+import type { DirectProvider } from "../inference/directNames";
 import { readProviderRefusal } from "../inference/turnErrors";
 import { keyRefusalWords } from "./refusalWords";
 

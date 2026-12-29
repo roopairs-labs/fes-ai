@@ -226,6 +226,37 @@ test.describe("on their own key", () => {
     await expectFreeMessagesLeft(page, 29);
   });
 
+  test("a reply tried again after the key is removed says so, and moves with one press", async ({
+    addPerson, browserName, page, request, setReply, signIn,
+  }) => {
+    const question = unique(`What does subcooling tell me?`);
+    const ours = "FES AI answered once the key was gone.";
+    await setReply({ to: question, steps: [{ text: ours }] });
+    await listModel(await elsewhere(await addPerson({ seat: "platform-admin" })));
+    await signIn();
+    await saveKey(page, `good-key-${browserName}`);
+    await pickKeyModel(page);
+    await send(page, question);
+    await expect(page.getByText(KEY_ANSWER)).toBeVisible();
+    await expect(page).toHaveURL(/\/thread\//);
+    const chat = page.url();
+
+    await page.goto("/settings/models");
+    await page.getByRole("button", { name: "Remove OpenAI key" }).click();
+    await page.getByRole("button", { name: "Remove?" }).click();
+    await expect(page.getByRole("button", { name: "Add OpenAI key" })).toBeVisible();
+
+    await page.goto(chat);
+    await page.getByText(KEY_ANSWER).hover();
+    await page.getByRole("button", { name: "Retry message" }).click();
+    await expectStopped(page, "This message was for your OpenAI key, which can't answer it now.");
+    expect(await timesAnswered(request, question)).toBe(0);
+
+    await fesAiButton(page).click();
+    await expect(page.getByText(ours)).toBeVisible();
+    expect(await timesAnswered(request, question)).toBe(1);
+  });
+
   test("an account that is out of money says so, and its key still works", async ({
     addPerson, browserName, page, request, setReply, signIn,
   }) => {

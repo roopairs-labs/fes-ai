@@ -1,4 +1,4 @@
-import type { DirectProvider } from "../inference/directModel";
+import type { DirectProvider } from "../inference/directNames";
 import { KEY_PROVIDERS } from "./providers";
 
 /* What a reply says when OpenAI or Anthropic wouldn't answer on a key that

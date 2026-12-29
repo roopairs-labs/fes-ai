@@ -1,9 +1,9 @@
 import type { QueryCtx } from "../_generated/server";
 import { hasControls, holdOn, workspaceAllows, type Hold } from "../aiPlans/controls";
-import type { DirectProvider } from "../inference/directModel";
+import type { DirectProvider } from "../inference/directNames";
 import { query } from "../membership/guard";
 import { MAX_MODELS } from "../models";
-import { keyAnswers, modelOnSavedKey } from "./direct";
+import { keyAnswers, modelOnSavedKey } from "./answers";
 import { MODEL_KEY_PROVIDERS } from "./providers";
 
 type HeldModel = { slug: string; provider: DirectProvider; reason: Hold };

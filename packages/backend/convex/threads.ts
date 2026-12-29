@@ -31,6 +31,7 @@ import { isApprovalLine } from "./agentKit/plainWords";
 import { hiddenFiles, sharedWords } from "./sharing/hiddenFiles";
 import { leftOutCards, withLeftOutNotes } from "./sharing/leftOutCards";
 import { chartsIn } from "./sharing/sharedCharts";
+import { closedToOwner, newChatCompany, openToOwner } from "./sharing/chatCompany";
 import { canUseThread, decideThreadAccess, isBeingDeleted } from "./sharing/threadAccess";
 import { codeWithoutOwnFiles, ownFilesIn, withoutOwnFiles, withoutTaggedNames, type OwnFile } from "./sharing/ownFiles";
 import { messageFileRefs, recordFileThreads } from "./uploads/ownership";
@@ -262,7 +263,7 @@ export const listForCurrentUser = queryGeneric({
 
     // Incognito threads never surface in history: they exist only to back the
     // live ephemeral session and are purged on exit / next load.
-    const sorted = threads
+    const sorted = (await openToOwner(ctx, userId, threads))
       .filter(isListed)
       .sort((a: any, b: any) => b.updatedAt - a.updatedAt);
     return await Promise.all(
@@ -301,7 +302,7 @@ export const listPage = queryGeneric({
 
     // Incognito threads never surface in history: they exist only to back the
     // live ephemeral session and are purged on exit / next load.
-    const visible = result.page.filter(isListed);
+    const visible = await openToOwner(ctx, userId, result.page.filter(isListed));
     return {
       ...result,
       page: await Promise.all(
@@ -337,7 +338,7 @@ export const listPinnedForCurrentUser = queryGeneric({
       .order("desc")
       .take(PINNED_LIMIT);
     return await Promise.all(
-      pinned
+      (await openToOwner(ctx, userId, pinned))
         .filter(isListed)
         .map((thread: any) => formatThread(ctx, thread)),
     );
@@ -364,7 +365,7 @@ export const listFolderPage = queryGeneric({
       .withIndex("by_folder_updated_at", (q: any) => q.eq("folderId", folderId))
       .order("desc")
       .paginate(cappedPage(paginationOpts));
-    const visible = result.page.filter(
+    const visible = (await openToOwner(ctx, userId, result.page)).filter(
       (thread: any) => thread.userId === userId && isListed(thread),
     );
     return {
@@ -391,6 +392,7 @@ export const getForCurrentUser = queryGeneric({
     if (!threadId) return null;
     const thread = await ctx.db.get(threadId);
     if (!thread || thread.userId !== userId || !isListed(thread)) return null;
+    if (await closedToOwner(ctx, thread, userId)) return null;
     return await formatThread(ctx, thread);
   },
 });
@@ -410,7 +412,8 @@ export const existsForCurrentUser = queryGeneric({
     const threadId = ctx.db.normalizeId("threads", raw);
     if (!threadId) return false;
     const thread = await ctx.db.get(threadId);
-    return thread !== null && thread.userId === userId && !isBeingDeleted(thread);
+    if (thread === null || thread.userId !== userId || isBeingDeleted(thread)) return false;
+    return !(await closedToOwner(ctx, thread, userId));
   },
 });
 
@@ -432,7 +435,8 @@ export const getManyForCurrentUser = queryGeneric({
     const mine = rows.filter(
       (thread: any) => thread && thread.userId === userId && isListed(thread),
     );
-    return await Promise.all(mine.map((thread: any) => formatThread(ctx, thread)));
+    const open: any[] = await openToOwner(ctx, userId, mine as any[]);
+    return await Promise.all(open.map((thread) => formatThread(ctx, thread)));
   },
 });
 
@@ -475,7 +479,7 @@ export const searchTitles = queryGeneric({
       )
       .take(TITLE_SEARCH_SCAN);
     return await Promise.all(
-      hits
+      (await openToOwner(ctx, userId, hits))
         .filter((thread: any) => isListed(thread) && !thread.lock)
         .slice(0, TITLE_SEARCH_LIMIT)
         .map((thread: any) => formatThread(ctx, thread)),
@@ -510,7 +514,7 @@ export const runningThreadIds = queryGeneric({
       .take(RUNNING_PROBE_LIMIT);
 
     const running = await Promise.all(
-      candidates
+      (await openToOwner(ctx, userId, candidates))
         .filter((thread: any) => !thread.incognito)
         .map(async (thread: any) =>
           (await isThreadRunning(ctx, thread._id)) ? thread._id : null,
@@ -884,6 +888,7 @@ export const forkSharedThread = mutationGeneric({
       createdAt: now,
       updatedAt: now,
       model: "Auto",
+      ...(await newChatCompany(ctx, userId)),
     });
 
     // Deep-copy the artifacts into new owned rows so the forked thread's cards
@@ -1070,6 +1075,7 @@ export const branchThread = mutationGeneric({
       model: thread.model ?? "Auto",
       ...(thread.agentId ? { agentId: thread.agentId } : {}),
       branchedFromThreadId: threadId,
+      ...(await newChatCompany(ctx, userId)),
     });
 
     // Only artifacts the copied turns actually reference come along — a doc
@@ -1168,6 +1174,7 @@ export const branchThread = mutationGeneric({
                   : ("complete" as const),
               phases,
               ...(message.model ? { model: message.model } : {}),
+              ...(message.ownKey === undefined ? {} : { ownKey: message.ownKey }),
               ...(message.thinking !== undefined
                 ? { thinking: message.thinking }
                 : {}),

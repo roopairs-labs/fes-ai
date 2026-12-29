@@ -11,6 +11,9 @@ export const modelKeyProvider = v.union(
 );
 export type ModelKeyProvider = Infer<typeof modelKeyProvider>;
 
+/** The providers whose keys answer their own models (direct.ts). */
+export const directKeyProvider = v.union(v.literal("openai"), v.literal("anthropic"));
+
 /* unverified: saved, but the provider couldn't be reached to check it.
    valid: the provider accepted it at verifiedAt.
    invalid: the provider turned it down. verifiedAt is when it was last
