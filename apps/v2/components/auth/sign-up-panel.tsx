@@ -2,6 +2,7 @@
 
 import { useId, useState } from "react";
 import { useSignIn, useSignUp } from "@clerk/nextjs";
+import type { AiPlanProvider } from "@whirl/backend/convex/aiPlans/tables";
 import { useQuery } from "convex/react";
 import { IconMailFilled, IconUserFilled } from "@tabler/icons-react";
 import { AnimatePresence, motion } from "motion/react";
@@ -29,6 +30,7 @@ import {
 import { useGoogleEnabled, useNamesEnabled, usePasswordMinLength } from "./auth-strategies";
 import { CodeField, IconField, PasswordField } from "./fields";
 import { nameParts } from "./full-name";
+import { SignUpPlanLine } from "./sign-up-plan-line";
 import { rememberReturnTo } from "./return-to";
 import { EMAIL_TAKEN, signUpInvited } from "./sign-up-invited";
 
@@ -48,6 +50,7 @@ export function SignUpPanel({
   onSwitch,
   onCreated,
   onDone,
+  aiPlans,
 }: {
   /** From a team invite: the one address it works for, so it's filled in and
    *  locked. The page around the form says what it is for. */
@@ -59,6 +62,8 @@ export function SignUpPanel({
   /** The new account's id, right before it is signed in. */
   onCreated?: (userId: string) => void;
   onDone: () => void;
+  /** The plans to mention, from a page that asks for them as it is built. */
+  aiPlans?: Promise<AiPlanProvider[]>;
 }) {
   const { signUp } = useSignUp();
   const { signIn } = useSignIn();
@@ -263,6 +268,7 @@ export function SignUpPanel({
             actionLabel="Sign in"
             onClick={onSwitch}
           />
+          <SignUpPlanLine known={aiPlans} />
         </motion.div>
       )}
 

@@ -73,7 +73,9 @@ await standIn("convex/react", {
 await standIn("@clerk/nextjs", { useUser: () => ({ isLoaded: true, user: signedIn ? { id: "user-a" } : null }) });
 await standIn("@/components/auth/auth-modal", { AuthModal: () => null });
 /* Autumn's hooks bring a React of their own, which can't run in a test. */
-await standIn("@/lib/model-access", { useModelAccess: () => ({ isPaid: true }) });
+await standIn("@/lib/model-access", {
+  useModelAccess: () => ({ isPaid: true, locks: { connectedApps: false, customServers: false } }),
+});
 await standIn("@/lib/use-member-query", { useMemberQuery: (query: never) => ANSWERS[getFunctionName(query)] });
 await standIn("@/lib/view", { useView: () => ({ integrationsOpen: true, openHome() {}, openPricing() {} }) });
 const inline = ({ children }: { children?: ReactNode }) => <>{children}</>;

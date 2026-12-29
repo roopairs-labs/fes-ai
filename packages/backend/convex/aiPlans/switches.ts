@@ -2,7 +2,7 @@ import { chatgpt } from "./chatgpt";
 import { grok } from "./grok";
 import type { PlanProvider } from "./providers";
 import { standInFor, usesStandIn } from "./standIn";
-import type { AiPlanProvider, PlanOwner } from "./tables";
+import { AI_PLAN_PROVIDERS, type AiPlanProvider, type PlanOwner } from "./tables";
 import { canStorePlans } from "./vault";
 
 const listed = (setting: string | undefined) => (setting ?? "").split(",").map((entry) => entry.trim());
@@ -28,3 +28,10 @@ export const providerFor = (provider: AiPlanProvider): PlanProvider | null =>
  *  a sign-in and again before every model request. */
 export const canConnect = (owner: PlanOwner): boolean =>
   isPlanOn(owner) && canStorePlans() && providerFor(owner.provider) !== null;
+
+/** The providers anyone who signs up can connect, for pages seen signed out.
+ *  None while there is a testers list. */
+export const plansOnForEveryone = (): AiPlanProvider[] =>
+  process.env.FES_AI_PLANS_TESTERS
+    ? []
+    : AI_PLAN_PROVIDERS.filter((provider) => canConnect({ userId: "", provider }));

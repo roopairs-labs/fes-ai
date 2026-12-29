@@ -4,6 +4,7 @@ import { useMemo } from "react";
 import { api } from "@whirl/backend/convex/_generated/api";
 
 import { mentionTargets } from "@/lib/integration-list";
+import type { PlanLocks } from "@/lib/plan-locks";
 import { useMemberQuery } from "@/lib/use-member-query";
 import { useTurnedOff } from "@/lib/workspace-modules";
 
@@ -25,12 +26,18 @@ export type MentionTargets = { targets: MentionTarget[]; loaded: boolean };
  * loading, in a locked chat, which can't use any of them, and while a
  * workspace admin has Integrations turned off for them.
  */
-export function useMentionableIntegrations(isLocked: boolean): MentionTarget[] {
-  return useMentionableIntegrationsResult(isLocked).targets;
+export function useMentionableIntegrations(
+  isLocked: boolean,
+  locks?: Pick<PlanLocks, "connectedApps" | "customServers">,
+): MentionTarget[] {
+  return useMentionableIntegrationsResult(isLocked, locks).targets;
 }
 
 /** The same list, telling an empty one apart from one still loading. */
-export function useMentionableIntegrationsResult(isLocked: boolean): MentionTargets {
+export function useMentionableIntegrationsResult(
+  isLocked: boolean,
+  locks?: Pick<PlanLocks, "connectedApps" | "customServers">,
+): MentionTargets {
   const region = "mentionable integrations";
   const servers = useMemberQuery(api.mcpServers.listServers, {}, region);
   const overview = useMemberQuery(api.connectors.overview.overview, {}, region);
@@ -38,8 +45,8 @@ export function useMentionableIntegrationsResult(isLocked: boolean): MentionTarg
   const off = useTurnedOff("integrations");
   const targets = useMemo(
     () =>
-      isLocked || off ? [] : mentionTargets({ overview, installed: installed ?? null, servers }),
-    [isLocked, off, overview, installed, servers],
+      isLocked || off ? [] : mentionTargets({ overview, installed: installed ?? null, servers }, locks),
+    [isLocked, off, overview, installed, servers, locks],
   );
   /* Turned off, the apps aren't known, so an edit leaves the saved ones. */
   const loaded = isLocked || (!off && Boolean(overview && installed && servers));
