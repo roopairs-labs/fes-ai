@@ -9,6 +9,7 @@ import { buffer } from "node:stream/consumers";
 import { pipeline } from "node:stream/promises";
 import type { ReadableStream as WebStream } from "node:stream/web";
 
+import { ACME_JOBS_HOST, acmeJobState, answerAcmeJobs, askedOfAcmeJobs, holdAcmeJobReceipt } from "./acme-jobs";
 import { answerClerk, sessionToken } from "./clerk";
 import { answerAutumn, billingFixture, setBillingFixture } from "./autumn";
 import { answerClerkApi } from "./clerk-api";
@@ -37,6 +38,7 @@ type Answer = (request: Request) => Response | Promise<Response>;
 const people = new Map<string, Awaited<ReturnType<typeof createPerson>>>();
 
 const SITES: Record<string, Answer> = {
+  [ACME_JOBS_HOST]: answerAcmeJobs,
   [ANTHROPIC_HOST]: answerKeyProvider,
   [CLERK_HOST]: answerClerk,
   [COMPOSIO_HOST]: answerComposio,
@@ -127,10 +129,15 @@ async function answerPageOrTest(request: Request): Promise<Response> {
       return new Response(null, { status: 204 });
     case "GET /asked":
       return Response.json({
+        acmeJobs: askedOfAcmeJobs(url.searchParams.get("secret") ?? ""),
+        acmeJobState: acmeJobState(url.searchParams.get("secret") ?? ""),
         composio: askedOfComposio(url.searchParams.get("person")),
         plans: askedOfPlans(url.searchParams.get("code")),
         tracker: askedOfTracker(url.searchParams.get("secret")),
       });
+    case "PUT /acme-job-receipt":
+      holdAcmeJobReceipt(await request.json());
+      return new Response(null, { status: 204 });
     case "GET /emails":
       return Response.json(emailsTo(url.searchParams.get("to")));
     case "DELETE /tracker":

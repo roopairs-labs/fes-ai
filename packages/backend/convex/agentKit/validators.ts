@@ -50,6 +50,13 @@ export const appSaysValidator = v.object({
   description: v.optional(v.string()),
 });
 
+export const partialApprovalCardValidator = v.object({
+  changes: v.string(),
+  fields: v.array(v.string()),
+  approved: v.optional(v.array(v.string())),
+  confirmed: v.optional(v.array(v.string())),
+});
+
 /** The approval card's record on an assistant message. */
 export const approvalPhaseFields = {
   kind: v.literal("approval"),
@@ -59,6 +66,7 @@ export const approvalPhaseFields = {
   tool: v.optional(v.string()),
   arguments: v.optional(v.string()),
   currentValues: v.optional(v.string()),
+  partialApproval: v.optional(partialApprovalCardValidator),
   // What the call would do, in plain words ("Send email with Gmail"), one
   // line per action; a Composio batch lists each inner action.
   actions: v.optional(v.array(v.string())),

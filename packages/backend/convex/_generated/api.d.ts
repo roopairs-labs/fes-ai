@@ -13,6 +13,7 @@ import type * as adminIdentity from "../adminIdentity.js";
 import type * as adminRead_coverage from "../adminRead/coverage.js";
 import type * as adminRead_tables from "../adminRead/tables.js";
 import type * as agentApprovals from "../agentApprovals.js";
+import type * as agentFieldApprovals from "../agentFieldApprovals.js";
 import type * as agentKit_binding from "../agentKit/binding.js";
 import type * as agentKit_knownTools from "../agentKit/knownTools.js";
 import type * as agentKit_plainWords from "../agentKit/plainWords.js";
@@ -393,6 +394,7 @@ declare const fullApi: ApiFromModules<{
   "adminRead/coverage": typeof adminRead_coverage;
   "adminRead/tables": typeof adminRead_tables;
   agentApprovals: typeof agentApprovals;
+  agentFieldApprovals: typeof agentFieldApprovals;
   "agentKit/binding": typeof agentKit_binding;
   "agentKit/knownTools": typeof agentKit_knownTools;
   "agentKit/plainWords": typeof agentKit_plainWords;
