@@ -15,7 +15,14 @@ type Segment = {
 export type PhasePlanEntry = PositionedPhase;
 
 export type MessageRenderItem =
-  | { type: "text"; key: string; text: string; startOffset: number }
+  | {
+      type: "text";
+      key: string;
+      text: string;
+      startOffset: number;
+      /** Written while approval cards waited that have since been answered. */
+      waited: boolean;
+    }
   | { type: "phase"; key: string; phase: MessagePhase; index: number }
   | { type: "group"; key: string; phases: PhasePlanEntry[] };
 
@@ -69,6 +76,14 @@ function buildSegments(content: string, phases: MessagePhase[]) {
   return { segments, tail };
 }
 
+/** Where the prose written while approval cards waited begins, once every card
+ * of the reply is answered: it can still ask for an answer already given. */
+function waitedFrom(phases: MessagePhase[]) {
+  const cards = phases.filter((phase) => phase.kind === "approval");
+  if (cards.some((card) => !card.decision && !card.outcome)) return Infinity;
+  return Math.min(Infinity, ...cards.map((card) => card.contentOffset ?? Infinity));
+}
+
 /** Flatten a reply into its visual timeline. Phases land at contentOffset,
  * prose ends the current compact run, and rich phases remain standalone so
  * their purpose-built cards can render in place. */
@@ -77,6 +92,7 @@ export function buildMessageRenderPlan(
   phases: MessagePhase[],
 ): MessageRenderItem[] {
   const { segments, tail } = buildSegments(content, phases);
+  const settledAt = waitedFrom(phases);
   const items: MessageRenderItem[] = [];
   let run: PhasePlanEntry[] = [];
 
@@ -130,6 +146,7 @@ export function buildMessageRenderPlan(
         key: `text-${segment.startOffset}`,
         text: segment.text,
         startOffset: segment.startOffset,
+        waited: segment.startOffset >= settledAt,
       });
     }
     if (segment.phaseAfter) {
