@@ -864,3 +864,11 @@ One line each: when, who, what, why.
 - 2026-12-29 crew (fes-ai#648): Retry goes away on the whole reply, also when another app in it worked. It would ask the same question again and meet the same answer. The next message is the way on.
 - 2026-12-29 crew (fes-ai#648): A batch that partly ran keeps its Retry, as before. The app is blocked for the rest of that reply, and the model tells the person that AI was turned off.
 - 2026-12-29 crew (fes-ai#648): The browser test stack writes its settings in single quotes, because this one is JSON.
+- 2026-12-29 crew (fes-ai#652): Only the machine, part, manual and offer tools. The contract also has company tools. They share names with the ones chat already has, so chat keeps its own.
+- 2026-12-29 crew (fes-ai#652): No tools in agent chats. Incognito chats get them, as they do the company tools. A request carries only the tool's inputs and the service key.
+- 2026-12-29 crew (fes-ai#652): The model never gets a price or a stock figure, so it cannot repeat an old one as current. Only the card shows them, and it checks `staleAfter` each time it draws. `get_offers` gets one added sentence in its description saying so.
+- 2026-12-29 crew (fes-ai#652): An option's own answer is shown only when no input of the tool can take the reply (the motor label above). Offers and replacements never show one: a figure inside an option would skip the age check, and an order inside one has no chain behind it, so those questions list their options by name only.
+- 2026-12-29 crew (fes-ai#652): A card that would break the chat's fire and gas safety rule is not shown.
+- 2026-12-29 crew (fes-ai#652): The contract's rules a JSON Schema cannot hold are checked too. An offer's `staleAfter` must fall inside the contract's days. A replacement's chain must be one connected path, and a confirmed replacement must match what that path leads to: parts, quantities, rework, swap, source and date. An answer that breaks one is refused.
+- 2026-12-29 crew (fes-ai#652): No new dependency. Answers are checked with the zod already here. The contract's OpenAPI file is not copied since nothing uses it.
+- 2026-12-29 crew (fes-ai#652): The address must be `https` (`http` only on this machine), because the key is sent to it.
