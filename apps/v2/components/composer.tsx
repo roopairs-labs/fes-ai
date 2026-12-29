@@ -39,13 +39,11 @@ import {
   mentionRanges,
   splitMentionSegments,
 } from "@/lib/mentions";
-import { useModelAccess } from "@/lib/model-access";
 import { defaultLockedModel } from "@whirl/backend/convex/lockedPolicy";
 import {
   lockedSendRejection,
   useLockedModels,
 } from "@/lib/locked/locked-models";
-import { useComposerModels } from "@/lib/model-catalog";
 import { MASK_TEXT } from "@/lib/replay-guard";
 import { cn } from "@/lib/utils";
 import { useModelFavorites } from "@/lib/model-favorites";
@@ -60,7 +58,8 @@ import { useMentionableSkills } from "@/lib/skills-data";
 import { useAttachments } from "@/lib/use-attachments";
 import { holdFirstSend } from "@/lib/incognito";
 import { clearSentPlainDraft, plainDraftVersion } from "@/lib/composer-draft";
-import { useFreeTier } from "@/lib/use-free-tier";
+import { answeringModel } from "@/lib/own-models";
+import { useComposerLineup } from "@/lib/use-composer-lineup";
 import { useVoiceInput, useVoiceInputSupported } from "@/lib/use-voice-input";
 import { useView } from "@/lib/view";
 import { AttachMenu } from "./attach-menu";
@@ -416,9 +415,10 @@ export function Composer({
     direct: isLocked,
     owner: question?.key,
   });
-  const { isPaid, locked } = useModelAccess();
-  const freeTier = useFreeTier(isPaid);
-  const allModels = useComposerModels();
+  const { allModels, isPaid, locked, freeTier } = useComposerLineup(
+    model,
+    isLocked,
+  );
   /* A locked chat can only be served by a model that keeps nothing, and
      which those are is the server's answer, not a list held here. Those are
      the only ones the palette offers and the only ones a send can name.
@@ -446,15 +446,25 @@ export function Composer({
     models.find((entry) => entry.key === sendModel) ??
     models[0] ??
     allModels[0];
-  const answeringModel =
-    allModels.find((entry) => entry.key === freeTier?.modelKey) ?? currentModel;
+  const freeModel = allModels.find((entry) => entry.key === freeTier?.modelKey);
+  const answering = answeringModel(currentModel, freeModel);
+  /* A model on their own plan or key can think whatever the plan with us is.
+     Search is still ours. */
+  const sendGates = () =>
+    answering.own
+      ? effectiveGates(
+          answering,
+          { search: searchOn && isPaid !== false, thinking },
+          true,
+        )
+      : effectiveGates(currentModel, { search: searchOn, thinking }, isPaid);
   const rejectionFor = (file: FileLike) =>
     /* Locked chats add one constraint on top of the model's: whatever they
        take has to be readable in the tab, because there's no server-side
        stage to convert it on. */
     (isLocked
       ? directAttachmentRejection(getAttachmentType(file))
-      : null) ?? attachmentRejectionReason(file, answeringModel, isPaid === false);
+      : null) ?? attachmentRejectionReason(file, answering, isPaid === false);
   const hasInvalidFiles = attachments.drafts.some(
     (draft) => draft.status === "error" || rejectionFor(draft) !== null,
   );
@@ -541,7 +551,7 @@ export function Composer({
         text.trim(),
         sendModel,
         files,
-        effectiveGates(currentModel, { search: searchOn, thinking }, isPaid),
+        sendGates(),
         mentions,
         draftAtDispatch,
       );
@@ -585,7 +595,7 @@ export function Composer({
       serializeAnswers(activeQuestion.questions, answers),
       sendModel,
       files,
-      effectiveGates(currentModel, { search: searchOn, thinking }, isPaid),
+      sendGates(),
       { integrations: [], skills: [] },
       draftAtDispatch,
     );
@@ -729,18 +739,27 @@ export function Composer({
   const commandContext = useMemo<CommandMenuContext>(
     () => ({
       // The palette shows (and checks) the model that will actually run.
-      model: freeTier?.modelKey ?? sendModel ?? model,
+      model: answering.own
+        ? answering.key
+        : (freeTier?.modelKey ?? sendModel ?? model),
       setModel: onModelChange,
       searchAvailable,
       searchOn,
       setSearchOn,
       thinking,
       setThinking,
-      models,
+      /* The free tier reaches its own model and whatever the person pays for. */
+      models:
+        freeModel && !isLocked
+          ? [freeModel, ...models.filter((entry) => entry.own)]
+          : models,
       favorites,
       isPaid,
       locked,
-      onFreeTier: freeTier !== null,
+      onFreeTier: freeTier !== null && !answering.own,
+      freeModelKey:
+        freeModel && models.some((entry) => entry.own) ? freeModel.key : undefined,
+      ownAnswers: answering.own !== undefined,
       integrations,
       skills: mentionableSkills,
       images: imageTags,
@@ -753,6 +772,8 @@ export function Composer({
     }),
     [
       freeTier,
+      freeModel,
+      answering,
       sendModel,
       onModelChange,
       searchAvailable,

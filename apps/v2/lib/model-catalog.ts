@@ -5,8 +5,9 @@ import { useEffect, useMemo, useState } from "react";
 import { api } from "@whirl/backend/convex/_generated/api";
 import {
   CHAT_MODELS,
+  NO_REASONING,
+  REASONING_LEVELS,
   type ComposerModel,
-  type ThinkingLevel,
 } from "@/lib/models";
 import { useMemberQuery } from "@/lib/use-member-query";
 
@@ -121,12 +122,6 @@ function useAdminModels(): AdminModel[] {
     [live, cached],
   );
 }
-
-/* Admin models can't tell us a thinking wheel, only whether reasoning is
-   supported at all — so a reasoning-capable one gets the full ladder and
-   the rest just carry ["none"]. */
-const REASONING_LEVELS: ThinkingLevel[] = ["none", "low", "medium", "high"];
-const NO_REASONING: ThinkingLevel[] = ["none"];
 
 function toComposerModel(model: AdminModel): ComposerModel {
   /* A catalog model that paints rides the Image tier's pipeline server-side
