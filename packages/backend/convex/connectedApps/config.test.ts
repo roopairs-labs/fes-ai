@@ -59,3 +59,14 @@ test.each([[{ codes: "AI_DISABLED" }], [{ codes: [403] }], [{ codes: [" "] }], [
     expect(connectedAppFor(ACME)).toEqual({ mcpUrl: ACME });
   },
 );
+
+test("only true asks for the sign-in check", () => {
+  configure([{ mcpUrl: ACME, checkSignIn: true }]);
+  expect(connectedAppFor(ACME)).toEqual({ mcpUrl: ACME, checkSignIn: true });
+  configure([{ mcpUrl: ACME, checkSignIn: false }]);
+  expect(connectedAppFor(ACME)).toEqual({ mcpUrl: ACME });
+  expect(warned).toEqual([]);
+  configure([{ mcpUrl: ACME, checkSignIn: "yes" }]);
+  expect(connectedAppFor(ACME)).toEqual({ mcpUrl: ACME });
+  expect(warned).toHaveLength(1);
+});
