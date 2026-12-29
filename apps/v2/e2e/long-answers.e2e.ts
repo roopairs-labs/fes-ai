@@ -7,6 +7,7 @@ import { LONG_LIST, LONG_SITE, PAGED_SITE } from "./support/tracker";
 
 const APP = "Equipment list";
 const REPAIRS = "11733.48"; // 602 repairs at 19.99, and 601 refunds of 0.50
+const PART = `This is only part of the list: ${APP} has 320 rows and sent 100.`;
 
 const CASES = [
   {
@@ -24,7 +25,16 @@ const CASES = [
     /* This model forgets to say that it only saw one page. */
     text: "There are {tool:count} boilers.",
     shown: "There are 34 boilers.",
-    added: `This is only part of the list: ${APP} has 320 rows and sent 100.`,
+    added: PART,
+  },
+  {
+    site: PAGED_SITE,
+    told: "it says it has 320 and sent 100",
+    work: { work: "count", where: [{ field: "kind", is: "equals", value: "boiler" }] },
+    /* And this one does say so. The line is there all the same. */
+    text: "I only saw some of them, 100 of 320. There are {tool:count} boilers.",
+    shown: "I only saw some of them, 100 of 320. There are 34 boilers.",
+    added: PART,
   },
 ];
 

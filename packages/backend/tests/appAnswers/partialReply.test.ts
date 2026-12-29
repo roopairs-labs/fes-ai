@@ -35,7 +35,9 @@ test("a list that only may be partial matters when something is counted", () => 
   expect(partialListLine("34 are open.", [maybe])).toBe(
     "\n\nThere may be more than this: Work Orders sent exactly 100 rows and doesn't say whether that's all.",
   );
-  expect(partialListLine("None of them are open.", [maybe])).toContain("There may be more than this");
+  for (const reply of ["None of them are open.", "That's everything.", "Forty are open.", "A few are open.", "٣٤"]) {
+    expect(partialListLine(reply, [maybe])).toContain("There may be more than this");
+  }
   expect(partialListLine("Your boiler is fine.", [maybe])).toBe("");
 });
 
