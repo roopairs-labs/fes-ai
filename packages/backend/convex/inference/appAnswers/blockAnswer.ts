@@ -28,14 +28,16 @@ function statusOf(text: string): { status: Record<string, unknown>; said: string
   return { status: {}, said: text };
 }
 
-/** What the block of this app's answer holds, or undefined when the app has no
- *  such setting. An app that says no has no record to put in one. */
-export function blockIn(url: string, texts: readonly string[]): BlockAnswer | undefined {
+/** What the block of this app's answer holds, or undefined when there is none to
+ *  expect: the app has no such setting, or the setting names this tool as one
+ *  that answers without. An app that says no has no record to put in one. */
+export function blockIn(url: string, tool: string, texts: readonly string[]): BlockAnswer | undefined {
   const setting = blockSettingFor(url);
   if (!setting) return undefined;
   const block = readAnswerBlock(texts, setting);
   if (block.ok) return block;
-  if (block.why === "missing" && texts.some((text) => statusOf(text).status.ok === false)) return undefined;
+  const isExpected = !setting.toolsWithout?.includes(tool) && !texts.some((text) => statusOf(text).status.ok === false);
+  if (block.why === "missing" && !isExpected) return undefined;
   console.warn(`[connected apps] an answer couldn't be read: its block is ${block.why}`);
   return block;
 }

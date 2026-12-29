@@ -50,6 +50,7 @@ People wrote the text below.
 
 `"answerBlock": { "start": "<<assets>>", "end": "<<end of assets>>" }` tells
 FES AI where to look. Each marker is one whole line, compared letter for letter.
+The JSON can also stand in a Markdown code fence between the markers.
 
 - Counts, totals and filters use the record in the block. What the first line
   says about a list (`total`, `has_more`, the way to the next page, rows left
@@ -58,6 +59,10 @@ FES AI where to look. Each marker is one whole line, compared letter for letter.
   isn't closed, isn't JSON or is there twice, FES AI says that the answer
   couldn't be read. The model gets none of it, so nothing is counted from it.
 - An answer whose first line has `"ok": false` needs no block.
+- `"toolsWithout": ["whoami"]` next to `start` and `end` names the tools that
+  can answer without a block, by their exact names. Such an answer is read as if
+  the app had no `answerBlock`. If one of them does send a block, the block is
+  read, and it has to be whole. Any other tool still needs one.
 
 ## AI turned off in the app
 

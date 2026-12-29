@@ -40,3 +40,30 @@ test("what FES AI tells the model never shows in the chat", async ({ page, signI
     await expect(chat).not.toContainText(OURS);
   }
 });
+
+test("nor in a document the model puts it in", async ({ page, signIn, setReply }, { project }) => {
+  const app = "Acme Files";
+  await signIn();
+  await addTracker(page, app);
+  const question = `Write down what is due at ${LOCKED_SITE} for ${project.name}.`;
+  const input = { integration: app, tool: "find_assets", arguments: JSON.stringify({ site: LOCKED_SITE, to: project.name }) };
+  await setReply({ to: question, steps: [{ tool: "mcp_call_tool", input }, { text: "Approve it and I'll look." }] });
+  await setReply({
+    to: `{"site":"${LOCKED_SITE}","to":"${project.name}"}`,
+    steps: [
+      { tool: "createDocument", input: { title: "Due soon", content: "I looked.\n\n{told}\n\nThat's all I have." }, takes: 1_500 },
+      { text: "It's in the document." },
+    ],
+  });
+  await page.goto("/");
+  await page.getByPlaceholder("Ask anything").fill(question);
+  await page.getByPlaceholder("Ask anything").press("Enter");
+  await page.getByRole("button", { name: "Approve", exact: true }).click();
+
+  /* While it is being written, and after. */
+  await expect(page.getByText("I looked.")).toBeVisible();
+  await expect(page.locator("body")).not.toContainText(OURS);
+  await expect(page.getByText("That's all I have.")).toBeVisible();
+  await expect(page.getByText(`${app} couldn't do that. Nothing was changed.`)).toBeVisible();
+  await expect(page.locator("body")).not.toContainText(OURS);
+});
