@@ -16,6 +16,7 @@ import {
 } from "./artifactContent";
 import { assertStillAllowed, isStillAllowed, mutation, query } from "./membership/guard";
 import { liveParentThread, requireLiveParentThread } from "./artifactParent";
+import { closedToOwner } from "./sharing/chatCompany";
 import { isBeingDeleted } from "./sharing/threadAccess";
 import { fileNameLine } from "./listingText";
 
@@ -68,7 +69,7 @@ export const getDocument = query({
     if (!doc || doc.userId !== identity.subject) return null;
     // Gone with its chat (artifactParent.ts).
     const parent = await liveParentThread(ctx, doc.threadId, doc.userId);
-    if (!parent) return null;
+    if (!parent || (await closedToOwner(ctx, parent, doc.userId))) return null;
     // The body lives in its own row now; the panel still wants one object.
     // shortId null: an incognito chat's link never opens, so the panel
     // offers no Copy link and doesn't try to mint one.
@@ -128,7 +129,7 @@ export const ensureDocumentShareId = mutation({
     // Checked before handing back an existing token: no link for a document
     // whose chat is gone or incognito (the panel treats this as best-effort).
     const parent = await liveParentThread(ctx, doc.threadId, doc.userId);
-    if (!parent) throw new Error("Document not found");
+    if (!parent || (await closedToOwner(ctx, parent, doc.userId))) throw new Error("Document not found");
     if (parent.incognito) {
       throw new ConvexError("You cannot share an incognito chat.");
     }
@@ -180,7 +181,8 @@ export const updateDocumentContent = mutation({
       throw new Error("Document not found");
     }
     // Gone with its chat (artifactParent.ts): an orphan can't be edited.
-    if (!(await liveParentThread(ctx, doc.threadId, doc.userId))) {
+    const parent = await liveParentThread(ctx, doc.threadId, doc.userId);
+    if (!parent || (await closedToOwner(ctx, parent, doc.userId))) {
       throw new Error("Document not found");
     }
 

@@ -19,6 +19,7 @@ import {
 } from "./supermemory";
 import { accessGateFor, isAccessDenial } from "./membership/accessGate";
 import { ACCESS_ENDED_NOTICE, action, query } from "./membership/guard";
+import { closedToOwner } from "./sharing/chatCompany";
 import { isBeingDeleted } from "./sharing/threadAccess";
 
 // One index per rolling 24h, per user, on paid plans.
@@ -222,7 +223,7 @@ export const getThreadTranscript = internalQuery({
     const thread = await ctx.db.get(threadId);
     if (!thread || thread.userId !== userId) return [];
     // Asked again here: a chat can be locked while a long sync runs.
-    if (staysOutOfMemory(thread)) return [];
+    if (staysOutOfMemory(thread) || (await closedToOwner(ctx, thread, userId))) return [];
 
     const messages = await ctx.db
       .query("messages")

@@ -12,7 +12,7 @@ Scope: backlog items 4 to 9 (workspaces, onboarding chat, modules, chat sharing,
 4. **Schema files have one owner.** `schema.ts`, `validators.ts`, and every `tables.ts` and table `validators.ts` in the item folders change only through workspace-shapes. An item thread sends the exact field or a patch. Two exceptions. The workspaces thread edits the invite tables (`invites` and the new `inviteLinks`) itself while it builds the email invite, and says what it adds. A validator that only describes what a function takes or returns changes with that function, by its owner: `moduleNameValidator`, `modulePreferencesValidator` and `placementValidator`.
 5. **New index names list every field:** `by_<field>_and_<field>` (Convex guideline). Existing names stay as they are.
 6. **An index on a table that can be large ships staged,** one release before anything reads it. A staged index can't be queried, in production or in convex-test.
-7. **Flags default off** and are on only when exactly `on`: `FES_THREAD_AUDIENCES`, and once guests are built `FES_THREAD_GUESTS` and `FES_GUEST_INVITE_EMAIL`. Admin read stays behind the code constant `ADMIN_READ_SHIPPED = false`.
+7. **Flags default off** and are on only when exactly `on`: `FES_THREAD_AUDIENCES`, `FES_CHAT_OWNER_NEEDS_SEAT`, and once guests are built `FES_THREAD_GUESTS` and `FES_GUEST_INVITE_EMAIL`. Admin read stays behind the code constant `ADMIN_READ_SHIPPED = false`.
 8. **Chat and screens call the same internal functions**, so each permission check exists once.
 
 ## 2. Workspace model (item 4)
@@ -74,6 +74,8 @@ Personal sidebar choices never grant anything. The role list is `Role` in `membe
 - Anyone but the chat's own person needs a seat in that company to read it through an audience (`decideThreadAccess`).
 - Share links are the exception. A link is something the person chose to hand out, so the company on a chat doesn't change who opens one.
 - `tests/threadCompanyCoverage.test.ts` lists every place that makes a chat, and fails on a new one that isn't listed.
+- Whether someone who left a company, or moved, keeps opening the chats they made there is not decided. `FES_CHAT_OWNER_NEEDS_SEAT` set to `on` closes them: lists, transcript, files, search, memory, live data and new replies. It is off, so today they keep opening them. A new way for a person to open their own chat asks `closedToOwner` or goes through `decideThreadAccess`; `sharing/chatOwnerSeat.test.ts` tries each one.
+- With it on, share links that person made before still open, and they can't turn them off: the chat is closed to them. What they already saved (memories, copies, downloads) stays theirs.
 
 The company is recorded before any admin read notice. What keeps those chats unreadable is the rule in section 6.
 
