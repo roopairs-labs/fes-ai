@@ -881,3 +881,6 @@ One line each: when, who, what, why.
 - 2026-12-29 crew (fes-ai#653): `usesSharedReplyBalance` is not edited here. fes-ai#650 already returns true only for `deployment`. This branch also returns false for a workspace source, so the plan read, hold, and charge do not run.
 - 2026-12-29 crew (fes-ai#653): fes-ai#642's `ownKey` is a separate optional field. This restack keeps both.
 - 2026-12-29 crew (fes-ai#653): Locked replies are a separate entry point and are not routed onto the company key. An approval continuation copies the asking reply's `companyKey` and `ownKey`, and the originating app record.
+- 2026-12-29 FESA-28 (fes-ai#664): There's no box to tick at sign-up. People agree when they connect a plan, where the notice is.
+- 2026-12-29 FESA-28 (fes-ai#664): "A saved API key stays until you remove it" is true today. #645 would change it, and that waits for a decision.
+- 2026-12-29 FESA-28 (fes-ai#664): An OpenRouter key works differently from the others: if OpenRouter refuses it, FES AI goes back to its own. The page says it's used "while OpenRouter accepts it".
