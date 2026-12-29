@@ -88,6 +88,11 @@ export const messages = defineArea({
     ),
     on.mutation(api.messages.prepareAssistantRetryFromUser, (side) => ({ threadId: side.chat, userMessageId: side.question })),
     on.mutation(api.messages.resetAssistantMessage, (side) => ({ threadId: side.chat, messageId: side.reply })),
+    on.mutation(
+      api.messages.resetAssistantMessage,
+      (side) => ({ threadId: side.chat, messageId: side.reply, onDefaultModel: "Auto" }),
+      { when: "moving it to the default model" },
+    ),
     on.mutation(api.messages.answerQuestionPhase, (side) => ({
       threadId: side.chat, messageId: side.reply, answers: [{ id: "fan", text: "No" }],
     })),

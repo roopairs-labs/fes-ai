@@ -1,3 +1,6 @@
+import { parsePlanModel } from "@whirl/backend/convex/aiPlans/modelNames";
+import type { AiPlanProvider } from "@whirl/backend/convex/aiPlans/tables";
+import type { DirectProvider } from "@whirl/backend/convex/inference/directNames";
 import {
   IconBarbellFilled,
   IconBoltFilled,
@@ -117,6 +120,10 @@ export const CHAT_MODELS: ChatModel[] = [
   },
 ];
 
+/* A model that can think, when all we know is that it can: the full ladder. */
+export const REASONING_LEVELS: ThinkingLevel[] = ["none", "low", "medium", "high"];
+export const NO_REASONING: ThinkingLevel[] = ["none"];
+
 /* Where a composer starts, and where a never-chosen preference lands:
    Auto picks the model so nobody has to (lib/model-pref.ts). */
 export const DEFAULT_MODEL_KEY: ChatModelKey = "Auto";
@@ -124,6 +131,17 @@ export const DEFAULT_MODEL_KEY: ChatModelKey = "Auto";
 /** The free plan's tier — the one model a free user can actually reach,
  *  and so the one a never-chosen preference is allowed to keep. */
 export const FREE_MODEL_KEY: ChatModelKey = "Fast";
+
+/** FES AI's own model to fall back to: the free plan can only reach its own. */
+export type DefaultModel = "Auto" | "Fast";
+
+export const defaultModelFor = (isPaid: boolean | null): DefaultModel =>
+  isPaid === false ? "Fast" : "Auto";
+
+/** Whose plan or key pays for a model's replies, when it's the person's own. */
+export type OwnSource =
+  | { kind: "plan"; provider: AiPlanProvider }
+  | { kind: "key"; provider: DirectProvider };
 
 /* What the picker actually renders: the static lineup above, tier entries
    re-skinned by an admin override, and admin-added catalog models. Catalog
@@ -142,9 +160,21 @@ export type ComposerModel = Omit<ChatModel, "key" | "icon"> & {
   /** Admin-retired: hidden from the picker's lists until a typed search
    *  matches it. Still fully usable once picked. */
   legacy?: boolean;
+  /** Set when the person's own plan or key answers on this model. */
+  own?: OwnSource;
 };
 
 /** Catalog models are keyed by slug; tier keys never contain a slash. */
 export function isCustomModelKey(key: string): boolean {
   return key.includes("/");
+}
+
+const WIRE_TIER_KEYS = ["Auto", "Fast", "Basic", "Max", "Image"];
+
+/** The name a model goes to the server by. Catalog slugs and models on the
+ *  person's own plan ride as they are; anything else must be a known tier key or
+ *  it folds to Auto before it ever leaves the tab. */
+export function wireModel(model: string): string {
+  if (isCustomModelKey(model) || parsePlanModel(model)) return model;
+  return WIRE_TIER_KEYS.includes(model) ? model : "Auto";
 }

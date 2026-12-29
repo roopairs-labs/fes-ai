@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 
+import { sendKey } from "./settings/helpers";
 import { expect, test } from "./support/fixtures";
 import type { Reply, Step } from "./support/model";
 
@@ -43,7 +44,7 @@ test.describe("on a phone", () => {
     await page.goto("/settings/models");
     await page.getByRole("button", { name: "Advanced" }).click();
     await page.getByLabel("OpenRouter API key").fill("own-key-0001");
-    await page.getByRole("button", { name: "Save key" }).click();
+    await sendKey(page);
     await expect(page.getByText("Ends in 0001 · Working")).toBeVisible();
 
     await ask(page, setReply, "Draw me a walk-in cooler", {

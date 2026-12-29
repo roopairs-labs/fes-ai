@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import { api } from "@whirl/backend/convex/_generated/api";
 
 import { expect, test } from "../support/fixtures";
-import { clickAway, elsewhere } from "./helpers";
+import { clickAway, elsewhere, sendKey } from "./helpers";
 
 /* Settings without a mouse, and what a screen reader hears. */
 
@@ -93,7 +93,7 @@ test.describe("with a key saved", () => {
     await page.goto("/settings/models");
     await page.getByRole("button", { name: "Advanced" }).click();
     await page.getByLabel("OpenRouter API key").fill("first-key-0001");
-    await page.getByRole("button", { name: "Save key" }).click();
+    await sendKey(page);
     await expect(key(page)).toBeVisible();
   });
 
