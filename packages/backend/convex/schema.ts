@@ -9,6 +9,7 @@ import { slotTables } from "./slots/tables";
 import { connectorTables } from "./connectors/tables";
 import { procurementTables } from "./procurement/tables";
 import { agentTables } from "./agentKit/tables";
+import { threadAppRecordFields } from "./appRecords/value";
 import { membershipTables } from "./membership/tables";
 import { sharingTables } from "./sharing/tables";
 import { guestTables } from "./guests/tables";
@@ -61,6 +62,7 @@ export default defineSchema({
   ...modulePreferenceTables,
   ...workspaceModuleTables,
   threads: defineTable({
+    ...threadAppRecordFields,
     userId: v.string(),
     title: v.string(),
     titleStatus: v.optional(

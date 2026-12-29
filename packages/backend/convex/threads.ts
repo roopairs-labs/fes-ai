@@ -1076,6 +1076,7 @@ export const branchThread = mutationGeneric({
       ...(thread.agentId ? { agentId: thread.agentId } : {}),
       branchedFromThreadId: threadId,
       ...(await newChatCompany(ctx, userId)),
+      appRecord: thread.appRecord,
     });
 
     // Only artifacts the copied turns actually reference come along — a doc

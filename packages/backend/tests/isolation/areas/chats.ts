@@ -9,7 +9,7 @@ const SHARE_LINK = "Made for people outside the company: whoever holds the link 
 
 /** Chats, and the folders they are kept in. */
 export const chats = defineArea({
-  files: ["threads", "folders", "threadCleanup", "threadDeletion"],
+  files: ["threads", "folders", "threadCleanup", "threadDeletion", "appRecords"],
 
   async seed(ctx, side) {
     const { tag, workspaceId, me, thread } = side;
@@ -21,14 +21,23 @@ export const chats = defineArea({
 
     const addChat = (title: string, fields: Partial<Doc<"threads">>) =>
       ctx.db.insert("threads", { userId, title: `Walk-in ${title}, ${me.name}`, workspaceId, ...times, ...fields });
-    const quiet = await addChat("compressor", { folderId: folder });
+    const origin = `https://${tag}.jobs.example`;
+    const endpoint = `${origin}/records-mcp`;
+    const record = { kind: "job", id: "1042", label: `${tag} Job 1042`, url: `${origin}/jobs/1042` };
+    const recordServer = await ctx.db.insert("mcpServers", {
+      userId, name: `${tag} Jobs`, url: endpoint, enabled: true, ...times,
+    });
+    const quiet = await addChat("compressor", {
+      folderId: folder,
+      appRecord: { kind: "record", value: { ...record, serverId: recordServer } },
+    });
     const incognito = await addChat("lease", { incognito: true });
     const deleted = await addChat("invoice", { deletedAt: NOW });
     await ctx.db.insert("threadDeletions", { threadId: deleted, attempt: `${tag}-delete`, updatedAt: NOW });
     await ctx.db.patch(thread, { folderId: folder, pinnedAt: NOW, shareId: `${tag}-link` });
 
     await fillChat(ctx, side, incognito);
-    return { folder, otherFolder, quiet, incognito, deleted, ...(await fillChat(ctx, side, thread)) };
+    return { folder, otherFolder, quiet, incognito, deleted, recordServer, recordInput: { ...record, endpoint }, ...(await fillChat(ctx, side, thread)) };
   },
 
   cases: (on) => [
@@ -60,6 +69,10 @@ export const chats = defineArea({
     on.mutation(api.threads.unshareThread, (side) => ({ threadId: side.thread })),
     on.mutation(api.threads.branchThread, (side) => ({ threadId: side.thread, messageId: side.reply })),
     on.mutation(api.threads.rollbackToMessage, (side) => ({ threadId: side.thread, messageId: side.question })),
+
+    on.query(api.appRecords.preview, (side) => ({ record: side.recordInput })),
+    on.mutation(api.appRecords.openFromRecord, (side) => ({ record: side.recordInput, serverId: side.recordServer })),
+    on.query(api.appRecords.attachment.forOwner, (side) => ({ threadId: side.quiet })),
 
     on.query(api.folders.listForCurrentUser, () => ({})),
     on.mutation(api.folders.createFolder, () => ({ name: "Warranty" })),

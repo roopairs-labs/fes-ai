@@ -8,6 +8,7 @@ import { personalUsageSource, resetUsageFunding } from "./billing/usageFunding";
 import { releaseThreadFiles, threadFilesOf } from "./uploads/ownership";
 import { deleteDocumentBody, deleteHtmlBody } from "./artifactContent";
 import { deleteApprovalsForThread } from "./agentApprovals";
+import { openedAppRecordArg, openAppRecordPatch, sealedAppRecordArg, sealAppRecordPatch } from "./appRecords/lock";
 import { clearCompactionSummary } from "./threadCompaction";
 import { closedToOwner } from "./sharing/chatCompany";
 import { isBeingDeleted } from "./sharing/threadAccess";
@@ -322,8 +323,9 @@ export const lockThread = mutationGeneric({
      *  this list means the client read a different thread than the one
      *  being locked, and the lock is refused rather than guessed at. */
     bodies: bodiesValidator,
+    sealedAppRecord: sealedAppRecordArg,
   },
-  handler: async (ctx, { threadId, lock, lockedTitle, bodies }) => {
+  handler: async (ctx, { threadId, lock, lockedTitle, bodies, sealedAppRecord }) => {
     const { thread } = await getOwnedThread(ctx, threadId);
     if (thread.lock) throw new ConvexError("This chat is already locked.");
     if (thread.incognito) {
@@ -370,6 +372,7 @@ export const lockThread = mutationGeneric({
        silent data loss to save the user one retry, so: stop. Checked
        before the scrub, so a refusal leaves the thread untouched. */
     assertTranscriptCovered(preScrub, bodies, "lock");
+    const appRecordPatch = await sealAppRecordPatch(thread, sealedAppRecord);
 
     const messages = await scrubUnsealable(ctx, threadId);
 
@@ -395,6 +398,7 @@ export const lockThread = mutationGeneric({
     }
 
     await ctx.db.patch(threadId, {
+      ...appRecordPatch,
       lock,
       lockedTitle,
       // The row still has to be drawable without the key.
@@ -488,8 +492,9 @@ export const removeLock = mutationGeneric({
     /** The thread's real title, opened. */
     title: v.string(),
     bodies: bodiesValidator,
+    openedAppRecord: openedAppRecordArg,
   },
-  handler: async (ctx, { threadId, title, bodies }) => {
+  handler: async (ctx, { threadId, title, bodies, openedAppRecord }) => {
     const { thread } = await getOwnedThread(ctx, threadId);
     if (!thread.lock) return null;
 
@@ -510,6 +515,7 @@ export const removeLock = mutationGeneric({
     // would stay sealed with no lock left to open it, and a row edited after
     // the client read it would be overwritten with stale text.
     assertTranscriptCovered(current, bodies, "unlock");
+    const appRecordPatch = await openAppRecordPatch(thread, openedAppRecord);
 
     const now = Date.now();
     for (const body of bodies) {
@@ -523,6 +529,7 @@ export const removeLock = mutationGeneric({
     }
 
     await ctx.db.patch(threadId, {
+      ...appRecordPatch,
       lock: undefined,
       lockedTitle: undefined,
       title: title.trim() || LOCKED_THREAD_TITLE,
