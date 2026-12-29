@@ -334,6 +334,24 @@ export async function isPaidCustomer({
 
 export type BillingCustomer = Customer;
 
+export const REPLY_BALANCE_UNAVAILABLE =
+  "We couldn’t confirm your balance. Your reply wasn’t started. Try again shortly.";
+
+export async function readReplyBalanceCustomer(autumn: Autumn, customerId: string) {
+  try {
+    let { data, error, statusCode } = await autumn.customers.get(customerId);
+    if (statusCode === 404 && error?.code === "customer_not_found") {
+      const provisioned = await autumn.check({ customer_id: customerId, feature_id: "messages" });
+      if (provisioned.statusCode !== 200 || provisioned.error) return undefined;
+      ({ data, error, statusCode } = await autumn.customers.get(customerId));
+    }
+    if (statusCode === 200 && data && !error) return data;
+  } catch {
+    return undefined;
+  }
+  return undefined;
+}
+
 // Fetch the full customer entitlement snapshot once. Returns null on any read
 // error so the caller can fall back to individual checks rather than treat a
 // transient failure as "no access".

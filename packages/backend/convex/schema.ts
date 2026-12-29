@@ -1,5 +1,6 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
+import { balanceHoldValidator } from "./billing/balanceLocks";
 import { freeTierTables } from "./freeTier/tables";
 import { modelKeyTables } from "./modelKeys/tables";
 import { aiPlanTables } from "./aiPlans/tables";
@@ -1116,6 +1117,8 @@ export default defineSchema({
     // send, so a resend asks for the same split.
     extraPortion: v.optional(v.number()),
     includedPortion: v.optional(v.number()),
+    balanceHold: v.optional(balanceHoldValidator),
+    heldCharge: v.optional(v.number()),
     activeAttemptToken: v.optional(v.string()),
     activeAttemptUntil: v.optional(v.number()),
     status: usageChargeStatusValidator,

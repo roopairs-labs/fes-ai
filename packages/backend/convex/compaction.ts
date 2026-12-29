@@ -208,6 +208,7 @@ async function beginCompaction(
   ctx: MutationCtx,
   threadId: Id<"threads">,
   customerId: string,
+  skipBalanceCharge?: boolean,
 ) {
   const startedAt = Date.now();
   await ctx.db.patch(threadId, {
@@ -218,6 +219,7 @@ async function beginCompaction(
     threadId,
     customerId,
     startedAt,
+    ...(skipBalanceCharge ? { skipBalanceCharge } : {}),
   });
   await ctx.scheduler.runAfter(
     COMPACTION_STALE_MS,
@@ -364,8 +366,9 @@ export const runCompaction = internalAction({
     customerId: v.string(),
     // Missing on runs scheduled before runs carried it.
     startedAt: v.optional(v.number()),
+    skipBalanceCharge: v.optional(v.boolean()),
   },
-  handler: async (ctx, { threadId, customerId, startedAt }) => {
+  handler: async (ctx, { threadId, customerId, startedAt, skipBalanceCharge }) => {
     // The thread owner's own key when they've added one (modelKeys/resolve.ts).
     const openRouterKey = await resolveOpenRouterKey(ctx, customerId);
     const autumnSecretKey = process.env.AUTUMN_SECRET_KEY;
@@ -512,7 +515,7 @@ export const runCompaction = internalAction({
       }
 
       let extraCost = 0;
-      if (autumnSecretKey && openRouterKey.source === "deployment" && cost > 0) {
+      if (!skipBalanceCharge && autumnSecretKey && openRouterKey.source === "deployment" && cost > 0) {
         // Compaction is AI token spend, so it bills plan-first via `ai_cost`
         // and overflows into the extra-usage bucket — same as inference. A retry
         // can lead to a second summary up to the same message, which is paid for
@@ -605,8 +608,9 @@ export const maybeScheduleCompaction = internalMutation({
   args: {
     threadId: v.id("threads"),
     customerId: v.string(),
+    skipBalanceCharge: v.optional(v.boolean()),
   },
-  handler: async (ctx, { threadId, customerId }) => {
+  handler: async (ctx, { threadId, customerId, skipBalanceCharge }) => {
     const thread = await ctx.db.get(threadId);
     // The chat can be locked between its reply and this step.
     if (!thread || thread.lock || thread.incognito) {
@@ -647,7 +651,7 @@ export const maybeScheduleCompaction = internalMutation({
       return { scheduled: false };
     }
 
-    await beginCompaction(ctx, threadId, customerId);
+    await beginCompaction(ctx, threadId, customerId, skipBalanceCharge);
     return { scheduled: true };
   },
 });

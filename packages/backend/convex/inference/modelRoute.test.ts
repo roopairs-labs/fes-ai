@@ -44,7 +44,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-async function queueTurn() {
+async function queueTurn(search = false) {
   const t = convexTest(schema, modules);
   streaming.register(t);
   const { seat, threadId } = await t.run(async (ctx) => {
@@ -58,7 +58,7 @@ async function queueTurn() {
   const { streamId, assistantId } = await t.withIdentity({ subject: userId }).mutation(api.messages.sendUserMessage, {
     threadId,
     content: "What should I check on this cooler?",
-    options: { model: "Max", thinking: true, search: false },
+    options: { model: "Max", thinking: true, search },
   });
   await t.run(async (ctx) => {
     for (const job of await ctx.db.system.query("_scheduled_functions").collect()) {
@@ -70,6 +70,7 @@ async function queueTurn() {
 
 function fakeNetwork(paid: boolean) {
   const requests: string[] = [];
+  const entitlements: { product_id?: string; feature_id?: string }[] = [];
   const checkKey = vi.fn();
   const env = new Proxy(process.env, {
     get(target, key, receiver) {
@@ -81,19 +82,24 @@ function fakeNetwork(paid: boolean) {
     get: (target, key, receiver) => key === "env" ? env : Reflect.get(target, key, receiver),
   }));
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
-    const { hostname, pathname } = new URL(new Request(input, init).url);
-    requests.push(`${hostname}${pathname}`);
-    if (hostname === "api.useautumn.com" && pathname.startsWith("/v1/customers/")) {
-      return Response.json({
-        id: userId,
-        products: paid ? [{ id: "turbo", status: "active" }] : [],
-        features: { usage: { balance: 0 }, messages: { balance: 0 } },
-      });
+    const request = new Request(input, init);
+    const { hostname, pathname } = new URL(request.url);
+    if (hostname === "api.useautumn.com" && pathname === "/v1/check") {
+      const check = await request.json();
+      expect(check).not.toHaveProperty("required_balance");
+      expect(check).not.toHaveProperty("lock");
+      expect(["usage", "ai_cost", "extra_usage", "messages", "search"]).not.toContain(check.feature_id);
+      entitlements.push(check);
+      return Response.json({ allowed: paid && ["turbo", "can_search"].includes(check.product_id ?? check.feature_id) });
     }
+    requests.push(`${hostname}${pathname}`);
+    if (hostname === "api.exa.ai" && pathname === "/answer") return Response.json({
+      answer: "From the fixture", citations: [{ url: "https://example.test/source" }], costDollars: { total: 0.006 },
+    });
     if (hostname === "model.example.test") return Response.json({});
     return new Response("Unexpected request", { status: 400 });
   });
-  return { requests, checkKey };
+  return { requests, checkKey, entitlements };
 }
 
 function fakeModel(beforeRepair?: () => Promise<unknown>) {
@@ -128,14 +134,14 @@ function fakeModel(beforeRepair?: () => Promise<unknown>) {
 
 test.each([false, true])("a reply and its repairs record tokens but use no allowance (paid: %s)", async (paid) => {
   const warnings = vi.spyOn(console, "warn");
-  const { requests, checkKey } = fakeNetwork(paid);
+  const { requests, checkKey, entitlements } = fakeNetwork(paid);
   const { t, streamId, assistantId } = await queueTurn();
   await t.action((ctx) => runAssistantTurn(ctx, { streamId, userId }, { route, buildPlanModel: fakeModel() }));
   await t.finishAllScheduledFunctions(() => vi.advanceTimersByTime(0));
 
   expect(checkKey).not.toHaveBeenCalled();
+  expect(entitlements).toContainEqual(expect.objectContaining({ product_id: "turbo" }));
   expect(requests).toEqual([
-    `api.useautumn.com/v1/customers/${userId}`,
     "model.example.test/stream",
     "model.example.test/repair",
     "model.example.test/repair",
@@ -166,7 +172,43 @@ test("the next request is stopped if a member is removed mid-turn", async () => 
   await t.action((ctx) => runAssistantTurn(ctx, { streamId, userId }, { route, buildPlanModel }));
   expect(await t.run((ctx) => ctx.db.get(assistantId))).toMatchObject({ content: ACCESS_ENDED_NOTICE });
   expect(checkKey).not.toHaveBeenCalled();
-  expect(requests).toEqual([`api.useautumn.com/v1/customers/${userId}`, "model.example.test/stream"]);
+  expect(requests).toEqual(["model.example.test/stream"]);
+});
+
+test("paid Exa search completes on an own plan without reading or debiting a balance", async () => {
+  vi.stubEnv("EXA_API_KEY", "fixture-only");
+  const { requests, entitlements } = fakeNetwork(true);
+  const { t, streamId, assistantId } = await queueTurn(true);
+  let steps = 0;
+  const buildPlanModel: PlanModelBuilder = () => new MockLanguageModelV3({
+    doStream: async () => {
+      const first = ++steps === 1;
+      return {
+        stream: new ReadableStream({
+          start(controller) {
+            if (first) {
+              controller.enqueue({
+                type: "tool-call", toolCallId: "search-on-own-plan",
+                toolName: "answerQuestion", input: '{"query":"Find the fixture source"}',
+              });
+            } else {
+              controller.enqueue({ type: "text-start", id: "answer" });
+              controller.enqueue({ type: "text-delta", id: "answer", delta: reply });
+              controller.enqueue({ type: "text-end", id: "answer" });
+            }
+            controller.enqueue({ type: "finish", finishReason: first ? { unified: "tool-calls", raw: "tool_calls" } : finishReason, usage, providerMetadata });
+            controller.close();
+          },
+        }),
+      };
+    },
+  });
+  await t.action((ctx) => runAssistantTurn(ctx, { streamId, userId }, { route, buildPlanModel }));
+  await t.finishAllScheduledFunctions(() => vi.advanceTimersByTime(0));
+  expect(entitlements).toContainEqual(expect.objectContaining({ feature_id: "can_search" }));
+  expect(requests).toEqual(["api.exa.ai/answer"]);
+  expect(await t.run((ctx) => ctx.db.get(assistantId))).toMatchObject({ content: reply, status: "complete" });
+  expect(await t.run((ctx) => ctx.db.query("usageCharges").collect())).toEqual([]);
 });
 
 test("a route without a model builder fails with a typed error", async () => {
