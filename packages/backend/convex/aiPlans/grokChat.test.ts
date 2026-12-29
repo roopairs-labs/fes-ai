@@ -159,6 +159,6 @@ describe("a Grok reply that can't finish says why, and nothing else answers", ()
     vi.spyOn(console, "error").mockImplementation(() => {});
     const t = setup();
     startWorld(() => gaveUp("server_error"));
-    expect(await ask(t)).toMatchObject(failed("AI provider error: No."));
+    expect(await ask(t)).toMatchObject(failed("AI provider error: Grok couldn't answer this request."));
   });
 });

@@ -7,7 +7,19 @@ import { z } from "zod";
 import { api, internal } from "../_generated/api";
 import schema from "../schema";
 import { startChatgpt as startAnswers } from "./chatgpt.fixtures";
-import { ADDRESS, answered, apiError, badToken, cutOff, gaveUp, looks, modelEntry, said, tokens } from "./grok.fixtures";
+import {
+  ADDRESS,
+  answered,
+  apiError,
+  badToken,
+  brokeOff,
+  cutOff,
+  gaveUp,
+  looks,
+  modelEntry,
+  said,
+  tokens,
+} from "./grok.fixtures";
 import { grokModel } from "./grokModel";
 import { planFetch } from "./request";
 import { actionCtx, consoleText, stubPlanEnv } from "./standIn.fixtures";
@@ -38,9 +50,9 @@ afterEach(() => {
   expect(logged).not.toContain("secret-");
 });
 
-async function connected(t: T) {
+async function connected(t: T, accessToken = "secret-access-0") {
   const sealed = await sealTokens(ANN, {
-    accessToken: "secret-access-0",
+    accessToken,
     refreshToken: "secret-refresh-0",
     expiresAt: Date.now() + 3_600_000,
   });
@@ -102,11 +114,18 @@ describe("a reply on the plan", () => {
     expect(JSON.parse(sent()[0]!.body)).toMatchObject({ store: false, parallel_tool_calls: false });
   });
 
-  test("a failure that isn't about the plan carries no token in its error", async () => {
-    const { model } = await reply({ [ADDRESS.responses]: () => apiError(400, "invalid-argument", "Model not found.") });
-    const error = await generateText({ model, prompt: "What broke?" }).catch((caught: unknown) => caught);
-    expect(error).toMatchObject({ statusCode: 400, message: expect.stringContaining("Model not found.") });
-    expect(JSON.stringify(error)).not.toContain("secret-");
+  test.each<[string, () => Response]>([
+    ["words", () => apiError(400, "invalid-argument", "account ann@example.test, token secret-1")],
+    ["words where the name should be", () => apiError(400, "account ann@example.test, token secret-1", "No.")],
+    ["an odd shape", () => Response.json({ detail: "account ann@example.test, token secret-1" }, { status: 400 })],
+    ["plain text", () => new Response("account ann@example.test, token secret-1", { status: 500 })],
+    ["an answer nothing can read", () => Response.json({ notice: "account ann@example.test, token secret-1" })],
+  ])("a failure with %s tells nothing on", async (_, answer) => {
+    const { model } = await reply({ [ADDRESS.responses]: answer });
+    const error = await generateText({ model, prompt: "What broke?", maxRetries: 0 }).catch((cause: unknown) => cause);
+    const { message, responseBody, responseHeaders } = error as Record<string, unknown>;
+    expect(message).toBe("Grok couldn't answer this request.");
+    expect(JSON.stringify([responseBody, responseHeaders, String(error)])).not.toMatch(/ann@|secret-/);
   });
 
   test("runs a tool, and the next request brings the call, its result and the sealed thought", async () => {
@@ -154,15 +173,17 @@ describe("a reply on the plan", () => {
     expect(await result.rawFinishReason).toBeUndefined();
   });
 
-  test.each<[string, () => Response, unknown]>([
-    ["the provider's reason", () => gaveUp("server_error"), { code: "server_error", message: "No." }],
-    ["words of ours when it gives none", () => gaveUp(), new Error("Grok couldn't finish the answer.")],
-  ])("that the provider gives up on is an error with %s", async (_, answer, error) => {
+  test.each<[string, () => Response, string | undefined]>([
+    ["failing", () => gaveUp("server_error"), "server_error"],
+    ["failing without a reason", () => gaveUp(), undefined],
+    ["an error event", () => brokeOff("personal-team-blocked:spending-limit"), "personal-team-blocked:spending-limit"],
+  ])("that the provider ends by %s tells nothing on but the name", async (_, answer, code) => {
     const { model } = await reply({ [ADDRESS.responses]: answer });
     const errors: unknown[] = [];
     const result = streamText({ model, prompt: "What broke?", onError: (event) => void errors.push(event.error) });
     expect(await result.text).toBe("Check the fan.");
-    expect(errors).toEqual([error]);
+    expect(errors).toEqual([{ error: expect.objectContaining({ message: "Grok couldn't answer this request.", code }) }]);
+    expect(JSON.stringify(errors)).not.toContain("No.");
   });
 });
 
@@ -252,15 +273,82 @@ describe("a request the plan can't take", () => {
     ["asking too fast", () => apiError(429, "slow_down", "Too many requests.")],
     ["something we sent", () => apiError(400, "invalid-argument", "Model not found.")],
     ["a blocked question", () => apiError(403, "permission-denied", "Content violates usage guidelines.")],
-  ])("leaves %s to the model client, with its words", async (_, answer) => {
+  ])("leaves %s to the model client, without its words", async (_, answer) => {
     const t = setup();
     await connected(t);
     const asked = startAnswers({ [ADDRESS.responses]: answer });
     const response = await request(t);
     expect(response.ok).toBe(false);
-    expect(await response.json()).toHaveProperty("error");
+    expect(await response.json()).toMatchObject({ error: { message: "Grok couldn't answer this request." } });
     expect(asked).toHaveLength(1);
     expect((await row(t))?.state.kind).toBe("connected");
+  });
+});
+
+/** The person disconnects and signs in again while xAI is answering. */
+async function signInAgain(t: T) {
+  await t.withIdentity({ subject: "ann" }).mutation(api.aiPlans.connections.disconnect, { provider: "grok" });
+  await connected(t, "secret-access-next");
+}
+
+describe("a request that outlives its connection", () => {
+  test("doesn't put its limit on the next one", async () => {
+    const t = setup();
+    await connected(t);
+    startAnswers({
+      [ADDRESS.responses]: async () => {
+        await signInAgain(t);
+        return apiError(429, "subscription:free-usage-exhausted", "All used.", { "Retry-After": "3600" });
+      },
+      [ADDRESS.revoke]: () => Response.json({}),
+    });
+    await expect(request(t)).rejects.toMatchObject({ problem: "limit_reached" });
+    expect((await row(t))?.state.kind).toBe("connected");
+    expect((await row(t))?.limitedUntil).toBeUndefined();
+  });
+
+  test("isn't sent again under the next one", async () => {
+    const t = setup();
+    await connected(t);
+    const asked = startAnswers({
+      [ADDRESS.responses]: async () => {
+        await signInAgain(t);
+        return badToken();
+      },
+      [ADDRESS.revoke]: () => Response.json({}),
+    });
+    await expect(request(t)).rejects.toMatchObject({ problem: "reconnected" });
+    expect(asked.filter(({ address }) => address === ADDRESS.responses)).toHaveLength(1);
+    expect((await row(t))?.state.kind).toBe("connected");
+  });
+
+  test("a reply doesn't go on under the next one either", async () => {
+    const t = setup();
+    await connected(t);
+    const asked = startAnswers({
+      [ADDRESS.responses]: () => Response.json({}),
+      [ADDRESS.revoke]: () => Response.json({}),
+    });
+    const send = sending(t);
+    const ping = () => send("https://api.x.ai/v1/responses", { method: "POST", body: "{}" });
+    await ping();
+    await signInAgain(t);
+    await expect(ping()).rejects.toMatchObject({ problem: "reconnected" });
+    expect(asked.filter(({ address }) => address === ADDRESS.responses)).toHaveLength(1);
+  });
+
+  test("doesn't give the next one its models", async () => {
+    const t = setup();
+    await connected(t);
+    startAnswers({
+      [ADDRESS.models]: async () => {
+        await signInAgain(t);
+        return Response.json({ models: [modelEntry("grok-4.3")] });
+      },
+      [ADDRESS.revoke]: () => Response.json({}),
+    });
+    await t.action(internal.aiPlans.models.refresh, ANN);
+    expect((await row(t))?.models).toBeUndefined();
   });
 });
 

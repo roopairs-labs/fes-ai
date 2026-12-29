@@ -1,6 +1,7 @@
 import { createXai, type XaiLanguageModelResponsesOptions } from "@ai-sdk/xai";
 import { wrapLanguageModel, type LanguageModelMiddleware } from "ai";
 
+import { openStream, plainly } from "./chatgptModel";
 import { GROK_API } from "./grok";
 
 type Middleware = Required<LanguageModelMiddleware>;
@@ -22,9 +23,7 @@ const tellWhyItFailed = () =>
         return;
       }
       const { type, response } = (part.rawValue ?? {}) as Sent;
-      if (type !== "response.failed") return;
-      const error = response?.error ?? new Error("Grok couldn't finish the answer.");
-      controller.enqueue({ type: "error", error });
+      if (type === "response.failed") controller.enqueue({ type: "error", error: response?.error });
     },
   });
 
@@ -35,10 +34,12 @@ const planMiddleware = (options: XaiLanguageModelResponsesOptions): LanguageMode
     includeRawChunks: true,
     providerOptions: { ...params.providerOptions, xai: { ...options } },
   }),
-  wrapStream: async ({ doStream }) => {
-    const { stream, ...rest } = await doStream();
-    return { ...rest, stream: stream.pipeThrough(tellWhyItFailed()) };
-  },
+  wrapStream: ({ doStream }) =>
+    openStream("grok", async () => {
+      const { stream, ...rest } = await doStream();
+      return { ...rest, stream: stream.pipeThrough(tellWhyItFailed()) };
+    }),
+  wrapGenerate: ({ doGenerate }) => plainly("grok", doGenerate),
 });
 
 /** The model client has no option for this. */
