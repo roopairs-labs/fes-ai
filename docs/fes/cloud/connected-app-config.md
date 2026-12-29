@@ -79,8 +79,9 @@ error. Any of these works, for `initialize`, `tools/list` and `tools/call`:
 
 It also works when FES AI renews a sign-in that has run out: the token endpoint
 answers with an error whose JSON body has the code, next to the OAuth `error` if
-there is one. `invalid_grant` is the exception. It always means that the sign-in
-ended, whatever else the answer says.
+there is one. An answer with `invalid_grant` is the exception: the code never
+counts there. With HTTP 400 the sign-in has ended, and with a status like 503
+FES AI says that it couldn't be renewed just now.
 
 The code has to be the whole value of `code`, `error_code`, `errorCode` or
 `error`, or of `aiOff.field` when that is set. The same word inside a sentence,

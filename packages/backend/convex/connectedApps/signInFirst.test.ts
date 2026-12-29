@@ -333,18 +333,21 @@ describe("a sign-in that has run out while AI is turned off in the app", () => {
     });
 
     test.each([
-      ["the code in another field", { status: 503, body: { error: OFF } }],
-      ["another code", { status: 503, body: { error: "access_denied", kind: "BUSY" } }],
-      ["temporarily_unavailable", { status: 503, body: { error: "temporarily_unavailable" } }],
-      ["no reason", { status: 503, body: {} }],
-    ])("a 503 with %s still says that the sign-in couldn't be renewed", async (_, renewal) => {
+      ["a 503 with the code in another field", { status: 503, body: { error: OFF } }],
+      ["a 503 with another code", { status: 503, body: { error: "access_denied", kind: "BUSY" } }],
+      ["a 503 with temporarily_unavailable", { status: 503, body: { error: "temporarily_unavailable" } }],
+      ["a 503 with no reason", { status: 503, body: {} }],
+      ["a 503 with the code and invalid_grant", { status: 503, body: { error: "invalid_grant", kind: OFF } }],
+      ["a 408 with the code and invalid_grant", { status: 408, body: { error: "invalid_grant", kind: OFF } }],
+      ["a 429 with the code and invalid_grant", { status: 429, body: { error: "invalid_grant", kind: OFF } }],
+    ])("%s still says that the sign-in couldn't be renewed", async (_, renewal) => {
       const { reply, row, heard } = await askWithRenewal(renewal);
       expect(appsWithAiOff((await reply()).phases)).toEqual([]);
       expect(heard()).toContain("its sign-in couldn't be renewed just now");
       expect((await row())?.authExpiredAt).toBeUndefined();
     });
 
-    test("invalid_grant still ends the sign-in, whatever else the answer says", async () => {
+    test("a 400 with invalid_grant still ends the sign-in, whatever else the answer says", async () => {
       const { reply, row } = await askWithRenewal({ status: 400, body: { error: "invalid_grant", kind: OFF } });
       expect((await row())?.authExpiredAt).toBeDefined();
       const { content, phases } = await reply();
