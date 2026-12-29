@@ -89,6 +89,7 @@ beforeEach(() => {
   vi.stubEnv("FES_PLATFORM_ADMIN_USER_IDS", "user_david");
   vi.stubEnv("AUTUMN_SECRET_KEY", "test-only-not-a-key");
   vi.stubEnv("FES_WORKSPACE_BILLING", "on");
+  vi.stubEnv("FES_GATE_SKILLS", "on");
   vi.stubGlobal("fetch", () => Promise.reject(new Error("no network in tests")));
   plan.duringCheck = null;
 });

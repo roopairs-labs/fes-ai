@@ -13,6 +13,12 @@ const ALL: PlanLocks = {
   largeModels: true,
   largeUploads: true,
   compaction: true,
+  connectedApps: true,
+  customServers: true,
+  skills: true,
+  artifacts: true,
+  memory: true,
+  lockedChats: true,
 };
 const only = (capability: keyof PlanLocks): PlanLocks => ({ ...NO_PLAN_LOCKS, [capability]: true });
 
