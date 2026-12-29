@@ -31,6 +31,7 @@ import { createReplyBilling, usesSharedReplyBalance } from "../billing/replyHold
 import { WORKSPACE_BILLING_UNAVAILABLE, workspaceBillingEnabled, workspaceBillingTarget } from "../billing/workspace";
 import { readCapabilityGates } from "./capabilityGates";
 import { buildSystemPrompt } from "../prompts";
+import { findRefusedSignIns, type RefusedApp } from "../connectedApps/signInCheck";
 import { withAppRecordPrompt } from "../appRecords/prompt";
 import {
   APPROVAL_WRAPUP_INSTRUCTION,
@@ -2424,6 +2425,8 @@ export async function runAssistantTurn(
       let mentionedToolsPromise:
         | Promise<{ server: string; toolLines: string[] }[]>
         | undefined;
+      // Apps that end sign-ins for good are asked first (connectedApps/signInCheck.ts).
+      let refusedSignIns: Promise<RefusedApp[]> | undefined;
       const { signedOutServers } = requestInfo;
       if (isPaid && requestInfo.mcpServers.length + signedOutServers.length > 0) {
         mcpIntegrations = [
@@ -2533,6 +2536,11 @@ export async function runAssistantTurn(
         mcpTools = gateway.tools;
         partialListLine = gateway.partialListLine;
 
+        // The reply an approval started goes on: its card says what happened.
+        if (!requestInfo.approvalContinuation) {
+          refusedSignIns = findRefusedSignIns(requestInfo.mcpServers, gateway.refusesSignIn);
+        }
+
         const mentioned = requestInfo.mcpServers.filter(
           (server) => server.mentioned,
         );
@@ -2600,6 +2608,19 @@ export async function runAssistantTurn(
       const mcpMentionedIntegrations = mentionedToolsPromise
         ? await mentionedToolsPromise
         : undefined;
+
+      const refused = (await refusedSignIns) ?? [];
+      timings.mark("signInCheck");
+      if (
+        refused.length > 0 &&
+        (await runMutation(internal.connectedApps.holdReply.holdForSignIn, {
+          assistantId: attempt.assistantId,
+          streamId,
+          apps: refused.map((app) => ({ ...app, serverId: app.serverId as Id<"mcpServers"> })),
+        }))
+      ) {
+        return;
+      }
 
       // Incognito turns are anonymous: the model gets none of the user's saved
       // personalization — no name, preferences, locale, timezone or location,

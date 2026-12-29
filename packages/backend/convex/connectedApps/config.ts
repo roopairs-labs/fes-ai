@@ -11,6 +11,9 @@ export type ConnectedApp = {
   mcpUrl: string;
   /** The answer that means its AI access is turned off. */
   aiOff?: AiOffRule;
+  /** Ask it whether the person is still signed in before each reply
+   *  (signInCheck.ts). */
+  checkSignIn?: true;
   /** As written. agentKit reads these two. */
   partialApprovals?: unknown;
   openedRecord?: unknown;
@@ -40,7 +43,7 @@ function connectedApps(): ConnectedApp[] {
 /** The entry, or null when it has no usable address. A part that can't be read
  *  is left out, and the rest of the entry still counts. */
 function readEntry(entry: unknown, index: number): ConnectedApp | null {
-  const { mcpUrl, aiOff, partialApprovals, openedRecord } = (entry ?? {}) as Record<string, unknown>;
+  const { mcpUrl, aiOff, checkSignIn, partialApprovals, openedRecord } = (entry ?? {}) as Record<string, unknown>;
   const address = typeof mcpUrl === "string" ? httpsAddress(mcpUrl) : null;
   if (!address) {
     console.warn(`[connected apps] entry ${index} has no https mcpUrl, so it is ignored`);
@@ -50,9 +53,13 @@ function readEntry(entry: unknown, index: number): ConnectedApp | null {
   if (aiOff !== undefined && !rule) {
     console.warn(`[connected apps] entry ${index} has an aiOff that can't be read, so it is ignored`);
   }
+  if (checkSignIn !== undefined && typeof checkSignIn !== "boolean") {
+    console.warn(`[connected apps] entry ${index} has a checkSignIn that isn't true or false, so it is ignored`);
+  }
   return {
     mcpUrl: address,
     ...(rule ? { aiOff: rule } : {}),
+    ...(checkSignIn === true ? { checkSignIn } : {}),
     ...(partialApprovals !== undefined ? { partialApprovals } : {}),
     ...(openedRecord !== undefined ? { openedRecord } : {}),
   };

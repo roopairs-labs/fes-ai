@@ -172,6 +172,33 @@ describe("the app lists its tools and refuses the call", () => {
   });
 });
 
+describe("a connection the app has closed: HTTP 503, with the code in a field of its own", () => {
+  const CLOSED: Refusal = { status: 503, body: { kind: OFF, message: "Closed" } };
+  beforeEach(() => configure({ mcpUrl: APP_URL, aiOff: { codes: [OFF], field: "kind" } }));
+
+  test.each(["initialize", "tools/list"])("on %s: the reply says AI is off, and asks once", async (method) => {
+    const chat = await gmailChat();
+    const { requests } = appRefuses(CLOSED, [method]);
+    const { heard } = await ask(chat, "Tell ops the walk-in is warm.", WARM);
+    expect(appsWithAiOff(await lastSteps(chat))).toEqual(["Gmail"]);
+    expect(heard()).not.toMatch(/Couldn't reach|Retry once/);
+    expect(requests.filter((asked) => asked === method)).toHaveLength(1);
+    const { lastError, authExpiredAt } = (await row(chat))!;
+    expect({ lastError, authExpiredAt }).toEqual({});
+  });
+
+  test("on tools/call: the card says AI is off, and the call isn't sent again", async () => {
+    const chat = await gmailChat();
+    const { requests } = appRefuses(CLOSED, ["tools/call"]);
+    const { heard } = await ask(chat, "Tell ops the walk-in is warm.", WARM);
+    await chat.approve((await chat.openCards())[0]!);
+    expect((await chat.cards())[0]).toMatchObject({ outcome: "failed", reason: SAYS });
+    expect(appsWithAiOff(await lastSteps(chat))).toEqual(["Gmail"]);
+    expect(heard()).not.toMatch(/Couldn't reach|Retry once/);
+    expect(requests.filter((asked) => asked === "tools/call")).toHaveLength(1);
+  });
+});
+
 describe("a batch that had already done something when AI was turned off", () => {
   const BATCH = {
     tool: COMPOSIO_MULTI_EXECUTE_TOOL,

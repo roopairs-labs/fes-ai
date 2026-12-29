@@ -20,6 +20,7 @@ public, so real apps go in the variable and never in a file here.
 | `mcpUrl` | The app's MCP server, `https` only. An entry counts for a connection with this exact address, path included. A connection's name never counts, because people choose it |
 | `aiOff.codes` | The codes the app refuses with while its AI access is turned off. See below |
 | `aiOff.field` | Optional. The one field that holds the code, when it isn't `code`, `error_code`, `errorCode` or `error` |
+| `checkSignIn` | Optional, `true` or `false`. Checks the saved sign-in before each reply. See "Sign-ins that end for good" |
 | `partialApprovals` | Read by the approval cards |
 | `openedRecord` | Read by chats that were opened from a record in the app |
 
@@ -55,3 +56,30 @@ that some of its actions worked: the card and the reply keep that result.
 - It saves nothing about it. The connection stays as it was, and the next
   message asks the app again, so it works as soon as an admin turns AI back on.
 - An approval card whose call was refused says that it didn't run, and why.
+
+## Sign-ins that end for good
+
+Some apps end every saved sign-in when their admins turn access off, and don't
+bring them back when it is on again. Without a check, the person first gets a
+reply that couldn't use the app, and Reconnect only under it. With
+`"checkSignIn": true`, FES AI finds out before it asks the model.
+
+- At the start of each reply it lists the app's tools once. The model's own
+  calls in that reply reuse the list.
+- If the app refuses the sign-in, no model is asked. The chat shows Reconnect
+  and says that the message is saved. Once the person has signed in there, the
+  message is answered by itself. If they signed in somewhere else, the chat
+  offers "Answer now". "Answer without it" starts the reply without the app.
+- Only a clear refusal counts: HTTP 401, or an OAuth server that turns the
+  renewal down, like with `invalid_grant`. An app that is slow, down, too busy
+  or answers 403 is not marked as signed out, and the reply goes on.
+- A reply waits at most 1.5 seconds for this (`SIGN_IN_CHECK_MS`). The check
+  runs beside the other preparation, so often less of it is noticed.
+- A reply is held once. Later in the same chat, only a message that tags or
+  names the app is held again, until the person has signed in.
+- A reply that an approval started isn't checked. Its card already says when a
+  new sign-in is needed.
+
+Nothing has to be remembered from the time AI was off, so it also works when
+nobody chatted then. The price is one extra `initialize` and `tools/list` per
+message to that app, for the people who connected it.
