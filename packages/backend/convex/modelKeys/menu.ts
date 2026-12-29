@@ -3,6 +3,7 @@ import { hasControls, holdOn, workspaceAllows, type Hold } from "../aiPlans/cont
 import type { DirectProvider } from "../inference/directNames";
 import { query } from "../membership/guard";
 import { MAX_MODELS } from "../models";
+import { companyKeyChoiceForSend } from "../workspaceModelKeys/funding";
 import { keyAnswers, modelOnSavedKey } from "./answers";
 import { MODEL_KEY_PROVIDERS } from "./providers";
 
@@ -50,8 +51,9 @@ export type KeyState = {
   workspaceOff: boolean;
   /** Every model FES AI serves through OpenRouter runs on their own key. */
   onOpenRouterKey: boolean;
-  /** Those models run on the deployment's key instead. Neither is true while a
-   *  saved key hasn't been checked, when it could turn out either way. */
+  /** Those models run on the deployment's key instead. Neither is true on the
+   *  workspace's key, or while a saved key hasn't been checked, when it could
+   *  turn out either way. */
   sharedKey: boolean;
   /** Catalog models that leave the menu while their key is turned off. */
   held: HeldModel[];
@@ -71,11 +73,13 @@ export const state = query({
       .withIndex("by_userId_and_provider", (q) => q.eq("userId", userId).eq("provider", "openrouter"))
       .unique();
     const theirs = openRouter && !(await holdOn(ctx, userId, openRouter)) ? openRouter.status : null;
+    const isOnShared = theirs === null || theirs === "invalid";
+    const onCompanyKey = isOnShared && Boolean(await companyKeyChoiceForSend(ctx, userId));
     return {
       controls: true,
       workspaceOff: !(await workspaceAllows(ctx, userId)),
       onOpenRouterKey: theirs === "valid",
-      sharedKey: (theirs === null || theirs === "invalid") && Boolean(process.env.OPENROUTER_API_KEY),
+      sharedKey: isOnShared && !onCompanyKey && Boolean(process.env.OPENROUTER_API_KEY),
       held: (await keyedModels(ctx, userId)).held,
     };
   },

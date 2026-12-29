@@ -8,6 +8,7 @@ import { billingWorkspaceAtSend } from "./billing/workspace";
 import type { ModelKeyProvider } from "./modelKeys/tables";
 import { isApproved } from "./integrationListing";
 import { profileFor } from "./membership/guard";
+import type { CompanyKeyFunding } from "./workspaceModelKeys/tables";
 import {
   ATTACHMENTS_TOO_LONG_ERROR,
   EMPTY_MESSAGE_ERROR,
@@ -190,6 +191,7 @@ export function userMessageRow({
   approvalId,
   appRecordThreadId,
   sentAs,
+  companyKey,
 }: {
   threadId: Id<"threads">;
   userId: string;
@@ -202,6 +204,8 @@ export function userMessageRow({
   appRecordThreadId?: Id<"threads">;
   /** What the sending tab said about this send. */
   sentAs?: SentAs;
+  /** The company key this reply was sent to run on, or null for none. */
+  companyKey?: CompanyKeyFunding;
 }) {
   return {
     threadId,
@@ -216,6 +220,7 @@ export function userMessageRow({
     ...(approvalId ? { approvalContinuation: approvalId } : {}),
     ...(appRecordThreadId ? { appRecordThreadId } : {}),
     ...sentAsFields(sentAs),
+    ...(companyKey === undefined ? {} : { companyKey }),
   };
 }
 
@@ -340,6 +345,7 @@ export async function appendUserTurn(
     sentAs,
     queuedBillingWorkspace,
     ownKey,
+    companyKey,
   }: {
     threadId: Id<"threads">;
     userId: string;
@@ -362,10 +368,12 @@ export async function appendUserTurn(
     queuedBillingWorkspace?: { workspaceId: Id<"workspaces"> | undefined };
     /** Whose saved key the reply is for (modelKeys/sentOn.ts). */
     ownKey?: ModelKeyProvider | null;
+    /** The company key this reply was sent to run on, or null for none. */
+    companyKey?: CompanyKeyFunding;
   },
 ) {
   const row = userMessageRow({
-    threadId, userId, content, attachments, mentions, skillMentions, now, approvalId, appRecordThreadId, sentAs,
+    threadId, userId, content, attachments, mentions, skillMentions, now, approvalId, appRecordThreadId, sentAs, companyKey,
   });
   // The whole row, before anything is written. A queued turn being sent
   // was checked by its drain instead (copiedRowFits): it was held to the
@@ -410,6 +418,7 @@ export async function appendUserTurn(
     // since two sends in the same ms interleave their rows (user rows at
     // `now`, replies at `now + 1`).
     ...(sentAs?.clientSendId ? { clientSendId: sentAs.clientSendId } : {}),
+    ...(companyKey === undefined ? {} : { companyKey }),
   });
 
   await scheduleAssistantTurn(ctx, { streamId, userId, userName });

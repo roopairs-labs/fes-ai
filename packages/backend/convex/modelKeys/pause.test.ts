@@ -11,6 +11,7 @@ import { resolveOpenRouterKey, savedKeyProblem } from "./resolve";
 import { heldKeyOf, keyFetch } from "./running";
 import { ownKeyFor } from "./sentOn";
 import type { ModelKeyProvider } from "./tables";
+import { companyKeyChoiceForSend } from "../workspaceModelKeys/funding";
 
 /* Pause and the workspace's own setting, for a saved key. */
 
@@ -206,6 +207,31 @@ describe("the menu and what a send saves", () => {
     await change(t);
     expect(await marked(t)).toEqual(used ? [SLUG] : []);
     expect(await t.run((ctx) => ownKeyFor(ctx, "ann", SLUG))).toBe(used ? "openai" : null);
+  });
+});
+
+describe("where the workspace has a key of its own", () => {
+  test.each<[string, (t: T) => Promise<unknown>]>([
+    ["paused", (t) => pause(t, "openrouter")],
+    ["turned off by the workspace", (t) => setOwnConnections(t, "olive", false)],
+  ])("a member whose key is %s sends on the workspace's", async (_, turnOff) => {
+    vi.stubEnv("FES_COMPANY_KEY", "on");
+    const t = setup();
+    const workspaceId = await workspace(t, { olive: "owner", ann: "member" });
+    await save(t, "ann", "openrouter");
+    const keyId = await t.run((ctx) =>
+      ctx.db.insert("workspaceModelKeys", {
+        workspaceId, provider: "openrouter", keyCipher: "not-a-cipher", last4: "9999", status: "valid",
+        addedByUserId: "olive", addedAt: 1,
+      }),
+    );
+    const chosen = () => t.run((ctx) => companyKeyChoiceForSend(ctx, "ann"));
+    expect(await chosen()).toBeNull();
+    expect(await state(t)).toMatchObject({ onOpenRouterKey: true, sharedKey: false });
+
+    await turnOff(t);
+    expect(await chosen()).toEqual({ workspaceId, keyId });
+    expect(await state(t)).toMatchObject({ onOpenRouterKey: false, sharedKey: false });
   });
 });
 

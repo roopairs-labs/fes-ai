@@ -59,7 +59,7 @@ export function Fields({ fields, parentName }: { fields: RequestField[]; parentN
   );
 }
 
-function FieldContents({ field, parentName }: { field: RequestField; parentName?: string }) {
+export function FieldContents({ field, parentName }: { field: RequestField; parentName?: string }) {
   const { label, trail, value, current } = field;
   const name = [parentName, trail, label].filter(Boolean).join(" › ");
   if (!current) return <Value value={value} name={name} />;

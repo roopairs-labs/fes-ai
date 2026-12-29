@@ -1,4 +1,5 @@
 import { fieldsOfRead } from "@whirl/backend/convex/agentKit/knownTools";
+import { changeFields } from "@whirl/backend/convex/agentKit/partialApproval";
 import {
   COMPOSIO_MULTI_EXECUTE_TOOL,
   composioInnerCalls,
@@ -20,6 +21,7 @@ export type RequestedAction = {
 export type ApprovalRequest = {
   actions: RequestedAction[];
   batchFields: RequestField[];
+  changeFields?: SelectableChange[];
   /** Everyone it reaches: people, phone numbers and channels. */
   reaches: string[];
   /** The name a server we don't know gave its tool, in quotes, for the note
@@ -28,6 +30,8 @@ export type ApprovalRequest = {
   /** The first code written in place of a hidden character, if any. */
   code: string | null;
 };
+
+export type SelectableChange = { name: string; label: string; values: RequestField[] };
 
 /** Words in the name of a field that says who gets something. */
 const RECIPIENT =
@@ -44,7 +48,26 @@ export function approvalRequest(phase: MessagePhase): ApprovalRequest {
   const tool = phase.tool ?? "";
   const args = phase.arguments ? parsed(phase.arguments) : {};
   const fields = requestFields(hidden.write, phase.currentValues);
-  const inner = tool === COMPOSIO_MULTI_EXECUTE_TOOL && phase.wording?.[0] !== "outside"
+  const partial = phase.partialApproval;
+  const fixed = partial && isGroup(args)
+    ? Object.fromEntries(Object.entries(args).filter(([name]) => name !== partial.changes))
+    : args;
+  const requestedChanges = partial ? changeFields(args, partial.changes) ?? [] : [];
+  const changes = requestedChanges.filter(({ name }) => partial?.fields.includes(name))
+    .map(({ name, entries }) => ({
+      name,
+      label: name.split(".").map(fields.label).join(" › "),
+      values: entries.map(({ path, value }) => {
+        const row = path.find((part) => typeof part === "number");
+        return fields.field(fields.label(row ?? path.at(-1)!), value, path);
+      }),
+    }));
+  const labels = new Map<string, number>();
+  for (const { label } of changes) labels.set(label, (labels.get(label) ?? 0) + 1);
+  for (const change of changes) {
+    if (labels.get(change.label) !== 1) change.label += ` (${change.name})`;
+  }
+  const inner = !partial && tool === COMPOSIO_MULTI_EXECUTE_TOOL && phase.wording?.[0] !== "outside"
     ? composioInnerCalls(phase.arguments)
     : null;
   const batch = inner && inner.length === phase.actions?.length ? inner : null;
@@ -55,14 +78,14 @@ export function approvalRequest(phase: MessagePhase): ApprovalRequest {
   const reached = new Set<string>();
 
   const actions = lines.map((line, at): RequestedAction => {
-    const call = batch ? batch[at] : at === 0 ? { slug: tool, arguments: args } : undefined;
+    const call = batch ? batch[at] : at === 0 ? { slug: tool, arguments: fixed } : undefined;
     if (!call) return { line, fields: [], toUnknown: false };
     const reads = phase.wording?.[at] === "reads";
     const people = reads ? [] : recipients(call.arguments);
     for (const person of people) reached.add(hidden.write(person));
     return {
       line,
-      fields: batch ? [] : fields.of(args, [], reads ? fieldsOfRead(call.slug) : undefined),
+      fields: batch ? [] : fields.of(fixed, [], reads ? fieldsOfRead(call.slug) : undefined),
       toUnknown:
         !reads && nameWords(call.slug).some((word) => SENDS.test(word)) && people.length === 0 && !namesSomeone(call.arguments),
     };
@@ -71,6 +94,7 @@ export function approvalRequest(phase: MessagePhase): ApprovalRequest {
   return {
     actions,
     batchFields: batch ? fields.of(args, []) : [],
+    ...(partial ? { changeFields: changes } : {}),
     reaches: [...reached],
     outsideName: outside ? (/“.*”/.exec(lines[0] ?? "")?.[0] ?? null) : null,
     code: hidden.first(),
