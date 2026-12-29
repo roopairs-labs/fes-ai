@@ -5,6 +5,7 @@ import { ACCESS_ENDED_TOOL_RESULT } from "./accessGuard";
 import { AccessEndedError, isAccessDenial } from "../membership/accessGate";
 import { aiOffFromHere, httpFailure, isAiOff, McpAiOffError, saysAiOff, throwIfAiOff } from "../connectedApps/aiOffAnswer";
 import { isComposioMcpUrl } from "../connectors/composioApi";
+import { blockIn } from "./appAnswers/blockAnswer";
 import { createKeptAnswers } from "./appAnswers/keptAnswers";
 import type { Outcome } from "./ownWords/heard";
 import { NO_CONTENT, READ_APP_ANSWER_NAME } from "./appAnswers/notes";
@@ -605,12 +606,13 @@ function flattenContent(result: unknown): string {
 
 /** Everything in a result that can be read, uncut. Some apps write a sentence in
  *  the text and put the list itself in `structuredContent`. */
-function wholeAnswer(result: unknown): AppAnswer {
+function wholeAnswer(url: string, result: unknown): AppAnswer {
   const { content, structuredContent } = (result ?? {}) as { content?: unknown; structuredContent?: unknown };
   const blocks = (Array.isArray(content) ? content : []) as ({ type?: string; text?: unknown } | null)[];
   const texts = blocks.flatMap((block) => (block?.type === "text" && typeof block.text === "string" ? [block.text] : []));
   if (structuredContent && !texts.some((text) => /^\s*[[{]/.test(text))) texts.push(JSON.stringify(structuredContent));
-  return { texts, unreadable: blocks.filter((block) => block?.type && block.type !== "text").length };
+  const block = blockIn(url, texts);
+  return { texts, ...(block ? { block } : {}), unreadable: blocks.filter((block) => block?.type && block.type !== "text").length };
 }
 
 /** Composio's answer to a call the app refused: `successful: false` at the top.
@@ -771,7 +773,7 @@ export async function mcpCallTool(
       isError: false,
       ...(partly ? { partly } : {}),
       truncated,
-      answer: wholeAnswer(result),
+      answer: wholeAnswer(url, result),
       aiOff,
     };
   } catch (error) {

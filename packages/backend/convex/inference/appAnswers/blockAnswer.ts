@@ -1,0 +1,71 @@
+import { type AnswerBlock, type BlockAnswer, parseAnswerBlock, readAnswerBlock } from "../../connectedApps/answerBlock";
+import { connectedAppFor } from "../../connectedApps/config";
+import { isRecord } from "./shape";
+
+/* An answer with its record in a marked block (connectedApps/answerBlock.ts).
+   What the app says about a list, such as how long it is, stands above the
+   block, so the two are read together. */
+
+function blockSettingFor(url: string): AnswerBlock | null {
+  const { answerBlock } = (connectedAppFor(url) ?? {}) as { answerBlock?: unknown };
+  if (answerBlock === undefined) return null;
+  const block = parseAnswerBlock(answerBlock);
+  if (!block) console.warn("[connected apps] an answerBlock can't be read, so it is ignored");
+  return block;
+}
+
+/** The first line, when it is a JSON object, and the lines after it. */
+function statusOf(text: string): { status: Record<string, unknown>; said: string } {
+  const [first = "", ...rest] = text.split("\n");
+  if (first.trimStart().startsWith("{")) {
+    try {
+      const status: unknown = JSON.parse(first);
+      if (isRecord(status)) return { status, said: rest.join("\n").trim() };
+    } catch {
+      // A sentence that happens to open with a bracket.
+    }
+  }
+  return { status: {}, said: text };
+}
+
+/** What the block of this app's answer holds, or undefined when the app has no
+ *  such setting. An app that says no has no record to put in one. */
+export function blockIn(url: string, texts: readonly string[]): BlockAnswer | undefined {
+  const setting = blockSettingFor(url);
+  if (!setting) return undefined;
+  const block = readAnswerBlock(texts, setting);
+  if (block.ok) return block;
+  if (block.why === "missing" && texts.some((text) => statusOf(text).status.ok === false)) return undefined;
+  console.warn(`[connected apps] an answer couldn't be read: its block is ${block.why}`);
+  return block;
+}
+
+/** A count of rows the app left out, under whatever name. */
+const LEFT_OUT = /(?:cut|omitted|dropped|left_?out)$/i;
+
+/** The record or list, with what the app says about it around it, in names that
+ *  completeness.ts knows. */
+export function aroundBlock({ json, before, after }: BlockAnswer & { ok: true }): { json: unknown; said: string[] } {
+  const { status, said } = statusOf(before);
+  const signs: Record<string, unknown> = {};
+  if (Array.isArray(json)) {
+    const { total } = status;
+    if (Number.isSafeInteger(total)) signs.total_count = total;
+    const goesOn = Object.entries(status).some(
+      ([key, value]) =>
+        (/^next/i.test(key) && isRecord(value) && Object.keys(value).length > 0) ||
+        (LEFT_OUT.test(key) && typeof value === "number" && value > 0),
+    );
+    if (goesOn) signs.has_more = true;
+  }
+  const name = "data" in status ? "record" : "data";
+  return { json: { ...status, ...signs, [name]: json }, said: [said, after].filter(Boolean) };
+}
+
+/** How an app ends a list it cut short: "…400 total" after the last row. */
+const REST = /^(?:\u2026|\.\.\.)\s*([\d,]+) total$/;
+export function restOf(list: readonly unknown[]): number | null {
+  const last = list.at(-1);
+  const total = typeof last === "string" ? REST.exec(last)?.[1] : undefined;
+  return total ? Number(total.replaceAll(",", "")) : null;
+}
