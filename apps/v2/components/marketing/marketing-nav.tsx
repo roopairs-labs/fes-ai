@@ -1,9 +1,11 @@
 "use client";
 
+import { Suspense, use } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { IconMessageCircleFilled } from "@tabler/icons-react";
 
+import { PAYING_FOR_AI_PATH, PAYING_FOR_AI_TITLE } from "@/lib/paying-for-ai";
 import { SITE_LINKS } from "@/lib/site";
 import { MarketingGithubButton } from "./github-link";
 import { MarketingLogo } from "./marketing-logo";
@@ -50,6 +52,26 @@ function NavLink({
   );
 }
 
+/* Its page is only there while an AI plan is on for everyone. */
+function PayingLink({ isThere }: { isThere: Promise<boolean> }) {
+  return use(isThere) ? <NavLink href={PAYING_FOR_AI_PATH}>{PAYING_FOR_AI_TITLE}</NavLink> : null;
+}
+
+function MainLinks({ explainsPaying }: { explainsPaying: Promise<boolean> }) {
+  return (
+    <>
+      {NAV.map((item) => (
+        <NavLink key={item.href} href={item.href}>
+          {item.label}
+        </NavLink>
+      ))}
+      <Suspense fallback={null}>
+        <PayingLink isThere={explainsPaying} />
+      </Suspense>
+    </>
+  );
+}
+
 function ChatLink({ className = "" }: { className?: string }) {
   return (
     <Link
@@ -84,7 +106,7 @@ function ResourceLinks() {
   ));
 }
 
-export function MarketingSidebarNav() {
+export function MarketingSidebarNav({ explainsPaying }: { explainsPaying: Promise<boolean> }) {
   return (
     <nav
       aria-label="About FES AI"
@@ -94,11 +116,7 @@ export function MarketingSidebarNav() {
         <MarketingLogo />
       </Link>
       <div className="-ml-2.5 mt-7 flex flex-col gap-1">
-        {NAV.map((item) => (
-          <NavLink key={item.href} href={item.href}>
-            {item.label}
-          </NavLink>
-        ))}
+        <MainLinks explainsPaying={explainsPaying} />
         {RESOURCES.length > 0 && (
           <details className="group">
             <summary className={`${row} cursor-pointer list-none`}>
@@ -121,7 +139,7 @@ export function MarketingSidebarNav() {
   );
 }
 
-export function MarketingMobileNav() {
+export function MarketingMobileNav({ explainsPaying }: { explainsPaying: Promise<boolean> }) {
   return (
     <nav aria-label="About FES AI" className="flex flex-col gap-4 md:hidden">
       <div className="flex items-center justify-between">
@@ -131,11 +149,7 @@ export function MarketingMobileNav() {
         <ChatLink />
       </div>
       <div className="-mx-2.5 flex flex-wrap items-center gap-x-2 gap-y-1">
-        {NAV.map((item) => (
-          <NavLink key={item.href} href={item.href}>
-            {item.label}
-          </NavLink>
-        ))}
+        <MainLinks explainsPaying={explainsPaying} />
         <NavLink href="/about/about">About</NavLink>
         <ExternalLink href={SITE_LINKS.repo}>GitHub</ExternalLink>
         <ResourceLinks />

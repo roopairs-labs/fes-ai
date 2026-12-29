@@ -538,6 +538,21 @@ describe("what the person can tag in a chat", () => {
     expect(names({ servers, installed: [installed({ oauthConnected: false })] })).toEqual([]);
   });
 
+  test("the saved capability decides mentions without changing card branding", () => {
+    const servers = [
+      own("Catalog app", { url: "https://MCP.maintainx.com/mcp/?region=test", capability: "connectedApps" }),
+      saved("acme-row", "Edited Store install", { capability: "customServers" }),
+    ];
+    const sources = { overview: overview(), installed: [installed()], servers };
+    const namesWith = (connectedApps: boolean, customServers: boolean) =>
+      mentionTargets(sources, { connectedApps, customServers }).map(({ name }) => name);
+    expect(namesWith(false, false)).toEqual(["Catalog app", "Edited Store install"]);
+    expect(namesWith(true, false)).toEqual(["Edited Store install"]);
+    expect(namesWith(false, true)).toEqual(["Catalog app"]);
+    expect(mentionTargets(sources, { connectedApps: true, customServers: false })[0]!.logoUrl)
+      .toBe(installed().logoUrl);
+  });
+
   test("their own servers, without a logo, once they can sign in", () => {
     const servers = [
       own("Shop directory"),

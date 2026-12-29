@@ -176,6 +176,37 @@ test("a post from a host app with a sign-in pass reaches neither the log nor Cle
   );
 });
 
+describe("the page about paying for AI", () => {
+  /** Where the proxy sends a visit to it, when the backend answers this. */
+  async function sentTo(aiPlans: string[] | Error): Promise<string | null> {
+    const realFetch = globalThis.fetch;
+    const realUrl = process.env.NEXT_PUBLIC_CONVEX_URL;
+    process.env.NEXT_PUBLIC_CONVEX_URL = "http://127.0.0.1:3210";
+    globalThis.fetch = (async () => {
+      if (aiPlans instanceof Error) throw aiPlans;
+      return Response.json({ status: "success", value: { aiPlans }, logLines: [] });
+    }) as unknown as typeof fetch;
+    try {
+      const response = await proxy(new NextRequest("https://fes.ai/about/paying-for-ai"), event);
+      await drain();
+      return response?.headers.get("x-middleware-rewrite") ?? null;
+    } finally {
+      globalThis.fetch = realFetch;
+      if (realUrl === undefined) delete process.env.NEXT_PUBLIC_CONVEX_URL;
+      else process.env.NEXT_PUBLIC_CONVEX_URL = realUrl;
+    }
+  }
+
+  test("is an address the app doesn't have while no plan is on for everyone", async () => {
+    expect(await sentTo([])).toBe("https://fes.ai/_no-page");
+  });
+
+  test("is left to the page once one is, or when that can't be asked", async () => {
+    expect(await sentTo(["chatgpt"])).toBeNull();
+    expect(await sentTo(new Error("connect ECONNREFUSED"))).toBeNull();
+  });
+});
+
 describe("error logs", () => {
   test("keep where a request came from, never the session cookie or a ticket in another header", async () => {
     await onRequestError(

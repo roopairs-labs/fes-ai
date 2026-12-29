@@ -4,6 +4,8 @@ import { NextResponse } from "next/server";
 
 import { logger } from "@/lib/axiom/server";
 import { demoUserId, skipsDemoSignIn } from "@/lib/demo-mode";
+import { PAYING_FOR_AI_PATH } from "@/lib/paying-for-ai";
+import { readOwnWaysToPay } from "@/lib/public-offer";
 
 // Next 16 renamed the middleware convention to proxy. Clerk still owns the
 // auth handshake; Axiom observes the same request without changing it.
@@ -11,6 +13,14 @@ import { demoUserId, skipsDemoSignIn } from "@/lib/demo-mode";
    a page signed out is sent through /try, which signs them in as the shared
    test user. No login screen for testers. */
 const DEMO_MODE = demoUserId(process.env) !== null;
+
+/** The page about paying for AI isn't there while no plan is on for everyone.
+ *  False when that can't be asked: the page then says what went wrong. */
+async function isHidden(pathname: string): Promise<boolean> {
+  if (pathname !== PAYING_FOR_AI_PATH) return false;
+  const own = await readOwnWaysToPay().catch(() => null);
+  return own !== null && !own.aiPlans.length;
+}
 
 export default clerkMiddleware(async (auth, request, event) => {
   if (request.nextUrl.pathname !== "/api/axiom") {
@@ -34,6 +44,13 @@ export default clerkMiddleware(async (auth, request, event) => {
       const base = host ? `${proto}://${host}` : request.nextUrl.origin;
       return NextResponse.redirect(new URL("/try", base));
     }
+  }
+
+  /* Sent on to an address the app doesn't have, so it is answered like any
+     other one. `notFound()` in the page is drawn by the browser, which leaves
+     someone in dark mode a light screen. */
+  if (await isHidden(request.nextUrl.pathname)) {
+    return NextResponse.rewrite(new URL("/_no-page", request.url));
   }
 
   return NextResponse.next();
