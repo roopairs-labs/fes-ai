@@ -1,5 +1,8 @@
+import { useId } from "react";
+
 import { firstLines } from "@/lib/approval-details";
-import type { FieldValue, RequestedAction, RequestField } from "@/lib/approval-request";
+import type { RequestedAction } from "@/lib/approval-request";
+import type { FieldValue, RequestField } from "@/lib/approval-request-values";
 import type { MessagePhase } from "@/lib/messages";
 import { RestOfText } from "./approval-details";
 
@@ -38,14 +41,17 @@ function OnAccount({ account }: { account: string }) {
   return <span className="font-normal text-muted-foreground"> ({account})</span>;
 }
 
-function Fields({ fields }: { fields: RequestField[] }) {
+export function Fields({ fields, parentName }: { fields: RequestField[]; parentName?: string }) {
   return (
     <dl className="mt-1 min-w-0 space-y-1 text-[13px]/[18px]">
-      {fields.map(({ label, value }, at) => (
+      {fields.map((field, at) => (
         <div key={at} className="min-w-0 [overflow-wrap:anywhere]">
-          <dt className="inline text-muted-foreground">{label}: </dt>
-          <dd className={"shown" in value ? "inline whitespace-pre-wrap" : "min-w-0"}>
-            <Value value={value} />
+          <dt className="inline text-muted-foreground">
+            {field.trail ? <span>{field.trail} › </span> : null}
+            <span>{field.label}:</span>{" "}
+          </dt>
+          <dd className={!field.current && "shown" in field.value && !field.value.scroll ? "inline" : "min-w-0"}>
+            <FieldContents field={field} parentName={parentName} />
           </dd>
         </div>
       ))}
@@ -53,30 +59,69 @@ function Fields({ fields }: { fields: RequestField[] }) {
   );
 }
 
-function Value({ value }: { value: FieldValue }) {
+function FieldContents({ field, parentName }: { field: RequestField; parentName?: string }) {
+  const { label, trail, value, current } = field;
+  const name = [parentName, trail, label].filter(Boolean).join(" › ");
+  if (!current) return <Value value={value} name={name} />;
+  return (
+    <dl className="my-1 min-w-0 space-y-1 border-l border-border pl-2.5">
+      <div>
+        <dt className="inline text-muted-foreground">Current (reported by the app): </dt>
+        <dd className={"shown" in current && !current.scroll ? "inline" : "min-w-0"}>
+          <Value value={current} name={`${name}, current`} />
+        </dd>
+      </div>
+      <div>
+        <dt className="inline text-muted-foreground">Requested: </dt>
+        <dd className={"shown" in value && !value.scroll ? "inline" : "min-w-0"}>
+          <Value value={value} name={`${name}, requested`} />
+        </dd>
+      </div>
+    </dl>
+  );
+}
+
+function Value({ value, name }: { value: FieldValue; name: string }) {
   if ("shown" in value) {
-    return (
-      <>
-        {value.shown}
-        {value.more ? <RestOfText {...value.more} /> : null}
-      </>
-    );
+    return value.scroll ? (
+      <ScrollableValue name={name} text={value.shown} />
+    ) : <span className="whitespace-pre-wrap">{value.shown}</span>;
   }
   if ("fields" in value) {
     return (
       <div className="border-l border-border pl-2.5">
-        <Fields fields={value.fields} />
+        <Fields fields={value.fields} parentName={name} />
       </div>
     );
   }
   return (
-    <ul className="min-w-0 space-y-0.5 border-l border-border pl-2.5">
+    <ol className="min-w-0 list-decimal space-y-0.5 border-l border-border pl-6" aria-label={name}>
       {value.items.map((item, at) => (
-        <li key={at} className="min-w-0 whitespace-pre-wrap">
-          <Value value={item} />
+        <li key={at} className="min-w-0">
+          <FieldContents field={item} parentName={name} />
         </li>
       ))}
-    </ul>
+    </ol>
+  );
+}
+
+function ScrollableValue({ name, text }: { name: string; text: string }) {
+  const hint = useId();
+  return (
+    <>
+      <div
+        role="region"
+        aria-label={name}
+        aria-describedby={hint}
+        tabIndex={0}
+        className="my-1 max-h-36 min-w-0 overflow-auto rounded-md bg-background/60 px-2 py-1.5 whitespace-pre-wrap focus-visible:outline-2 focus-visible:outline-ring"
+      >
+        {text}
+      </div>
+      <p id={hint} className="mb-1 text-[11.5px]/4 text-muted-foreground">
+        Scroll to read the full value.
+      </p>
+    </>
   );
 }
 
