@@ -11,7 +11,7 @@ import { hasEmergencySearchTerms } from "./searchSafety";
    the chat on purpose: a skill's name and description are their words, so they
    get their authority and no more. */
 
-const INTRO =
+export const OWN_SKILLS_INTRO =
   "My skills. Check them against my message first. If I'm asking you to write, make or handle what one is for, your first step is load_skill with its exact name. Don't write it from memory: the format is mine. A question about the subject, or a different kind of message, uses none. If my message is also about equipment or a warranty or parts, the playbook still applies: load both in that first step. Emergencies load nothing.";
 
 /* Warm refrigeration is an emergency rule too (food safety comes first), and a
@@ -57,7 +57,7 @@ const noteLine = ({ name, description }: TurnSkill) =>
 export function ownSkillsNote(skills: readonly TurnSkill[], said: readonly string[]): string | null {
   if (said.slice(-2).some(mayBeUnsafe)) return null;
   const lines = skills.filter((skill) => !findBuiltinSkill(skill.name) && !(skill.mentioned && skill.instructions)).map(noteLine);
-  return lines.length > 0 ? ["<my_skills>", INTRO, ...lines, "</my_skills>"].join("\n") : null;
+  return lines.length > 0 ? ["<my_skills>", OWN_SKILLS_INTRO, ...lines, "</my_skills>"].join("\n") : null;
 }
 
 /** The same messages, with the reminder ahead of the latest one from the person. */

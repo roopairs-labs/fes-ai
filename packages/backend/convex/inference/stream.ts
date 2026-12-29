@@ -154,7 +154,7 @@ import { findMcpServer, resolveMcpServerConfigs, type SkippedMcpServer } from ".
 import { createExaAnswerTool } from "./search";
 import { findBuiltinSkill, withBuiltinSkills } from "../builtinSkills";
 import { createLoadSkillTool, LOAD_SKILL_NAME } from "./skills";
-import { oneLine, ownSkillsNote, withOwnSkillsNote } from "./ownSkillsNote";
+import { OWN_SKILLS_INTRO, oneLine, ownSkillsNote, withOwnSkillsNote } from "./ownSkillsNote";
 import { createWebFetchTool } from "./webFetch";
 import { createWeatherTool, type WeatherPhasePayload } from "./weather";
 import { resolveWeatherUnits } from "./openMeteo";
@@ -2988,6 +2988,8 @@ export async function runAssistantTurn(
           modelMessages = withApprovedResult(modelMessages, approvedCall, result);
         }
         ownWords.hearMessages(modelMessages, approvedCall?.integration);
+        // Our sentences only: the lines naming their skills are their words.
+        if (skillsNote) ownWords.hear(OWN_SKILLS_INTRO);
 
         const result = streamText({
           model: replyModel.model,

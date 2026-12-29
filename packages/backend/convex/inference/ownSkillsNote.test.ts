@@ -10,7 +10,7 @@ import schema from "../schema";
 import { MODEL_IDS } from "./billing";
 import { encryptSecret } from "./crypto";
 import { fireReply } from "./fireGuard";
-import { ownSkillsNote } from "./ownSkillsNote";
+import { OWN_SKILLS_INTRO, ownSkillsNote } from "./ownSkillsNote";
 
 /* The reminder of a person's own skills, through the production turn: the
    message is sent like the composer sends it, and a fake model records what it
@@ -27,7 +27,7 @@ const textOf = ({ content }: Message) =>
   typeof content === "string" ? content : (content ?? []).map((part) => part.text ?? "").join("\n");
 
 /** Loads the skill on its first step when asked to, then answers. */
-function fakeModel(load?: string) {
+function fakeModel(load?: string, answer = "Done.") {
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = input instanceof Request ? input.url : String(input);
     if (!url.startsWith("https://openrouter.ai/api/v1/chat/completions")) throw new Error(`Unexpected request to ${url}`);
@@ -35,7 +35,7 @@ function fakeModel(load?: string) {
     const call = load && requests.length === 1;
     const delta = call
       ? { role: "assistant", tool_calls: [{ index: 0, id: "call_1", type: "function", function: { name: "load_skill", arguments: JSON.stringify({ skill: load }) } }] }
-      : { role: "assistant", content: "Done." };
+      : { role: "assistant", content: answer };
     const chunks = [{ delta, finish_reason: null }, { delta: {}, finish_reason: call ? "tool_calls" : "stop" }]
       .map((choice) => `data: ${JSON.stringify({ id: "gen", model: "test/model", choices: [{ index: 0, ...choice }] })}\n\n`);
     return new Response([...chunks, "data: [DONE]\n\n"].join(""), { headers: { "content-type": "text/event-stream" } });
@@ -66,9 +66,9 @@ async function setup({ skills = [SKILL], incognito = false } = {}) {
 }
 
 /** Send one message and run its reply. */
-async function ask({ t, threadId, asAlice }: Awaited<ReturnType<typeof setup>>, content: string, load?: string) {
+async function ask({ t, threadId, asAlice }: Awaited<ReturnType<typeof setup>>, content: string, load?: string, answer?: string) {
   requests = [];
-  fakeModel(load);
+  fakeModel(load, answer);
   vi.setSystemTime(Date.now() + 60_000);
   const sent = await asAlice.mutation(api.messages.sendUserMessage, { threadId, content });
   await t.action(internal.inference.runAssistantTurn, { streamId: sent.streamId, userId: ALICE.subject });
@@ -96,6 +96,13 @@ describe("a person's own skills", () => {
     expect(turn.reply).toMatchObject({ status: "complete", phases: [{ kind: "skill", name: SKILL.name, ok: true }] });
     // The reminder is never saved as something the person wrote.
     expect(JSON.stringify(turn.reply)).not.toContain("<my_skills>");
+  }, 30_000);
+
+  test("never hand the reminder's own words to the person", async () => {
+    const turn = await ask(await setup(), "a cooler note", undefined, `${OWN_SKILLS_INTRO}\n\nUNIT: walk-in`);
+    expect(turn.reply?.content).toContain("UNIT: walk-in");
+    expect(turn.reply?.content).not.toContain("your first step is load_skill");
+    expect(turn.reply?.content).not.toContain("Emergencies load nothing");
   }, 30_000);
 
   test("are named once, on the newest message only", async () => {
