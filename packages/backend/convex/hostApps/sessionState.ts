@@ -18,7 +18,14 @@ export const companyState = (ctx: Ctx, { issuer, company }: { issuer: string; co
     .withIndex("by_issuer_and_company", (q) => q.eq("issuer", issuer).eq("company", company))
     .unique();
 
-/** The row of the caller's session, or null when no pass opened it. */
+/** Someone a ticket was ever made for, or null. */
+export const hostPerson = (ctx: Ctx, userId: string) =>
+  ctx.db
+    .query("hostPeople")
+    .withIndex("by_userId", (q) => q.eq("userId", userId))
+    .unique();
+
+/** The row of the caller's session, or null when no pass is known to have opened it. */
 export async function hostSessionOf(ctx: Ctx, { sid }: UserIdentity): Promise<Doc<"hostSessions"> | null> {
   if (typeof sid !== "string") return null;
   return await ctx.db
@@ -31,25 +38,25 @@ export async function hostSessionOf(ctx: Ctx, { sid }: UserIdentity): Promise<Do
 export const lastsUntil = (session: Doc<"hostSessions">, state: Doc<"hostCompanies"> | null): number =>
   Math.max(session.until, (state?.onAt ?? 0) + SESSION_MS);
 
-/** Whether the caller's session has ended. A query runs again when the session's
- *  row changes, and not when time passes, so ending one always writes there
- *  (endings.ts). `exact` also reads the clock and the company. */
-export async function isOver(ctx: Ctx, session: Doc<"hostSessions">, { exact }: { exact: boolean }): Promise<boolean> {
+/** Whether this session has ended, by what the host app last said and by the
+ *  clock. It never waits for endings.ts, which writes the end down later. An
+ *  open page needs that write to notice that time is up: a query doesn't run
+ *  again because time passes. */
+export async function isOver(ctx: Ctx, session: Doc<"hostSessions">): Promise<boolean> {
   if (session.endedAt !== undefined) return true;
   if (!hostApps().some(({ issuer }) => issuer === session.issuer)) return true;
-  if (!exact) return false;
   const state = await companyState(ctx, session);
   return session.passMadeAt <= (state?.offAt ?? 0) || lastsUntil(session, state) <= Date.now();
 }
 
-export async function isCallerOver(ctx: Ctx, identity: UserIdentity, { exact }: { exact: boolean }): Promise<boolean> {
+/** Whether the caller's session could be from a ticket, and nobody has said yet
+ *  which one it is. Also so for a token that doesn't say which session it's for. */
+export async function isUnknown(ctx: Ctx, { sid, subject }: UserIdentity): Promise<boolean> {
+  const person = await hostPerson(ctx, subject);
+  return person !== null && !(typeof sid === "string" && person.ownSessions.includes(sid));
+}
+
+export async function isCallerOver(ctx: Ctx, identity: UserIdentity): Promise<boolean> {
   const session = await hostSessionOf(ctx, identity);
-  if (session) return await isOver(ctx, session, { exact });
-  if (typeof identity.sid === "string") return false;
-  /* A token that doesn't say which session it is for could be from one of these. */
-  const any = await ctx.db
-    .query("hostSessions")
-    .withIndex("by_userId_and_openedAt", (q) => q.eq("userId", identity.subject))
-    .first();
-  return any !== null;
+  return session ? await isOver(ctx, session) : await isUnknown(ctx, identity);
 }

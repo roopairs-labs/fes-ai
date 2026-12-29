@@ -5,17 +5,46 @@ import type { Doc } from "../_generated/dataModel";
 import { mutation, type MutationCtx, type QueryCtx } from "../_generated/server";
 import { membershipError } from "../membership/guard";
 import { hostApps } from "./config";
-import { hostSessionOf, isOver } from "./sessionState";
+import { hostPerson, hostSessionOf, isOver, isUnknown } from "./sessionState";
 
-/* Ties a sign-in that a pass opened to the Clerk session that came out of it.
-   The page does this at once (begin). Clerk's own word that a session was made
-   does it too (noticeNew), so a page that keeps quiet about it gains nothing. */
+/* Tells a session that a pass opened from the person's own. Clerk doesn't say how
+   a session was made, so from their first ticket on, each one has to be known:
 
-/** How long Clerk takes the ticket: TICKET_SECONDS in the web app's
- *  lib/host-app/ticket-cookie.ts. */
-const TICKET_MS = 120_000;
+   - The ones they had before the ticket are their own (expectTicket).
+   - The one the ticket made is tied to it by the page, at once (begin).
+   - Clerk's webhook tells us of every other one (noticeNew).
+
+   Until then it is refused (sessionState.ts), so a page that keeps quiet about
+   its session gains nothing. */
+
+/** How long after expectTicket a session can still come from the ticket: the 30
+ *  seconds our web app lets Clerk take to make it, and the 120 it lasts
+ *  (lib/host-app/ticket-cookie.ts there). */
+const TICKET_MS = 150_000;
 /** Clerk's clock and ours may differ by this much. */
 const CLOCK_MS = 10_000;
+const MAX_SESSIONS = 500;
+
+/** Our web app calls this before it has Clerk make the ticket, with the sessions
+ *  Clerk says the person has. It works once for each used pass. The browser
+ *  hears of `arrival` only later. Whoever trades a pass here by themselves gets
+ *  no ticket, and can't make a session count as their own that didn't before. */
+export const expectTicket = mutation({
+  args: { arrival: v.id("hostSessions"), sessionIds: v.array(v.string()) },
+  returns: v.boolean(),
+  handler: async (ctx, { arrival: arrivalId, sessionIds }) => {
+    const arrival = await ctx.db.get(arrivalId);
+    if (!arrival || arrival.ticketAt !== undefined || sessionIds.length > MAX_SESSIONS) return false;
+    if (await isOver(ctx, arrival)) return false;
+    await ctx.db.patch(arrivalId, { ticketAt: Date.now() });
+
+    const { userId } = arrival;
+    const person = await hostPerson(ctx, userId);
+    if (!person) await ctx.db.insert("hostPeople", { userId, ownSessions: sessionIds });
+    else await ctx.db.patch(person._id, { ownSessions: person.ownSessions.filter((id) => sessionIds.includes(id)) });
+    return true;
+  },
+});
 
 /** `fresh`: the ticket has just made this session. Otherwise the person was
  *  signed in already, and the answer says whether that session can stay. */
@@ -28,7 +57,7 @@ export const begin = mutation({
     const { sid } = identity;
     const arrival = await ctx.db.get(arrivalId);
     if (!arrival || arrival.userId !== identity.subject || typeof sid !== "string") return "refused";
-    if (await isOver(ctx, arrival, { exact: true })) return "refused";
+    if (arrival.ticketAt === undefined || (await isOver(ctx, arrival))) return "refused";
 
     const current = await hostSessionOf(ctx, identity);
     if (fresh && !current) {
@@ -40,7 +69,7 @@ export const begin = mutation({
     if (!current) return "ready";
     if (current._id === arrivalId) return "ready";
     const isSame = current.issuer === arrival.issuer && current.company === arrival.company;
-    if (!isSame || (await isOver(ctx, current, { exact: true }))) return "sign in again";
+    if (!isSame || (await isOver(ctx, current))) return "sign in again";
     await ctx.db.patch(current._id, {
       passMadeAt: Math.max(current.passMadeAt, arrival.passMadeAt),
       until: Math.max(current.until, arrival.until),
@@ -49,18 +78,23 @@ export const begin = mutation({
   },
 });
 
-/** The app whose session the caller had, now that it has ended. */
-export async function endedHostApp(ctx: QueryCtx): Promise<string | null> {
+/** Why the caller's session doesn't count, when that has to do with a host app:
+ *  it has ended, or we haven't heard yet whose it is. */
+export async function hostSessionProblem(
+  ctx: QueryCtx,
+): Promise<{ endedHostApp: string } | { checkingSession: true } | null> {
   const identity = await ctx.auth.getUserIdentity();
-  const session = identity && (await hostSessionOf(ctx, identity));
-  if (!session || !(await isOver(ctx, session, { exact: false }))) return null;
-  return hostApps().find(({ issuer }) => issuer === session.issuer)?.name ?? "the app you came from";
+  if (!identity) return null;
+  const session = await hostSessionOf(ctx, identity);
+  if (!session) return (await isUnknown(ctx, identity)) ? { checkingSession: true } : null;
+  if (!(await isOver(ctx, session))) return null;
+  const app = hostApps().find(({ issuer }) => issuer === session.issuer);
+  return { endedHostApp: app?.name ?? "the app you came from" };
 }
 
 /** Clerk says that this person has a new session. One made while a ticket of
- *  theirs could still be used counts as opened by it. Clerk doesn't say how a
- *  session was made, so that also takes in a sign-in of their own during those
- *  two minutes. */
+ *  theirs could still be used counts as opened by it, which also takes in a
+ *  sign-in of their own during those minutes. Any other is their own. */
 export async function noticeNew(
   ctx: MutationCtx,
   { sessionId, userId, createdAt }: { sessionId: string; userId: string; createdAt: number },
@@ -72,17 +106,24 @@ export async function noticeNew(
   if (known) return;
   const arrival = await ctx.db
     .query("hostSessions")
-    .withIndex("by_userId_and_openedAt", (q) =>
+    .withIndex("by_userId_and_ticketAt", (q) =>
       q
         .eq("userId", userId)
-        .gte("openedAt", createdAt - TICKET_MS - CLOCK_MS)
-        .lte("openedAt", createdAt + CLOCK_MS),
+        .gte("ticketAt", createdAt - TICKET_MS - CLOCK_MS)
+        .lte("ticketAt", createdAt + CLOCK_MS),
     )
     .order("desc")
     .first();
-  if (!arrival) return;
+  if (!arrival) return await keepAsOwn(ctx, userId, sessionId);
   if (arrival.sessionId === undefined) await ctx.db.patch(arrival._id, { sessionId });
   else await openAnother(ctx, arrival, sessionId);
+}
+
+/** Only someone who has had a ticket needs this. */
+async function keepAsOwn(ctx: MutationCtx, userId: string, sessionId: string): Promise<void> {
+  const person = await hostPerson(ctx, userId);
+  if (!person || person.ownSessions.includes(sessionId)) return;
+  await ctx.db.patch(person._id, { ownSessions: [...person.ownSessions, sessionId].slice(-MAX_SESSIONS) });
 }
 
 async function openAnother(

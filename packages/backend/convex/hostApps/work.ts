@@ -25,7 +25,7 @@ export async function markWork(ctx: MutationCtx, work: string, from?: string): P
 /** The session that started this and has ended since, or null. */
 export async function endedSessionOf(ctx: Pick<QueryCtx, "db">, work: string): Promise<Doc<"hostSessions"> | null> {
   const session = await startedBy(ctx, work);
-  return session && (await isOver(ctx, session, { exact: true })) ? session : null;
+  return session && (await isOver(ctx, session)) ? session : null;
 }
 
 export { startedBy as hostSessionBehind };

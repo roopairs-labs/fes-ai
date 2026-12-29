@@ -12,6 +12,8 @@ const DANA = { status: "accepted", userId: "user_dana", app: "Acme Jobs", arriva
 const OFFER = { userId: "user_dana", app: "Acme Jobs", arrival: "arrival_1" };
 
 let answer: object;
+/** Whether our backend lets a ticket be made. */
+let expected: boolean;
 let sent: { path: string; args: unknown[] }[];
 let minted: unknown[];
 let createSignInToken: () => Promise<{ token: string }>;
@@ -20,6 +22,9 @@ const clerkServer = { ...(await import("@clerk/nextjs/server")) };
 mock.module("@clerk/nextjs/server", () => ({
   ...clerkServer,
   clerkClient: async () => ({
+    sessions: {
+      getSessionList: async ({ status }: { status: string }) => ({ data: [{ id: `sess_${status}` }], totalCount: 1 }),
+    },
     signInTokens: {
       createSignInToken(params: unknown) {
         minted.push(params);
@@ -35,8 +40,9 @@ const warn = spyOn(console, "warn").mockImplementation(() => {});
 process.env.NEXT_PUBLIC_CONVEX_URL = "https://backend.fes.test";
 globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   expect(String(input)).toBe("https://backend.fes.test/api/mutation");
-  sent.push(JSON.parse(String(init?.body)));
-  return Response.json({ status: "success", value: answer });
+  const call = JSON.parse(String(init?.body));
+  sent.push(call);
+  return Response.json({ status: "success", value: call.path === "hostApps/sessions:expectTicket" ? expected : answer });
 }) as typeof fetch;
 
 const { POST } = await import("./route");
@@ -44,6 +50,7 @@ const ticket = await import("./ticket/route");
 
 beforeEach(() => {
   answer = DANA;
+  expected = true;
   sent = [];
   minted = [];
   createSignInToken = async () => ({ token: TICKET });
@@ -65,7 +72,10 @@ const passSent = () => (sent[0]!.args[0] as { pass: string }).pass;
 
 test("an accepted pass becomes a ticket for that account, in a cookie no script can read", async () => {
   const response = await post();
-  expect(sent[0]!.args).toEqual([{ pass: PASS, origin: ACME }]);
+  expect(sent.map(({ args }) => args[0])).toEqual([
+    { pass: PASS, origin: ACME },
+    { arrival: "arrival_1", sessionIds: ["sess_active", "sess_pending"] },
+  ]);
   expect(minted).toEqual([{ userId: "user_dana", expiresInSeconds: 120 }]);
   expect([response.status, response.headers.get("location")]).toEqual([303, "/host-sign-in/open"]);
   expect(response.headers.get("cache-control")).toBe("no-store");
@@ -110,6 +120,19 @@ test("a refused pass gets no ticket", async () => {
     expect(response.headers.get("set-cookie")).toBeNull();
   }
   expect(minted).toEqual([]);
+});
+
+test("no ticket is made unless our backend expects it, and one that took too long isn't used", async () => {
+  expected = false;
+  expect((await post()).headers.get("location")).toBe("/host-sign-in/open?refused=yes");
+  expect(minted).toEqual([]);
+
+  expected = true;
+  const clock = spyOn(performance, "now").mockImplementation(() => minted.length * 30_000);
+  const late = await post();
+  clock.mockRestore();
+  expect(minted).toHaveLength(1);
+  expect([late.headers.get("location"), late.headers.get("set-cookie")]).toEqual(["/host-sign-in/open?refused=yes", null]);
 });
 
 test("anything but a small form with a pass counts as an empty pass", async () => {

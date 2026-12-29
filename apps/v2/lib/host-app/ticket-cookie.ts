@@ -6,6 +6,9 @@ import type { Id } from "@whirl/backend/convex/_generated/dataModel";
 /** How long someone has to answer when another account is signed in. Clerk stops
  *  taking the ticket at the same moment. */
 export const TICKET_SECONDS = 120;
+/** A ticket that took longer to make is thrown away. Convex counts on both: a
+ *  session made after them isn't from the ticket (hostApps/sessions.ts). */
+export const MAKE_TICKET_MS = 30_000;
 
 export type WaitingTicket = {
   /** Gone once the page has taken it. */

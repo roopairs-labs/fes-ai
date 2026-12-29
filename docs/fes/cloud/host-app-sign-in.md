@@ -30,8 +30,10 @@ turn on:
   those no pass works, and someone who has tried a pass is refused in their own
   sessions too, because the two can't be told apart. To check, look at a token
   the web app sends to Convex: it has to have a `sid`.
-- **The webhook also gets `session.created`.** It is how we learn of a session
-  whose page didn't say that a pass opened it.
+- **The webhook also gets `session.created`.** Once someone has come in with a
+  pass, a new session of theirs is refused until we know whose it is, and the
+  webhook is how we learn that a sign-in was their own. Without it they can't
+  sign in by themselves any more.
 
 ## Registering an app
 
@@ -110,11 +112,14 @@ header.
 2. `packages/backend/convex/hostApps/signIn.ts` checks the signature, the origin,
    the address and the times, before it reads anything. Then, in one
    transaction, it marks the pass as used and looks for the link and the seat.
-3. The web app has Clerk make a sign-in token for that account. Clerk takes it
-   once, within two minutes. This is Clerk's documented way to start a session
-   for an existing user from a server.
+3. The web app asks Clerk which sessions the person has now and tells Convex.
+   Those stay their own. Then it has Clerk make a sign-in token for that account.
+   Clerk takes it once, within two minutes. This is Clerk's documented way to
+   start a session for an existing user from a server.
 4. The browser goes on to `/host-sign-in/open` with nothing in the address. The
    token waits in a cookie that no script can read, until that page uses it.
+5. That page ties the new session to the pass. Until it has, or Clerk's webhook
+   has, Convex refuses the session.
 
 Someone with a second factor still has to enter it, on the usual sign-in page.
 
@@ -183,6 +188,6 @@ says that AI is off in the app each time it is asked.
 
 ### What it can't tell
 
-Clerk doesn't say how a session was made. So a sign-in of the person's own within
-two minutes of a pass, from which no page has reported, counts as the app's and
-ends with it. They can sign in again.
+Clerk doesn't say how a session was made. So when the person signs in by
+themselves within about three minutes of a pass, that session counts as the
+app's too, and ends with it. They can sign in again after that.

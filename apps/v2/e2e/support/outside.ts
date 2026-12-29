@@ -11,7 +11,7 @@ import type { ReadableStream as WebStream } from "node:stream/web";
 
 import { answerClerk, sessionToken } from "./clerk";
 import { answerAutumn, billingFixture, setBillingFixture } from "./autumn";
-import { answerClerkApi, useTicket } from "./clerk-api";
+import { answerClerkApi, startSession, useTicket } from "./clerk-api";
 import { clerkScript } from "./clerk-browser";
 import { answerComposio, askedOfComposio, COMPOSIO_HOST } from "./composio";
 import { answerDirectory } from "./directory";
@@ -129,6 +129,9 @@ async function answerPageOrTest(request: Request): Promise<Response> {
       const person = [...people.values()].find(({ id }) => id === userId);
       return person ? Response.json(person) : new Response("This ticket is used up or too old.", { status: 422 });
     }
+    case "POST /sessions":
+      startSession(await request.json());
+      return new Response(null, { status: 204 });
     case "GET /host-app":
       return await hostAppPage(url);
     case "POST /host-app/passes":

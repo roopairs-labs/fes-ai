@@ -22,6 +22,9 @@ export type AccessMe = {
   /** The host app their session came from, once that has ended. Our backend then
    *  counts them as signed out. */
   endedHostApp?: string;
+  /** They have come from a host app before, and our backend hasn't heard from
+   *  Clerk yet that this new session is their own. */
+  checkingSession?: boolean;
   mode: AccessMode;
   platformAdmin?: boolean;
   member: null | {
@@ -71,7 +74,7 @@ export function accessGate(
     timedOut = false,
   }: { authLoading?: boolean; failed?: boolean; timedOut?: boolean } = {},
 ): GateState {
-  if (me === undefined || authLoading) return failed || timedOut ? "error" : "loading";
+  if (me === undefined || authLoading || me.checkingSession) return failed || timedOut ? "error" : "loading";
   if (me.mode === "public") return "open";
   if (!me.signedIn) return "sign_in";
   if (me.member) return "open";

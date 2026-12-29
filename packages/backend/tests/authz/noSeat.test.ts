@@ -38,7 +38,8 @@ const OPEN: Readonly<Record<string, string | Readonly<Record<Caller, string>>>> 
     invited: "ok (data)",
     removed: "ok (data)",
   },
-  // No host app is registered, and it says no more than that.
+  // No host app is registered, and neither says more than that.
+  "hostApps/sessions:expectTicket": "ok (data)",
   "hostApps/signIn:redeem": "ok (data)",
   "integrationStore:listStore": "ok (empty)",
   // Someone invited is told where and by whom, and someone removed where their seat was.

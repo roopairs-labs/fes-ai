@@ -32,8 +32,8 @@ export const hostAppTables = {
     company: v.string(),
     hostUserId: v.string(),
     userId: v.string(),
-    /** When the pass was used here. Clerk's ticket works from then on. */
-    openedAt: v.number(),
+    /** When we were about to have Clerk make the ticket. Unset, there is none. */
+    ticketAt: v.optional(v.number()),
     /** When the host app made its last pass for this session. */
     passMadeAt: v.number(),
     /** It ends then, unless the host app says that AI is still on. */
@@ -44,9 +44,17 @@ export const hostAppTables = {
     endedWhy: v.optional(v.string()),
   })
     .index("by_sessionId", ["sessionId"])
-    .index("by_userId_and_openedAt", ["userId", "openedAt"])
+    .index("by_userId_and_ticketAt", ["userId", "ticketAt"])
     .index("by_userId_and_endedAt", ["userId", "endedAt"])
     .index("by_issuer_and_company_and_endedAt", ["issuer", "company", "endedAt"]),
+
+  /** Everyone a ticket was ever made for. Any session of theirs that is neither
+   *  in here nor in hostSessions could be from a ticket, so it is refused. */
+  hostPeople: defineTable({
+    userId: v.string(),
+    /** Clerk's ids for the sessions that are known to be their own. */
+    ownSessions: v.array(v.string()),
+  }).index("by_userId", ["userId"]),
 
   /** What a session from a host app has started that can still be going when it
    *  ends: a reply (its stream, or its message in a locked chat), a queued

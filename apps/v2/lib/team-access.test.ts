@@ -38,6 +38,14 @@ describe("access gate", () => {
     expect(accessGate(me({ mode: "public", member }))).toBe("open");
   });
 
+  test("a session we haven't heard about yet waits, but not past the limit", () => {
+    for (const mode of ["public", "invite_only"] as const) {
+      const checking = me({ mode, signedIn: false, checkingSession: true });
+      expect(accessGate(checking)).toBe("loading");
+      expect(accessGate(checking, { timedOut: true })).toBe("error");
+    }
+  });
+
   test("invite only: signed out sees sign in, non-member sees request access, member gets in", () => {
     expect(accessGate(me({ signedIn: false }))).toBe("sign_in");
     expect(accessGate(me({}))).toBe("request_access");

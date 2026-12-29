@@ -60,7 +60,7 @@ export const redeem = mutation({
 
     const { userId } = link;
     const until = issuedAt + SESSION_MS;
-    const session = { issuer, company, hostUserId, userId, openedAt: now, passMadeAt: issuedAt, until };
+    const session = { issuer, company, hostUserId, userId, passMadeAt: issuedAt, until };
     const arrival = await ctx.db.insert("hostSessions", session);
     await ctx.scheduler.runAt(until, internal.hostApps.endings.endIfNotRenewed, { hostSessionId: arrival });
     return { status: "accepted" as const, userId, app: app.name, arrival };

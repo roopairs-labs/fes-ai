@@ -46,12 +46,23 @@ const passAt = (at: number, company = COMPANY) =>
 const redeem = async (chat: Chat, pass: string) =>
   await chat.t.mutation(api.hostApps.signIn.redeem, { pass, origin: THERE });
 
-/** Opens FES AI from Acme Jobs, in a new session. */
-async function open(chat: Chat, sid: string, { at = Date.now(), company = COMPANY } = {}) {
+const expectTicket = (chat: Chat, arrival: Id<"hostSessions">, sessionIds: string[]) =>
+  chat.t.mutation(api.hostApps.sessions.expectTicket, { arrival, sessionIds });
+
+/** Trades a pass for a ticket, as our web app does. Clerk says that Alice is
+ *  also signed in by herself. */
+async function getTicket(chat: Chat, { at = Date.now(), company = COMPANY } = {}) {
   const answer = await redeem(chat, await passAt(at, company));
   if (answer.status !== "accepted") throw new Error(`The pass was ${answer.status}.`);
-  expect(await as(chat, sid).mutation(api.hostApps.sessions.begin, { arrival: answer.arrival, fresh: true })).toBe("ready");
+  expect(await expectTicket(chat, answer.arrival, ["sess_own"])).toBe(true);
   return answer.arrival;
+}
+
+/** Opens FES AI from Acme Jobs, in a new session. */
+async function open(chat: Chat, sid: string, options?: { at?: number; company?: string }) {
+  const arrival = await getTicket(chat, options);
+  expect(await as(chat, sid).mutation(api.hostApps.sessions.begin, { arrival, fresh: true })).toBe("ready");
+  return arrival;
 }
 
 /** A chat in a session from Acme Jobs. Its pass was made five seconds ago, so
@@ -108,6 +119,18 @@ describe("after AI is turned off, the old session", () => {
     }
     expect(await chat.as.query(api.membership.access.me, {})).toMatchObject({ signedIn: false, endedHostApp: "Acme Jobs" });
     expect(await chat.messages()).toEqual(before);
+  });
+
+  test("is refused at once, before anything has been cleaned up", async () => {
+    const { chat, arrival } = await hostChat();
+    expect(await post(chat, await signNotice("off"))).toBe(200);
+    expect((await rowOf(chat, arrival))!.endedAt).toBeUndefined();
+    expect(await isIn(chat, "sess_acme")).toBe(false);
+    /* What every action asks before it does anything. */
+    expect(await as(chat, "sess_acme").query(internal.membership.guard.resolveForAction, {})).toBeNull();
+    expect(await as(chat, "sess_own").query(internal.membership.guard.resolveForAction, {})).not.toBeNull();
+    await chat.settled();
+    expect((await rowOf(chat, arrival))!.endedWhy).toBe("AI turned off");
   });
 
   test("is the only one that ends", async () => {
@@ -207,10 +230,11 @@ describe("notices", () => {
     try {
       expect(await isIn(chat, "sess_acme")).toBe(true);
       vi.setSystemTime(until);
-      /* A write is refused by the clock alone, before anything has run. */
+      /* By the clock alone, before anything has run. */
+      expect(await isIn(chat, "sess_acme")).toBe(false);
       await expect(send(chat, "sess_acme")).rejects.toThrow(SIGNED_OUT);
       await chat.t.mutation(internal.hostApps.endings.endIfNotRenewed, { hostSessionId: arrival });
-      expect(await isIn(chat, "sess_acme")).toBe(false);
+      expect((await rowOf(chat, arrival))!.endedWhy).toBe("not renewed");
     } finally {
       vi.useRealTimers();
     }
@@ -262,8 +286,7 @@ describe("notices", () => {
     const early = await passAt(Date.now() - 4 * SECOND);
     await tell(chat, "off", { at: Date.now() - 2 * SECOND });
     expect(await redeem(chat, early)).toEqual({ status: "refused" });
-    const answer = await redeem(chat, await passAt(Date.now()));
-    const { arrival } = answer as { arrival: Id<"hostSessions"> };
+    const arrival = await getTicket(chat);
     expect(await chat.as.mutation(api.hostApps.sessions.begin, { arrival, fresh: false })).toBe("sign in again");
     expect(await as(chat, "sess_new").mutation(api.hostApps.sessions.begin, { arrival, fresh: true })).toBe("ready");
     expect(await isIn(chat, "sess_new")).toBe(true);
@@ -335,9 +358,13 @@ describe("which session a pass opened", () => {
 
   test("a page that never says so gains nothing: Clerk tells us", async () => {
     const { chat } = await hostChat();
-    expect(await redeem(chat, await passAt(Date.now() - 4 * SECOND))).toMatchObject({ status: "accepted" });
-    await created(chat, "sess_quiet");
-    await created(chat, "sess_quieter");
+    await getTicket(chat, { at: Date.now() - 4 * SECOND });
+    for (const sid of ["sess_quiet", "sess_quieter"]) {
+      expect(await isIn(chat, sid)).toBe(false);
+      expect(await as(chat, sid).query(api.membership.access.me, {})).toMatchObject({ signedIn: false, checkingSession: true });
+      await created(chat, sid);
+      expect(await isIn(chat, sid)).toBe(true);
+    }
     await tell(chat, "off");
     expect(await isIn(chat, "sess_quiet")).toBe(false);
     expect(await isIn(chat, "sess_quieter")).toBe(false);
@@ -345,6 +372,7 @@ describe("which session a pass opened", () => {
 
   test("their own sign-in at another time stays their own", async () => {
     const { chat } = await hostChat();
+    expect(await isIn(chat, "sess_later")).toBe(false);
     await created(chat, "sess_yesterday", Date.now() - 24 * 60 * 60 * SECOND);
     await created(chat, "sess_later", Date.now() + 10 * 60 * SECOND);
     await tell(chat, "off");
@@ -354,7 +382,7 @@ describe("which session a pass opened", () => {
 
   test("someone who had signed in by themselves keeps that session as it was", async () => {
     const { chat } = await hostChat();
-    const { arrival } = (await redeem(chat, await passAt(Date.now() - 4 * SECOND))) as { arrival: Id<"hostSessions"> };
+    const arrival = await getTicket(chat, { at: Date.now() - 4 * SECOND });
     expect(await as(chat, "sess_own").mutation(api.hostApps.sessions.begin, { arrival, fresh: false })).toBe("ready");
     await tell(chat, "off");
     expect(await isIn(chat, "sess_own")).toBe(true);
@@ -362,10 +390,30 @@ describe("which session a pass opened", () => {
 
   test("nobody else can take it, and a token that doesn't name its session is refused", async () => {
     const { chat } = await hostChat();
-    const { arrival } = (await redeem(chat, await passAt(Date.now()))) as { arrival: Id<"hostSessions"> };
+    const arrival = await getTicket(chat);
     const bea = chat.t.withIdentity({ subject: "bea", sid: "sess_bea" });
     expect(await bea.mutation(api.hostApps.sessions.begin, { arrival, fresh: true })).toBe("refused");
     await expect(as(chat).query(api.messages.listForThread, { threadId: chat.threadId })).rejects.toThrow(SIGNED_OUT);
+  });
+
+  test("trading a pass without our web app gets nowhere", async () => {
+    const { chat } = await hostChat();
+    const { arrival } = (await redeem(chat, await passAt(Date.now()))) as { arrival: Id<"hostSessions"> };
+    /* No ticket was made for it. */
+    expect(await as(chat, "sess_new").mutation(api.hostApps.sessions.begin, { arrival, fresh: true })).toBe("refused");
+    /* A session that wasn't known before still isn't. */
+    expect(await expectTicket(chat, arrival, ["sess_own", "sess_unknown"])).toBe(true);
+    expect(await isIn(chat, "sess_unknown")).toBe(false);
+    expect(await isIn(chat, "sess_own")).toBe(true);
+    expect(await expectTicket(chat, arrival, [])).toBe(false);
+    expect(await isIn(chat, "sess_own")).toBe(true);
+  });
+
+  test("someone who never had a ticket isn't asked which session it is", async () => {
+    const chat = await gmailChat();
+    expect(await isIn(chat, "sess_any")).toBe(true);
+    await read(chat, "sess_any");
+    await as(chat).query(api.messages.listForThread, { threadId: chat.threadId });
   });
 
   test("removing the link ends it", async () => {

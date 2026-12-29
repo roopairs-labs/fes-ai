@@ -152,7 +152,7 @@ function isMutationCtx(ctx: DbCtx): ctx is MutationCtx {
 export async function signedInIdentity(ctx: AnyCtx): Promise<UserIdentity | null> {
   const identity = await ctx.auth.getUserIdentity();
   if (!identity || identity.sts === "pending" || identity.act != null) return null;
-  if (!isActionCtx(ctx) && (await isCallerOver(ctx, identity, { exact: isMutationCtx(ctx) }))) return null;
+  if (!isActionCtx(ctx) && (await isCallerOver(ctx, identity))) return null;
   return identity;
 }
 

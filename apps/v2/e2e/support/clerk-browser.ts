@@ -54,7 +54,9 @@ function clerkInPage(outside: string, cookie: string) {
     },
     async finalize() {
       /* Every sign-in is a session of its own. */
-      found = { ...found, sessionId: `sess_${crypto.randomUUID()}` };
+      const sessionId = `sess_${crypto.randomUUID()}`;
+      await fetch(`${outside}/sessions`, { method: "POST", body: JSON.stringify({ userId: found.id, sessionId }) });
+      found = { ...found, sessionId };
       remember(found);
       show(signedIn(found));
       return { error: null };
