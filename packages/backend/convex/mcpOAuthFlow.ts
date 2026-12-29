@@ -8,7 +8,8 @@ import {
   type MutationCtx,
 } from "./_generated/server";
 import { decryptSecret, encryptSecret } from "./inference/crypto";
-import { hasWorkspacePaidPlan } from "./billing/entitlements";
+import { hasCapabilityAccess } from "./billing/entitlements";
+import { serverCapability } from "./inference/capabilityGates";
 import { INTEGRATIONS } from "./integrationRegistry/entries";
 import {
   answerIsFrom,
@@ -308,7 +309,7 @@ export const updateOAuthTokens = internalMutation({
 /**
  * Kick off the OAuth flow for a server: discover its authorization server,
  * register a client via DCR, and return the consent URL for the client to open.
- * Paid-only. The browser opens the URL; the provider redirects to the callback,
+ * The browser opens the URL; the provider redirects to the callback,
  * and finishOAuth does the rest.
  */
 export const startOAuth = action({
@@ -325,8 +326,11 @@ export const startOAuth = action({
     if (!server || server.userId !== customerId) {
       throw new ConvexError(SERVER_GONE);
     }
-    if (!(await hasWorkspacePaidPlan(ctx, customerId))) {
-      throw new ConvexError("MCP servers are a paid feature.");
+    const capability = serverCapability(server);
+    if (!(await hasCapabilityAccess(ctx, customerId, capability))) {
+      throw new ConvexError(capability === "connectedApps"
+        ? "Connected apps are available on paid plans."
+        : "Custom MCP servers are available on paid plans.");
     }
 
     const siteUrl = process.env.CONVEX_SITE_URL;

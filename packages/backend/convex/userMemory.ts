@@ -2,7 +2,7 @@ import { ConvexError, v } from "convex/values";
 
 import { internal } from "./_generated/api";
 import { internalQuery, type ActionCtx } from "./_generated/server";
-import { hasWorkspacePaidPlan } from "./billing/entitlements";
+import { hasCapabilityAccess } from "./billing/entitlements";
 import { LOCKED_THREAD_TITLE } from "./lockedThreads";
 import {
   isSupermemoryConfigured,
@@ -61,7 +61,7 @@ async function requireMemoryAccess(ctx: ActionCtx): Promise<{
     throw new ConvexError("Memory isn't configured on this deployment.");
   }
 
-  if (!(await hasWorkspacePaidPlan(ctx, identity.subject))) {
+  if (!(await hasCapabilityAccess(ctx, identity.subject, "memory"))) {
     throw new ConvexError("Memory is available on paid plans.");
   }
 

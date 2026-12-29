@@ -29,9 +29,15 @@ const ALL_OFF = {
   largeModels: false,
   largeUploads: false,
   compaction: false,
+  connectedApps: false,
+  customServers: false,
+  skills: false,
+  artifacts: false,
+  memory: false,
+  lockedChats: false,
 };
 
-type ModelRequest = { model: string; reasoning?: unknown; tools?: { function: { name: string } }[] };
+type ModelRequest = { model: string; messages?: unknown; reasoning?: unknown; tools?: { function: { name: string } }[] };
 
 let paid = false;
 let billingDown = false;
@@ -39,6 +45,7 @@ let modelRequests: ModelRequest[] = [];
 let summaries = 0;
 let paints = 0;
 let charged: string[] = [];
+let memoryCalls: string[] = [];
 /** Whether the model asks for a web search before it answers. */
 let searches = false;
 
@@ -108,6 +115,7 @@ beforeEach(() => {
   summaries = 0;
   paints = 0;
   charged = [];
+  memoryCalls = [];
   searches = false;
   vi.useFakeTimers();
   vi.stubEnv("FES_ACCESS_MODE", "public");
@@ -126,6 +134,10 @@ beforeEach(() => {
     if (hostname === "api.useautumn.com") return await billingHost(request);
     if (hostname === "api.exa.ai") {
       return Response.json({ answer: "From the fixture", citations: [], costDollars: { total: 0.006 } });
+    }
+    if (hostname === "api.supermemory.ai") {
+      memoryCalls.push(pathname);
+      return Response.json({});
     }
     if (pathname === "/api/v1/key") return Response.json({ data: { label: "test" } });
     if (hostname === "openrouter.ai" && pathname === "/api/v1/images") {
@@ -228,6 +240,73 @@ describe("a free person on their own key, with billing on", () => {
     expect(await ask(t, { thinking: true, search: true })).toMatchObject({ status: "complete" });
     expect(toolNames()).toContain("answerQuestion");
     expect(toolNames()).not.toContain("generateImage");
+  });
+
+  test("can create and edit HTML and React artifacts until that switch is on", async () => {
+    const t = await setup();
+    await saveOwnKey(t);
+    expect(await ask(t)).toMatchObject({ status: "complete" });
+    expect(toolNames()).toEqual(expect.arrayContaining([
+      "createInlineHtml", "createHtmlPage", "createReactArtifact", "editHtml",
+    ]));
+
+    vi.stubEnv("FES_GATE_ARTIFACTS", "on");
+    modelRequests = [];
+    expect(await ask(t)).toMatchObject({ status: "complete" });
+    for (const tool of ["createInlineHtml", "createHtmlPage", "createReactArtifact", "editHtml"]) {
+      expect(toolNames()).not.toContain(tool);
+    }
+    expect(toolNames()).toContain("load_skill");
+  });
+
+  test.each([
+    ["connectedApps", "Fixture wiring app", "Fixture parts server"],
+    ["customServers", "Fixture parts server", "Fixture wiring app"],
+    ["skills", "Fixture maintenance checklist", "Fixture wiring app"],
+  ] as const)("%s removes only its own capability from the model", async (capability, removed, kept) => {
+    const t = await setup();
+    await saveOwnKey(t);
+    await t.run(async (ctx) => {
+      const at = { createdAt: 1, updatedAt: 1 };
+      const integrationId = await ctx.db.insert("integrations", {
+        userId: "author", name: "Fixture wiring app", enabled: true, status: "approved", ...at,
+      });
+      await ctx.db.insert("mcpServers", {
+        userId: BOB.subject, name: "Fixture wiring app", url: "https://wiring.example.test/mcp",
+        enabled: true, integrationId, ...at,
+      });
+      await ctx.db.insert("mcpServers", {
+        userId: BOB.subject, name: "Fixture parts server", url: "https://parts.example.test/mcp",
+        enabled: true, ...at,
+      });
+      const skillId = await ctx.db.insert("skills", {
+        userId: "author", name: "Fixture maintenance checklist", instructions: "Give a short checklist.",
+        enabled: true, status: "approved", ...at,
+      });
+      await ctx.db.insert("skillInstalls", { userId: BOB.subject, skillId, enabled: true, ...at });
+    });
+
+    expect(await ask(t)).toMatchObject({ status: "complete" });
+    expect(JSON.stringify(modelRequests[0]?.messages)).toContain(removed);
+    close(capability);
+    modelRequests = [];
+    expect(await ask(t)).toMatchObject({ status: "complete" });
+    const prompt = JSON.stringify(modelRequests[0]?.messages);
+    expect(prompt).not.toContain(removed);
+    expect(prompt).toContain(kept);
+  });
+
+  test("memory still reaches its configured service by default, but not with its paid gate on", async () => {
+    vi.stubEnv("SUPERMEMORY_API_KEY", "fixture-only");
+    const t = await setup();
+    await saveOwnKey(t);
+    expect(await ask(t)).toMatchObject({ status: "complete" });
+    expect(memoryCalls).toContain("/v4/profile");
+
+    close("memory");
+    memoryCalls = [];
+    expect(await ask(t)).toMatchObject({ status: "complete" });
+    expect(memoryCalls).toEqual([]);
   });
 
   test("can pick the Image tier by default, and not once images is on", async () => {

@@ -5,7 +5,8 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { internalMutation, internalQuery } from "./_generated/server";
 import { mcpServerRevision } from "./agentKit/binding";
 import { decryptSecret, encryptSecret } from "./inference/crypto";
-import { hasWorkspacePaidPlan } from "./billing/entitlements";
+import { hasCapabilityAccess } from "./billing/entitlements";
+import { serverCapability } from "./inference/capabilityGates";
 import { McpCallRefusedError, mcpListTools, type McpHeader } from "./inference/mcp";
 import {
   describeMcpFailure,
@@ -622,14 +623,17 @@ export const testConnection = action({
         throw new ConvexError(SERVER_GONE_MESSAGE);
       }
     }
-    if (!(await hasWorkspacePaidPlan(ctx, customerId))) {
-      throw new ConvexError("MCP servers are a paid feature.");
-    }
     if (row?.composio !== undefined) {
       return { ok: false, toolCount: 0, tools: [], error: CONNECTOR_MESSAGE };
     }
 
     const normalizedUrl = url.trim() === row?.url ? row.url : normalizeUrl(url);
+    const capability = serverCapability(row?.url === normalizedUrl ? row : { url: normalizedUrl });
+    if (!(await hasCapabilityAccess(ctx, customerId, capability))) {
+      throw new ConvexError(capability === "connectedApps"
+        ? "Connected apps are available on paid plans."
+        : "Custom MCP servers are available on paid plans.");
+    }
     const addressChanged = row !== null && normalizedUrl !== row.url;
     const typed = normalizeHeaders(headers ?? []);
 

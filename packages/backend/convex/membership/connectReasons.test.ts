@@ -250,8 +250,9 @@ describe("pressing Connect", () => {
 
   test("says so on a plan without MCP servers", async () => {
     vi.stubEnv("AUTUMN_SECRET_KEY", "test-only-not-a-key");
+    vi.stubEnv("FES_GATE_CUSTOM_SERVERS", "on");
     const t = setup();
-    expect(await refusal(t, await addServer(t))).toBe("MCP servers are a paid feature.");
+    expect(await refusal(t, await addServer(t))).toBe("Custom MCP servers are available on paid plans.");
   });
 
   test("says so when the server was deleted", async () => {

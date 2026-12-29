@@ -351,11 +351,27 @@ function IntroAction({
   onStart: () => void;
   onLeave: () => void;
 }) {
-  const { isPaid } = useModelAccess();
+  const { isPaid, locks } = useModelAccess();
   const freeTier = useFreeTier(isPaid);
   const keyTrouble = useKeyTrouble(freeTier !== null);
-  const { openModelKey } = useView();
+  const { openModelKey, openPricing } = useView();
 
+  if (locks.lockedChats && !converting) {
+    return (
+      <>
+        <StepHint tone="warn">Replies in locked chats need a paid plan.</StepHint>
+        <Button
+          className="mt-4 h-10 w-full"
+          onClick={() => {
+            onLeave();
+            openPricing();
+          }}
+        >
+          See plans
+        </Button>
+      </>
+    );
+  }
   if (freeTier && !converting) {
     return (
       <>

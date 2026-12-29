@@ -212,12 +212,22 @@ describe("what can't work is refused, with the reason", () => {
 
   test("a test on a plan without MCP servers", async () => {
     vi.stubEnv("AUTUMN_SECRET_KEY", "test-only-not-a-key");
+    vi.stubEnv("FES_GATE_CUSTOM_SERVERS", "on");
     const t = setup();
     await seat(t);
     const sent = fakeNetwork();
     const tested = asBob(t).action(api.mcpServers.testConnection, { url: MCP_URL });
-    expect(await tested.catch(sentence)).toBe("MCP servers are a paid feature.");
+    expect(await tested.catch(sentence)).toBe("Custom MCP servers are available on paid plans.");
     expect(sent).toEqual([]);
+  });
+
+  test("billing without the custom server gate still lets a free member test a connection", async () => {
+    vi.stubEnv("AUTUMN_SECRET_KEY", "test-only-not-a-key");
+    const t = setup();
+    await seat(t);
+    fakeNetwork();
+    expect(await asBob(t).action(api.mcpServers.testConnection, { url: MCP_URL }))
+      .toMatchObject({ ok: true, toolCount: 1 });
   });
 });
 

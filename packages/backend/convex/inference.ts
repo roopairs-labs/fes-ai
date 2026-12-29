@@ -5,6 +5,7 @@ import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import { recordContextForTurn } from "./appRecords/prompt";
 import { personalUsageSource } from "./billing/usageFunding";
+import { serverCapability } from "./inference/capabilityGates";
 import {
   markAttached,
   recordFileThreads,
@@ -328,6 +329,7 @@ export const getRequestForStream = internalQuery({
           return {
             id: row._id,
             revision: await mcpServerRevision(row),
+            capability: serverCapability(row),
             ...(row.composio && "toolkit" in row.composio
               ? { preset: row.composio.toolkit.toLowerCase() }
               : {}),
@@ -363,7 +365,7 @@ export const getRequestForStream = internalQuery({
         }),
     );
 
-    // Installed skills (paid-only, like integrations): name + description
+    // Installed skills: name + description
     // only — except @mentioned ones, whose full instructions ride along so
     // the stream can preload them into the prompt. Like integration mentions,
     // a tag anywhere in the (post-compaction) history persists for the whole

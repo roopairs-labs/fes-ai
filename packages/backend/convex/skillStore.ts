@@ -9,7 +9,7 @@ import {
   type QueryCtx,
 } from "./_generated/server";
 import { findRuntimeCustomSkill } from "./customSkills";
-import { hasWorkspacePaidPlan } from "./billing/entitlements";
+import { hasCapabilityAccess } from "./billing/entitlements";
 import { isApproved } from "./integrationListing";
 import { action, assertStillAllowed, mutation, query, signedInIdentity } from "./membership/guard";
 import { isListable, MAX_LISTED_INSTALLS } from "./runtimeSkills";
@@ -137,9 +137,7 @@ export const install = action({
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new ConvexError("Not authenticated");
 
-    // Same gate as integrationStore.install: skip only when Autumn isn't
-    // configured (local dev without billing).
-    if (!(await hasWorkspacePaidPlan(ctx, identity.subject))) {
+    if (!(await hasCapabilityAccess(ctx, identity.subject, "skills"))) {
       throw new Error("Skills are a paid feature.");
     }
 

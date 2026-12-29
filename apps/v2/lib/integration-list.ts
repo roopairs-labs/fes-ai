@@ -513,15 +513,15 @@ export function ownServers(
 
 /** What the person can tag in a chat: each app and server they connected that
  *  works right now, by its saved name, which is what the chat calls it. */
-export function mentionTargets({
-  overview,
-  installed,
-  servers,
-}: Pick<IntegrationSources, "overview" | "installed" | "servers">): MentionTarget[] {
+export function mentionTargets(
+  { overview, installed, servers }: Pick<IntegrationSources, "overview" | "installed" | "servers">,
+  locks?: { connectedApps: boolean; customServers: boolean },
+): MentionTarget[] {
   const { apps } = listIntegrations({ overview, installed, servers, store: [] });
   const appOf = new Map(apps.map((app) => [app.connection?.serverId, app]));
   return (servers ?? []).flatMap((server) => {
     const app = appOf.get(server.id);
+    if (app ? locks?.connectedApps : locks?.customServers) return [];
     // Its row alone doesn't say whether the sign-in was ever finished.
     if (!app && server.fromStore) return [];
     const status =

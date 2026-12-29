@@ -22,6 +22,7 @@ import {
   UNBILLED_PLAN_STATE,
 } from "./inference/billing";
 import { toContentParts } from "./inference/attachments";
+import { capabilityGateOn } from "./inference/capabilityGates";
 import { isFreeTierTurn } from "./freeTier/policy";
 import { isClearedForLockedThread } from "./lockedPolicy";
 import { LOCKED_PAGE_OUT_OF_DATE } from "./lockedThreads";
@@ -450,7 +451,7 @@ export const streamLockedTurn = httpAction(async (ctx, request) => {
     : customer
       ? snapshotPlanState(customer)
       : await readPlanState({ autumn, customerId: billingCustomerId });
-  if (!isPaid) {
+  if (!isPaid && capabilityGateOn("lockedChats")) {
     return fail(
       "A locked chat needs a paid plan. Upgrade to use it.",
       402,
