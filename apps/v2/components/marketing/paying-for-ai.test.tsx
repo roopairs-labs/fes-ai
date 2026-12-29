@@ -51,7 +51,7 @@ describe("while no plan is on for everyone", () => {
   test.each<{ aiPlans?: string[] }>([{ aiPlans: [] }, {}])("with %j there is no page, no sitemap entry and no menu link", async (features: { aiPlans?: string[] }) => {
     backendSays(features);
     await expect(PayingForAiPage()).rejects.toMatchObject({ digest: "NEXT_HTTP_ERROR_FALLBACK;404" });
-    expect(await generateMetadata()).toEqual({ title: { absolute: "Page not found · FES AI" } });
+    expect(await generateMetadata()).toEqual({});
     expect(await listed()).toBe(false);
     expect(await menu()).not.toContain("Paying for AI");
   });

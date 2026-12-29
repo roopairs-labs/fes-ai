@@ -48,20 +48,30 @@ test.describe("with AI plans off", () => {
     await expect(page.locator(`a[href="${PATH}"]`)).toHaveCount(0);
   });
 
-  test("the page is the same 404 as any address the app doesn't have", async ({ page }) => {
-    const shown = async (path: string) => {
-      const response = await page.goto(path);
-      await expect(page.getByRole("heading", { name: "Page not found" })).toBeVisible();
-      return {
-        status: response!.status(),
-        title: await page.title(),
-        text: await page.locator("body").innerText(),
-      };
-    };
-    const missing = await shown("/about/nothing-here");
-    expect(missing.status).toBe(404);
-    expect(await shown(PATH)).toEqual(missing);
-  });
+  for (const colorScheme of ["light", "dark"] as const) {
+    test.describe(colorScheme, () => {
+      test.use({ colorScheme });
+
+      test("the page is the same 404 as any address the app doesn't have", async ({ page }) => {
+        const shown = async (path: string) => {
+          const response = await page.goto(path);
+          await expect(page.getByRole("heading", { name: "Page not found" })).toBeVisible();
+          return {
+            status: response!.status(),
+            title: await page.title(),
+            text: await page.locator("body").innerText(),
+            theme: await page.evaluate(() => [
+              document.documentElement.className,
+              getComputedStyle(document.querySelector("main")!).backgroundColor,
+            ]),
+          };
+        };
+        const missing = await shown("/about/nothing-here");
+        expect(missing.status).toBe(404);
+        expect(await shown(PATH)).toEqual(missing);
+      });
+    });
+  }
 
   test("neither the menu nor the sitemap leads to it", async ({ page }) => {
     for (const path of ["/about", "/connect"]) {
