@@ -16,6 +16,7 @@ import {
   type Role,
 } from "./guard";
 import { endPlans } from "../aiPlans/end";
+import { endKeys } from "../modelKeys/end";
 import { endConnections } from "../connectors/seatEnd";
 import { deactivateTeamMembershipsFor } from "../sharing/teams";
 import { recordWorkspaceEvent } from "../workspaceEvents/record";
@@ -80,9 +81,9 @@ async function revokeOutstanding(
   }
 }
 
-/** Ends a seat and what was granted with it, and disconnects the person's apps.
- *  What they made stays. If it ends because their account was deleted, invites
- *  sent since then stay too. */
+/** Ends a seat and what was granted with it, disconnects the person's apps and
+ *  AI plans, and deletes their saved model keys. What they made stays. If it
+ *  ends because their account was deleted, invites sent since then stay too. */
 export async function endSeat(
   ctx: MutationCtx,
   seat: Doc<"memberships">,
@@ -98,6 +99,7 @@ export async function endSeat(
   });
   await endConnections(ctx, seat.userId);
   await endPlans(ctx, seat.userId);
+  await endKeys(ctx, seat.userId);
   await ctx.db.patch(seat._id, { status: "removed", updatedAt: Date.now() });
   if (await hasPeople(ctx, seat.workspaceId, {})) return;
   // We can hear late of a deleted account, and have let someone in by then.

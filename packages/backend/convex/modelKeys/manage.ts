@@ -5,6 +5,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import {
   internalMutation,
   internalQuery,
+  type MutationCtx,
   type QueryCtx,
 } from "../_generated/server";
 import {
@@ -22,7 +23,7 @@ import {
   type ModelKeyProvider,
   type ModelKeyStatus,
 } from "./tables";
-import { action, mutation, query } from "../membership/guard";
+import { action, isAccountDeleted, mutation, query } from "../membership/guard";
 
 const MAX_KEY_LENGTH = 512;
 
@@ -68,7 +69,7 @@ async function requireUserId(ctx: {
   return identity.subject;
 }
 
-function findKey(ctx: QueryCtx, userId: string, provider: ModelKeyProvider) {
+export function findKey(ctx: QueryCtx, userId: string, provider: ModelKeyProvider) {
   return ctx.db
     .query("userModelKeys")
     .withIndex("by_userId_and_provider", (q) =>
@@ -84,6 +85,13 @@ function findRemovals(ctx: QueryCtx, userId: string, provider: ModelKeyProvider)
       q.eq("userId", userId).eq("provider", provider),
     )
     .unique();
+}
+
+/** Makes a save that is still being checked end without a key. */
+export async function countRemoval(ctx: MutationCtx, userId: string, provider: ModelKeyProvider) {
+  const removals = await findRemovals(ctx, userId, provider);
+  if (removals) await ctx.db.patch(removals._id, { count: removals.count + 1 });
+  else await ctx.db.insert("modelKeyRemovals", { userId, provider, count: 1 });
 }
 
 /* Parse what the user pasted. Copying from a dashboard often drags along
@@ -219,11 +227,7 @@ export const remove = mutation({
     const userId = await requireUserId(ctx);
     const row = await findKey(ctx, userId, provider);
     if (row) await ctx.db.delete(row._id);
-    if (provider !== "openrouter") {
-      const removals = await findRemovals(ctx, userId, provider);
-      if (removals) await ctx.db.patch(removals._id, { count: removals.count + 1 });
-      else await ctx.db.insert("modelKeyRemovals", { userId, provider, count: 1 });
-    }
+    if (provider !== "openrouter") await countRemoval(ctx, userId, provider);
     return null;
   },
 });
@@ -261,7 +265,8 @@ export const keyForResolver = internalQuery({
 
 /** Insert or replace the user's key for a provider (one row per pair). Nothing
  *  is saved when an unverified key would replace a working one ("kept"), or
- *  when they removed theirs since `removals` was read ("removed"). */
+ *  when they removed theirs since `removals` was read, or their account is
+ *  deleted ("removed"). */
 export const storeKey = internalMutation({
   args: {
     userId: v.string(),
@@ -274,6 +279,7 @@ export const storeKey = internalMutation({
   handler: async (ctx, { removals, ...args }): Promise<ModelKeyView | "kept" | "removed"> => {
     const removed = await findRemovals(ctx, args.userId, args.provider);
     if ((removed?.count ?? 0) !== removals) return "removed";
+    if (await isAccountDeleted(ctx, args.userId)) return "removed";
     const existing = await findKey(ctx, args.userId, args.provider);
     if (args.status === "unverified" && existing?.status === "valid") return "kept";
     const now = Date.now();

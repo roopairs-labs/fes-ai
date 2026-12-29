@@ -237,6 +237,7 @@ import type * as messageQueue from "../messageQueue.js";
 import type * as messages from "../messages.js";
 import type * as modelFavorites from "../modelFavorites.js";
 import type * as modelKeys_check from "../modelKeys/check.js";
+import type * as modelKeys_end from "../modelKeys/end.js";
 import type * as modelKeys_listModels from "../modelKeys/listModels.js";
 import type * as modelKeys_manage from "../modelKeys/manage.js";
 import type * as modelKeys_openrouter from "../modelKeys/openrouter.js";
@@ -578,6 +579,7 @@ declare const fullApi: ApiFromModules<{
   messages: typeof messages;
   modelFavorites: typeof modelFavorites;
   "modelKeys/check": typeof modelKeys_check;
+  "modelKeys/end": typeof modelKeys_end;
   "modelKeys/listModels": typeof modelKeys_listModels;
   "modelKeys/manage": typeof modelKeys_manage;
   "modelKeys/openrouter": typeof modelKeys_openrouter;

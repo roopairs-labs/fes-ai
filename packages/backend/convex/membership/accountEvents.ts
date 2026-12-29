@@ -3,6 +3,7 @@ import { v } from "convex/values";
 import type { Id } from "../_generated/dataModel";
 import { forgetAgreements } from "../aiPlans/agreements";
 import { endPlans } from "../aiPlans/end";
+import { endKeys, forgetKeyCounts } from "../modelKeys/end";
 import { internalMutation, type MutationCtx } from "../_generated/server";
 import { recordWorkspaceEvent } from "../workspaceEvents/record";
 import { activeMembershipFor, appError, displayEmailFor, isAccountDeleted, isPlatformAdminUserId } from "./guard";
@@ -34,15 +35,18 @@ async function closeRequests(ctx: MutationCtx, userId: string): Promise<void> {
   }
 }
 
-/** Closes the requests of a deleted account, lets go of its AI plans and what
- *  it agreed to about them, and ends its seat if it had one. */
+/** Closes the requests of a deleted account, lets go of its AI plans, what it
+ *  agreed to about them and its saved model keys, and ends its seat if it had
+ *  one. */
 export async function onClerkAccountDeleted(ctx: MutationCtx, subject: string): Promise<void> {
   await closeRequests(ctx, subject);
   await endPlans(ctx, subject);
   await forgetAgreements(ctx, subject);
   const seat = await activeMembershipFor(ctx, subject);
+  if (seat) await endSeat(ctx, seat, subject, { accountDeleted: true });
+  else await endKeys(ctx, subject);
+  await forgetKeyCounts(ctx, subject);
   if (!seat) return;
-  await endSeat(ctx, seat, subject, { accountDeleted: true });
   await recordWorkspaceEvent(ctx, { workspaceId: seat.workspaceId }, { kind: "member_removed", userId: subject, role: seat.role });
   if (
     seat.role === "owner" &&
