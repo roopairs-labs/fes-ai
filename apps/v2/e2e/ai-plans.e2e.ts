@@ -6,6 +6,9 @@ import { OUTSIDE_URL } from "./support/server";
 
 test.skip(process.env.E2E_AI_PLANS !== "on", "Needs E2E_AI_PLANS=on, so that there is a plan to connect.");
 
+/* One after the other: a slow start is for whoever asks the provider next. */
+test.describe.configure({ mode: "default" });
+
 const NOTICE =
   "This is a gray area. FES AI isn't an official partner of ChatGPT, and OpenAI could block this or limit your account. It uses your own plan, and you can disconnect any time. Your messages go to ChatGPT under your own account's privacy settings.";
 
@@ -141,6 +144,69 @@ test("the browser never polls, and Cancel ends the asking", async ({ page, signI
   await page.waitForTimeout(11_000);
   expect((await asked(request, code)).length).toBeLessThanOrEqual(polls + 1);
   expect(afterwards).toEqual([]);
+});
+
+/** Whether this name's code has been on the page at all since. */
+async function watchForCode(page: Page, name: string) {
+  await page.evaluate((label) => {
+    const seen = window as unknown as { sawCode: boolean };
+    const look = () => {
+      seen.sawCode ||= document.querySelector(`input[aria-label="${label}"]`) !== null;
+    };
+    seen.sawCode = false;
+    look();
+    new MutationObserver(look).observe(document.body, { childList: true, subtree: true, attributes: true });
+  }, `Your ${name} code`);
+  return () => page.evaluate(() => (window as unknown as { sawCode: boolean }).sawCode);
+}
+
+test.describe("while the provider is slow to start", () => {
+  const SLOW_MS = 3_000;
+
+  async function startSlowly(page: Page, request: APIRequestContext) {
+    await request.put(`${OUTSIDE_URL}/plans/slow`, { data: { provider: "claude", ms: SLOW_MS } });
+    await plan(page, "Claude").getByRole("button", { name: "Connect Claude" }).click();
+    await notice(page, "Claude").getByRole("checkbox").check();
+    await notice(page, "Claude").getByRole("button", { name: "Continue" }).click();
+    await expect(notice(page, "Claude").getByRole("button", { name: "Starting…" })).toBeVisible();
+  }
+
+  for (const [how, close] of [
+    ["Cancel", (page: Page) => notice(page, "Claude").getByRole("button", { name: "Cancel" }).click()],
+    ["Escape", (page: Page) => page.keyboard.press("Escape")],
+  ] as const) {
+    test(`${how} ends the sign-in, and no code turns up later`, async ({ page, context, signIn, request }) => {
+      await signIn();
+      await open(page);
+      const other = await context.newPage();
+      await open(other);
+      await startSlowly(page, request);
+      const sawCode = await watchForCode(page, "Claude");
+      await close(page);
+      await expect(notice(page, "Claude")).toBeHidden();
+      await expect(plan(page, "Claude")).toContainText("Not connected");
+
+      await page.waitForTimeout(SLOW_MS + 2_000);
+      expect(await sawCode()).toBe(false);
+      for (const tab of [page, other]) await expect(plan(tab, "Claude")).toContainText("Not connected");
+      await page.reload();
+      await expect(plan(page, "Claude")).toContainText("Not connected");
+    });
+  }
+
+  test("starting again right after Cancel gives one code, and it stays", async ({ page, signIn, request }) => {
+    await signIn();
+    await open(page);
+    await startSlowly(page, request);
+    await notice(page, "Claude").getByRole("button", { name: "Cancel" }).click();
+    await expect(notice(page, "Claude")).toBeHidden();
+
+    const code = await start(page, "Claude");
+    await page.waitForTimeout(2_000);
+    await expect(codeOf(page, "Claude")).toHaveValue(code);
+    await request.put(`${OUTSIDE_URL}/plans`, { data: { code, says: "approved" } });
+    await expect(plan(page, "Claude")).toContainText("Connected · Plus");
+  });
 });
 
 test("a sign-in that fails says why, and can be tried again", async ({ page, signIn, request }) => {
