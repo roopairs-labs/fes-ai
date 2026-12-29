@@ -512,14 +512,7 @@ export const runCompaction = internalAction({
       }
 
       let extraCost = 0;
-      if (autumnSecretKey && cost > 0) {
-        // Scale the compaction deduction by any active usage-multiplier event,
-        // mirroring the inference deduction path.
-        const multiplierEvent = await ctx.runQuery(
-          internal.admin.getActiveMultiplierInternal,
-          {},
-        );
-        const usageFactor = multiplierEvent?.multiplier ?? 1;
+      if (autumnSecretKey && openRouterKey.source === "deployment" && cost > 0) {
         // Compaction is AI token spend, so it bills plan-first via `ai_cost`
         // and overflows into the extra-usage bucket — same as inference. A retry
         // can lead to a second summary up to the same message, which is paid for
@@ -528,7 +521,8 @@ export const runCompaction = internalAction({
           customerId,
           idempotencyKey: `${threadId}:compact:${boundary}:${startedAt ?? 0}`,
           feature: AI_COST_FEATURE_ID,
-          amount: cost * usageFactor,
+          amount: cost,
+          scaleUsage: true,
           source: "compaction",
         });
       }

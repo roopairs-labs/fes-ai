@@ -11,6 +11,7 @@ import {
   mirroredName,
   mirroredPrimaryEmail,
 } from "./membership/guard";
+import { siteUrl } from "./site";
 
 /**
  * The billing contact for a subject, from the Svix-verified Clerk webhook
@@ -120,11 +121,20 @@ async function assertForSale(
   }
 }
 
+function checkoutReturnUrl(productId: string) {
+  const path = productId === EXTRA_USAGE ? "/settings/extra-usage" : "/settings/billing";
+  const url = new URL(path, siteUrl());
+  if (productId !== "free" && productId !== EXTRA_USAGE) {
+    url.searchParams.set("checkout", productId);
+  }
+  return url.href;
+}
+
 export const checkout = action({
   args: purchaseArgs,
   handler: async (ctx, args) => {
     await assertForSale(ctx, args);
-    return await autumn.checkout(ctx, args);
+    return await autumn.checkout(ctx, { ...args, successUrl: checkoutReturnUrl(args.productId) });
   },
 });
 
@@ -132,7 +142,7 @@ export const attach = action({
   args: purchaseArgs,
   handler: async (ctx, args) => {
     await assertForSale(ctx, args);
-    return await autumn.attach(ctx, args);
+    return await autumn.attach(ctx, { ...args, successUrl: checkoutReturnUrl(args.productId) });
   },
 });
 

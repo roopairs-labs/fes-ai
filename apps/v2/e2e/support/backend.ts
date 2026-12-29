@@ -109,6 +109,7 @@ export async function startBackend({ folder, certificate }: { folder: string; ce
   const settings = {
     ...FUNCTION_ENV,
     ...(process.env.E2E_INVITE_EMAIL === "on" ? INVITE_EMAIL_ENV : {}),
+    ...(process.env.E2E_BILLING === "on" ? { AUTUMN_SECRET_KEY: "browser-fixture-only" } : {}),
     ...(process.env.E2E_AI_PLANS === "on" ? AI_PLANS_ENV : {}),
   };
   writeFileSync(functionEnv, envFile(settings), { mode: 0o600 });

@@ -6,6 +6,7 @@ import { IconCheck } from "@tabler/icons-react";
 
 import { AuthModal } from "@/components/auth/auth-modal";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { BillingReadNotice } from "@/components/settings/billing-read-notice";
 import { Button } from "@/components/ui/button";
 import { useCustomer, usePricingTable } from "@/lib/billing";
 import { billingAnswer, chargeCard, UnconfirmedError } from "@/lib/billing-answer";
@@ -139,7 +140,14 @@ export function PlanPicker({
     error,
     refetch: refetchPrices,
   } = usePricingTable();
-  const { customer, checkout, attach, refetch } = useCustomer();
+  const {
+    customer,
+    checkout,
+    attach,
+    refetch,
+    isLoading: customerLoading,
+    error: customerError,
+  } = useCustomer();
   const [busyPlan, setBusyPlan] = useState<PricingPlanId | null>(null);
   const [pendingChange, setPendingChange] = useState<PendingChange | null>(
     null,
@@ -152,7 +160,11 @@ export function PlanPicker({
   );
   const activePlan =
     customer && (findActivePlanProduct(customer)?.id ?? "free");
-  const waiting = !userLoaded || Boolean(user && isLoading && !error);
+  const billingError = error ?? customerError;
+  const waiting = !userLoaded || Boolean(user && !billingError && (isLoading || customerLoading));
+  const retry = () => {
+    void Promise.allSettled([refetchPrices(), refetch()]);
+  };
   const plans = includeFree
     ? PLAN_DEFINITIONS
     : PLAN_DEFINITIONS.filter((plan) => plan.id !== "free");
@@ -161,6 +173,10 @@ export function PlanPicker({
     if (!userLoaded) return;
     if (!user) {
       setAuthOpen(true);
+      return;
+    }
+    if (billingError) {
+      retry();
       return;
     }
 
@@ -216,12 +232,6 @@ export function PlanPicker({
           : `You're moving to ${change.plan.name}.`,
       );
       setPendingChange(null);
-      try {
-        await refetch();
-        refetchPrices();
-      } catch {
-        // The subscription succeeded; fresh data will arrive on its own.
-      }
       onComplete?.();
     } catch (error) {
       showToast(
@@ -229,33 +239,23 @@ export function PlanPicker({
           ? "Change unconfirmed. Check your plan."
           : "Couldn't change your plan. Try again.",
       );
-      await refetch();
-      refetchPrices();
+      retry();
     } finally {
       setBusyPlan(null);
     }
   };
 
-  if (user && error && !products) {
-    return (
-      <div className="rounded-2xl bg-surface p-6 text-center ring-1 ring-border">
-        <p className="text-sm font-medium">Pricing took a wrong turn.</p>
-        <p className="mt-1 text-[13px] text-muted-foreground">
-          Nothing was charged. Give it another go.
-        </p>
-        <Button
-          variant="secondary"
-          className="mt-4"
-          onClick={() => refetchPrices()}
-        >
-          Try again
-        </Button>
-      </div>
-    );
-  }
-
   return (
     <>
+      {user && (waiting || billingError) && (
+        <div className="mb-4">
+          {billingError ? (
+            <BillingReadNotice message="Pricing is temporarily unavailable." onRetry={retry} />
+          ) : (
+            <p role="status" className="text-sm text-muted-foreground">Loading your plan options…</p>
+          )}
+        </div>
+      )}
       <div
         className={cn(
           "grid gap-3",
@@ -263,10 +263,14 @@ export function PlanPicker({
         )}
       >
         {plans.map((plan) => {
-          const product = productById.get(plan.id);
-          const scenario =
-            (product?.scenario as Scenario) ??
-            (activePlan === plan.id ? "active" : undefined);
+          const listedScenario = productById.get(plan.id)?.scenario as Scenario;
+          const scenario = waiting || billingError
+            ? undefined
+            : activePlan === plan.id
+              ? "active"
+              : listedScenario === "active"
+                ? undefined
+                : listedScenario;
           return (
             <PlanCard
               key={plan.id}
