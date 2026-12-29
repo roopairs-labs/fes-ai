@@ -20,8 +20,10 @@ const CASES = [
     site: PAGED_SITE,
     told: "it says it has 320 and sent 100",
     work: { work: "count", where: [{ field: "kind", is: "equals", value: "boiler" }] },
-    text: "Complete: {tool:complete}. There are {tool:count} boilers in the part of the list Tracker sent.",
-    shown: "Complete: false. There are 34 boilers in the part of the list Tracker sent.",
+    /* This model forgets to say that it only saw one page. */
+    text: "There are {tool:count} boilers.",
+    shown: "There are 34 boilers.",
+    added: "This is only part of the list: Tracker has 320 rows and sent 100.",
   },
 ];
 
@@ -29,7 +31,7 @@ test("a long list from an app is added up in full, and one page of a list is cal
   await signIn();
   await addTracker(page);
 
-  for (const { site, told, work, text, shown } of CASES) {
+  for (const { site, told, work, text, shown, added } of CASES) {
     const question = `What do repairs cost at ${site}, ${project.name}?`;
     const input = { integration: "Tracker", tool: "find_assets", arguments: JSON.stringify({ site }) };
     await setReply({ to: question, steps: [{ tool: "mcp_call_tool", input }, { text: "Approve it and I'll look." }] });
@@ -39,6 +41,7 @@ test("a long list from an app is added up in full, and one page of a list is cal
     await page.getByPlaceholder("Ask anything").press("Enter");
     await page.getByRole("button", { name: "Approve", exact: true }).click();
     await expect(page.getByText(shown, { exact: true })).toBeVisible();
+    await expect(page.getByText(/only part of the list/)).toHaveText(added ? [added] : []);
     await expect(page.getByText("You approved this. It ran.")).toBeVisible();
     await expect(page.getByRole("button", { name: "Approve", exact: true })).toHaveCount(0);
   }

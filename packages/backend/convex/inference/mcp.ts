@@ -906,6 +906,9 @@ export function createMcpGatewayTools({
   preloadTools: (
     integration: string,
   ) => Promise<{ server: string; toolLines: string[] } | null>;
+  /** What to add to a finished reply that leaves out that an app's list was
+   *  only part of it, or nothing. */
+  partialListLine: (reply: string) => string;
 } {
   const dispatchTo = (server?: McpServerConfig) => async () =>
     beforeDispatch ? await beforeDispatch(server) : true;
@@ -1449,5 +1452,6 @@ export function createMcpGatewayTools({
       [READ_APP_ANSWER_NAME]: keptAnswers.readTool,
     },
     preloadTools,
+    partialListLine: keptAnswers.missingFrom,
   };
 }

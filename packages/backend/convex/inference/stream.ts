@@ -2241,6 +2241,7 @@ export async function runAssistantTurn(
       });
 
       let mcpTools: Record<string, Tool> = {};
+      let partialListLine = (_reply: string) => "";
       let mcpIntegrations: { name: string; description?: string }[] = [];
       /* The gateway's memoized server resolver, hoisted so the chart tool can
          reach it too — a live chart validates its data source by actually
@@ -2443,6 +2444,7 @@ export async function runAssistantTurn(
           },
         });
         mcpTools = gateway.tools;
+        partialListLine = gateway.partialListLine;
 
         const mentioned = requestInfo.mcpServers.filter(
           (server) => server.mentioned,
@@ -3911,6 +3913,10 @@ export async function runAssistantTurn(
           await appendVisibleText(repair.text);
           await showWaitingText();
         }
+
+        // A count from part of an app's list never goes out as the full one.
+        await appendVisibleText(partialListLine(text));
+        await showWaitingText();
 
         // Someone who asked for a product gets the stores, even from a model
         // that only asked something back. Agents don't have the store search.
