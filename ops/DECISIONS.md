@@ -856,3 +856,11 @@ One line each: when, who, what, why.
 - 2026-12-29 crew (fes-ai#643): In `inference/stream.ts` this adds four lines and changes none.
 - 2026-12-29 FESA-28 (fes-ai#642): Shared chats carry no model today, so whoever continues one keeps their own pick and never reaches the author's plan. There's no note about it, because that would tell them how the author pays.
 - 2026-12-29 FESA-28 (fes-ai#642): Someone on a paid plan who removes their key keeps the model they picked. It then runs on our key, as every catalog model does for them today.
+- 2026-12-29 FESA-28 (fes-ai#656): Requests say they come from `fes_ai` and go to xAI's public API address.
+- 2026-12-29 FESA-28 (fes-ai#656): The card in Settings also shows the code to type, as it does for ChatGPT, though the link already carries it.
+- 2026-12-29 crew (fes-ai#649): The review receives the link values through the fragment. The backend stores one immutable private attachment, and a message stores a reference rather than another plaintext copy. The model sees the app name, kind and ID as untrusted data, not the label, URL or endpoint.
+- 2026-12-29 crew (fes-ai#649): An ordinary new record chat uses the same server-side workspace rule as any other new chat. Association with a workspace does not expose its private attachment.
+- 2026-12-29 crew (fes-ai#648): The app's code has to be a whole value in `code`, `error_code`, `errorCode` or `error`, or in one field the entry names. The same word inside a sentence, a list, or an answer that worked doesn't count.
+- 2026-12-29 crew (fes-ai#648): Retry goes away on the whole reply, also when another app in it worked. It would ask the same question again and meet the same answer. The next message is the way on.
+- 2026-12-29 crew (fes-ai#648): A batch that partly ran keeps its Retry, as before. The app is blocked for the rest of that reply, and the model tells the person that AI was turned off.
+- 2026-12-29 crew (fes-ai#648): The browser test stack writes its settings in single quotes, because this one is JSON.
