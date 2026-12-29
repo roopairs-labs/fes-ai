@@ -279,3 +279,30 @@ test("a report in Spanish is answered in Spanish", () => {
   for (const message of REPORTS_ES) expect(fireReply(message)).toStartWith("**Saquen a todos ahora y llamen al 911 desde afuera.**");
   for (const message of REPORTS) expect(fireReply(message)).toStartWith("**Get everyone out now");
 });
+
+// A thing that makes smoke is a report, however much of it there is.
+test.each([
+  "um I don't know if this is the right place but the walk in cooler is putting out a ton of smoke and it's filling up the hallway",
+  "the walk in cooler is putting out smoke",
+  "the compressor is giving off smoke",
+  "the unit is throwing smoke",
+  "the mixer is pumping out smoke",
+  "the walk-in is pouring smoke",
+  "the lowboy keeps belching black smoke",
+  "the proofer is emitting smoke",
+  "el refri está soltando humo",
+  "la mesa fría despide mucho humo",
+])("our words: %s", (message) => {
+  expect(fireReply(message)).not.toBeNull();
+});
+
+test.each([
+  "the new hire is blowing smoke about his hours",
+  "it isn't putting out any smoke, just not cooling",
+  "the walk-in was putting out smoke yesterday, who can look at it",
+  "what do i do if the walk-in starts putting out smoke",
+  "my smoker is putting out a ton of smoke",
+  "we're putting out a great menu for 300 covers",
+])("the model still answers: %s", (message) => {
+  expect(fireReply(message)).toBeNull();
+});

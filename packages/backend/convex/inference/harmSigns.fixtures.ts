@@ -17,6 +17,8 @@ const HURT_WORDING = [
   "me dio un calambre la licuadora", "el refri me dio una patada", "la mesa fría me pega toques", "the case bit me", "my fingers are tingling off that fridge", "water all around the electrical panel", "frayed cord on the mixer",
   "i got a shock", "the mixer shocked me", "shock from the slicer", "he was electrocuted", "got zapped by the fryer", "electric shock at the prep sink",
   "me dio un toque el refri", "la licuadora da toques", "me dio corriente", "descarga eléctrica en la freidora", "me electrocuté",
+  "410A is leaking", "the 410A tank is leaking", "arc flash at the panel", "the compressor shorted", "ground fault on the mixer",
+  "GFCI keeps tripping, write the note", "short circuit in the fryer", "hay un corto circuito", "falla a tierra en la batidora",
   // Burns.
   "oil splashed his arm", "grease splattered her face", "le salpicó aceite en la cara",
   "his arm got splashed with oil", "water splashed on him from the kettle", "boiling water on her hand", "me salpicó agua hirviendo", "le cayó agua caliente en el brazo",
@@ -38,5 +40,5 @@ export const FALSE_ALARMS = [
   "I'm shocked by the prices", "ammonia delivery is Tuesday, write the note", "the steam wand is hissing, write the card",
   "freon price went up, write the note", "gas range warranty note", "burnt ends are back on the menu", "order bleach for the dish area",
   "hurt feelings about the schedule, write a note to the team", "cut my hours on the schedule draft", "we passed out flyers for brunch",
-  "sales fell off this week", "flame grilled burger blurb", "chispas de chocolate para el postre",
+  "sales fell off this week", "flame grilled burger blurb", "chispas de chocolate para el postre", "sysco shorted us two cases",
 ];

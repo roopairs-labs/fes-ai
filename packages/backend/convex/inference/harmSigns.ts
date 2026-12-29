@@ -13,7 +13,9 @@ const SIGNS = [
   "gas|propane|propano|ammonia|amon[ií]aco|refrigerante?|freon|co2",
   "monoxide|mon[oó]xido|fumes?|hiss\\w*|rotten eggs?",
   "lpg?|butane|butano|methane|metano|acetylene|nitrogen|carbon dioxide|dry ice|c\\.o\\.?",
-  "r-?(?:22|32|134a|290|404a|407c|410a|448a|449a|454b|507a?|513a|600a?|744)",
+  "r-?(?:22|32|290|507a?|513a|600a?|744)",
+  // These codes end in a letter, so they are said without the R too.
+  "(?:r-?)?(?:134a|404a|407c|410a|448a|449a|454b)",
   "co (?:alarm|detector|monitor|leak\\w*|levels?|reading)",
   "leak\\w*,? (?:[\\w']+ )?co",
   // Smells, unless praised.
@@ -31,8 +33,9 @@ const SIGNS = [
   "jolt\\w*|zap\\w*|tingl\\w*|(?:bit|bites|biting) (?:me|him|her|them|us)|(?:got bit|bitten)",
   "(?:me|le|nos) (?:dio|da|peg[oó]|pega) (?:una? )?(?:toques?|corriente|calambre|patada)|(?:da|dando) toques|calambre",
   // Live electrics, which is where a shock comes from.
-  "outlet|breaker|socket|wiring|frayed|(?:live|bare|exposed) wires?|arc(?:ed|ing)",
+  "outlet|breaker|socket|wiring|frayed|(?:live|bare|exposed) wires?|arc(?:ed|ing|[- ]?flash\\w*)",
   "(?:water|wet) (?:[\\w-]+ ){0,4}(?:panel|cord|plug)",
+  "shorted|short[- ]circuit\\w*|ground[- ]?fault\\w*|gfc?i|corto ?circuito|falla a tierra|arco el[eé]ctrico",
   // Burns.
   "burn(?:s|ed|t|ing)?|scald\\w*|blister\\w*",
   "(?:oil|grease|water|steam) (?:[\\w-]+ )?(?:on|all over) (?:my|his|her|their)",

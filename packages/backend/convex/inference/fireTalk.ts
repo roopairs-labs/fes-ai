@@ -79,13 +79,17 @@ const HARMLESS = [
   /\b(?:fire|flames?) (?:is |are |went |goes )?back to (?:normal|blue)\b(?! (?:and|but|then)\b)/g,
 ];
 
+/** A thing that makes smoke: "the walk-in is putting out a ton of smoke". Only
+ *  what comes "out" or "off" counts, or is poured, pumped or thrown, so "he's blowing smoke" doesn't. */
+const GIVES_OFF =
+  "(?:(?:put(?:s|ting)?|giv(?:es|ing)|push(?:es|ing)|kick(?:s|ing)|spit(?:s|ting)?|blow(?:s|ing)) (?:out|off)|(?:pour|pump|throw)(?:s|ing)(?: out| off)?|belch(?:es|ing)|emit(?:s|ting)|suelta\\w*|soltando|despid\\w+)";
 const THREAT =
   "(?:smok\\w*|(?:on |in )?fires?|flames?|spark\\w*|burning|u?mo|humo|fuego|lumbre|incendios?|llamas?|chi[sz]pas?|chispazos?|humeando|quemando)";
 const BEFORE_THREAT = "(?:(?:any|a|of|visible|actual|real|open|signs? of|see|seeing|nada de|ningun|ninguna) )*";
 /** "No smoke or flames", "it isn't smoking", "sin humo ni chispas". */
 const NOT_THERE = new RegExp(
   "\\b(?:no|not|\\w*n't|(?:ca|wo|do|does|did|is|are|was|were|have|has|ai)nt|never|without|zero|nothing(?:'?s)?|(?:nobody|no one)(?: has| have)?|sin|ni|nada de)" +
-    "(?: (?:see|sees|seeing|seen|saw|have|notice|noticed|think (?:it'?s|there'?s|that'?s)|hay|veo|vemos|sale|se ve|tiene|echa|saca|esta|se esta|es|hubo|vi))? " +
+    "(?: (?:see|sees|seeing|seen|saw|have|notice|noticed|think (?:it'?s|there'?s|that'?s)|hay|veo|vemos|sale|se ve|tiene|echa|saca|esta|se esta|es|hubo|vi|" + GIVES_OFF + "))? " +
     BEFORE_THREAT + THREAT +
     "(?:(?:,| or| and| nor|/|,? no|,? ni|,? o|,? y|,? sin)+ (?:hay )?" + BEFORE_THREAT + THREAT + ")*(?! (?:any ?more|now)\\b)",
   "g",
@@ -294,6 +298,7 @@ const PRESENT = any(
   new RegExp("\\b(?:is|are|'s|its|it'?s|still|keeps?|starting|just|begins|esta)" + upTo(2) + " (?:smoking|smokin|smou?ldering|on f(?:ire|ier|yre)|in flames|ablaze|catching fire)\\b"),
   new RegExp("\\b" + BOTH + "(?:'s| is| are| keeps?| won'?t| wont| just| still| started| starts)+ (?:still |getting |not |started )*(?:com\\w*|pour\\w*|billow\\w*|spread\\w*|grow\\w*|bigger|worse|going(?! out)|go out|stop|everywhere|out of control|filling)\\b"),
   /\b(?:can'?t|cannot|couldn'?t) (?:put|get) (?:it |the |this |that )?(?:(?:fire|flames) )?out\b[^.;]{0,20}\b(?:fire|flames)\b|\b(?:can'?t|cannot|couldn'?t) (?:put|get) (?:the |this |that )?(?:fire|flames) out\b|\bno (?:se|lo|puedo|podemos|logro|logramos)(?: \w+)? ?apag\w* (?:el |la |las )?(?:fuego|lumbre|llamas|incendio)\b/,
+  new RegExp("(?<!\\b(?:was|were) )\\b" + GIVES_OFF + upTo(4) + " " + SMOKE_WORD + "\\b"),
   /\bsmells? (?:\w+ )?like (?:\w+ )?smoke\b|\bsmok(?:e)?y (?:in|inside)\b|\b(?:kitchen|dining room|room|place|restaurant|building|bar|basement|office)(?: is| gets?| got| smells?)*(?: really| so| very| all| super)* smok(?:e)?y\b/,
   new RegExp("\\b(?:hay|sale|salen|sali(?:r|endo)|echa\\w*|echar|sacar?|sacan|sacando|avent\\w*|bota|botan|botando|tira|tiran|tirando|llen\\w+ de|veo|vemos|huelo|huele a|guele a)\\b" + upTo(3) + " " + BOTH + "\\b"),
   /\bhumeando\b|\bse (?:esta|estan) (?:quemando|prendiendo|incendiando)\b|\bardiendo\b|\ben llamas\b|\bprendi[doa]+ en fuego\b|\bno se ve nada (?:del|por el|con el) humo\b/,
