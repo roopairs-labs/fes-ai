@@ -269,6 +269,7 @@ describe.each(DIRECT)("a model from %s, with a saved key", (provider) => {
   test.each([
     ["another refusal", () => Response.json({ error: { type: "invalid_request_error", message: ODD_WORDS } }, { status: 400 }), "couldn't answer this request"],
     ["no permission", () => Response.json({ error: { type: "permission_error", message: ODD_WORDS } }, { status: 403 }), "won't let your key use this model"],
+    ["words where the wait should be", () => Response.json({ error: { type: "invalid_request_error" } }, { status: 400, headers: { "retry-after": ODD_WORDS, "retry-after-ms": ODD_WORDS } }), "couldn't answer this request"],
     ["the provider being down", () => Response.json({ error: { type: "server_error", message: ODD_WORDS } }, { status: 500 }), "couldn't answer this request"],
     ["a reply that fails partway", () => SAYS[provider].breaks(), "couldn't answer this request"],
     ["something unreadable", () => new Response(`data: {"odd": "${ODD_WORDS}"\n\n`, { headers: { "content-type": "text/event-stream" } }), "couldn't answer this request"],
