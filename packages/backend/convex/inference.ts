@@ -680,6 +680,7 @@ export const getRequestForStream = internalQuery({
       threadId: assistant.threadId,
       model: assistant.model ?? "Auto",
       ownKey: assistant.ownKey,
+      movedTo: assistant.switched?.to,
       thinking: assistant.thinking ?? false,
       search: assistant.search ?? false,
       companyKey: assistant.companyKey,
