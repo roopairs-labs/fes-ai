@@ -16,8 +16,9 @@ const GUS = { subject: "gus", tokenIdentifier: "test|gus" };
 const ANN = { subject: "ann", tokenIdentifier: "test|ann" };
 type Phase = NonNullable<Doc<"messages">["phases"]>[number];
 
-const SECRET = "Bay Master, 415-555-0199, near 94539";
-const fes = { input: { zip: "94539" }, output: SECRET };
+// Words, because a row's timestamp or id can hold any run of digits.
+const SECRET = "Bay Master, PHONEWORD, near ZIPWORD";
+const fes = { input: { zip: "ZIPWORD" }, output: SECRET };
 
 /** Gus shares a chat with one reply, which has these cards. */
 async function sharedChat(phases: Phase[], content = "The list above has their numbers.") {
@@ -83,7 +84,7 @@ test("a card that isn't shown is named where it was, without a word of what it s
     { name: "Weather", contentOffset: 14, index: 3 },
     { name: "Company profile", contentOffset: null, index: 4 },
   ]);
-  for (const detail of ["Bay Master", "555", "94539"]) expect(JSON.stringify(page)).not.toContain(detail);
+  for (const detail of ["Bay Master", "PHONEWORD", "ZIPWORD"]) expect(JSON.stringify(page)).not.toContain(detail);
 });
 
 test("thinking, sources, apps, requests to act and cards that never came aren't mentioned", async () => {
@@ -114,7 +115,7 @@ test("a continued chat has a line where the card was, without a word of what it 
   expect(replies.map(({ content }) => content)).toEqual([
     "*Company list. Hidden in shared chats.*\n\nThe list above has their numbers.",
   ]);
-  for (const detail of ["Bay Master", "555", "94539"]) expect(JSON.stringify(replies)).not.toContain(detail);
+  for (const detail of ["Bay Master", "PHONEWORD", "ZIPWORD"]) expect(JSON.stringify(replies)).not.toContain(detail);
 });
 
 test("a reply that is only such a card is in the continued chat too", async () => {

@@ -157,6 +157,7 @@ Each branch is pushed and has no pull request. All of them are from Dec 27, so c
 - Browser tests: parts-service-handoff.e2e.ts:59 found two Map panels at once in WebKit, once, and passed on its retry (release 78's CI). Not known whether a person could see two maps or it's a moment during loading. No owner. (FESA-53)
 - Connected apps: there's no total across pages. Each call to an app needs its own approval, so when an app sends one page, FES AI counts that page and says there is more. Following the app's paging can come once lookups may run without asking. From fes-ai#641. No owner. (FESA-100)
 - Connected apps: when an app stops early at an unusual number of rows (say 75) and says nothing about more, the list is taken as complete and the reply has no warning. Round numbers, and the limit the call asked for, are caught. From fes-ai#643. No owner. (FESA-100)
+- backend test sharing/leftOutCards.test.ts fails whenever a saved timestamp happens to contain 555 (lines 86 and 117 search the whole serialized reply); give the test a fixed clock. It held release 96 once.
 
 ### Left over from the December 27 branches, on purpose
 

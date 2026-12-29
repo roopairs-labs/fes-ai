@@ -366,13 +366,20 @@ describe("a locked chat keeps nothing readable", () => {
   test("an image that finishes after the lock isn't saved", async () => {
     const t = setup();
     const chat = await reply(t);
-    const fetch = stubImages(async () => {
+    stubImages(async () => {
       await lockChat(t, chat);
       return picture();
     });
     await paint(t, chat);
-    await eventually(() => expect(fetch).toHaveBeenCalled());
+    // Running every timer while the chat is still locking would run out the picture's time limit.
+    await eventually(async () => {
+      const jobs = await t.run((ctx) => ctx.db.system.query("_scheduled_functions").collect());
+      expect(jobs.find(({ name }) => name.includes("paintImage"))?.state.kind).toBe("success");
+    });
     await t.finishAllScheduledFunctions(vi.runAllTimers);
+    // The picture was made and came too late, rather than not at all.
+    expect(console.error).not.toHaveBeenCalled();
+    expect(await t.run((ctx) => ctx.db.get(chat.threadId))).toHaveProperty("lock");
 
     const row = await t.run((ctx) => ctx.db.get(chat.assistantId));
     expect(row?.content).toBe("iv.sealed");

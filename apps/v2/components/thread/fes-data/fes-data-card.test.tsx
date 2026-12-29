@@ -82,6 +82,13 @@ describe("a FES Data card", () => {
     expect(card).toMatch(/White label.*0\.4 A.*Yellow label.*0\.7 A/);
   });
 
+  test("a current offer says the day it was seen", () => {
+    const sheet = sheetFor("offers-current-and-stale");
+    const card = text(render({ sheet: { ...sheet, offers: [{ ...sheet.offers[0]!, staleAfter: "2999-01-01T00:00:00Z" }] } }));
+    expect(card).toContain("Seen Dec 14, 2026.");
+    expect(card).not.toContain("may have changed");
+  });
+
   test("an old offer with no figure still says when it was seen", () => {
     const sheet = sheetFor("offers-price-break");
     expect(text(render({ sheet }))).toContain("Seen Dec 14, 2026. It may have changed since.");

@@ -9,6 +9,13 @@ type Order = Map<string, number | null>;
 
 type Confirmed = Extract<GetReplacementsOutput["replacement"], { certainty: "confirmed" }>;
 
+/** Every confirmed order in the answer: the one for today, or each option's. */
+function confirmedOrders(replacement: GetReplacementsOutput["replacement"]): Confirmed[] {
+  if (replacement.certainty === "confirmed") return [replacement];
+  if (replacement.certainty !== "depends_on") return [];
+  return replacement.options.flatMap(({ answer }) => (answer.certainty === "confirmed" ? [answer] : []));
+}
+
 function ordered(to: Replacement): { part: PartRef; quantity: number | null }[] {
   if (to.kind === "none") return [];
   return to.kind === "set" ? to.parts : [{ part: to.part, quantity: to.quantity }];
@@ -41,7 +48,7 @@ function namesAgree({ part, chain, replaces, replacement }: GetReplacementsOutpu
   const parts = [
     part,
     ...steps.flatMap(({ from, to }) => [from, ...ordered(to).map((item) => item.part)]),
-    ...(replacement.certainty === "confirmed" ? ordered(replacement.value).map((item) => item.part) : []),
+    ...confirmedOrders(replacement).flatMap(({ value }) => ordered(value).map((item) => item.part)),
   ];
   const numbers = new Map<string, string>();
   const ids = new Map<string, string>();
@@ -66,6 +73,14 @@ const rework = (to: Replacement): string[] => (to.kind === "none" ? [] : to.rewo
 
 const twoWay = (to: Replacement): boolean => to.kind !== "none" && to.interchange === "two_way";
 
+const oldestDay = (chain: GetReplacementsOutput["chain"]): string | undefined =>
+  chain.map((step) => step.checkedAt).sort()[0];
+
+const listsTwice = (to: Replacement): boolean => {
+  const ids = ordered(to).map((item) => item.part.id);
+  return new Set(ids).size !== ids.length;
+};
+
 /** Its parts and quantities, every step's rework, the weakest step's swap, the
  *  last step's source and the oldest step's date. */
 function differs(
@@ -83,8 +98,31 @@ function differs(
   if (!sameList(rework(value), chain.flatMap((step) => rework(step.to)))) return "not the rework its chain names";
   if (twoWay(value) !== chain.every((step) => twoWay(step.to))) return "not the swap its weakest step allows";
   if (!sameSource(source, last.source)) return "not the last step's source";
-  const oldest = chain.map((step) => step.checkedAt).sort()[0];
-  return checkedAt === oldest ? null : "not the oldest step's date";
+  return checkedAt === oldestDay(chain) ? null : "not the oldest step's date";
+}
+
+/** An option that orders nothing past where the chain stops is the chain's own
+ *  answer, and is held like a confirmed one. What lies further isn't in the
+ *  chain to check, but it can't take back what the chain says. */
+function takesBack(answer: Confirmed, order: Order, chain: GetReplacementsOutput["chain"]): string | null {
+  if (chain.length === 0) return null;
+  const { value, checkedAt } = answer;
+  const parts = ordered(value);
+  const further = order.size > 0 && parts.some(({ part }) => !order.has(part.id));
+  if (value.kind === "none" || !further) return differs(answer, order, chain);
+
+  if (parts.some(({ part }) => chain.some((step) => step.from.id === part.id) && !order.has(part.id))) {
+    return "an option that orders a number the chain already replaced";
+  }
+  if (parts.some(({ part, quantity }) => order.has(part.id) && order.get(part.id) !== quantity)) {
+    return "an option with another quantity than its chain";
+  }
+  const named = new Set(value.rework);
+  if (!chain.flatMap((step) => rework(step.to)).every((item) => named.has(item))) {
+    return "an option without rework its chain names";
+  }
+  if (twoWay(value) && !chain.every((step) => twoWay(step.to))) return "an option with a better swap than its chain";
+  return checkedAt <= oldestDay(chain)! ? null : "an option newer than its chain";
 }
 
 /** Null when a replacement answer keeps the rules. */
@@ -95,10 +133,10 @@ export function brokenChain(output: GetReplacementsOutput): string | null {
   const order = follow(part.id, chain);
   if (!order) return fail("a chain that doesn't connect");
   if (!namesAgree(output)) return fail("one part under two ids or numbers");
-  if (replacement.certainty !== "confirmed") return null;
 
-  const listed = ordered(replacement.value).map((item) => item.part.id);
-  if (new Set(listed).size !== listed.length) return fail("a part listed twice");
-  const why = differs(replacement, order, chain);
+  const orders = confirmedOrders(replacement);
+  if (orders.some(({ value }) => listsTwice(value))) return fail("a part listed twice");
+  const check = replacement.certainty === "confirmed" ? differs : takesBack;
+  const why = orders.map((answer) => check(answer, order, chain)).find(Boolean);
   return why ? fail(why) : null;
 }
