@@ -813,3 +813,6 @@ One line each: when, who, what, why.
 - 2026-12-29 FESA-28 (fes-ai#619): Deleting an account ends a seat only if the person has one, so their plans are cleared on their own.
 - 2026-12-29 FESA-28 (fes-ai#619): The made-up provider only counts at `localhost`, `127.0.0.1` or a `.invalid` address, so setting it by mistake can't send anything anywhere.
 - 2026-12-29 FESA-28 (fes-ai#619): When a key is taken out of `AI_PLAN_ENCRYPTION_KEY`, anyone whose plan hasn't been refreshed since the new one came in has to sign in again. There's no job that encrypts old rows again.
+- 2026-12-29 FESA-28 (fes-ai#622): A wording's version comes from its text, so any edit makes a new one that has to be agreed to again to connect. Plans that are already connected keep working.
+- 2026-12-29 FESA-28 (fes-ai#622): An agreement stays after a disconnect or when a seat ends, and is deleted with the account.
+- 2026-12-29 FESA-28 (fes-ai#622): The first time a browser opens Models with a provider on, the card comes in just after the model list and moves it down. After that its place is held.
