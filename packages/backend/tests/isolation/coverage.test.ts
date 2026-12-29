@@ -59,6 +59,10 @@ const ACROSS: Record<string, string> = {
   "procurement:orderById, purchaseOrders": "Turns the text in a link into an id, then checks the order's workspace.",
   "serviceRequests/requests:orderedLog, serviceRequests": "Picks one of two indexes, and both start from the workspace.",
   "sharing/teams:memberRow, teamMembers": "Starts from a team, which is in one workspace.",
+  "usageLedger:claimCharge, usageCharges": "Starts from the saved receipt's Autumn customer id, which already names one workspace or a legacy person.",
+  "usageLedger:dueCharges, usageCharges": "Internal cron reads due receipts across companies; it sends each to its own saved customer.",
+  "usageLedger:openCharge, usageCharges": "Starts from the stream's unique charge key to preserve deduplication and the original customer across workspace changes.",
+  "usageLedger:purgeSettledCharges, usageCharges": "Internal retention cron removes expired settled receipts across all companies.",
   "workspaceEvents/record:nameOf, memberships": "One person's seats, of which it keeps the one in this workspace.",
   "workspaceModelKeys/manage:nameInWorkspace, memberships":
     "One person's seats, of which it keeps the name in this workspace.",

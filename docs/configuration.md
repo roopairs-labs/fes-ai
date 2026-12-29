@@ -167,8 +167,14 @@ which reply took each message. Older days are pruned daily.
 ### Billing
 
 Billing runs on [Autumn](https://useautumn.com), with Stripe behind it. If
-you set `AUTUMN_SECRET_KEY`, your Autumn account needs these products and
-features, because the gates in
+you configure `AUTUMN_SECRET_KEY`, enable `FES_WORKSPACE_BILLING=on` only
+after the billing account and its products are ready. Without workspace
+billing, shared paid routes refuse to spend. With it, the sender's active
+workspace pays, owners and admins manage its subscription and buy credits,
+and other members see the remaining allowance. Billing never moves an
+existing charge to another customer when someone changes workspaces.
+
+Your Autumn account needs these products and features, because the gates in
 [`convex/inference/billing.ts`](../packages/backend/convex/inference/billing.ts)
 look them up by id.
 
@@ -191,8 +197,30 @@ look them up by id.
 | `basic`, `pro`, `max`            | Boolean             | Plan entitlements (any one means "paid")       |
 | `reasoning`, `can_search`        | Boolean             | Thinking and web search entitlements           |
 
-The pricing page reads its plans from Autumn, so names, prices, and
-allowances are yours to set.
+Public pricing shows the flat monthly amounts reported by Autumn, not
+hardcoded plan prices. Credits are purchased through hosted checkout.
+Keep automatic top-up disabled: a reply reservation can trigger it before
+the work is settled.
+
+#### Optional paid-only capabilities
+
+Each Convex variable is off by default. Set it to `on` only to restrict that
+one capability with billing configured. An unrecognized value leaves the
+capability open and logs the variable name.
+
+| Variable | What changes for a free plan when on |
+| --- | --- |
+| `FES_GATE_THINKING` | FES AI's thinking controls require reasoning entitlement. The shared free tier already runs without thinking. This does not control how a connected plan's or direct key's provider reasons internally. |
+| `FES_GATE_SEARCH` | The web search tool requires a paid plan. Opening a specific URL remains separate. |
+| `FES_GATE_IMAGES` | Generating images through the Image tier or chat tool requires image entitlement. Existing image passes remain valid. |
+| `FES_GATE_LARGE_MODELS` | The console's restricted model tiers and text models from the catalog require a paid plan. |
+| `FES_GATE_LARGE_UPLOADS` | Non-image files over 1 MB cannot be sent; an old oversized attachment is replaced by a note in model context, not deleted. |
+| `FES_GATE_COMPACTION` | Both manual and automatic chat summaries require a paid plan. |
+
+An open capability is not unlimited. The shared free tier still selects its
+configured model and enforces its daily caps. The app keeps provider and
+upload limits, workspace access checks, and locked/incognito chat rules.
+Free deployment-funded summaries still have a daily cap.
 
 ## Observability
 
@@ -254,4 +282,3 @@ when it's set.
 | `VITE_CLERK_PUBLISHABLE_KEY` | Same Clerk instance as the web app         |
 | `VITE_APP_URL`               | The web app's address, for "Open Whirl"    |
 | `VITE_POSTHOG_PROJECT_TOKEN`, `VITE_POSTHOG_HOST` | Optional analytics    |
-

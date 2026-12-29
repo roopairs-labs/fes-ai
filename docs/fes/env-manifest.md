@@ -79,6 +79,8 @@ Provided by the platform, do not set: `NODE_ENV`, `VERCEL_ENV`,
 | `OPEN_METEO_API_KEY` | Optional, secret | Unset: weather and the city against ZIP check use Open-Meteo's free servers | On since December 27, 2026: the key of our commercial plan, which has its own servers. Open-Meteo takes it in the link, so a link must never be logged |
 | `SUPERMEMORY_API_KEY` | Optional, secret | Unset | Only if long-term memory is wanted |
 | `AUTUMN_SECRET_KEY` | Leave unset | Unset | Unset (billing off) |
+| `FES_WORKSPACE_BILLING` | Leave unset | Unset | Set to `on` only when workspace billing is approved and ready. With a key and no workspace support, shared paid routes refuse to spend |
+| `FES_GATE_THINKING`, `FES_GATE_SEARCH`, `FES_GATE_IMAGES`, `FES_GATE_LARGE_MODELS`, `FES_GATE_LARGE_UPLOADS`, `FES_GATE_COMPACTION` | Leave unset | Unset | Unset. With billing configured, `on` makes that one capability paid-only: [Billing](../configuration.md#billing) |
 | `POSTHOG_PROJECT_TOKEN`, `POSTHOG_HOST` | Optional | Unset | Same token and host as the web app |
 | `POSTHOG_LLM_PRIVACY_MODE` | Optional | Unset | `true` to keep prompt and reply text out of PostHog |
 | `POSTHOG_PERSONAL_API_KEY`, `POSTHOG_FREE_COST_ENDPOINT` | Optional | Unset | Only used by the free-tier throttle, which needs billing on. Leave unset |

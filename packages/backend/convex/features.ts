@@ -1,5 +1,6 @@
 import { query as publicQuery } from "./_generated/server";
 import { readFreeTierConfig } from "./freeTier/policy";
+import { readCapabilityGates } from "./inference/capabilityGates";
 import { inviteEmailReady } from "./membership/invites";
 import { isSupermemoryConfigured } from "./supermemory";
 
@@ -18,6 +19,8 @@ export const get = publicQuery({
     search: Boolean(process.env.EXA_API_KEY),
     memory: isSupermemoryConfigured(),
     inviteEmail: inviteEmailReady(),
+    /* Which capabilities ask for a paid plan when billing is on. */
+    planGates: readCapabilityGates(),
     /* What the pricing pages may promise: free messages per person per day,
        or null when there are none (no shared model key, or a limit of 0). */
     freeMessagesPerDay:

@@ -3,6 +3,7 @@ import type { APIRequestContext, Page } from "@playwright/test";
 import { api } from "@whirl/backend/convex/_generated/api";
 
 import { elsewhere } from "./settings/helpers";
+import { billingAccount, billingCustomerId } from "./support/billing";
 import { expect, test } from "./support/fixtures";
 import { KEY_ANSWER } from "./support/key-providers";
 import { CATALOG_MODEL } from "./support/model";
@@ -18,6 +19,7 @@ const picker = (page: Page) => page.getByRole("button", { name: "Choose model" }
 const box = (page: Page) => page.getByPlaceholder("Ask anything");
 const fesAiButton = (page: Page) => page.getByRole("button", { name: "Use FES AI for this chat" });
 const planGroup = (page: Page) => page.getByRole("group", { name: "Your ChatGPT plan" });
+const paidGatesOn = process.env.E2E_BILLING === "on" && process.env.E2E_CAPABILITY_GATES === "on";
 
 /** Words no other run sends, so that the stand-in counts this run's replies. */
 const unique = (message: string) => `${message} (${crypto.randomUUID().slice(0, 8)})`;
@@ -25,6 +27,19 @@ const unique = (message: string) => `${message} (${crypto.randomUUID().slice(0, 
 async function send(page: Page, message: string) {
   await box(page).fill(message);
   await box(page).press("Enter");
+}
+
+async function expectOwnThinking(page: Page) {
+  await picker(page).click();
+  await expect(page.getByRole("slider", { name: "Thinking level" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await box(page).fill("/");
+  const menu = page.getByRole("menu", { name: "Composer commands" });
+  const thinking = menu.getByRole("menuitem", { name: /^Thinking/ });
+  await expect(thinking).toBeVisible();
+  await expect(thinking).not.toContainText("Upgrade");
+  await expect(menu.getByRole("menuitem", { name: /^Web search/ })).toContainText("Upgrade");
+  await page.keyboard.press("Escape");
 }
 
 async function pickPlanModel(page: Page) {
@@ -77,6 +92,19 @@ async function disconnectPlan(page: Page) {
 
 test.describe("on their own plan", () => {
   test.skip(process.env.E2E_AI_PLANS !== "on", "Needs E2E_AI_PLANS=on, so that there is a plan to connect.");
+
+  test("keeps thinking on their own plan with paid gates on", async ({ page, request, signIn }) => {
+    test.skip(!paidGatesOn, "Needs the billed capability gates.");
+    const account = billingAccount(request, billingCustomerId(await signIn()));
+    await account.set({ plan: "free", balances: { messages: 12 } });
+    await connectPlan(page, request);
+    await pickPlanModel(page);
+
+    await expectOwnThinking(page);
+    await send(page, unique("How should I check refrigerant pressure?"));
+    await expect(page.getByText(PLAN_ANSWER)).toBeVisible();
+    expect(await account.read()).toMatchObject({ holds: 0, confirms: 0, tracks: 0 });
+  });
 
   test("pick it, leave it with one press once it is used up, and hear when it is gone", async ({
     page, request, setReply, signIn,
@@ -192,6 +220,20 @@ test.describe("on their own key", () => {
     await page.keyboard.press("Escape");
     await expect(picker(page)).toContainText("GPT-5.4");
   }
+
+  test("keeps thinking on their own direct key with paid gates on", async ({ addPerson, browserName, page, request, signIn }) => {
+    test.skip(!paidGatesOn, "Needs the billed capability gates.");
+    await listModel(await elsewhere(await addPerson({ seat: "platform-admin" })));
+    const account = billingAccount(request, billingCustomerId(await signIn()));
+    await account.set({ plan: "free", balances: { messages: 12 } });
+    await saveKey(page, `good-key-${browserName}`);
+    await pickKeyModel(page);
+
+    await expectOwnThinking(page);
+    await send(page, unique("What can make the condenser fan stop?"));
+    await expect(page.getByText(KEY_ANSWER)).toBeVisible();
+    expect(await account.read()).toMatchObject({ holds: 0, confirms: 0, tracks: 0 });
+  });
 
   test("a model on it says so, and its answer uses no free message", async ({ addPerson, browserName, page, signIn }) => {
     await listModel(await elsewhere(await addPerson({ seat: "platform-admin" })));

@@ -2,46 +2,17 @@ import { Autumn } from "@useautumn/convex";
 import { v, type ObjectType } from "convex/values";
 
 import { components, internal } from "./_generated/api";
-import { internalQuery, type ActionCtx } from "./_generated/server";
-import { PAID_PRODUCT_IDS, PLATINUM_PRODUCT_IDS } from "./inference/billing";
+import { action as rawAction, type ActionCtx } from "./_generated/server";
+import { activeBillingTarget, requireBillingTarget, workspaceBillingArgs, workspaceBillingEnabled } from "./billing/workspace";
 import {
-  action,
-  appError,
-  enforceAccess,
-  mirroredName,
-  mirroredPrimaryEmail,
-} from "./membership/guard";
+  createBillingClient,
+  PAID_PRODUCT_IDS,
+  PLATINUM_PRODUCT_IDS,
+  type BillingCustomer,
+} from "./inference/billing";
+import { action, appError, enforceAccess } from "./membership/guard";
 import { siteUrl } from "./site";
 
-/**
- * The billing contact for a subject, from the Svix-verified Clerk webhook
- * mirror. Clerk's plain Convex session token has no email or name claims,
- * and a JWT template's email is unverified unless checked, so the token is
- * never asked. The address is the verified primary email only (the same
- * source confirmedEmailFor uses), so a receipt or checkout link never goes
- * to an address the person hasn't proven.
- */
-export const customerProfile = internalQuery({
-  args: { subject: v.string() },
-  returns: v.object({
-    email: v.union(v.string(), v.null()),
-    name: v.optional(v.string()),
-  }),
-  handler: async (ctx, { subject }) => {
-    const [email, name] = await Promise.all([
-      mirroredPrimaryEmail(ctx, subject),
-      mirroredName(ctx, subject),
-    ]);
-    return { email, ...(name ? { name } : {}) };
-  },
-});
-
-/**
- * Who Autumn bills. The client billing actions below come from the Autumn
- * library, so they can't use the guarded builders; the membership gate runs
- * here instead. Someone it turns away is anonymous to Autumn, which refuses
- * every billing call.
- */
 export async function identifyCustomer(ctx: Pick<ActionCtx, "auth" | "runQuery">) {
   const identity = await ctx.auth.getUserIdentity();
   if (!identity) return null;
@@ -51,51 +22,128 @@ export async function identifyCustomer(ctx: Pick<ActionCtx, "auth" | "runQuery">
     return null;
   }
 
-  const profile = await ctx.runQuery(internal.autumn.customerProfile, {
-    subject: identity.subject,
+  const target = await activeBillingTarget(ctx, identity.subject);
+  return target && identifierFor(target);
+}
+
+function identifierFor(target: { customerId: string; name: string }) {
+  return { customerId: target.customerId, customerData: { name: target.name } };
+}
+
+function customerClient(target: { customerId: string; name: string }) {
+  return new Autumn(components.autumn, {
+    secretKey: process.env.AUTUMN_SECRET_KEY ?? "",
+    identify: () => identifierFor(target),
   });
-  // Keep the existing Autumn customer key. Changing this to tokenIdentifier
-  // would create a second billing customer for every current user.
+}
+
+const BALANCE_FEATURES = ["messages", "usage", "extra_usage"] as const;
+type BalanceFeature = (typeof BALANCE_FEATURES)[number];
+
+function balanceSummary(
+  feature: BillingCustomer["features"][string],
+  id: BalanceFeature,
+  canManage: boolean,
+) {
   return {
-    customerId: identity.subject,
-    customerData: {
-      email: profile.email ?? undefined,
-      name: profile.name,
-    },
+    balance: feature.balance,
+    unlimited: feature.unlimited,
+    ...(canManage || id !== "extra_usage" ? {
+      included_usage: feature.included_usage,
+      interval: feature.interval,
+      next_reset_at: feature.next_reset_at,
+    } : {}),
+    ...(canManage ? { usage: feature.usage } : {}),
   };
 }
 
-export const autumn = new Autumn(components.autumn, {
-  secretKey: process.env.AUTUMN_SECRET_KEY ?? "",
-  identify: identifyCustomer,
+function customerSummary(customer: BillingCustomer, canManage: boolean) {
+  const features: Partial<Record<BalanceFeature, ReturnType<typeof balanceSummary>>> = {};
+  for (const id of BALANCE_FEATURES) {
+    const feature = customer.features?.[id];
+    if (feature) features[id] = balanceSummary(feature, id, canManage);
+  }
+  const products = customer.products ?? [];
+  return {
+    products: products.flatMap((product) => {
+      if (!canManage && (product.is_add_on || !["active", "trialing", "past_due"].includes(product.status))) {
+        return [];
+      }
+      return [{
+        id: product.id, name: product.name,
+        status: canManage ? product.status : "active",
+        ...(canManage ? {
+          is_add_on: product.is_add_on,
+          canceled_at: product.canceled_at,
+          current_period_end: product.current_period_end,
+          trial_ends_at: product.trial_ends_at,
+        } : {}),
+      }];
+    }),
+    features,
+  };
+}
+
+export const createCustomer = action({
+  args: workspaceBillingArgs,
+  handler: async (ctx, args) => {
+    const target = await requireBillingTarget(ctx, args);
+    const sdk = createBillingClient();
+    if (!sdk) throw appError("BILLING_OFF", "Billing is not available right now.");
+    const result = await sdk.customers.create({ id: target.customerId, name: target.name }).catch(() => null);
+    const confirmed = await requireBillingTarget(ctx, { expectedWorkspaceId: target.workspaceId });
+    if (!result || !result.data || result.error) {
+      throw appError("BILLING_UNAVAILABLE", "We couldn’t load your workspace balance. Try again shortly.");
+    }
+    return { data: customerSummary(result.data, confirmed.canManage), error: null, workspaceId: confirmed.workspaceId };
+  },
 });
 
-// The React app only uses these operations. Keeping track/check/usage and the
-// entity/referral/event APIs unexported both shrinks the Convex function list
-// and prevents browsers from writing usage directly. Server-side metering stays
-// on the direct Autumn SDK path used by the inference workers.
-const clientApi = autumn.api();
+export const billingPortal = action({
+  args: workspaceBillingArgs,
+  handler: async (ctx, args) => {
+    const target = await requireBillingTarget(ctx, { ...args, manage: true });
+    const result = await customerClient(target).customers.billingPortal(ctx, {
+      returnUrl: new URL("/settings/billing", siteUrl()).href,
+    });
+    await requireBillingTarget(ctx, { expectedWorkspaceId: target.workspaceId, manage: true });
+    return result;
+  },
+});
 
-export const createCustomer = clientApi.createCustomer;
-export const billingPortal = clientApi.billingPortal;
-export const listProducts = clientApi.listProducts;
-
-const EXTRA_USAGE = "extra_usage";
-/** Whole dollars. The same bounds as apps/v2/lib/extra-usage.ts. */
-const MIN_TOPUP_USD = 5;
-const MAX_TOPUP_USD = 500;
+export const listProducts = rawAction({
+  args: workspaceBillingArgs,
+  handler: async (ctx, { expectedWorkspaceId }) => {
+    if (!process.env.AUTUMN_SECRET_KEY || !workspaceBillingEnabled()) {
+      throw appError("BILLING_OFF", "Billing is not available right now.");
+    }
+    if (expectedWorkspaceId !== undefined) {
+      const target = await requireBillingTarget(ctx, { expectedWorkspaceId });
+      const result = await customerClient(target).products.list(ctx);
+      await requireBillingTarget(ctx, { expectedWorkspaceId });
+      return result;
+    }
+    const identifier = await identifyCustomer(ctx);
+    const catalog = new Autumn(components.autumn, {
+      secretKey: process.env.AUTUMN_SECRET_KEY,
+      identify: () => identifier,
+    });
+    const result = await catalog.products.list(ctx);
+    if (identifier && (await identifyCustomer(ctx))?.customerId !== identifier.customerId) {
+      throw appError("BILLING_WORKSPACE_CHANGED", "Your workspace changed. Reopen billing and try again.");
+    }
+    return result;
+  },
+});
 
 const PLANS: ReadonlySet<string> = new Set(["free", ...PAID_PRODUCT_IDS]);
 const PLATINUM_PLANS: ReadonlySet<string> = new Set(PLATINUM_PRODUCT_IDS);
 
-/* The browser picks a product and, for extra usage, an amount. Prices,
-   trials, rewards and checkout settings live in the Autumn configuration, so
-   these three are written out here instead of re-exported: the library's own
-   versions take all of that as arguments. */
 const purchaseArgs = {
+  ...workspaceBillingArgs,
   productId: v.string(),
   options: v.optional(
-    v.array(v.object({ featureId: v.literal(EXTRA_USAGE), quantity: v.number() })),
+    v.array(v.object({ featureId: v.literal("extra_usage"), quantity: v.number() })),
   ),
 };
 
@@ -103,16 +151,6 @@ async function assertForSale(
   ctx: Pick<ActionCtx, "runQuery">,
   { productId, options = [] }: ObjectType<typeof purchaseArgs>,
 ) {
-  if (productId === EXTRA_USAGE) {
-    const dollars = options.length === 1 ? options[0]!.quantity : NaN;
-    if (!Number.isInteger(dollars) || dollars < MIN_TOPUP_USD || dollars > MAX_TOPUP_USD) {
-      throw appError(
-        "TOPUP_AMOUNT",
-        `Choose a whole amount from $${MIN_TOPUP_USD} to $${MAX_TOPUP_USD}.`,
-      );
-    }
-    return;
-  }
   if (!PLANS.has(productId) || options.length > 0) {
     throw appError("PLAN_UNAVAILABLE", "That plan isn't available. Refresh the page and try again.");
   }
@@ -122,9 +160,8 @@ async function assertForSale(
 }
 
 function checkoutReturnUrl(productId: string) {
-  const path = productId === EXTRA_USAGE ? "/settings/extra-usage" : "/settings/billing";
-  const url = new URL(path, siteUrl());
-  if (productId !== "free" && productId !== EXTRA_USAGE) {
+  const url = new URL("/settings/billing", siteUrl());
+  if (productId !== "free") {
     url.searchParams.set("checkout", productId);
   }
   return url.href;
@@ -134,7 +171,10 @@ export const checkout = action({
   args: purchaseArgs,
   handler: async (ctx, args) => {
     await assertForSale(ctx, args);
-    return await autumn.checkout(ctx, { ...args, successUrl: checkoutReturnUrl(args.productId) });
+    const target = await requireBillingTarget(ctx, { ...args, manage: true });
+    const result = await customerClient(target).checkout(ctx, { productId: args.productId, successUrl: checkoutReturnUrl(args.productId) });
+    await requireBillingTarget(ctx, { expectedWorkspaceId: target.workspaceId, manage: true });
+    return result;
   },
 });
 
@@ -142,17 +182,21 @@ export const attach = action({
   args: purchaseArgs,
   handler: async (ctx, args) => {
     await assertForSale(ctx, args);
-    return await autumn.attach(ctx, { ...args, successUrl: checkoutReturnUrl(args.productId) });
+    const target = await requireBillingTarget(ctx, { ...args, manage: true });
+    const result = await customerClient(target).attach(ctx, { productId: args.productId, successUrl: checkoutReturnUrl(args.productId) });
+    await requireBillingTarget(ctx, { expectedWorkspaceId: target.workspaceId, manage: true });
+    return result;
   },
 });
 
 /** The plan runs to the end of the period already paid for. */
 export const cancel = action({
-  args: { productId: v.string() },
-  handler: async (ctx, { productId }) => {
-    const { autumn: sdk, identifierOpts } = await autumn.getAuthParams({ ctx });
+  args: { ...workspaceBillingArgs, productId: v.string() },
+  handler: async (ctx, { productId, expectedWorkspaceId }) => {
+    const target = await requireBillingTarget(ctx, { expectedWorkspaceId, manage: true });
+    const { autumn: sdk } = await customerClient(target).getAuthParams({ ctx });
     const { data, error } = await sdk.cancel({
-      customer_id: identifierOpts.customerId,
+      customer_id: target.customerId,
       product_id: productId,
     });
     return { data, error: error ? { message: error.message, code: error.code } : null };

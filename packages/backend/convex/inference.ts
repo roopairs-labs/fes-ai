@@ -662,6 +662,7 @@ export const getRequestForStream = internalQuery({
 
     return {
       assistantId: assistant._id,
+      billingWorkspaceId: assistant.billingWorkspaceId,
       streamId,
       status: assistant.status,
       threadId: assistant.threadId,

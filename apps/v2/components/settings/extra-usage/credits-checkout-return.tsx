@@ -9,11 +9,11 @@ import { SettingsCard } from "../settings-rows";
 
 const MAX_RETURN_AGE_MS = 25 * 60 * 1_000;
 const CHECK_DELAYS_MS = [0, 800, 1_700, 3_200];
-const checkoutKey = (buyer: string) => `credits:checkout:${buyer}`;
+const CHECKOUT_KEY = "credits:checkout";
 
 export function rememberCreditsCheckout(buyer: string, granted: number, amount: number) {
   try {
-    sessionStorage.setItem(checkoutKey(buyer), JSON.stringify({ expected: granted + amount, at: Date.now() }));
+    sessionStorage.setItem(CHECKOUT_KEY, JSON.stringify({ buyer, expected: granted + amount, at: Date.now() }));
   } catch {
     return;
   }
@@ -21,8 +21,8 @@ export function rememberCreditsCheckout(buyer: string, granted: number, amount: 
 
 function expectedCredits(buyer: string) {
   try {
-    const saved = JSON.parse(sessionStorage.getItem(checkoutKey(buyer)) ?? "null");
-    if (saved && Number.isFinite(saved.expected) && Date.now() - saved.at < MAX_RETURN_AGE_MS) {
+    const saved = JSON.parse(sessionStorage.getItem(CHECKOUT_KEY) ?? "null");
+    if (saved?.buyer === buyer && Number.isFinite(saved.expected) && Date.now() - saved.at < MAX_RETURN_AGE_MS) {
       return saved.expected as number;
     }
   } catch {
@@ -31,9 +31,9 @@ function expectedCredits(buyer: string) {
   return null;
 }
 
-function clearCheckout(buyer: string) {
+function clearCheckout() {
   try {
-    sessionStorage.removeItem(checkoutKey(buyer));
+    sessionStorage.removeItem(CHECKOUT_KEY);
   } catch {
     return;
   }
@@ -43,18 +43,24 @@ export function CreditsCheckoutReturn({
   buyer,
   refetch,
   onConfirmed,
+  onDismiss,
 }: {
   buyer: string;
   refetch: () => Promise<CustomerLike | undefined>;
   onConfirmed: () => void;
+  onDismiss: () => void;
 }) {
   const [attempt, setAttempt] = useState(0);
-  const [state, setState] = useState<"checking" | "ready" | "pending" | "failed">("checking");
+  const [state, setState] = useState<"checking" | "ready" | "pending" | "failed" | "unmatched">("checking");
   const refresh = useRef(refetch);
   useEffect(() => { refresh.current = refetch; }, [refetch]);
 
   useEffect(() => {
     const expected = expectedCredits(buyer);
+    if (expected === null) {
+      setState("unmatched");
+      return;
+    }
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let checked = false;
@@ -65,8 +71,8 @@ export function CreditsCheckoutReturn({
         if (cancelled) return;
         if (customer) {
           checked = true;
-          if (expected !== null && readExtraUsage(customer).included + 1e-8 >= expected) {
-            clearCheckout(buyer);
+          if (readExtraUsage(customer).included + 1e-8 >= expected) {
+            clearCheckout();
             const url = new URL(window.location.href);
             url.searchParams.delete("checkout");
             window.history.replaceState(null, "", url);
@@ -91,6 +97,7 @@ export function CreditsCheckoutReturn({
     ready: "Your credit balance is up to date.",
     pending: "We haven’t confirmed new credits yet. If you paid, wait for your balance to update before buying again.",
     failed: "We couldn’t check your credit balance. Check it again before making another payment.",
+    unmatched: "This checkout can’t be matched to this workspace. If you paid, check the workspace that started it before trying again.",
   }[state];
   return (
     <SettingsCard className="flex flex-wrap items-center justify-between gap-2 p-4">
@@ -101,6 +108,7 @@ export function CreditsCheckoutReturn({
           setAttempt((current) => current + 1);
         }}>Check balance</Button>
       )}
+      {state === "unmatched" && <Button variant="secondary" onClick={onDismiss}>Dismiss</Button>}
     </SettingsCard>
   );
 }
