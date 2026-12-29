@@ -48,7 +48,7 @@ const hasDigit = (word: string) => /\p{N}/u.test(word);
 const isCapitalized = (word: string) => /^\p{Lu}/u.test(word);
 
 /** VC4GD, T-49F or 00-719321. Not 24, 120V or a ZIP code. */
-function isModelNumber(word: string): boolean {
+export function isModelNumber(word: string): boolean {
   const atoms = word.match(/\p{L}+|\p{N}+/gu) ?? [];
   if (!atoms.some(hasDigit)) return false;
   if (atoms.every(hasDigit)) return /^\d{6,}$|^\d{2,4}(?:-\d{2,})+$/.test(word);

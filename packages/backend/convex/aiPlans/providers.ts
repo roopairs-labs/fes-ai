@@ -1,4 +1,4 @@
-import type { AiPlanProvider, Revocable } from "./tables";
+import type { AiPlanProvider, Revocable, UsageWindow } from "./tables";
 
 /* What a provider has to do for its plan to be connected and used. None of
    these ever throws for something the provider said, puts a token in an error,
@@ -56,6 +56,9 @@ export type PlanProvider = {
   refusesToken?(status: number, body: unknown): boolean;
   /** Reads a failed model request. Null when it isn't about the plan. */
   readRefusal?(status: number, body: unknown, headers: Headers): PlanRefusal | null;
+  /** What an answer's headers say is used. Left out when the provider never
+   *  says. Only ever numbers that make sense. */
+  readUsage?(headers: Headers): UsageWindow[];
   /** What the plan can use, best first. Null without a usable answer. */
   listModels?(send: typeof fetch): Promise<PlanModel[] | null>;
 };

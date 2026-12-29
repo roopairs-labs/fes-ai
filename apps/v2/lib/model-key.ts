@@ -14,12 +14,14 @@ import { useQueryResult } from "@/lib/use-optional-query";
    comes back down (convex/modelKeys/manage.ts). */
 
 /** Whether chat is stuck until this person does something about their key:
- *  the saved one isn't working, or there's no key at all to chat with. */
+ *  the saved one isn't working, or there's no key at all to chat with. A paused
+ *  one is how they wanted it, unless nothing else can answer. */
 export function modelKeyNeedsPerson({
   key,
   deploymentKey,
 }: ModelKeySettings): boolean {
-  return key ? key.status !== "valid" : !deploymentKey;
+  if (!key || key.paused) return !deploymentKey;
+  return key.status !== "valid";
 }
 
 export function useModelKey(provider: ModelKeyProvider = "openrouter") {
@@ -36,6 +38,7 @@ export function useModelKey(provider: ModelKeyProvider = "openrouter") {
   const save = useAction(api.modelKeys.manage.save);
   const recheck = useAction(api.modelKeys.manage.recheck);
   const remove = useMutation(api.modelKeys.manage.remove);
+  const setPaused = useMutation(api.modelKeys.manage.setPaused);
 
   return {
     settings: request.data,
@@ -44,6 +47,7 @@ export function useModelKey(provider: ModelKeyProvider = "openrouter") {
     saveKey: (apiKey: string) => save({ provider, apiKey }),
     recheckKey: () => recheck({ provider }),
     removeKey: () => remove({ provider }),
+    setKeyPaused: (paused: boolean) => setPaused({ provider, paused }),
   };
 }
 

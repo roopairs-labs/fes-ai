@@ -32,6 +32,7 @@ export type Reply = {
   /** What the chat is called in the sidebar. */
   title?: string;
   expectedRecordId?: string;
+  expectedRecordLabel?: string;
   steps: Step[];
 };
 
@@ -93,14 +94,25 @@ export async function answerModel(request: Request): Promise<Response> {
   }
 
   const answered = messages.slice(asked + 1).filter(({ role }) => role === "assistant").length;
-  const recordIds = messages
+  const systemLines = messages
     .filter(({ role }) => role === "system" || role === "developer")
-    .flatMap(({ content }) => textOf(content).split("\n"))
-    .filter((line) => line.startsWith("{") && line.includes('"kind":"job"') && line.includes('"integration":'))
-    .map((line) => line.match(/"id":"(\d+)"/)?.[1]);
+    .flatMap(({ content }) => textOf(content).split("\n"));
+  const records = systemLines
+    .filter((line) => line.startsWith('{"integration":') && line.includes('"kind":"job"'))
+    .flatMap((line) => {
+      try {
+        return [JSON.parse(line) as { id?: string; label?: string }];
+      } catch {
+        return [];
+      }
+    });
   const recordMatches = reply?.expectedRecordId === undefined ||
-    (recordIds.length === 1 && recordIds[0] === reply.expectedRecordId);
-  const step = !recordMatches
+    (records.length === 1 && records[0].id === reply.expectedRecordId);
+  const recordLabelMatches = reply?.expectedRecordLabel === undefined ||
+    (records[0]?.label === reply.expectedRecordLabel &&
+      systemLines.some((line) => line.includes("Use the attached label as the name people see.") &&
+        line.includes("If the result identifies the record only by an internal ID, say “the record”.")));
+  const step = !recordMatches || !recordLabelMatches
     ? { text: "The fixture did not receive the expected record." }
     : reply?.steps[answered] ?? { text: "No test wrote a reply to this message." };
   if (match) match.streamed++;

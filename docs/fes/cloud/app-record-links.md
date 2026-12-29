@@ -34,3 +34,16 @@ the label, URL, or record ID on every message. A locked chat seals the attachmen
 and does not send record context to the model. An owner-created branch has its
 own private copy; shared readers and copies made from a shared link do not get
 the reference or attachment.
+
+An app can opt in to record context on `tools/call` by setting `openedRecord`
+to `{"metaKey":"acme.example/opened-record"}` in its `FES_CONNECTED_APPS`
+entry. `_meta` then carries `{"kind":"job","id":"1042"}` under that key only
+on calls to the same saved connection and exact endpoint. An approval answered
+later still uses the record of the message that prompted it. Without an opt-in
+key or the saved record, FES AI omits the metadata.
+
+Use the label for the name shown in chat; the internal ID is for calls to the
+app, not for answers. When an app result only supplies an internal ID, the
+assistant is instructed to say “the record” instead. If the app refuses a
+change outside the open record, FES AI reports that nothing changed and stops
+dispatching tool calls to that endpoint for the rest of the turn.

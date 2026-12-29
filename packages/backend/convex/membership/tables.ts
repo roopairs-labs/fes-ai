@@ -25,6 +25,9 @@ export const membershipTables = {
     kind: v.optional(workspaceKindValidator),
     // When the name or kind last changed. Absent until the first change.
     updatedAt: v.optional(v.number()),
+    // False once members may not use AI plans and keys of their own. Absent
+    // reads as allowed (aiPlans/controls.ts).
+    allowOwnConnections: v.optional(v.boolean()),
   }).index("by_kind", ["kind"]),
 
   memberships: defineTable({
