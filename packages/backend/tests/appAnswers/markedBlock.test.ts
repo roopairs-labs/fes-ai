@@ -127,6 +127,46 @@ test("an app that says no has no block, and its reason is read", async () => {
   expect(app.lineUnder("They said no.")).toBe("");
 });
 
+describe("a tool whose answers come without a block", () => {
+  const without = (toolsWithout: unknown) => {
+    process.env.FES_CONNECTED_APPS = settings({ answerBlock: { start: START, end: END, toolsWithout } });
+  };
+
+  test("is read as it is, and its list is counted", async () => {
+    without(["whoami", "list_orders"]);
+    const text = JSON.stringify({ jobs: rows, has_more: false });
+    const app = sent(text);
+    expect((await app.call()).notes).not.toContain(UNREAD_NOTE);
+    expect((await app.read({ work: "count" })).data).toMatchObject({ list: "jobs", complete: true, count: 130 });
+    expect(app.lineUnder("There are 130 jobs.")).toBe("");
+    const words = sent("You are signed in as Sam.");
+    expect((await words.call()).block).toBe("You are signed in as Sam.");
+    expect(words.lineUnder("You are Sam.")).toBe("");
+    expect(warned).not.toHaveBeenCalled();
+  });
+
+  test("still has its block read when it sends one", async () => {
+    without(["list_orders"]);
+    const app = sent(answer({ ok: true, total: 320, has_more: true }, rows));
+    await app.call();
+    expect((await app.read({ work: "count" })).data).toMatchObject({ list: "data", complete: false, count: 130 });
+    const cut = sent(`{"ok":true}\n${START}\n${JSON.stringify(rows)}`);
+    expect((await cut.call()).notes).toBe(UNREAD_NOTE);
+  });
+
+  test.each<[string, unknown]>([
+    ["another tool is named", ["list_order", "List_Orders", "whoami"]],
+    ["the list is empty", []],
+    ["the list can't be read", "list_orders"],
+    ["a name in the list can't be read", ["list_orders", 7]],
+  ])("is only the one that is named: %s", async (_name, toolsWithout) => {
+    without(toolsWithout);
+    const app = sent(JSON.stringify({ jobs: rows }));
+    expect((await app.call()).notes).toBe(UNREAD_NOTE);
+    expect(app.lineUnder("There are 130 jobs.")).toContain("couldn't read Work Orders's answer");
+  });
+});
+
 describe("as before", () => {
   const text = answer({ ok: true, total: 320 }, rows);
   test.each<[string, string | undefined]>([
