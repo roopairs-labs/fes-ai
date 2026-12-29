@@ -26,6 +26,7 @@ import type * as aiPlans_chatgpt from "../aiPlans/chatgpt.js";
 import type * as aiPlans_chatgptModel from "../aiPlans/chatgptModel.js";
 import type * as aiPlans_connections from "../aiPlans/connections.js";
 import type * as aiPlans_end from "../aiPlans/end.js";
+import type * as aiPlans_failures from "../aiPlans/failures.js";
 import type * as aiPlans_models from "../aiPlans/models.js";
 import type * as aiPlans_notice from "../aiPlans/notice.js";
 import type * as aiPlans_problems from "../aiPlans/problems.js";
@@ -355,6 +356,7 @@ declare const fullApi: ApiFromModules<{
   "aiPlans/chatgptModel": typeof aiPlans_chatgptModel;
   "aiPlans/connections": typeof aiPlans_connections;
   "aiPlans/end": typeof aiPlans_end;
+  "aiPlans/failures": typeof aiPlans_failures;
   "aiPlans/models": typeof aiPlans_models;
   "aiPlans/notice": typeof aiPlans_notice;
   "aiPlans/problems": typeof aiPlans_problems;

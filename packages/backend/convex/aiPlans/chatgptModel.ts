@@ -1,7 +1,8 @@
 import { createOpenAI, type OpenAILanguageModelResponsesOptions } from "@ai-sdk/openai";
-import { wrapLanguageModel, type LanguageModelMiddleware } from "ai";
+import { APICallError, wrapLanguageModel, type LanguageModelMiddleware } from "ai";
 
 import { CHATGPT_API } from "./chatgpt";
+import { withoutWords } from "./failures";
 
 type Middleware = Required<LanguageModelMiddleware>;
 type Generated = Awaited<ReturnType<Middleware["wrapGenerate"]>>;
@@ -10,6 +11,46 @@ type Written = Extract<Generated["content"][number], { type: "text" | "reasoning
 /* A chat model on someone's ChatGPT plan. Its address only streams, keeps
    nothing, and takes no limit on the length of an answer. */
 
+type Streamed = Awaited<ReturnType<Middleware["wrapStream"]>>;
+type StreamPart = Streamed["stream"] extends ReadableStream<infer Part> ? Part : never;
+
+/** The answer's stream. planFetch keeps the provider's words out of a refused
+ *  request, and this out of a stream that fails. */
+async function openStream(doStream: () => PromiseLike<Streamed>): Promise<Streamed> {
+  let answer: Streamed;
+  try {
+    answer = await doStream();
+  } catch (error) {
+    if (!APICallError.isInstance(error)) throw error;
+    const plain = withoutWords("chatgpt", parsed(error.responseBody));
+    throw new APICallError({
+      message: plain.error.message,
+      url: error.url,
+      requestBodyValues: error.requestBodyValues,
+      statusCode: error.statusCode,
+      responseHeaders: error.responseHeaders,
+      responseBody: JSON.stringify(plain),
+      isRetryable: error.isRetryable,
+    });
+  }
+  const plainErrors = new TransformStream<StreamPart, StreamPart>({
+    transform(part, controller) {
+      controller.enqueue(
+        part.type === "error" ? { ...part, error: withoutWords("chatgpt", part.error) } : part,
+      );
+    },
+  });
+  return { ...answer, stream: answer.stream.pipeThrough(plainErrors) };
+}
+
+function parsed(body: string | undefined): unknown {
+  try {
+    return JSON.parse(body ?? "");
+  } catch {
+    return null;
+  }
+}
+
 const planMiddleware = (options: OpenAILanguageModelResponsesOptions): LanguageModelMiddleware => ({
   specificationVersion: "v4",
   transformParams: async ({ params }) => ({
@@ -17,9 +58,10 @@ const planMiddleware = (options: OpenAILanguageModelResponsesOptions): LanguageM
     maxOutputTokens: undefined,
     providerOptions: { ...params.providerOptions, openai: { ...options } },
   }),
+  wrapStream: ({ doStream }) => openStream(doStream),
   /* An answer that's wanted in one piece is put together from the stream. */
   wrapGenerate: async ({ doStream }): Promise<Generated> => {
-    const { stream, request, response } = await doStream();
+    const { stream, request, response } = await openStream(doStream);
     const content: Generated["content"] = [];
     /** Text and thoughts still being written, by their id. */
     const open = new Map<string, Written>();

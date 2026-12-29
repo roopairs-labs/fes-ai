@@ -30,7 +30,7 @@ async function connected(t: T, { expiresInMs = HOUR_MS, canRefresh = true } = {}
   );
 }
 const row = (t: T) => t.run((ctx) => ctx.db.query("aiPlanConnections").first());
-const token = (t: T) => usableToken(actionCtx(t), ANN);
+const token = async (t: T) => (await usableToken(actionCtx(t), ANN)).token;
 
 let written: () => string;
 beforeEach(() => {
