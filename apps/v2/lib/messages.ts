@@ -18,6 +18,8 @@ import type { ChartSpec } from "./chart-spec";
 import type { AppSays, Wording } from "@whirl/backend/convex/agentKit/plainWords";
 import type { LocatorResult } from "@whirl/backend/convex/fes/locatorTypes";
 import type { FesResult } from "@whirl/backend/convex/fes/schemas";
+import { readPlanSentinel, type PlanProblem } from "@whirl/backend/convex/aiPlans/problems";
+import type { AiPlanProvider } from "@whirl/backend/convex/aiPlans/tables";
 import { MODEL_KEY_PROVIDERS } from "@whirl/backend/convex/modelKeys/providers";
 import type { ModelKeyProvider } from "@whirl/backend/convex/modelKeys/tables";
 import type { StoreSearchResult } from "@whirl/backend/convex/storeSearch/types";
@@ -286,6 +288,7 @@ export type MessageError =
   | { kind: "gate"; feature: string }
   | { kind: "overload" }
   | { kind: "model_key"; problem: ModelKeyProblem; provider: ModelKeyProvider }
+  | { kind: "ai_plan"; problem: PlanProblem; provider: AiPlanProvider }
   | { kind: "free_cap"; reason: FreeCapReason }
   | { kind: "generic"; detail?: string };
 
@@ -310,6 +313,8 @@ export function parseMessageError(content: string): MessageError {
     };
   }
   if (content === OVERLOAD_SENTINEL) return { kind: "overload" };
+  const plan = readPlanSentinel(content);
+  if (plan) return { kind: "ai_plan", ...plan };
   if (content.startsWith(MODEL_KEY_SENTINEL_PREFIX)) {
     const [problem, named] = content.slice(MODEL_KEY_SENTINEL_PREFIX.length).split(":");
     return {
