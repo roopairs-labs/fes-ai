@@ -79,17 +79,15 @@ const HARMLESS = [
   /\b(?:fire|flames?) (?:is |are |went |goes )?back to (?:normal|blue)\b(?! (?:and|but|then)\b)/g,
 ];
 
-/** A thing that makes smoke: "the walk-in is putting out a ton of smoke". Only
- *  what comes "out" or "off" counts, or is poured, pumped or thrown, so "he's blowing smoke" doesn't. */
-const GIVES_OFF =
-  "(?:(?:put(?:s|ting)?|giv(?:es|ing)|push(?:es|ing)|kick(?:s|ing)|spit(?:s|ting)?|blow(?:s|ing)) (?:out|off)|(?:pour|pump|throw)(?:s|ing)(?: out| off)?|belch(?:es|ing)|emit(?:s|ting)|suelta\\w*|soltando|despid\\w+)";
 const THREAT =
   "(?:smok\\w*|(?:on |in )?fires?|flames?|spark\\w*|burning|u?mo|humo|fuego|lumbre|incendios?|llamas?|chi[sz]pas?|chispazos?|humeando|quemando)";
 const BEFORE_THREAT = "(?:(?:any|a|of|visible|actual|real|open|signs? of|see|seeing|nada de|ningun|ninguna) )*";
+const NO_WORD =
+  "(?:no|not|\\w*n't|(?:ca|wo|do|does|did|is|are|was|were|have|has|ai)nt|never|without|zero|nothing(?:'?s)?|(?:nobody|no one)(?: has| have)?|sin|ni|nada de)";
 /** "No smoke or flames", "it isn't smoking", "sin humo ni chispas". */
 const NOT_THERE = new RegExp(
-  "\\b(?:no|not|\\w*n't|(?:ca|wo|do|does|did|is|are|was|were|have|has|ai)nt|never|without|zero|nothing(?:'?s)?|(?:nobody|no one)(?: has| have)?|sin|ni|nada de)" +
-    "(?: (?:see|sees|seeing|seen|saw|have|notice|noticed|think (?:it'?s|there'?s|that'?s)|hay|veo|vemos|sale|se ve|tiene|echa|saca|esta|se esta|es|hubo|vi|" + GIVES_OFF + "))? " +
+  "\\b" + NO_WORD +
+    "(?: (?:see|sees|seeing|seen|saw|have|notice|noticed|think (?:it'?s|there'?s|that'?s)|hay|veo|vemos|sale|se ve|tiene|echa|saca|esta|se esta|es|hubo|vi))? " +
     BEFORE_THREAT + THREAT +
     "(?:(?:,| or| and| nor|/|,? no|,? ni|,? o|,? y|,? sin)+ (?:hay )?" + BEFORE_THREAT + THREAT + ")*(?! (?:any ?more|now)\\b)",
   "g",
@@ -298,7 +296,6 @@ const PRESENT = any(
   new RegExp("\\b(?:is|are|'s|its|it'?s|still|keeps?|starting|just|begins|esta)" + upTo(2) + " (?:smoking|smokin|smou?ldering|on f(?:ire|ier|yre)|in flames|ablaze|catching fire)\\b"),
   new RegExp("\\b" + BOTH + "(?:'s| is| are| keeps?| won'?t| wont| just| still| started| starts)+ (?:still |getting |not |started )*(?:com\\w*|pour\\w*|billow\\w*|spread\\w*|grow\\w*|bigger|worse|going(?! out)|go out|stop|everywhere|out of control|filling)\\b"),
   /\b(?:can'?t|cannot|couldn'?t) (?:put|get) (?:it |the |this |that )?(?:(?:fire|flames) )?out\b[^.;]{0,20}\b(?:fire|flames)\b|\b(?:can'?t|cannot|couldn'?t) (?:put|get) (?:the |this |that )?(?:fire|flames) out\b|\bno (?:se|lo|puedo|podemos|logro|logramos)(?: \w+)? ?apag\w* (?:el |la |las )?(?:fuego|lumbre|llamas|incendio)\b/,
-  new RegExp("(?<!\\b(?:was|were) )\\b" + GIVES_OFF + upTo(4) + " " + SMOKE_WORD + "\\b"),
   /\bsmells? (?:\w+ )?like (?:\w+ )?smoke\b|\bsmok(?:e)?y (?:in|inside)\b|\b(?:kitchen|dining room|room|place|restaurant|building|bar|basement|office)(?: is| gets?| got| smells?)*(?: really| so| very| all| super)* smok(?:e)?y\b/,
   new RegExp("\\b(?:hay|sale|salen|sali(?:r|endo)|echa\\w*|echar|sacar?|sacan|sacando|avent\\w*|bota|botan|botando|tira|tiran|tirando|llen\\w+ de|veo|vemos|huelo|huele a|guele a)\\b" + upTo(3) + " " + BOTH + "\\b"),
   /\bhumeando\b|\bse (?:esta|estan) (?:quemando|prendiendo|incendiando)\b|\bardiendo\b|\ben llamas\b|\bprendi[doa]+ en fuego\b|\bno se ve nada (?:del|por el|con el) humo\b/,
@@ -316,6 +313,24 @@ const BARE = any(
   /\b(?:cord|plug|outlet|panel|motor|compressor|mixer|slicer|grinder|blender|proofer|fridge|refrigerator|freezer|cooler|reach[- ]?in|walk[- ]?in|lowboy|machine|dishwasher|disposal|dryer|washer|microwave|toaster|oven|printer|register|fan|unit|light|lamp|sign|heater|warmer|boiler|furnace|pump|battery|charger|duct|vent|wall|ceiling|trash|bin|dumpster)(?:'?s)? (?:(?:still|now|just) )?smokin(?:g|\b)/,
   /\b(?:fryer|oven|hood|grill|stove|range|griddle|kitchen|freidora|horno|campana|estufa|cocina)\b[^.?!]{0,20}\u{1f525}|\u{1f525} (?:in|on|at) |\u{1f525} (?:help|ayuda)\b/u,
 );
+
+/** A thing that makes smoke: "the walk-in is putting out a ton of smoke".
+ *  "Putting out the smoke" is putting it out. */
+const GIVES_OFF = new RegExp(
+  "\\b(?:(?:put(?:s|ting)|giv(?:es|ing)|push(?:es|ing)|kick(?:s|ing)|spit(?:s|ting)|blow(?:s|ing)) (?:out|off)|(?:pour|pump|throw)(?:s|ing)(?: out| off)?|belch(?:es|ing)|emit(?:s|ting)|suelta|sueltan|soltando|despide|despiden|despidiendo)" +
+    "(?! (?:the|that|this|it)\\b)" + upTo(4) + " " + SMOKE_WORD + "\\b",
+);
+/** Right before it: a denial, or that it's over. "Won't quit" is neither. */
+const NOT_GIVING_OFF = new RegExp(
+  "\\b(?:" + NO_WORD + "|(?<!n'?t )quit|estaba|estaban)" +
+    "(?: (?:really|actually|even|see|seeing|anything|it|its|it's|is|are|esta|estan))* $",
+);
+
+/** Read like a report without a verb, so what is past or over doesn't count. */
+function givingOff(clause: string): RegExpExecArray | null {
+  const found = GIVES_OFF.exec(clause);
+  return found && !NOT_GIVING_OFF.test(clause.slice(0, found.index)) ? found : null;
+}
 
 /** Words before it that make it a plan or an example, for the rest of the sentence. */
 const SUPPOSED =
@@ -450,7 +465,7 @@ function reports(text: string): boolean {
       let supposed = false;
       return sentence.split(CLAUSE).some((clause) => {
         const now = PRESENT.exec(clause);
-        const found = now ?? BARE.exec(clause);
+        const found = now ?? BARE.exec(clause) ?? givingOff(clause);
         const before = clause.slice(0, found?.index);
         supposed ||= SUPPOSED.test(before);
         if (!found || (onlyBlaze && !ABLAZE.test(clause))) return false;
