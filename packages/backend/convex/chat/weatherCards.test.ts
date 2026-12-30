@@ -94,7 +94,8 @@ beforeAll(async () => {
   await Promise.all(["/convex/messages.ts", "/convex/inference.ts"].map((path) => modules[path]!()));
 }, 120_000);
 beforeEach(() => {
-  vi.useFakeTimers();
+  // Noon: run across midnight UTC, the next question sees a new week and gets a new card.
+  vi.useFakeTimers({ now: new Date("2026-12-29T12:00:00Z") });
   // Fake, split so the secret scan doesn't read it as a real key.
   vi.stubEnv("OPENROUTER_API_KEY", "sk-or-" + "test-deployment");
 });

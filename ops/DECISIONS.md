@@ -928,3 +928,4 @@ One line each: when, who, what, why.
 - 2026-12-29 crew (fes-ai#693): The code is only read from the setting's `field`, or from the usual code fields when no `field` is set. That is the same rule as for other requests.
 - 2026-12-29 crew (fes-ai#693): The token error keeps the app's answer in a private field, so a logged error doesn't print it.
 - 2026-12-29 crew (fes-ai#693): A step for an app that was left out of a reply now carries the app's saved name and not the spelling the model used. The line under the reply and the approval card go by that name.
+- 2026-12-30 00:11 UTC, Captain: re-run only the failed backend job of release 107's CI run on main (a8e6e583), once, although a test failed. Why: weatherCards.test.ts started at 23:59:59 UTC on a clock taken from the real time and crossed midnight, so it was not the release's code. Merge nothing meanwhile; if anything failed again, stop and tell the Captain. It passed. The rule stays otherwise.
