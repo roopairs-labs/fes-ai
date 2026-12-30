@@ -2,9 +2,9 @@
 
 Kept by the release owner (FESA-53) and updated with each release. Assignments come from the Captain's roster.
 
-Last change: 2026-12-29 15:38 PT.
+Last change: 2026-12-29 17:11 PT.
 
-67 threads: 44 working, 23 stopped. PRs into `fes/cloud-integration`: 5 open, 582 merged, 4 closed.
+67 threads: 44 working, 23 stopped. PRs into `fes/cloud-integration`: 5 open, 584 merged, 4 closed.
 
 ## Releases to production
 
@@ -120,6 +120,7 @@ Last change: 2026-12-29 15:38 PT.
 | 104 | Dec 29, 12:09 | fes-ai#698 a press on Save key counts while Settings is still scrolling | `98f5b10` | Live. All 42 smoke checks pass with nothing new against release 103, and the live styles match a clean build. Web only; it can simply be reverted. |
 | 105 | Dec 29, 12:29 | fes-ai#700 browser tests in four parts per browser (CI only) | `a2e969d` | Live. All 42 smoke checks pass with nothing new against release 104, and the live styles match a clean build. CI only; it can simply be reverted. |
 | 106 | Dec 29, 12:48 | fes-ai#688 a person's own skill loads when it fits, without being named | `c9e878b` | Live. All 42 smoke checks pass with nothing new against release 105, and the live styles match a clean build. Backend only, no schema change; it can simply be reverted. |
+| 107 | Dec 29, 15:54 | fes-ai#703 a person's own skills are left out of a reply about trouble, with a line saying so | `a8e6e58` | Live. All 42 smoke checks pass with nothing new against release 106, and the live styles match a clean build. Backend only, no schema change; it can simply be reverted. Main CI first failed one test that ran across midnight UTC (weatherCards.test.ts); the Captain approved one re-run of the backend job, which passed. |
 
 ## Threads
 
