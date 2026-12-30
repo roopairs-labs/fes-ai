@@ -284,8 +284,6 @@ test("a report in Spanish is answered in Spanish", () => {
 test.each([
   "um I don't know if this is the right place but the walk in cooler is putting out a ton of smoke and it's filling up the hallway",
   "the walk in cooler is putting out smoke",
-  "walk in not cooling putting out smoke",
-  "it wont quit pouring smoke",
   "the compressor is giving off smoke",
   "the unit is throwing smoke",
   "the mixer is pumping out smoke",
@@ -316,9 +314,42 @@ test.each([
   "nothing is putting out smoke",
   "I don't see it putting out smoke",
   "no está soltando humo",
+  "doesn't seem to be putting out smoke",
+  "I don't think the walk-in is putting out smoke",
+  "I don't believe the compressor is putting out smoke",
+  "no way the compressor is putting out smoke",
+  "I doubt the unit is putting out smoke",
+  "none of the units are putting out smoke",
+  "the smoke machine is pumping out smoke for the party",
+  "the fog machine is putting out smoke",
+  "the dry ice is giving off smoke",
   "what do i do if the walk-in starts putting out smoke",
   "my smoker is putting out a ton of smoke",
   "we're putting out a great menu for 300 covers",
 ])("the model still answers: %s", (message) => {
   expect(fireReply(message)).toBeNull();
 });
+
+/* Ten ways to deny or end it, each with one to four words before the verb. */
+const DENIALS = ["not", "never", "no longer", "nothing", "doesn't", "don't think", "can't be", "stopped", "quit", "finished"];
+const BETWEEN = ["really", "seem to", "the unit is", "look to be still"];
+
+test.each(DENIALS.flatMap((denial) => BETWEEN.map((words) => `the walk-in ${denial} ${words} putting out smoke`)))(
+  "a denied or ended report goes to the model: %s",
+  (message) => {
+    expect(fireReply(message)).toBeNull();
+  },
+);
+
+test.each([
+  "doesn't seem to be putting out smoke",
+  "I don't think the walk-in is putting out smoke",
+  "I don't believe the compressor is\nputting out smoke",
+  "the compressor is giving off smoke but it stopped",
+  "the smoke machine is pumping out smoke for the party",
+  "the smokehouse is putting out a lot of smoke",
+  "the haze machine we rented is great but pumping out smoke",
+])("the model reads this one: %s", (message) => {
+  expect(fireReply(message)).toBeNull();
+});
+

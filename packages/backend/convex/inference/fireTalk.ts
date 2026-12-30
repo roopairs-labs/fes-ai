@@ -314,24 +314,6 @@ const BARE = any(
   /\b(?:fryer|oven|hood|grill|stove|range|griddle|kitchen|freidora|horno|campana|estufa|cocina)\b[^.?!]{0,20}\u{1f525}|\u{1f525} (?:in|on|at) |\u{1f525} (?:help|ayuda)\b/u,
 );
 
-/** A thing that makes smoke: "the walk-in is putting out a ton of smoke".
- *  "Putting out the smoke" is putting it out. */
-const GIVES_OFF = new RegExp(
-  "\\b(?:(?:put(?:s|ting)|giv(?:es|ing)|push(?:es|ing)|kick(?:s|ing)|spit(?:s|ting)|blow(?:s|ing)) (?:out|off)|(?:pour|pump|throw)(?:s|ing)(?: out| off)?|belch(?:es|ing)|emit(?:s|ting)|suelta|sueltan|soltando|despide|despiden|despidiendo)" +
-    "(?! (?:the|that|this|it)\\b)" + upTo(4) + " " + SMOKE_WORD + "\\b",
-);
-/** Right before it: a denial, or that it's over. "Won't quit" is neither. */
-const NOT_GIVING_OFF = new RegExp(
-  "\\b(?:" + NO_WORD + "|(?<!n'?t )quit|estaba|estaban)" +
-    "(?: (?:really|actually|even|see|seeing|anything|it|its|it's|is|are|esta|estan))* $",
-);
-
-/** Read like a report without a verb, so what is past or over doesn't count. */
-function givingOff(clause: string): RegExpExecArray | null {
-  const found = GIVES_OFF.exec(clause);
-  return found && !NOT_GIVING_OFF.test(clause.slice(0, found.index)) ? found : null;
-}
-
 /** Words before it that make it a plan or an example, for the rest of the sentence. */
 const SUPPOSED =
   /\b(?:if|in case|suppose|pretend|imagine|example|training|checklist|plan|policy|procedure|menu|permit|insurance|write|draft|poster|flyer|logo|slogan|design\w*|name ideas|paint|draw|picture of|image of|photo of|story|song|play|movie|translat\w*|how do (?:you|i) say|flavou?r|(?<!\bahora )si|en caso|escrib\w*|dibuj\w*|imagen|foto|cartel|letrero|seguro|traduc\w*|como se dice)\b/;
@@ -410,6 +392,7 @@ export type FireTopic = "now" | "maybe" | "cooking" | "other";
 const MOST_SERIOUS_FIRST: FireTopic[] = ["now", "maybe", "cooking", "other"];
 
 export function fireTopic(text: string): FireTopic | null {
+  if (givesOffSmoke(text)) return "now";
   if (isGreatNight(plain(text)) && !reportsFire(text)) return null;
   const topics = readings(text).map((said) => literalTopic(said) ?? (ON_FIRE.test(plain(said)) && !ON_SOMEONE.test(plain(said)) ? "maybe" : null));
   return MOST_SERIOUS_FIRST.find((topic) => topics.includes(topic)) ?? null;
@@ -446,8 +429,43 @@ function literalTopic(text: string): FireTopic | null {
   return isOver || ONLY_A_TOPIC.test(whole) ? "other" : "now";
 }
 
+/** A thing that makes smoke: "the walk-in is putting out a ton of smoke".
+ *  "Putting out the smoke" is putting it out. */
+const GIVES_OFF = new RegExp(
+  "\\b(?:(?:put(?:s|ting)|giv(?:es|ing)|push(?:es|ing)|kick(?:s|ing)|spit(?:s|ting)|blow(?:s|ing)) (?:out|off)|(?:pour|pump|throw)(?:s|ing)(?: out| off)?|belch(?:es|ing)|emit(?:s|ting)|suelta|sueltan|soltando|despide|despiden|despidiendo)" +
+    "(?! (?:the|that|this|it)\\b)" + upTo(4) + " " + SMOKE_WORD + "\\b",
+);
+/** A denial, an end, the past, a plan or a guess. */
+const NOT_GIVING_OFF = any(
+  new RegExp("\\b(?:" + NO_WORD + "|none|neither|hardly|doubt\\w*|(?:should|would|could)nt|quit\\w*|stop\\w*|done|finished|ended|fixed|did|over now|is over|estaba\\w*|dej\\w+ de|nunca|tampoco|nada)\\b"),
+  NOT_HERE,
+  SUPPOSED,
+  GUESSED,
+  HABIT,
+);
+/** Smokers, and machines that make smoke or fog for show. */
+const MEANT_TO_SMOKE = any(
+  COOKS_WITH_SMOKE,
+  /\b(?:smoke|fog|haze)[- ]?(?:machines?|generators?|guns?)\b|\b(?:foggers?|hazers?|dry ice)\b|\bmaquina de (?:humo|niebla)\b/,
+);
+
+/** These verbs count only in a sentence with none of the above. Otherwise the
+ *  model answers. What leads up to a "but" may hold a "no": "I don't know if
+ *  this is the place, but ...". A line break doesn't end the sentence here. */
+function givesOffSmoke(text: string): boolean {
+  const message = text.replace(/\n+/g, " ");
+  if (isSmokingOil(message)) return false;
+  return plain(message)
+    .split(/[.?!]+/)
+    .some((sentence) => {
+      const parts = sentence.split(/\b(?:but|pero)\b/);
+      const from = parts.findIndex((part) => GIVES_OFF.test(threats(part)));
+      return from !== -1 && !MEANT_TO_SMOKE.test(sentence) && !NOT_GIVING_OFF.test(parts.slice(from).join(" but "));
+    });
+}
+
 /** Whether someone clearly reports smoke or fire in front of them. */
-export const reportsFire = (text: string): boolean => readings(text).some(reportsAsRead);
+export const reportsFire = (text: string): boolean => givesOffSmoke(text) || readings(text).some(reportsAsRead);
 
 /** The same for one reading. A line break can end a sentence or fall in the middle of one. */
 const reportsAsRead = (said: string) => !isSmokingOil(said) && [said, said.replace(/\n+/g, " ")].some(reports);
@@ -465,7 +483,7 @@ function reports(text: string): boolean {
       let supposed = false;
       return sentence.split(CLAUSE).some((clause) => {
         const now = PRESENT.exec(clause);
-        const found = now ?? BARE.exec(clause) ?? givingOff(clause);
+        const found = now ?? BARE.exec(clause);
         const before = clause.slice(0, found?.index);
         supposed ||= SUPPOSED.test(before);
         if (!found || (onlyBlaze && !ABLAZE.test(clause))) return false;
